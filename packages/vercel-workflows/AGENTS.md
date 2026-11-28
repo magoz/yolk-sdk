@@ -137,6 +137,10 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   journaled; a disposal ends its wait. A run applies releases at once and chains claims per token,
   so a failing index holds up only its own token. Keep three rules together: one claim at a time
   per index, the row only after the grant, and `hookHeld` counting an undecided claim.
+- `src/cloudflare/formal/` models the hook claims, `startNew` and `armAlarm` in TLA+; editing a
+  file it covers fails `pnpm models:check` until the model is re-checked
+  (`patterns/FORMAL_VERIFICATION.md`).
+  `test/cloudflare-hook-claims-model.test.ts` replays each counterexample on the code.
 - All `./cloudflare*` modules share module state (`AsyncLocalStorage` scopes, the registry): one
   copy per Worker.
 - Cancel (`WorkflowExecution.cancel` -> `LiveRun.halt`) aborts the run's `AbortController`, whose

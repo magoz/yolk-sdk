@@ -39,9 +39,9 @@ the change states the same.
 ## Where models live
 
 A model lives in a `formal/` folder beside the code it covers, for example
-`packages/agent/src/tools/formal/` for the tool ledger (the names below illustrate one; no model
-is committed yet). A package publishes only its `.ts` sources and `dist` (`files` in its
-`package.json`), so a model under `src/` never ships.
+`packages/agent/src/tools/formal/` for the tool ledger (the names below illustrate one; the
+committed models are listed under "Models"). A package publishes only its `.ts` sources and
+`dist` (`files` in its `package.json`), so a model under `src/` never ships.
 
 | File                   | Holds                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
@@ -77,7 +77,9 @@ The manifest (`tool-ledger.model.json` in the illustration):
 - `checks`: each configuration beside the manifest, with `violates` naming the invariant (or the
   temporal property, `PROPERTY`, which everystate reports as `liveness`) it must break. At least
   one configuration must pass and at least one must break: a check never seen failing proves
-  nothing.
+  nothing. everystate 0.3.1 names a broken property only when the configuration lists one
+  `PROPERTY`, and never a quantified leads-to: write `\A x : P ~> Q` as `[](\A x : P => <>Q)`.
+  Re-check these limits when the pinned everystate moves.
 
 Give every invariant the model states a configuration that breaks it, with the guard it rests on
 removed. When removing one guard breaks nothing, keep that as a passing configuration: it records
@@ -200,4 +202,21 @@ and test output. With no manifest it passes and says so.
 
 ## Models
 
-No model is committed yet. List each committed model here with its promise.
+List each committed model here with its promise.
+
+- **Cloudflare Workflow hook claims** (`packages/vercel-workflows/src/cloudflare/formal/`, o-o's
+  classic runtime runs on it in production):
+  - `hook-claims.model.json` (`HookClaims.tla`): a hook token has at most one live holder, a
+    payload reaches only a hook its index granted, a journaled refusal replays the same, and a
+    token freed by its holder's end can be claimed again. Two runs (a returner and an arriver),
+    one failed index call or one restart. Each guard (the index's claim chain, `hookHeld`,
+    `hookHeld` counting an undecided claim, the row only after the grant, the journal read first,
+    an ended run freeing its token) has a configuration that breaks the promise without it.
+  - `run-object.model.json` (`RunObject.tla`): `startNew` creates a run once and answers every
+    caller; `armAlarm` arms the alarm no later than each wake-up asked. The alarm part is a
+    **known bug, [#469](https://github.com/magoz/yolk-sdk/issues/469)**: on the code as it is,
+    two wake-ups asked in one turn keep the later, so `RunObjectTwoWakes.cfg` must fail until the
+    fix lands.
+  - Each counterexample is replayed on the code in
+    `packages/vercel-workflows/test/cloudflare-hook-claims-model.test.ts`, and each replay fails
+    with its guard removed from the code; the alarm one is pinned as a known failure.
