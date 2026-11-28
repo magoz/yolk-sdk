@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer'
 import { Effect, Option, Predicate } from 'effect'
 import { FileExtractionError } from '../errors.ts'
 import type { FileExtractorError } from '../errors.ts'
@@ -19,6 +18,7 @@ import type { SheetJsLoader } from './sheetjs.ts'
 import { resolveXlsxHyperlinks } from './xlsx-hyperlinks.ts'
 import { buildSheetJsInput } from './xlsx-sheetjs-input.ts'
 import { extractBoundedXlsxText } from './xlsx-text.ts'
+import { docxRawText } from './docx-text.ts'
 
 /** Formats whose bytes go through a parser (and, by default, an isolated worker). */
 export type ParsedFileFormat = 'pdf' | OfficeFileFormat
@@ -144,11 +144,8 @@ const extractDocx = (input: FileInput, limits: FileExtractorLimits) =>
     const result = yield* Effect.tryPromise({
       try: async () => {
         const { default: mammoth } = await import('mammoth')
-        // Both: mammoth's Node unzip reads `buffer`, its browser unzip (which hosts resolving
-        // browser files, such as Cloudflare Workers under Vite, get) only `arrayBuffer`.
-        const arrayBuffer = new Uint8Array(storedArchive(parts)).buffer
 
-        return await mammoth.extractRawText({ buffer: Buffer.from(arrayBuffer), arrayBuffer })
+        return await docxRawText(mammoth, storedArchive(parts))
       },
       catch: cause =>
         new FileExtractionError({ message: 'Could not extract DOCX text', format: 'docx', cause })

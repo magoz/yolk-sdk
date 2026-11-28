@@ -14,7 +14,8 @@
  * The packages left out are boundary code by design: Workflow steps must be `async` functions
  * (`vercel-workflows`), the MCP SDK and the Node workers take Promise callbacks (`mcp`,
  * `extractors`, `codemode`), and the sandbox clients and emulator servers sit on Node and HTTP
- * APIs (`sandbox`, `emulators`).
+ * APIs (`sandbox`, `emulators`). `model-testing` is out for the reason `testing/` directories are:
+ * it is private and only tests import it (its `tla.ts` wraps the checker's process in `try`).
  */
 
 import path from 'node:path'

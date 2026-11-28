@@ -1,8 +1,13 @@
 import dotenv from 'dotenv'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
-const appEnv = (fileName: string) => join(dirname(fileURLToPath(import.meta.url)), '..', fileName)
+/** Reads one env file's values, or undefined when it does not exist. Never writes the env. */
+export type EnvFileReader = (path: string) => Readonly<Record<string, string>> | undefined
+
+/** The environment `loadAppEnv` reads and writes (`process.env` at import). */
+export type AppEnv = Record<string, string | undefined>
 
 // A copy of `isLoopbackUrl` in `lib/services/db/testing/test-databases.ts`: this module loads the
 // env for Playwright, drizzle-kit and every Vitest setup file, so it imports nothing of the app's.
@@ -15,12 +20,12 @@ const isLoopback = (value: string | undefined) =>
  * `DATABASE_URL` to its own copy on the same server. Both must name that loopback server, so a
  * shell or env-file URL never pairs with the container's reset permission.
  */
-const testPgDatabaseUrl = () => {
-  const source = process.env.YOLK_TEST_PG_URL
+const testPgDatabaseUrl = (env: AppEnv) => {
+  const source = env.YOLK_TEST_PG_URL
 
   if (source === undefined || source === '') return undefined
 
-  const databaseUrl = process.env.DATABASE_URL
+  const databaseUrl = env.DATABASE_URL
 
   if (
     databaseUrl === undefined ||
@@ -34,21 +39,45 @@ const testPgDatabaseUrl = () => {
   return databaseUrl
 }
 
-if (process.env.NODE_ENV === 'test') {
-  const testPgUrl = testPgDatabaseUrl()
-  const testEnv = dotenv.config({ path: appEnv('.env.test'), override: true, quiet: true }).parsed
-
-  // Schema resets recreate enum OIDs. Avoid pooler-cached prepared statements,
-  // using only this test file's URL, never an inherited development credential.
-  const unpooledUrl = testEnv?.DATABASE_URL_UNPOOLED
-
-  if (testPgUrl !== undefined) {
-    process.env.DATABASE_URL = testPgUrl
-    delete process.env.DATABASE_URL_UNPOOLED
-  } else if (unpooledUrl !== undefined && unpooledUrl.length > 0) {
-    process.env.DATABASE_URL = unpooledUrl
+/** Copies `values` into `env`; with `override`, over what `env` already holds (dotenv's rule). */
+const apply = (env: AppEnv, values: Readonly<Record<string, string>>, override: boolean) => {
+  for (const [key, value] of Object.entries(values)) {
+    if (override || env[key] === undefined) env[key] = value
   }
-} else {
-  dotenv.config({ path: appEnv('.env.local'), quiet: true })
-  dotenv.config({ path: appEnv('.env'), quiet: true })
 }
+
+/**
+ * Loads the app's env files from `appDir` into `env`. In `NODE_ENV=test`, only `.env.test`, over
+ * inherited values; otherwise `.env.local`, then `.env`, under them.
+ */
+export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => {
+  if (env.NODE_ENV === 'test') {
+    const testPgUrl = testPgDatabaseUrl(env)
+    const testEnv = read(join(appDir, '.env.test'))
+
+    if (testEnv !== undefined) apply(env, testEnv, true)
+
+    // Schema resets recreate enum OIDs. Avoid pooler-cached prepared statements,
+    // using only this test file's URL, never an inherited development credential.
+    const unpooledUrl = testEnv?.DATABASE_URL_UNPOOLED
+
+    if (testPgUrl !== undefined) {
+      env.DATABASE_URL = testPgUrl
+      delete env.DATABASE_URL_UNPOOLED
+    } else if (unpooledUrl !== undefined && unpooledUrl.length > 0) {
+      env.DATABASE_URL = unpooledUrl
+    }
+  } else {
+    for (const file of ['.env.local', '.env']) {
+      const values = read(join(appDir, file))
+
+      if (values !== undefined) apply(env, values, false)
+    }
+  }
+}
+
+/** The env files on disk, parsed by dotenv. */
+export const readEnvFile: EnvFileReader = path =>
+  existsSync(path) ? dotenv.parse(readFileSync(path)) : undefined
+
+loadAppEnv(process.env, readEnvFile, join(dirname(fileURLToPath(import.meta.url)), '..'))

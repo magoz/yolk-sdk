@@ -44,11 +44,11 @@
  *   event streams with the same `eventsource-parser` the client resolves (`sse.ts`; verified
  *   in-repo by a parity test), fed the chunks `TextDecoderStream` emits for the one buffered byte
  *   chunk: the streaming decode, then the flush (U+FFFD for an incomplete trailing sequence), as
- *   separate feeds. So the first feed drops the literal characters `ï»¿`, a CR at the end of a
- * feed stays pending, and an unterminated final event is never dispatched; only events with
- * non-empty data and no `event:` field or
- *   `event: message` are read; priming events (`id: X` with empty data, which the official server
- *   sends when it has an event store) and other event types are skipped.
+ *   separate feeds. So the first feed drops the literal characters `ï»¿`, a CR at the end of a feed
+ *   stays pending, and an unterminated final event is never dispatched; only events with non-empty
+ *   data and no `event:` field or `event: message` are read; priming events (`id: X` with empty
+ *   data, which the official server sends when it has an event store) and other event types are
+ *   skipped.
  * - The era probe is not only an era selector: after the probe window closes, the rest of its
  *   stream reaches the protocol `onmessage`, so the call gate accepts a 2xx probe answer only when
  *   it holds nothing but the probe's own response, notifications and error responses.

@@ -26,9 +26,10 @@
    ownership, validation, or lifetimes from type/name syntax:
    `anti-slop/no-unknown-parameters`, `anti-slop/no-unknown-returns`,
    `anti-slop/no-object-parameters`, `anti-slop-effect/no-service-constructor-imports`.
-   `anti-slop-effect/no-manual-tagged-construction` and `anti-slop/no-module-mocking`
-   remain errors in runtime source and are `"off"` only for standard `*.test.*` /
-   `*.spec.*` globs. All 23 upstream RuleTester suites still execute. This does not
+   `anti-slop-effect/no-manual-tagged-construction` remains an error in runtime
+   source and is `"off"` only for standard `*.test.*` / `*.spec.*` globs;
+   `anti-slop/no-module-mocking` is an error in tests too, `"off"` for one documented
+   test file (`tools/oxlint/AGENTS.md`). All 23 upstream RuleTester suites still execute. This does not
    modify vendored production bytes.
 
 Yolk does **not** take 10x's production `shared/dictionary-types.ts` `unsafeMembers[0] ?? null`

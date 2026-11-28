@@ -165,6 +165,15 @@ const wrapError =
 
 This is enforced by ESLint rule `local/no-catch-all-cause`.
 
+### 7. No `try`, `async`, `await` or `new Promise` in the Core SDK Packages
+
+In `packages/{agent,conformance,connectors,files,harness,knowledge,pool}/src` (tests and
+`testing/` aside), control flow is Effects: `Effect.try`/`Effect.tryPromise` with a tagged error,
+`Effect.acquireRelease`/`Effect.ensuring` for cleanup, `Effect.callback` for a callback API, and
+`Result.try` (or a check such as `URL.canParse`) around a throwing built-in. Enforced by
+`local/effect-native-control-flow`; its scope, the packages left out and why are in
+`eslint-local-rules/AGENTS.md`.
+
 ---
 
 ## Pipe Composition

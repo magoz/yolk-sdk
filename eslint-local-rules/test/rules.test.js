@@ -592,3 +592,107 @@ describe('local/effect-native-control-flow', () => {
     expect(lintFrom(directory, files)).toEqual([])
   })
 })
+
+// The committed corpus (`test/fixtures/`), ported from o-o's: each invalid file's every report, and
+// none in the valid files. `effect-native-control-flow` reads `fixtures/{valid,invalid}/` as the
+// repository root (`FIXTURE_ROOT` in the rule).
+const fixture = relative => path.join(repoRoot, 'eslint-local-rules/test/fixtures', relative)
+
+const reportsOf = (code, files) =>
+  lintLocal(files)
+    .diagnostics.filter(diagnostic => diagnostic.code === code)
+    .map(diagnostic => ({
+      file: path.relative(
+        path.join(repoRoot, 'eslint-local-rules/test/fixtures'),
+        diagnostic.filename
+      ),
+      line: diagnostic.labels[0].span.line,
+      message: diagnostic.message,
+      severity: diagnostic.severity
+    }))
+    .toSorted((left, right) =>
+      left.file === right.file ? left.line - right.line : left.file < right.file ? -1 : 1
+    )
+
+describe('local/max-comment-width corpus', () => {
+  it('reports every fixable wide comment line, and only those', () => {
+    const reports = reportsOf('local(max-comment-width)', [
+      fixture('invalid/max-comment-width.ts'),
+      fixture('invalid/max-comment-width.tsx'),
+      fixture('valid/max-comment-width.ts'),
+      fixture('valid/max-comment-width.tsx')
+    ])
+
+    expect(
+      reports.map(report => [
+        report.file,
+        report.line,
+        Number(/is (\d+) characters/.exec(report.message)?.[1])
+      ])
+    ).toEqual([
+      // A line comment, a one-line JSDoc, a JSDoc continuation (not its lone URL line), a trailing
+      // comment behind short code, both lines of a block comment, a long word with a break inside
+      // the width, a trailing comment behind a call, spaced words, a trailing comment whose code
+      // fits exactly.
+      ...[
+        [1, 144],
+        [2, 149],
+        [4, 152],
+        [5, 117],
+        [7, 114],
+        [8, 146],
+        [9, 110],
+        [10, 105],
+        [11, 114],
+        [12, 101],
+        [13, 117]
+      ].map(([line, width]) => ['invalid/max-comment-width.ts', line, width]),
+      // A JSX comment: its `{` is not code to move the comment above.
+      ['invalid/max-comment-width.tsx', 3, 140]
+    ])
+    expect(reports.every(report => report.severity === 'error')).toBe(true)
+  })
+})
+
+describe('local/effect-native-control-flow corpus', () => {
+  const kindOf = message =>
+    message.startsWith('`try`')
+      ? 'try'
+      : message.startsWith('`await`')
+        ? 'await'
+        : message.startsWith('`new Promise`')
+          ? 'promiseConstructor'
+          : message.startsWith('An `async`')
+            ? 'async'
+            : message
+
+  it('reports try, every async function form, await, for await and new Promise in scope only', () => {
+    const reports = reportsOf('local(effect-native-control-flow)', [
+      fixture('invalid/packages/agent/src/control-flow.ts'),
+      fixture('valid/packages/agent/src/effect-native.ts'),
+      fixture('valid/packages/agent/src/control-flow.test.ts'),
+      fixture('valid/packages/agent/src/testing/fake.ts'),
+      fixture('valid/packages/vercel-workflows/src/step.ts')
+    ])
+
+    expect(reports.map(report => [report.file, report.line, kindOf(report.message)])).toEqual(
+      [
+        // An async arrow and its awaits, a try around an await
+        [1, 'async'],
+        [2, 'await'],
+        [4, 'try'],
+        [5, 'await'],
+        // An async function declaration awaiting a new Promise
+        [11, 'async'],
+        [12, 'await'],
+        [12, 'promiseConstructor'],
+        // An async generator and its for await
+        [15, 'async'],
+        [16, 'await'],
+        // Async object and class methods
+        [19, 'async'],
+        [22, 'async']
+      ].map(([line, kind]) => ['invalid/packages/agent/src/control-flow.ts', line, kind])
+    )
+  })
+})

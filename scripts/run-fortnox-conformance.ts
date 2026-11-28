@@ -741,6 +741,18 @@ export const renderFixtureModule = (spec: FortnoxCaseSpec, fixture: WireFixture)
     ''
   ].join('\n')
 
+/** One seed's line of the seeds module, by the constructor its kind takes. */
+const seedEntry = (source: SeedSource, value: string): string => {
+  switch (source.kind) {
+    case 'document':
+      return `  ${source.key}: FortnoxDocumentNumber.make(${quoted(value)})`
+    case 'customer':
+      return `  ${source.key}: FortnoxCustomerNumber.make(${quoted(value)})`
+    case 'email':
+      return `  ${source.key}: ${quoted(value)}`
+  }
+}
+
 /** The seeds module, in the exact committed format. */
 export const renderSeedsModule = (seeds: FortnoxConformanceSeeds): string => {
   const entries = fortnoxSeedSources.flatMap(source => {
@@ -750,16 +762,7 @@ export const renderSeedsModule = (seeds: FortnoxConformanceSeeds): string => {
       return []
     }
 
-    switch (source.kind) {
-      case 'document':
-        return [`  ${source.key}: FortnoxDocumentNumber.make(${quoted(value)})`]
-      case 'customer':
-        return [`  ${source.key}: FortnoxCustomerNumber.make(${quoted(value)})`]
-      case 'email':
-        return [`  ${source.key}: ${quoted(value)}`]
-    }
-
-    return []
+    return [seedEntry(source, value)]
   })
 
   return [

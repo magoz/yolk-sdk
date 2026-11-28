@@ -552,7 +552,8 @@ describe('root Oxlint config reachability', () => {
     expect(hasCode(testWireDiagnostics, 'anti-slop-effect(no-manual-tagged-construction)')).toBe(
       false
     )
-    expect(hasCode(testWireDiagnostics, 'anti-slop(no-module-mocking)')).toBe(false)
+    // Module mocking stays an error in tests too: tests fake services with typed layers or ports.
+    expect(hasCode(testWireDiagnostics, 'anti-slop(no-module-mocking)')).toBe(true)
 
     const lookalike = writeTemp(
       'runtime.test-like.ts',

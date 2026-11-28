@@ -122,7 +122,7 @@ const retiredRootRuleNames = new Set([
   'no-service-constructor-imports'
 ])
 
-const testFileOffRuleNames = new Set(['no-module-mocking', 'no-manual-tagged-construction'])
+const testFileOffRuleNames = new Set(['no-manual-tagged-construction'])
 
 const testFileGlobs = [
   '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
@@ -242,7 +242,7 @@ describe('vendored anti-slop integration', () => {
     expect(probes).toHaveLength(23)
     expect(retiredProbes).toHaveLength(4)
     expect(activeProbes).toHaveLength(19)
-    expect(testFileOffProbes).toHaveLength(2)
+    expect(testFileOffProbes).toHaveLength(1)
 
     const files = readdirSync(vendor, { encoding: 'utf8', recursive: true })
       .filter(file => file.endsWith('.test.ts'))
@@ -252,7 +252,11 @@ describe('vendored anti-slop integration', () => {
       [...probes.map(probe => probe.suite), 'rules/require-readable-spacing-cli.test.ts'].toSorted()
     )
 
-    const config = Effect.runSync(decodeOxlintConfig(readFileSync(rootConfig, 'utf8')))
+    // The root config is JSONC: Oxlint reads its whole-line `//` comments.
+    const config = Effect.runSync(
+      decodeOxlintConfig(readFileSync(rootConfig, 'utf8').replaceAll(/^\s*\/\/.*$/gm, ''))
+    )
+
     const enabled = Object.keys(config.rules).filter(rule => rule.startsWith('anti-slop'))
 
     expect(enabled.toSorted()).toEqual(
@@ -284,13 +288,16 @@ describe('vendored anti-slop integration', () => {
       return [{ files: override.files, rules }]
     })
 
+    // Tagged construction is off in tests; module mocking only in the one test of the documented
+    // `vi.mock('workflow')` host pattern.
     expect(antiSlopOverrides).toEqual([
       {
         files: testFileGlobs,
-        rules: {
-          'anti-slop/no-module-mocking': 'off',
-          'anti-slop-effect/no-manual-tagged-construction': 'off'
-        }
+        rules: { 'anti-slop-effect/no-manual-tagged-construction': 'off' }
+      },
+      {
+        files: ['packages/vercel-workflows/test/testing-workflow-mock.test.ts'],
+        rules: { 'anti-slop/no-module-mocking': 'off' }
       }
     ])
   })
@@ -545,7 +552,7 @@ describe('vendored anti-slop integration', () => {
     }
   })
 
-  it('turns off tagged construction and module mocking only in standard test files', () => {
+  it('turns off tagged construction only in standard test files, and bans module mocking in them too', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'yolk-anti-slop-test-policy-'))
 
     const testFiles = [
@@ -599,6 +606,14 @@ describe('vendored anti-slop integration', () => {
         for (const probe of testFileOffProbes) {
           expectRuleHit(diagnostics, probe, filename)
         }
+      }
+
+      const moduleMocking = probes.find(probe => probe.rule === 'no-module-mocking')
+
+      expect(moduleMocking).toBeDefined()
+
+      for (const filename of [...testFiles, ...coveredRuntimeFiles]) {
+        if (moduleMocking !== undefined) expectRuleHit(diagnostics, moduleMocking, filename)
       }
     } finally {
       rmSync(directory, { recursive: true, force: true })

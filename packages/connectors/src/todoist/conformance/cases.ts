@@ -23,10 +23,10 @@
  * - A success registers the created project by id. The cleanup deletes it by id (a not-found answer
  *   proves it gone) and verifies that `todoist.get_project` then answers not-found. A create that
  *   answers a project without the requested run-scoped name, or with a seeded project's id, is
- * never adopted for cleanup: the case fails with `TodoistConformanceCleanupRefused` naming it.
- * Tasks the case creates must answer the case
- *   project as their `project_id`, or the case refuses them the same way. The cleanup verifies only
- *   that the project is gone; that its tasks go with it is the delete case's unverified claim.
+ *   never adopted for cleanup: the case fails with `TodoistConformanceCleanupRefused` naming it.
+ *   Tasks the case creates must answer the case project as their `project_id`, or the case refuses
+ *   them the same way. The cleanup verifies only that the project is gone; that its tasks go with
+ *   it is the delete case's unverified claim.
  * - Every later write inside the case project (task create, update, close, project delete) is
  *   masked too, so an aborted request cannot land after the cleanup.
  *

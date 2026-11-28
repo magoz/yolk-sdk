@@ -1,85 +1,95 @@
-import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest'
-import { vi } from 'vitest'
-import dotenv from 'dotenv'
+import { describe, expect, it } from '@effect/vitest'
+import { loadAppEnv, type AppEnv, type EnvFileReader } from './dotenv'
 
-vi.mock('dotenv', () => ({ default: { config: vi.fn() } }))
+const appDir = '/repo/examples/next'
 
 const pooledUrl = 'postgresql://test@pooler.example.test/test'
 
 const directUrl = 'postgresql://test@direct.example.test/test'
 
-const missingDirectUrlCases: ReadonlyArray<Readonly<Record<string, string>>> = [
-  {},
-  { DATABASE_URL_UNPOOLED: '' }
-]
+/** A fake disk: the env files it holds, and every path read. */
+const envFiles = (files: Readonly<Record<string, Readonly<Record<string, string>>>>) => {
+  const reads: Array<string> = []
 
-beforeEach(() => {
-  vi.resetModules()
-  vi.mocked(dotenv.config).mockReset()
-  vi.stubEnv('NODE_ENV', 'test')
-  vi.stubEnv('DATABASE_URL', pooledUrl)
-  vi.stubEnv('DATABASE_URL_UNPOOLED', 'postgresql://other@development.example.test/dev')
-})
+  const read: EnvFileReader = path => {
+    reads.push(path)
 
-afterEach(() => {
-  vi.unstubAllEnvs()
+    return files[path]
+  }
+
+  return { read, reads }
+}
+
+const testEnv = (overrides: AppEnv = {}): AppEnv => ({
+  NODE_ENV: 'test',
+  DATABASE_URL: pooledUrl,
+  DATABASE_URL_UNPOOLED: 'postgresql://other@development.example.test/dev',
+  ...overrides
 })
 
 describe('test environment database selection', () => {
-  it('uses the direct connection from the test file for schema resets and tests', async () => {
-    vi.mocked(dotenv.config).mockReturnValue({
-      parsed: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl }
+  it('uses the direct connection from the test file for schema resets and tests', () => {
+    const env = testEnv()
+
+    const disk = envFiles({
+      [`${appDir}/.env.test`]: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl }
     })
 
-    await import('./dotenv')
+    loadAppEnv(env, disk.read, appDir)
 
-    expect(dotenv.config).toHaveBeenCalledExactlyOnceWith({
-      path: expect.stringContaining('/examples/next/.env.test'),
-      override: true,
-      quiet: true
-    })
-    expect(process.env.DATABASE_URL).toBe(directUrl)
+    expect(disk.reads).toEqual([`${appDir}/.env.test`])
+    expect(env.DATABASE_URL).toBe(directUrl)
   })
+
+  const missingDirectUrlCases: ReadonlyArray<Readonly<Record<string, string>>> = [
+    {},
+    { DATABASE_URL_UNPOOLED: '' }
+  ]
 
   it.each(missingDirectUrlCases)(
     'does not select an inherited unpooled URL when the test file has none (%j)',
-    async parsed => {
-      vi.mocked(dotenv.config).mockReturnValue({ parsed })
+    values => {
+      const env = testEnv()
 
-      await import('./dotenv')
+      loadAppEnv(env, envFiles({ [`${appDir}/.env.test`]: values }).read, appDir)
 
-      expect(process.env.DATABASE_URL).toBe(pooledUrl)
+      expect(env.DATABASE_URL).toBe(pooledUrl)
     }
   )
 
-  it('does not select an inherited unpooled URL when the test file is missing', async () => {
-    vi.mocked(dotenv.config).mockReturnValue({
-      error: Object.assign(new Error('Missing test env file'), { code: 'MISSING_DATA' as const })
-    })
+  it('does not select an inherited unpooled URL when the test file is missing', () => {
+    const env = testEnv()
 
-    await import('./dotenv')
+    loadAppEnv(env, envFiles({}).read, appDir)
 
-    expect(process.env.DATABASE_URL).toBe(pooledUrl)
+    expect(env.DATABASE_URL).toBe(pooledUrl)
+  })
+
+  it('lets the test file override inherited values', () => {
+    const env = testEnv({ APP_NAME: 'shell' })
+
+    loadAppEnv(env, envFiles({ [`${appDir}/.env.test`]: { APP_NAME: 'test' } }).read, appDir)
+
+    expect(env.APP_NAME).toBe('test')
   })
 
   it.each(['development', 'production'])(
     'preserves normal connection selection in %s',
-    async environment => {
-      vi.stubEnv('NODE_ENV', environment)
-      vi.mocked(dotenv.config).mockReturnValue({ parsed: { DATABASE_URL_UNPOOLED: directUrl } })
+    environment => {
+      const env = testEnv({ NODE_ENV: environment })
 
-      await import('./dotenv')
+      const disk = envFiles({
+        [`${appDir}/.env.local`]: { DATABASE_URL_UNPOOLED: directUrl, APP_NAME: 'local' },
+        [`${appDir}/.env`]: { APP_NAME: 'default', EMAIL_SENDER: 'a@example.test' }
+      })
 
-      expect(dotenv.config).toHaveBeenCalledTimes(2)
-      expect(dotenv.config).toHaveBeenNthCalledWith(1, {
-        path: expect.stringContaining('/examples/next/.env.local'),
-        quiet: true
-      })
-      expect(dotenv.config).toHaveBeenNthCalledWith(2, {
-        path: expect.stringContaining('/examples/next/.env'),
-        quiet: true
-      })
-      expect(process.env.DATABASE_URL).toBe(pooledUrl)
+      loadAppEnv(env, disk.read, appDir)
+
+      expect(disk.reads).toEqual([`${appDir}/.env.local`, `${appDir}/.env`])
+      expect(env.DATABASE_URL).toBe(pooledUrl)
+      // Neither file overrides what is set, and `.env.local` wins over `.env`.
+      expect(env.APP_NAME).toBe('local')
+      expect(env.EMAIL_SENDER).toBe('a@example.test')
     }
   )
 })
@@ -88,39 +98,38 @@ describe('test environment database under pnpm test:pg', () => {
   const containerUrl = 'postgresql://postgres:postgres@127.0.0.1:49153/yolk_test_0123456789'
   const workerCopyUrl = 'postgresql://postgres:postgres@127.0.0.1:49153/yolk_test_0123456789_w1'
 
+  const disk = envFiles({
+    [`${appDir}/.env.test`]: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl }
+  })
+
   it.each([containerUrl, workerCopyUrl])(
     'keeps the container database it was given over the test file (%s)',
-    async databaseUrl => {
-      vi.stubEnv('YOLK_TEST_PG_URL', containerUrl)
-      vi.stubEnv('DATABASE_URL', databaseUrl)
-      vi.mocked(dotenv.config).mockImplementation(() => {
-        process.env.DATABASE_URL = pooledUrl
+    databaseUrl => {
+      const env = testEnv({ YOLK_TEST_PG_URL: containerUrl, DATABASE_URL: databaseUrl })
 
-        return { parsed: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl } }
-      })
+      loadAppEnv(env, disk.read, appDir)
 
-      await import('./dotenv')
-
-      expect(process.env.DATABASE_URL).toBe(databaseUrl)
-      expect(process.env.DATABASE_URL_UNPOOLED).toBeUndefined()
+      expect(env.DATABASE_URL).toBe(databaseUrl)
+      expect(env.DATABASE_URL_UNPOOLED).toBeUndefined()
     }
   )
 
   it.each([
     ['a remote database', pooledUrl],
     ['another server', 'postgresql://postgres:postgres@127.0.0.1:5432/yolk_test_0123456789']
-  ])('refuses %s beside the container', async (_, databaseUrl) => {
-    vi.stubEnv('YOLK_TEST_PG_URL', containerUrl)
-    vi.stubEnv('DATABASE_URL', databaseUrl)
+  ])('refuses %s beside the container', (_, databaseUrl) => {
+    const env = testEnv({ YOLK_TEST_PG_URL: containerUrl, DATABASE_URL: databaseUrl })
+    const reads = envFiles({})
 
-    await expect(import('./dotenv')).rejects.toThrow('must name the test-pg container')
-    expect(dotenv.config).not.toHaveBeenCalled()
+    expect(() => loadAppEnv(env, reads.read, appDir)).toThrow('must name the test-pg container')
+    expect(reads.reads).toEqual([])
   })
 
-  it('refuses a container URL that is not on loopback', async () => {
-    vi.stubEnv('YOLK_TEST_PG_URL', pooledUrl)
-    vi.stubEnv('DATABASE_URL', pooledUrl)
+  it('refuses a container URL that is not on loopback', () => {
+    const env = testEnv({ YOLK_TEST_PG_URL: pooledUrl, DATABASE_URL: pooledUrl })
 
-    await expect(import('./dotenv')).rejects.toThrow('must name the test-pg container')
+    expect(() => loadAppEnv(env, envFiles({}).read, appDir)).toThrow(
+      'must name the test-pg container'
+    )
   })
 })

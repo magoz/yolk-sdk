@@ -17,13 +17,12 @@
  *
  * - A definitive rejection (HTTP 4xx other than 408, for example `path/conflict`) proves the case
  *   created nothing: it fails with `DropboxConformanceActionFailed` and deletes NOTHING.
- * - An ambiguous outcome (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may
- *   or may not have created the folder, possibly later: the case makes one best-effort delete of
- *   its own path, but always fails with `DropboxConformanceActionFailed` (`createOutcome:
- *   'unknown'`) whose advice names the exact path; one absence check is never treated as
- * reconciliation. The conflict case's duplicate creates are classified the same way: after the
- * known original is cleaned up,
- *   an ambiguous duplicate is reported as an unknown create naming the attempted path.
+ * - An ambiguous outcome (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may or
+ *   may not have created the folder, possibly later: the case makes one best-effort delete of its
+ *   own path, but always fails with `DropboxConformanceActionFailed` (`createOutcome: 'unknown'`)
+ *   whose advice names the exact path; one absence check is never treated as reconciliation. The
+ *   conflict case's duplicate creates are classified the same way: after the known original is
+ *   cleaned up, an ambiguous duplicate is reported as an unknown create naming the attempted path.
  * - A success registers the created entry. The cleanup deletes it by id and verifies that
  *   `get_metadata` of the owned path answers not-found; a not-found answer to the id delete proves
  *   the entry gone, and any other failure of it (a rejected `id:` form, a transport failure) falls

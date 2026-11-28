@@ -35,12 +35,11 @@
  *    session of the exchange whose answer held the ping (its answer's session, else its
  *    request's). The gate decides from what it has recorded when the call is about to be sent.
  *    Pings during `initialize` and in the answers of earlier `tools/list` pages are normally
- * settled by then, since more round trips follow them (if not, the gate refuses). A ping in the
- * LAST `tools/list` page's answer
- *    almost always refuses against a live server: `makeEffectFetch` buffers the whole page, the
- *    SDK sends the ping's answer and resolves `listTools` at almost the same moment, and the
- *    client does no network I/O between `listTools` and `callTool`, so the call is gated before
- *    the answer's 202 returns (fail closed).
+ *    settled by then, since more round trips follow them (if not, the gate refuses). A ping in the
+ *    LAST `tools/list` page's answer almost always refuses against a live server: `makeEffectFetch`
+ *    buffers the whole page, the SDK sends the ping's answer and resolves `listTools` at almost the
+ *    same moment, and the client does no network I/O between `listTools` and `callTool`, so the
+ *    call is gated before the answer's 202 returns (fail closed).
  * 2. The operation's listing is complete: at least one `tools/list` page, each answered with a
  *    `result.tools` array, each page after the first sending the previous page's `nextCursor`,
  *    and the last page carrying no `nextCursor`.

@@ -61,9 +61,8 @@
  *   is still present. A duplicate signal within a second (one Ctrl-C reaches every process of the
  *   foreground group, and the wrappers relay it) is ignored; a later one force-exits (cleanup may
  *   be skipped). Under `pnpm exec tsx` the prompt returns at the first Ctrl-C; the first-signal
- * message names the pid to `kill -TERM`. Before any write case, the `leftovers` lookup warns about
- * items earlier runs left
- *   behind; nothing is deleted automatically.
+ *   message names the pid to `kill -TERM`. Before any write case, the `leftovers` lookup warns
+ *   about items earlier runs left behind; nothing is deleted automatically.
  *
  * Promotion is manual: scrub the staged files of practice-account data, copy them into
  * `packages/connectors/src/<provider>/conformance/`, run `pnpm format:fix`, and update the
