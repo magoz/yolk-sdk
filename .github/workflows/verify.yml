@@ -1,0 +1,75 @@
+# The same gates as local `pnpm verify`: `pnpm check` (types, lint, docs, packages, tooling tests,
+# models, Cloudflare, formatting) and `pnpm test:run` (every suite, then the DB suites on the job's
+# own `pnpm test:pg` container). Ported from o-o's `verify.yml` (docs/adr/0019-ci-verify.md).
+name: verify
+
+# Draft pushes do not run it: drafts rely on the same commands run locally. Marking a pull request
+# ready runs it, and so does every later push. Only pull requests into `main` run it: stacked pull
+# requests between work branches run it once retargeted at `main`.
+# `gh workflow run verify --ref <branch>` runs it on demand.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its superseded run; each main commit and each manual run
+# gets its own group, so those always run to completion.
+concurrency:
+  group: >-
+    verify-${{ github.event_name == 'pull_request' && github.ref ||
+    github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) ||
+    github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.0.9 --activate
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm check
+
+  test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.0.9 --activate
+
+      - run: pnpm install --frozen-lockfile
+
+      # The runner's Docker hosts `pnpm test:pg`'s container, as a checkout's own does locally.
+      - run: pnpm test:run

@@ -28,6 +28,7 @@
     "test:anti-slop": "vitest run --config tools/oxlint/vitest.config.ts",
     "test:checker": "pnpm --filter './packages/*' exec vitest run --passWithNoTests .checker.test.ts",
     "test:tooling": "pnpm test:anti-slop && vitest run --config tools/tooling/vitest.config.ts",
+    "verify": "pnpm check && pnpm test:run",
     "check": "pnpm tsc && pnpm lint && pnpm packages:check && pnpm test:tooling && pnpm models:check && pnpm findings:check && pnpm cloudflare:check && pnpm docs:refs && pnpm format:check",
     "models:check": "tsx scripts/check-formal-models.ts",
     "models:chart": "tsx scripts/models-chart.ts",
