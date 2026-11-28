@@ -1,7 +1,7 @@
 ---------------------------- MODULE HookClaims ----------------------------
 (***************************************************************************)
-(* The Cloudflare runtime's hook tokens: one token, two workflow runs, each *)
-(* run's body creating up to G hooks on it. A hook takes the token through  *)
+(* The Cloudflare runtime's hook tokens: one token, two workflow runs whose *)
+(* bodies (`Body`) create two hooks each on it. A hook takes the token via  *)
 (* the token's hook index (`WorkflowRun.hookClaim`, `durable-object.ts`),   *)
 (* which names the run that took it last and asks that run (`hookHeld`)     *)
 (* whether it still holds it before giving it to another. Each action names *)
@@ -12,10 +12,14 @@
 (* its own, and its answer another; the awaiting object takes other calls   *)
 (* meanwhile (its input gate is open while it awaits).                      *)
 (*                                                                         *)
+(* Bounds: those bodies, one failed index call (`MaxFaults`) or one restart *)
+(* of a run object (`Restarting`); the check takes seconds per config.      *)
+(*                                                                         *)
 (* Left out: payload values (a payload is "the first one"), other tokens    *)
 (* (`claimChains` keeps tokens apart), timing (the 10 s `hookHeld` bound    *)
-(* and the backoff are the `IndexFault` step), and `resumeHook`'s retries   *)
-(* (every `Route` is a fresh client call).                                  *)
+(* and the backoff are the `IndexFault` step), `resumeHook`'s retries       *)
+(* (every `Route` is a fresh client call), and a cancel before a body's end *)
+(* (a run ends only at its last instruction).                               *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences
 
