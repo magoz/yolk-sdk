@@ -437,12 +437,12 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     expect(bodies).toBe(1)
   })
 
-  // TODO(armAlarm race): `armAlarm` reads the alarm, awaits, then sets it, so two wake-ups asked
+  // TODO(#469): `armAlarm` reads the alarm, awaits, then sets it, so two wake-ups asked
   // in one turn both read no alarm and the later one is set last: the step's 30 s guard is lost
   // under an hour's sleep, and a run evicted during the step replays an hour later. This is
   // `RunObjectTwoWakes.cfg`'s counterexample (1-4) on the code as it is, so the test is expected to
   // fail; once `armAlarm` keeps the earliest wake, drop `.fails` and make that configuration pass.
-  it.fails('RunObjectTwoWakes: a step guard and a sleep asked in one turn (known)', async () => {
+  it.fails('RunObjectTwoWakes: a step guard and a sleep asked in one turn (known, #469)', async () => {
     let release: () => void = () => undefined
 
     const held = new Promise<void>(resolve => {
