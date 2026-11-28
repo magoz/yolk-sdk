@@ -1,7 +1,15 @@
-import { Effect, Option, Predicate } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
-import { ToolCall, contentText, type ToolResult } from '@yolk-sdk/agent/protocol'
-import { resolveTools } from '@yolk-sdk/agent/tools'
+import {
+  FileBytes,
+  FileStored,
+  ToolCall,
+  ToolFile,
+  contentText,
+  type ToolFileOutput,
+  type ToolResult
+} from '@yolk-sdk/agent/protocol'
+import { EmptyToolParams, makeTool, resolveTools, type FileStoreApi } from '@yolk-sdk/agent/tools'
 import type { SandboxApi } from '@yolk-sdk/sandbox'
 import { makeFakeSandboxFiles } from '@yolk-sdk/sandbox/testing'
 import {
@@ -549,6 +557,105 @@ describe('sandbox file tools', () => {
         'file_to_sandbox',
         'file_from_sandbox'
       ])
+    })
+  )
+})
+
+describe('stored tool files over object storage', () => {
+  const Download = Schema.Struct({ file: ToolFile })
+
+  const download = (file: ToolFileOutput) =>
+    makeTool<Record<never, never>, typeof EmptyToolParams, typeof Download>({
+      name: 'download',
+      description: 'Downloads one file',
+      parameters: EmptyToolParams,
+      output: Download,
+      access: 'read',
+      execute: () => Effect.succeed({ output: { file } })
+    })
+
+  const runWith = (file: ToolFileOutput, store: FileStoreApi) =>
+    Effect.gen(function* () {
+      const toolSet = yield* resolveTools(
+        [{ id: 'test', tools: [download(file)] }],
+        {},
+        {
+          files: { store }
+        }
+      )
+
+      return yield* toolSet.execute(ToolCall.make({ id: 'call_1', name: 'download', params: {} }))
+    })
+
+  const hex = (bytes: Uint8Array) =>
+    Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+  // A host that streamed the bytes to storage itself: the key and metadata the store would write.
+  const writeAsHost = (storage: ObjectStorageApi, scope: string) =>
+    Effect.gen(function* () {
+      const digest = yield* Effect.promise(() => crypto.subtle.digest('SHA-256', pdf))
+      const sha256Hex = hex(new Uint8Array(digest))
+      const fileId = yield* fileIdFor({ scope, sha256Hex })
+
+      yield* storage.put({
+        key: `files/${scope}/${fileId}`,
+        bytes: pdf,
+        contentType: 'application/pdf',
+        metadata: { name: encodeURIComponent('Faktura 225.pdf'), sha256: sha256Hex }
+      })
+
+      return new FileStored({
+        fileId,
+        name: 'Faktura 225.pdf',
+        mimeType: 'application/pdf',
+        size: pdf.byteLength
+      })
+    })
+
+  it.effect('verifies a host-written file as the FileRef captured bytes would get', () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage()
+      const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+      const stored = yield* writeAsHost(storage, 'ws_1/session_1')
+      const writes = storage.puts.length
+      const verified = yield* runWith(stored, store)
+
+      const captured = yield* runWith(
+        new FileBytes({ bytes: pdf, name: 'Faktura 225.pdf', mimeType: 'application/pdf' }),
+        makeObjectStorageFileStore({ storage: memoryStorage(), scope: 'ws_1/session_1' })
+      )
+
+      expect(verified.structuredContent).toEqual(captured.structuredContent)
+      expect(verified.content).toEqual(captured.content)
+      expect(verified.files).toEqual(captured.files)
+      expect(verified.files?.map(file => file.fileId)).toEqual([stored.fileId])
+      expect(storage.puts).toHaveLength(writes)
+    })
+  )
+
+  it.effect("answers another scope's file as not found through the store's own scope", () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage()
+      const stored = yield* writeAsHost(storage, 'ws_1/session_1')
+      const other = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_2' })
+      const result = yield* runWith(stored, other)
+
+      expect(result.structuredContent).toEqual({
+        file: { unavailable: 'not found', name: 'Faktura 225.pdf', mimeType: 'application/pdf' }
+      })
+      expect(result.files).toBeUndefined()
+    })
+  )
+
+  it.effect('answers a file that was never written as not found', () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage()
+      const stored = yield* writeAsHost(memoryStorage(), 'ws_1/session_1')
+      const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+      const result = yield* runWith(stored, store)
+
+      expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+      expect(resultText(result)).toContain('[file not captured (not found): Faktura 225.pdf')
     })
   )
 })
