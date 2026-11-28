@@ -19,7 +19,7 @@ Yolk packages release in lockstep. Do not mix canary versions.
 
 Also check that `effect` and the coordinated `@effect/*` runtime packages match the version the
 canary expects (`pnpm list effect`): canary.97 to canary.115 use `effect@4.0.0`, which removed the
-`effect/unstable/*` entrypoints, canary.116 to canary.123 use `effect@4.0.5`, canary.124 to canary.138 use `effect@4.1.2`, canary.139 to canary.154 use `effect@4.1.4`, and canary.155 and later use `effect@4.1.5`. Import from
+`effect/unstable/*` entrypoints, canary.116 to canary.123 use `effect@4.0.5`, canary.124 to canary.138 use `effect@4.1.2`, canary.139 to canary.154 use `effect@4.1.4`, canary.155 to canary.166 use `effect@4.1.5`, and canary.167 and later use `effect@4.1.7`. Import from
 `effect/http`, `effect/process`, and the other `effect/<area>` paths; see
 [Migration](./migration#canary97-effect-400).
 
@@ -704,8 +704,8 @@ retries; in tests, assert `world.inspect(runId).unstorableStepErrors` is empty. 
 ### Workflow build reports duplicate step ids
 
 Two `ws` versions can make the package manager install `@workflow/core` twice, once per peer
-variant, and the Workflow build then sees each step twice. `@effect/platform-node` 4.1 requires
-`ws` ^8.22.1; dedupe it, for example with a pnpm override `ws: ^8.22.1`.
+variant, and the Workflow build then sees each step twice. `@effect/platform-node` 4.1.7 requires
+`ws` ^8.23.0; dedupe it, for example with a pnpm override `ws: ^8.23.0`.
 
 ### Deployed streams arrive in multi-second bursts
 
