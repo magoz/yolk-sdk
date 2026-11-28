@@ -12,7 +12,7 @@ import { TEST_USER_ID } from './test-ids'
 /**
  * Global setup runs once before all Playwright tests.
  *
- * 1. Resets the database: every table of the schema `test:db:push` just pushed is truncated
+ * 1. Truncates every table in the Drizzle schema (the one `test:db:push` just pushed)
  * 2. Seeds shared test data: user → auth session
  * 3. Shares signed session token via process.env for test workers
  */

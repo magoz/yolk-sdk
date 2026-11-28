@@ -48,8 +48,11 @@ redirect, and gotcha guidance.
 
 While iterating, agents run only the specs their change affects; the full suite runs once per wave
 of changes (before a PR is ready), not after every edit. Every run resets `.env.test`'s database. It
-cannot yet run on `pnpm test:pg`'s local container: Better Auth's adapter
-(`lib/services/auth/live-layer.ts`) uses Neon's HTTP driver, which reaches only Neon.
+cannot yet run on `pnpm test:pg`'s local container: three users of the database reach it through
+Neon's HTTP driver (`@neondatabase/serverless`), which reaches only Neon: Better Auth's adapter
+(`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s schema reset) and
+`scripts/setup-db.ts` (the `vector` extension). The follow-up that runs e2e locally gives all three
+a TCP driver (`pg`, through `drizzle-orm/node-postgres`) for local URLs.
 
 ## Anti-Patterns
 
