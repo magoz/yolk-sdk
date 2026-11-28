@@ -50,7 +50,9 @@ import { propertyRuns, propertyTimeout } from './property-options'
 // Commands
 // ---------------------------------------------------------------------------------------------
 
-/** Time passes: one millisecond, just under or at a heartbeat's timeout, an interval, half a lease. */
+/**
+ * Time passes: one millisecond, just under or at a heartbeat's timeout, an interval, half a lease.
+ */
 const Advance = Schema.TaggedStruct('Advance', {
   by: Schema.Literals(['tick', 'nearlyTimeout', 'timeout', 'interval', 'halfLease'])
 })

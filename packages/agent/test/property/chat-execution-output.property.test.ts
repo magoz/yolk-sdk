@@ -221,7 +221,10 @@ type DeliveredTurn = {
   readonly plan: TurnPlan
   readonly paused: boolean
   readonly terminal: boolean
-  /** Its run continues a stream whose last run ended, with no `AgentStart` (`opening` `none`/`user`). */
+  /**
+   * Its run continues a stream whose last run ended, with no `AgentStart` (`opening`
+   * `none`/`user`).
+   */
   readonly unstartedAfterEnd: boolean
   /** Its stream, numbered as `plan` names them (`stream-<n>`). */
   readonly stream: number
@@ -273,10 +276,10 @@ const deliveredTurns = (script: Script): ReadonlyArray<DeliveredTurn> => {
 
 /**
  * Known limits the one-card-per-call check (`chatInvariants`, per model turn) would report: no
- * event tells the projection where the turn starts. Each names the delivered turns it reaches (indices
- * into `deliveredTurns`); the fold exempts only those model turns' messages from that check, and
- * checks every other invariant, and every other turn, throughout. The pinned tests below show
- * today's chats.
+ * event tells the projection where the turn starts. Each names the delivered turns it reaches
+ * (indices into `deliveredTurns`); the fold exempts only those model turns' messages from that
+ * check, and checks every other invariant, and every other turn, throughout. The pinned tests below
+ * show today's chats.
  *
  * Another limit needs no exclusion, as the check, per model turn, cannot see it: a tool batch
  * delivered ahead of the answer of a turn whose start the chat missed, after a turn whose call
@@ -453,8 +456,9 @@ const lostCardLimits = [
 
 /**
  * A planned step, with `ordinal`: the index (in `deliveredTurns`) of the last turn started when it
- * comes (`-1`: none yet), and `replay` on a run's events delivered again. A model turn's events and its tool batch's also name their model turn
- * (`modelTurn`, `<streamId>:<turn>`); other events none.
+ * comes (`-1`: none yet), and `replay` on a run's events delivered again. A model turn's events and
+ * its tool batch's also name their model turn (`modelTurn`, `<streamId>:<turn>`); other events
+ * none.
  */
 type Planned = { readonly ordinal: number; readonly replay?: true } & (
   | { readonly _tag: 'Event'; readonly event: AgentEvent; readonly modelTurn?: string }
@@ -660,9 +664,9 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 }
 
 /**
- * A turn as the loop runs it: a turn whose answer makes a call runs its tool batch or pauses the run
- * before the next turn starts (`makeAfterLlmStream` in `loop/run.ts`), so only a run's last turn
- * can end without one (a pause, an error, or a stream cut short).
+ * A turn as the loop runs it: a turn whose answer makes a call runs its tool batch or pauses the
+ * run before the next turn starts (`makeAfterLlmStream` in `loop/run.ts`), so only a run's last
+ * turn can end without one (a pause, an error, or a stream cut short).
  */
 const loopTurn = (turnPlan: TurnPlan, last: boolean): TurnPlan =>
   !last && turnPlan.call !== 'none' && turnPlan.batch === 'none'
@@ -1363,8 +1367,8 @@ describe('turn-scoped execution output', () => {
 
   it("keeps a call-only poll's card when an untagged new turn starts after it (#456)", () => {
     // Mutation check of the lost-card invariant: reading a call-only answer as an early batch
-    // (dropping `toolBatch` from `isBatchOnlyMessage`) lets turn 2 start before it and take over its
-    // card.
+    // (dropping `toolBatch` from `isBatchOnlyMessage`) lets turn 2 start before it and take over
+    // its card.
     const { production } = foldBoth({
       prefix: 0,
       steps: [

@@ -161,7 +161,9 @@ const callsOf = (calls: typeof Next.Type): ReadonlyArray<CallId> =>
     Match.orElse((id): ReadonlyArray<CallId> => [id])
   )
 
-/** A turn's calls: `repeat` takes the last batch's (the model's batches or the host's transcript). */
+/**
+ * A turn's calls: `repeat` takes the last batch's (the model's batches or the host's transcript).
+ */
 const turnCalls = (
   calls: typeof Calls.Type,
   last: ReadonlyArray<CallId> | undefined
