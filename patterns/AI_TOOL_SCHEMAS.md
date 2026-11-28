@@ -93,11 +93,11 @@ a precise, model-visible validation error the model can correct.
   that `null` for unused optional fields. Lowering marks that codec-added member as
   `{ type: 'null', $comment: toolJsonSchemaOmittedNullComment }`: the JSON is otherwise identical to
   `Schema.optionalKey(Schema.NullOr(X))`, and only the AST (an `Undefined` encoded to `Null`) tells
-  them apart, so `tools/omitted-null.ts` walks the codec AST and its `SchemaRepresentation` in
-  lockstep, leaving anything that does not line up unmarked. The lowering equals
-  `Schema.toJsonSchemaDocument` plus these markers (schema-authored `$comment` annotations are not
-  emitted; `test/tools/tool-json-schema-lowering.test.ts` pins the parity). The value
-  `'yolk:null-means-omitted'` (`yolk:` namespace) is a stable wire contract: it travels in
+  them apart, so `packages/agent/src/tools/omitted-null.ts` walks the codec AST and its
+  `SchemaRepresentation` in lockstep, leaving anything that does not line up unmarked. The lowering
+  equals `Schema.toJsonSchemaDocument` plus these markers (schema-authored `$comment` annotations
+  are not emitted; `packages/agent/test/tools/tool-json-schema-lowering.test.ts` pins the parity).
+  The value `'yolk:null-means-omitted'` (`yolk:` namespace) is a stable wire contract: it travels in
   `ToolDef.parameters`, persisted definitions, and MCP listings, so never change it. `$comment` is a
   standard annotation keyword, so validators and `omitNullOptionalToolArguments` ignore it. Only
   Claude compatibility consumes it; every other provider adapter in `@yolk-sdk/agent`

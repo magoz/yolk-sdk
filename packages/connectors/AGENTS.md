@@ -942,10 +942,11 @@
   unencoded long lines: Gmail web hard-wraps text/plain-only drafts at ~70 columns when a person
   sends them, and Gmail rewraps long 7bit/8bit lines. Changing the draft MIME updates
   `gmail-draft-lifecycle.ts`, the emulator's copied draft MIME
-  (`packages/emulators/src/google/gmail.ts` and `test/google.test.ts`), and the Google emulator
-  latitude bullet's four copies (emulators `AGENTS.md`, `src/google.ts` header, `README.md`,
-  `apps/docs/content/docs/api-reference/emulators.mdx`) together. Gmail web still regenerates and
-  wraps the text/plain alternative of a sent message; only the HTML keeps paragraphs whole.
+  (`packages/emulators/src/google/gmail.ts` and `packages/emulators/test/google.test.ts`), and the
+  Google emulator latitude bullet's four copies (emulators `AGENTS.md`, `src/google.ts` header,
+  `README.md`, `apps/docs/content/docs/api-reference/emulators.mdx`) together. Gmail web still
+  regenerates and wraps the text/plain alternative of a sent message; only the HTML keeps paragraphs
+  whole.
 - Gmail draft attachments (`attachments` on `draft_compose`/`draft_update`/`draft_reply`,
   `GmailDraftAttachment` `{ filename, mimeType, contentBase64 }`, at most 10, 25 MiB decoded total,
   35 MiB decoded MIME): with a non-empty list the body MIME is 7-bit `multipart/mixed` under the

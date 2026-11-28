@@ -1,4 +1,8 @@
 import { describe, expect, it } from '@effect/vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Effect, Layer } from 'effect'
 import {
   decideDocsCheck,
@@ -10,9 +14,11 @@ import {
   pathSuffixesOf,
   renderDocsCheckOutcome,
   RepositoryDocs,
+  RepositoryDocsAt,
   runDocsCheck,
   wideMarkdownLines,
   withoutComments,
+  type PathAnchor,
   type RepositoryIndex,
   type RepositorySnapshot
 } from '../check-docs.ts'
@@ -96,10 +102,28 @@ describe('extractDocReferences', () => {
 
 const index = (overrides: Partial<RepositoryIndex> = {}): RepositoryIndex => {
   const paths = new Set([
-    'packages/agent/src/tools/plan.ts',
+    'packages',
+    'packages/agent',
     'packages/agent/AGENTS.md',
-    'docs/adr/0012-typescript.md',
-    'docs/adr'
+    'packages/agent/src',
+    'packages/agent/src/tools',
+    'packages/agent/src/tools/plan.ts',
+    'packages/mcp',
+    'packages/mcp/src',
+    'packages/mcp/src/index.ts',
+    'scripts',
+    'scripts/check-docs.ts',
+    'tools',
+    'tools/vendor',
+    'tools/vendor/scripts',
+    'tools/vendor/scripts/only-vendored.ts',
+    'examples',
+    'examples/next',
+    'examples/next/lib',
+    'examples/next/lib/dotenv.ts',
+    'docs',
+    'docs/adr',
+    'docs/adr/0012-typescript.md'
   ])
 
   return {
@@ -107,21 +131,26 @@ const index = (overrides: Partial<RepositoryIndex> = {}): RepositoryIndex => {
     pathSuffixes: pathSuffixesOf(paths),
     codeWords: new Set(['runConformance']),
     dependencyWords: new Set(['decodeUnknownEffect']),
-    existsOnDisk: () => false,
+    existsOnDisk: path => path === 'node_modules/next/dist/docs',
     isIgnored: path => path === 'packages/agent/dist/index.mjs',
+    workspaceRoots: ['', 'packages/agent', 'packages/mcp', 'examples/next'],
     ...overrides
   }
 }
 
-describe('missingReferences', () => {
-  it('resolves package-relative abbreviations, ignored files, code and dependency words', () => {
-    const doc = 'packages/agent/AGENTS.md'
+const path = (value: string, anchor: PathAnchor) =>
+  DocReference.Path({ token: value, path: value, anchor, line: 1 })
 
+const missing = (doc: string, references: ReadonlyArray<DocReference>) =>
+  missingReferences(doc, references, index()).map(reference => reference.token)
+
+describe('missingReferences', () => {
+  it('resolves ignored files, code and dependency words, and links', () => {
     const references = extract(
-      '`tools/plan.ts` `packages/agent/dist/index.mjs` `runConformance` `decodeUnknownEffect` [adr](../../docs/adr/0012-typescript.md)'
+      '`packages/agent/dist/index.mjs` `runConformance` `decodeUnknownEffect` [adr](../../docs/adr/0012-typescript.md)'
     )
 
-    expect(missingReferences(doc, references, index())).toEqual([])
+    expect(missingReferences('packages/agent/AGENTS.md', references, index())).toEqual([])
   })
 
   it('reports what names nothing', () => {
@@ -130,6 +159,44 @@ describe('missingReferences', () => {
     expect(
       missingReferences('docs/adr/README.md', references, index()).map(missing => missing.token)
     ).toEqual(['tools/gone.ts', 'renamedHelper', '0099-missing.md'])
+  })
+
+  // Ported from o-o's `cli/docs-check/resolve.test.ts`.
+  it('resolves loose paths from the root, beside the doc, as a tail, or as a module', () => {
+    expect(
+      missing('packages/agent/AGENTS.md', [
+        path('scripts/check-docs.ts', 'root'),
+        path('tools/plan.ts', 'loose'),
+        path('src/tools/plan.ts', 'loose'),
+        path('plan.ts', 'loose'),
+        path('node_modules/next/dist/docs', 'root')
+      ])
+    ).toEqual([])
+  })
+
+  it('never resolves a root-anchored path as the tail of a nested one', () => {
+    expect(missing('AGENTS.md', [path('scripts/only-vendored.ts', 'root')])).toEqual([
+      'scripts/only-vendored.ts'
+    ])
+  })
+
+  it("resolves a root-anchored path beside the doc or in its own workspace (and its src/), not another's", () => {
+    expect(missing('packages/agent/AGENTS.md', [path('tools/plan.ts', 'root')])).toEqual([])
+    expect(missing('packages/mcp/AGENTS.md', [path('tools/plan.ts', 'root')])).toEqual([
+      'tools/plan.ts'
+    ])
+  })
+
+  it('resolves a `./` path beside the doc or from the root, never as a tail', () => {
+    expect(
+      missing('examples/next/AGENTS.md', [
+        path('lib/dotenv', 'doc'),
+        path('scripts/check-docs.ts', 'doc'),
+        path('dotenv.ts', 'doc'),
+        path('index.ts', 'doc'),
+        path('only-vendored.ts', 'doc')
+      ])
+    ).toEqual(['dotenv.ts', 'index.ts', 'only-vendored.ts'])
   })
 })
 
@@ -222,5 +289,24 @@ describe('decideDocsCheck', () => {
         expect(outcome.missing.map(missing => missing.token)).toEqual(['staleThing'])
       )
     )
+  )
+})
+
+describe('RepositoryDocsAt', () => {
+  it.effect('fails a tree with no docs instead of passing on nothing', () =>
+    Effect.gen(function* () {
+      const directory = mkdtempSync(join(tmpdir(), 'yolk-docs-refs-empty-'))
+
+      writeFileSync(join(directory, 'package.json'), '{}')
+      execFileSync('git', ['init', '--quiet'], { cwd: directory })
+
+      const error = yield* Effect.flip(
+        runDocsCheck.pipe(Effect.provide(RepositoryDocsAt(directory)))
+      ).pipe(
+        Effect.ensuring(Effect.sync(() => rmSync(directory, { recursive: true, force: true })))
+      )
+
+      expect(error.message).toContain('no docs under')
+    })
   )
 })

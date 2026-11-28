@@ -1,6 +1,7 @@
 /**
- * Docs check (`pnpm docs:refs`, part of `pnpm check`). Ported from o-o's `pnpm docs:check`
- * (`cli/docs-check/` there); Yolk's own `pnpm docs:check` is the docs site's type check.
+ * Docs check (`pnpm docs:refs`, part of `pnpm check`): ported from o-o's `pnpm docs:check`
+ * (`cli/docs-check/` there); Yolk's own `pnpm docs:check` is the docs site's type check. Decision
+ * and the port's differences: `docs/adr/0019-docs-references-and-prose-wrap.md`.
  *
  * Every `AGENTS.md`, `README.md` and `CONTEXT.md`, and every Markdown file under `patterns/`,
  * `docs/` and `.agents/skills/`, in any workspace, may name only paths, relative links and code
@@ -204,6 +205,8 @@ export type RepositoryIndex = {
   readonly existsOnDisk: (path: string) => boolean
   /** Whether git ignores `path`: a generated or local file (`.env.local`, `dist/…`) a doc names. */
   readonly isIgnored: (path: string) => boolean
+  /** The workspaces' directories (`''` for the root), for paths a workspace's doc abbreviates. */
+  readonly workspaceRoots: ReadonlyArray<string>
 }
 
 export type MissingReference = {
@@ -231,16 +234,49 @@ export const pathSuffixesOf = (paths: Iterable<string>): ReadonlySet<string> => 
 // Module specifiers name files without their extension (`./lib/dotenv`).
 const moduleForms = (path: string) => [path, `${path}.ts`, `${path}.tsx`, `${path}/index.ts`]
 
-const pathResolves = (doc: string, path: string, anchor: PathAnchor, index: RepositoryIndex) =>
-  (path.startsWith('node_modules/') && index.existsOnDisk(path)) ||
-  moduleForms(path).some(
-    form =>
-      index.paths.has(posix.normalize(posix.join(posix.dirname(doc), form))) ||
-      index.paths.has(form) ||
-      // A package doc abbreviates `packages/agent/src/tools/plan.ts` as `tools/plan.ts`.
-      ((anchor === 'loose' || fileExtension.test(path)) && index.pathSuffixes.has(form))
-  ) ||
-  index.isIgnored(path)
+/** The workspace a doc belongs to: the longest workspace root its path starts with. */
+const workspaceOf = (doc: string, index: RepositoryIndex) =>
+  index.workspaceRoots
+    .filter(root => root === '' || doc.startsWith(`${root}/`))
+    .reduce((longest, root) => (root.length > longest.length ? root : longest), '')
+
+/**
+ * Where a path may resolve, by its anchor. `doc`: beside the doc or from the root. `root`: from the
+ * root, beside the doc, or from the doc's own workspace or its `src/` (a package doc writes
+ * `tools/plan.ts` for `packages/agent/src/tools/plan.ts`). `loose`: any of those, or as the tail
+ * of any real path. Only `loose` paths match as tails, so a stale `./index.ts` or `scripts/x.ts`
+ * never passes because some other package has one.
+ */
+const pathResolves = (doc: string, path: string, anchor: PathAnchor, index: RepositoryIndex) => {
+  if (path.startsWith('node_modules/') && index.existsOnDisk(path)) return true
+
+  if (index.isIgnored(path)) return true
+
+  const workspace = workspaceOf(doc, index)
+
+  const beside = (form: string) =>
+    index.paths.has(posix.normalize(posix.join(posix.dirname(doc), form)))
+
+  const inWorkspace = (form: string) =>
+    workspace !== '' &&
+    (index.paths.has(posix.join(workspace, form)) ||
+      index.paths.has(posix.join(workspace, 'src', form)))
+
+  const formResolves = (form: string): boolean => {
+    switch (anchor) {
+      case 'doc':
+        return beside(form) || index.paths.has(form)
+      case 'root':
+        return index.paths.has(form) || beside(form) || inWorkspace(form)
+      case 'loose':
+        return (
+          beside(form) || index.paths.has(form) || inWorkspace(form) || index.pathSuffixes.has(form)
+        )
+    }
+  }
+
+  return moduleForms(path).some(formResolves)
+}
 
 const linkResolves = (doc: string, target: string, index: RepositoryIndex) =>
   index.paths.has(
@@ -392,10 +428,21 @@ const allowed = {
   workflow: 'A Workflow API or option the test world mirrors or leaves out.',
   effectDiagnostic: 'An Effect language-service diagnostic name.',
   removedApi: 'Names the `@effect/vitest` API v4 removed.',
+  adrExample: 'An example of the rule the ADR describes, not a path in this repository.',
   exampleCommand: "A command name in the guide's example suite, not this repository's code."
 }
 
 export const docsAllowances: ReadonlyArray<DocsAllowance> = [
+  {
+    doc: 'docs/adr/0019-docs-references-and-prose-wrap.md',
+    token: 'tools/plan.ts',
+    reason: allowed.adrExample
+  },
+  {
+    doc: 'docs/adr/0019-docs-references-and-prose-wrap.md',
+    token: './index.ts',
+    reason: allowed.adrExample
+  },
   {
     doc: '.agents/skills/tidy/SKILL.md',
     token: 'patterns/DATA_ACCESS_PATTERNS',
@@ -702,8 +749,8 @@ export const renderDocsCheckOutcome = (outcome: DocsCheckOutcome) => {
       ? []
       : [
           '',
-          `Prose lines past ${maxMarkdownWidth} characters (Oxfmt does not wrap Markdown; wrap the`,
-          'whole paragraph):',
+          `Prose lines past ${maxMarkdownWidth} characters: run \`pnpm format:fix\` (Oxfmt wraps`,
+          "Markdown prose); lines it can't wrap (SKILL.md, ignored files) need wrapping by hand:",
           ...outcome.wideLines.map(wide => `  ${wide.doc}:${wide.line}  ${wide.width} characters`)
         ])
   ].join('\n')
@@ -824,15 +871,19 @@ const decodeManifest = Schema.decodeUnknownEffect(
 const declarationFile = /\.d\.(?:ts|mts|cts)$/
 
 /** Every `.d.ts` under `directory`, outside nested `node_modules`. */
-const declarationFiles = (directory: string): Effect.Effect<ReadonlyArray<string>> =>
-  Effect.promise(() => readdir(directory, { recursive: true, withFileTypes: true })).pipe(
+const declarationFiles = (
+  directory: string
+): Effect.Effect<ReadonlyArray<string>, DocsCheckReadError> =>
+  Effect.tryPromise({
+    try: () => readdir(directory, { recursive: true, withFileTypes: true }),
+    catch: () => new DocsCheckReadError({ message: `could not list ${directory}` })
+  }).pipe(
     Effect.map(entries =>
       entries
         .filter(entry => entry.isFile() && declarationFile.test(entry.name))
         .map(entry => join(entry.parentPath, entry.name))
         .filter(path => !path.slice(directory.length).includes('/node_modules/'))
-    ),
-    Effect.orElseSucceed(() => [])
+    )
   )
 
 /**
@@ -861,7 +912,12 @@ const dependencyWords = (root: string, manifests: ReadonlyArray<string>) =>
         const installed = join(workspace, 'node_modules', name)
 
         if (existsSync(installed)) {
-          packageRoots.add(yield* Effect.promise(() => realpath(installed)))
+          packageRoots.add(
+            yield* Effect.tryPromise({
+              try: () => realpath(installed),
+              catch: () => new DocsCheckReadError({ message: `could not resolve ${installed}` })
+            })
+          )
         }
       }
     }
@@ -891,6 +947,13 @@ const workingTreeSnapshot = (root: string) =>
     const docs = yield* Effect.forEach(files.filter(isDoc), path =>
       readText(join(root, path)).pipe(Effect.map(text => ({ path, text })))
     )
+
+    // No docs means the walk read the wrong tree (or git listed nothing): passing would be vacuous.
+    if (docs.length === 0) {
+      return yield* new DocsCheckReadError({
+        message: `no docs under ${root}; is it the repository root?`
+      })
+    }
 
     const codeWords = new Set<string>()
 
@@ -951,7 +1014,8 @@ const workingTreeSnapshot = (root: string) =>
         // `node_modules/…` of the root or any workspace.
         existsOnDisk: path =>
           workspaceRoots.some(workspace => existsSync(join(root, workspace, ...path.split('/')))),
-        isIgnored: path => ignoredPaths.has(path)
+        isIgnored: path => ignoredPaths.has(path),
+        workspaceRoots
       }
     } satisfies RepositorySnapshot
   })

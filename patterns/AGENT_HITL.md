@@ -228,4 +228,5 @@ batch with `ToolError` `unavailable` (retry the step), admission answers `Intera
 longer validates, preflight still dispatches it and the executor re-reads the receipt, reporting a
 delivery that already started or settled it instead of an invalid-arguments error. Generic
 fake-effect reference and adversarial tests: `packages/agent/test/tools/interaction-host.ts`,
-`interaction.test.ts`, and `test/loop/interaction-tools.test.ts`. No live app opt-in is included.
+`interaction.test.ts`, and `packages/agent/test/loop/interaction-tools.test.ts`. No live app opt-in
+is included.

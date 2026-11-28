@@ -25,7 +25,7 @@ What the copy changed, so a port in either direction knows what differs:
   ES2022's lib when copied (its lib is ES2023 since the charts), and both sort a fresh array
   (`Object.entries`, a spread), so nothing else sees the order change.
 - Sources sit under `src/`, their tests and the two fixtures under `test/` (o-o keeps them in one
-  folder), and relative imports name their `.ts` file (`./model.ts`), as Yolk's packages do.
+  folder), and relative imports name their `.ts` file (`from './model.ts'`), as Yolk's packages do.
 - Doc comments name this package and its README instead of o-o's paths.
 - Later changes here (each in this README's history): `simulate` and `checkSimulation` take a
   `coverage`, and regressions are replayed without it.

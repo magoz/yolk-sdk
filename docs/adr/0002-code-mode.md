@@ -327,11 +327,11 @@ durable side effects to the host), so Yolk adds a ledger in `@yolk-sdk/agent/too
   object keys sorted by UTF-16 code units, `JSON.stringify` number and string rules). It is a
   conflict fingerprint, not a security boundary, so changing the canonical form would turn replays
   that span a deploy into conflicts. The hash is a synchronous, runtime-neutral implementation
-  (`tools/sha256.ts`, checked against FIPS vectors and `node:crypto`) so `toolLedgerArgs` stays a
-  pure synchronous helper with no failure path before `claim`, and ledgered calls never wait on
-  asynchronous work that `TestClock` cannot see. Limits: call ids must be unique within a scope
-  (equal arguments under a reused id replay the earlier result), unserializable arguments share one
-  digest, and integers beyond 2^53 lose precision before hashing.
+  (`packages/agent/src/tools/sha256.ts`, checked against FIPS vectors and `node:crypto`) so
+  `toolLedgerArgs` stays a pure synchronous helper with no failure path before `claim`, and ledgered
+  calls never wait on asynchronous work that `TestClock` cannot see. Limits: call ids must be unique
+  within a scope (equal arguments under a reused id replay the earlier result), unserializable
+  arguments share one digest, and integers beyond 2^53 lose precision before hashing.
 - **Clocks**: `claim` and `heartbeat` receive the lease length `leaseMs` and the caller's `Clock`
   times (`nowMs`, `leaseExpiresAtMs`). A store uses one clock for every lease: its own (for example
   Postgres `now() + leaseMs`, classified against `now()`, so instances with skewed clocks agree) or
