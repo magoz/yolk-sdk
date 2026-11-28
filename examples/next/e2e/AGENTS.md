@@ -52,7 +52,7 @@ cannot yet run on `pnpm test:pg`'s local container: three users of the database 
 Neon's HTTP driver (`@neondatabase/serverless`), which reaches only Neon: Better Auth's adapter
 (`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s schema reset) and
 `scripts/setup-db.ts` (the `vector` extension). The follow-up that runs e2e locally gives all three
-a TCP driver (`pg`, through `drizzle-orm/node-postgres`) for local URLs.
+a TCP driver (`pg`) for local URLs.
 
 ## Anti-Patterns
 
