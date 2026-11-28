@@ -904,7 +904,9 @@ const prepareQuestionCall = (
  *
  * 1. A recorded answer wins: the first exact-match response settles the call (`denied`: the
  *    denied result, never executed; `approved`: executed). A denial for the same call under
- *    another approval id of that call (`approval:<id>` or `approval:<id>:…`) also denies.
+ *    another approval id of that call (`approval:<id>` or `approval:<id>:…`) also denies, and wins
+ *    over an exact-match approval (#471): a person who denied the call under either id did not
+ *    consent to it running.
  * 2. Else an outstanding request from the resumed pause (`awaitingRequests`) stays pending: the
  *    same request while it still describes the call (name, canonical params, request id), else a
  *    fresh one.
@@ -939,9 +941,22 @@ const prepareApprovalCall = (input: {
     return PreparedToolCall.Execute({ index, call, events: [] })
   }
 
-  const response = input.resume
-    ? (approvalResponseFor(responses, call, tools) ?? callDenialFor(responses, call))
+  const exact = input.resume ? approvalResponseFor(responses, call, tools) : undefined
+
+  // A denial under another approval id of the call wins over an exact approval (#471); between
+  // exact answers, the first one settles the call.
+  const otherIdDenial = input.resume
+    ? callDenialFor(
+        responses.filter(
+          response =>
+            !Predicate.isTagged(response, 'ToolApprovalResponse') ||
+            response.requestId !== approvalRequestId(call, tools)
+        ),
+        call
+      )
     : undefined
+
+  const response = otherIdDenial ?? exact
 
   if (response?.decision === 'denied') {
     return PreparedToolCall.Result({
