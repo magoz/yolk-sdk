@@ -276,26 +276,26 @@ const toolResultFromMessage = (message: ToolResultMessage): ToolResult =>
 
 /**
  * A tool call part of an assistant message in `buildAgentChatMessages`' input: `key` names the part
- * (`assistantToolPartKey`), `messageIndex` its message.
+ * (`assistantToolPartKey`), `inputIndex` its message's index in that input (never
+ * its sequence).
  */
 type ToolCallSlot = {
   readonly key: string
-  readonly messageIndex: number
+  readonly inputIndex: number
   readonly call: ToolCall
 }
 
-const assistantToolPartKey = (messageIndex: number, partIndex: number) =>
-  `${messageIndex}:${partIndex}`
+const assistantToolPartKey = (inputIndex: number, partIndex: number) => `${inputIndex}:${partIndex}`
 
 const collectToolCallSlots = (messages: ReadonlyArray<AgentMessage>): ReadonlyArray<ToolCallSlot> =>
-  messages.flatMap((message, messageIndex) =>
+  messages.flatMap((message, inputIndex) =>
     Predicate.isTagged(message, 'Assistant')
       ? message.parts.flatMap((part, partIndex) =>
           Predicate.isTagged(part, 'HostToolCall') || Predicate.isTagged(part, 'ProviderToolCall')
             ? [
                 {
-                  key: assistantToolPartKey(messageIndex, partIndex),
-                  messageIndex,
+                  key: assistantToolPartKey(inputIndex, partIndex),
+                  inputIndex,
                   call: part.call
                 }
               ]
@@ -313,7 +313,7 @@ const findLastSlot = (
 type PairedToolResult = {
   readonly key: string
   readonly message: ToolResultMessage
-  readonly messageIndex: number
+  readonly inputIndex: number
 }
 
 /**
@@ -326,15 +326,15 @@ const collectToolResultPairs = (
   messages: ReadonlyArray<AgentMessage>,
   slots: ReadonlyArray<ToolCallSlot>
 ): ReadonlyArray<PairedToolResult> =>
-  messages.flatMap((message, messageIndex) => {
+  messages.flatMap((message, inputIndex) => {
     if (!Predicate.isTagged(message, 'ToolResult')) return []
 
     const slot = findLastSlot(
       slots,
-      current => current.messageIndex < messageIndex && current.call.id === message.toolCallId
+      current => current.inputIndex < inputIndex && current.call.id === message.toolCallId
     )
 
-    return slot === undefined ? [] : [{ key: slot.key, message, messageIndex }]
+    return slot === undefined ? [] : [{ key: slot.key, message, inputIndex }]
   })
 
 /** A run placed on a part, with its index in `toolRuns`. */
@@ -706,15 +706,30 @@ const noToolPartSources: ToolPartSources = {
   toolRunsByPart: new Map()
 }
 
+/**
+ * Where a built message's tool parts find their runs and results: the message's index in the
+ * input `buildAgentChatMessages` collected them from (`assistantToolPartKey`), never its sequence,
+ * which can start after a chat's messages.
+ */
+type ToolPartPairing = {
+  readonly inputIndex: number
+  readonly sources: ToolPartSources
+}
+
+const unpaired: ToolPartPairing = { inputIndex: -1, sources: noToolPartSources }
+
 const assistantPartsFromMessage = ({
   message,
-  messageIndex,
-  sources
+  sequence,
+  pairing
 }: {
   readonly message: Extract<AgentMessage, { readonly _tag: 'Assistant' }>
-  readonly messageIndex: number
-  readonly sources: ToolPartSources
+  /** The message's sequence: its parts' ids. */
+  readonly sequence: number
+  readonly pairing: ToolPartPairing
 }): ReadonlyArray<AgentChatPart> => {
+  const slot = (partIndex: number) => assistantToolPartKey(pairing.inputIndex, partIndex)
+
   return message.parts.flatMap((part, partIndex): ReadonlyArray<AgentChatPart> =>
     Match.value(part).pipe(
       Match.withReturnType<ReadonlyArray<AgentChatPart>>(),
@@ -722,7 +737,7 @@ const assistantPartsFromMessage = ({
         current.text.length > 0
           ? [
               AgentChatPart.Reasoning({
-                id: `message-${messageIndex}-reasoning-${partIndex}`,
+                id: `message-${sequence}-reasoning-${partIndex}`,
                 text: current.text,
                 state: 'done'
               })
@@ -731,25 +746,25 @@ const assistantPartsFromMessage = ({
       ),
       Match.tag('Text', current => [
         AgentChatPart.Text({
-          id: `message-${messageIndex}-assistant-text-${partIndex}`,
+          id: `message-${sequence}-assistant-text-${partIndex}`,
           content: current.content,
           state: 'done'
         })
       ]),
       Match.tag('HostToolCall', 'ProviderToolCall', current => [
         AgentChatPart.ToolCall({
-          id: `message-${messageIndex}-tool-call-${current.call.id}`,
+          id: `message-${sequence}-tool-call-${current.call.id}`,
           call: current.call,
           state: toolStateFor(
-            sources.toolRunsByPart.get(assistantToolPartKey(messageIndex, partIndex)),
-            sources.toolResultsByPart.get(assistantToolPartKey(messageIndex, partIndex))?.message
+            pairing.sources.toolRunsByPart.get(slot(partIndex)),
+            pairing.sources.toolResultsByPart.get(slot(partIndex))?.message
           )
         })
       ]),
       Match.tag('ProviderToolResult', current => [
         {
           ...toolResultMessageFromResult(current.result),
-          id: `message-${messageIndex}-provider-tool-result-${current.toolCallId}`,
+          id: `message-${sequence}-provider-tool-result-${current.toolCallId}`,
           toolCallId: current.toolCallId,
           name: current.toolCallId
         }
@@ -765,8 +780,8 @@ const assistantChatMessage = (
   currentTurnId: string,
   parts: ReadonlyArray<AgentChatPart> = assistantPartsFromMessage({
     message,
-    messageIndex: sequence,
-    sources: noToolPartSources
+    sequence,
+    pairing: unpaired
   })
 ): AgentChatMessage => ({
   id: messageId(sequence, 'assistant'),
@@ -856,10 +871,10 @@ const findLastMessageIndex = (
 }
 
 /**
- * The index of the latest message with the id (`-1`: none, or `None`). Ids can repeat: a terminal
- * event whose run messages the chat lacks appends them numbered from 0 (`appendRunMessagesIfEmpty`,
- * a second `message-0-user`). The search runs back from the end, where the turn anchors it looks
- * for are (each recorded as the chat's last message), so the latest message with the id wins.
+ * The index of the latest message with the id (`-1`: none, or `None`). The projection never repeats
+ * an id, but a chat a host built or edited itself may: the search runs back from the end, where
+ * the turn anchors it looks for are (each recorded as the chat's last message), so the latest
+ * message with the id wins.
  */
 const indexOfMessage = (messages: ReadonlyArray<AgentChatMessage>, id: Option.Option<string>) =>
   Option.match(id, {
@@ -1647,7 +1662,7 @@ const toolStateByCallId = (parts: ReadonlyArray<AgentChatPart>) =>
 
 const partsFromAssistantMessage = (
   message: AssistantAgentMessage,
-  messageIndex: number,
+  sequence: number,
   existingParts: ReadonlyArray<AgentChatPart>,
   acceptedCallIds: ReadonlySet<string>
 ) => {
@@ -1655,8 +1670,8 @@ const partsFromAssistantMessage = (
 
   const parts = assistantPartsFromMessage({
     message,
-    messageIndex,
-    sources: noToolPartSources
+    sequence,
+    pairing: unpaired
   }).flatMap((part): ReadonlyArray<AgentChatPart> => {
     if (!Predicate.isTagged(part, 'ToolCall')) return [part]
 
@@ -2115,17 +2130,24 @@ const appendRunMessagesIfEmpty = (
     return messages
   }
 
-  return [
-    ...messages,
-    ...buildAgentChatMessages({
+  // After the chat's messages, in the last question's turn (never a trailing error message's):
+  // ids built from 0 would repeat earlier ones, and a repeated id or turn id makes delete,
+  // regenerate and edit act on the wrong message. Results pair with calls by input index.
+  return buildChatMessagesAt(
+    {
       messages: runMessages,
       userDraft: '',
       assistantDraft: '',
       reasoningDraft: '',
       toolRuns: [],
       error: null
-    })
-  ]
+    },
+    {
+      chat: messages,
+      sequence: nextMessageSequence(messages),
+      turnId: messages[lastUserIndex(messages)]?.turnId ?? lastTurnId(messages)
+    }
+  )
 }
 
 export const appendProtocolMessage = (
@@ -2535,16 +2557,20 @@ export const applyExecutionEventToChatMessages = (
 const chatMessagesFromProtocolMessage = ({
   message,
   sequence,
+  inputIndex,
   currentTurnId,
   toolNames,
   pairedResults,
   sources
 }: {
   readonly message: AgentMessage
+  /** The chat message's sequence: its id and its parts' ids. */
   readonly sequence: number
+  /** The message's index in the input the tool slots and result pairs were collected from. */
+  readonly inputIndex: number
   readonly currentTurnId: string
   readonly toolNames: ReadonlyMap<string, string>
-  /** The indices of the result messages a tool call part shows; the others show on their own. */
+  /** The input indices of the result messages a tool call part shows; others show on their own. */
   readonly pairedResults: ReadonlySet<number>
   readonly sources: ToolPartSources
 }): ReadonlyArray<AgentChatMessage> =>
@@ -2562,13 +2588,13 @@ const chatMessagesFromProtocolMessage = ({
         ...chatMessageEnvelope(current),
         parts: assistantPartsFromMessage({
           message: current,
-          messageIndex: sequence,
-          sources
+          sequence,
+          pairing: { inputIndex, sources }
         })
       }
     ]),
     Match.tag('ToolResult', current =>
-      pairedResults.has(sequence)
+      pairedResults.has(inputIndex)
         ? []
         : [
             {
@@ -2676,50 +2702,86 @@ const errorChatMessage = (message: string | null): ReadonlyArray<AgentChatMessag
         }
       ]
 
-export const buildAgentChatMessages = ({
-  messages,
-  userDraft,
-  assistantDraft,
-  reasoningDraft,
-  toolRuns,
-  error
-}: BuildAgentChatMessagesInput): ReadonlyArray<AgentChatMessage> => {
+export const buildAgentChatMessages = (
+  input: BuildAgentChatMessagesInput
+): ReadonlyArray<AgentChatMessage> =>
+  buildChatMessagesAt(input, { chat: [], sequence: 0, turnId: undefined })
+
+/**
+ * Where built messages go in a chat: after `chat` (instruction messages before the first built one
+ * attach to its last message without an error part, `withLeadingInstructions`), from `sequence`
+ * (ids and turn ids follow it, so they never repeat one the chat holds), a leading non-user message
+ * in turn `turnId`.
+ */
+type ChatMessagesStart = {
+  readonly chat: ReadonlyArray<AgentChatMessage>
+  readonly sequence: number
+  readonly turnId: string | undefined
+}
+
+const buildChatMessagesAt = (
+  {
+    messages,
+    userDraft,
+    assistantDraft,
+    reasoningDraft,
+    toolRuns,
+    error
+  }: BuildAgentChatMessagesInput,
+  start: ChatMessagesStart
+): ReadonlyArray<AgentChatMessage> => {
   const toolNames = collectToolNames(messages, toolRuns)
   const slots = collectToolCallSlots(messages)
   const resultPairs = collectToolResultPairs(messages, slots)
   const toolResultsByPart = new Map(resultPairs.map(pair => [pair.key, pair] as const))
-  const pairedResults = new Set(resultPairs.map(pair => pair.messageIndex))
+  const pairedResults = new Set(resultPairs.map(pair => pair.inputIndex))
 
   const sources: ToolPartSources = {
     toolResultsByPart,
     toolRunsByPart: collectToolRunsByPart(slots, toolRuns, toolResultsByPart)
   }
 
-  const builtMessages = messages.reduce<ReadonlyArray<AgentChatMessage>>(
+  // Built from empty, so the chat is never copied per input message; instruction messages before
+  // anything is built are kept aside for the chat (`leading`).
+  const built = messages.reduce<{
+    readonly messages: ReadonlyArray<AgentChatMessage>
+    readonly leading: ReadonlyArray<UserMessage>
+  }>(
     (current, message, index) => {
-      if (isInstructionMessage(message)) return withInstructionAfterLast(current, message)
+      if (isInstructionMessage(message)) {
+        return current.messages.length === 0
+          ? { ...current, leading: [...current.leading, message] }
+          : { ...current, messages: withInstructionAfterLast(current.messages, message) }
+      }
+
+      const sequence = start.sequence + index
 
       const currentTurnId = Predicate.isTagged(message, 'User')
-        ? turnId(index)
-        : (lastTurnId(current) ?? turnId(index))
+        ? turnId(sequence)
+        : (lastTurnId(current.messages) ?? start.turnId ?? turnId(sequence))
 
-      return [
+      return {
         ...current,
-        ...chatMessagesFromProtocolMessage({
-          message,
-          sequence: index,
-          currentTurnId,
-          toolNames,
-          pairedResults,
-          sources
-        })
-      ]
+        messages: [
+          ...current.messages,
+          ...chatMessagesFromProtocolMessage({
+            message,
+            sequence,
+            inputIndex: index,
+            currentTurnId,
+            toolNames,
+            pairedResults,
+            sources
+          })
+        ]
+      }
     },
-    []
+    { messages: [], leading: [] }
   )
 
   return [
-    ...builtMessages,
+    ...withLeadingInstructions(start.chat, built.leading),
+    ...built.messages,
     ...draftUserMessage(userDraft),
     ...draftAssistantMessage({ reasoningDraft, assistantDraft }),
     ...errorChatMessage(error)
@@ -2873,6 +2935,27 @@ const protocolMessagesFromChatMessage = (
   ...ownProtocolMessages(message),
   ...(message.instructionsAfter ?? [])
 ]
+
+/**
+ * `chat` with `instructions` after its last message without an error part (an `AgentStart` or
+ * `AgentError` drops error messages, and instructions must survive them): one pass back from the
+ * end. Dropped when the chat has no such message (an empty chat, as `buildAgentChatMessages` has).
+ */
+const withLeadingInstructions = (
+  chat: ReadonlyArray<AgentChatMessage>,
+  instructions: ReadonlyArray<UserMessage>
+): ReadonlyArray<AgentChatMessage> => {
+  if (instructions.length === 0) return chat
+
+  const index = findLastMessageIndex(chat, message => !hasErrorPart(message))
+
+  return index === -1
+    ? chat
+    : updateMessageAt(chat, index, message => ({
+        ...message,
+        instructionsAfter: [...(message.instructionsAfter ?? []), ...instructions]
+      }))
+}
 
 /**
  * Attaches a host instruction message to the last chat message (`instructionsAfter`). A

@@ -2,6 +2,9 @@ import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
+  AgentError,
+  AgentStart,
+  AssistantMessageEvent,
   AssistantAgentMessage,
   AssistantReasoningPart,
   AssistantTextPart,
@@ -29,7 +32,8 @@ import {
   UserMessage,
   UserMessageEvent,
   inlineBase64Source,
-  zeroAgentUsage
+  zeroAgentUsage,
+  type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import { AgentToolRun } from '../../src/client/state.ts'
 import {
@@ -691,33 +695,302 @@ describe('agent chat messages', () => {
   })
 
   it('starts a turn after the latest message holding its anchor id', () => {
-    // A terminal whose run messages the chat lacks appends them numbered from 0, so message ids
-    // can repeat (`message-0-user` here).
-    const asked = applyAgentEventToChatMessages(
-      [],
-      UserMessageEvent.make({ message: UserMessage.make({ content: 'first' }) })
+    // Ids are unique in a chat the projection builds; one rebuilt from elsewhere may repeat one.
+    const message = (id: string, sequence: number): AgentChatMessage => ({
+      id,
+      turnId: 'turn-0',
+      sequence,
+      role: 'assistant',
+      parts: []
+    })
+
+    const repeated = [message('a', 0), message('b', 1), message('a', 2), message('c', 3)]
+
+    // An anchor is the chat's last message when recorded: the latest with the id wins.
+    expect(turnStartIndex(repeated, Option.some('a'))).toBe(3)
+    expect(turnStartIndex(repeated, Option.some('b'))).toBe(2)
+  })
+
+  describe("a terminal's appended run messages (#447)", () => {
+    const ask = (messages: ReadonlyArray<AgentChatMessage>, content: string) =>
+      applyAgentEventToChatMessages(
+        messages,
+        UserMessageEvent.make({ message: UserMessage.make({ content }) })
+      )
+
+    const answered = (content: string, ...calls: ReadonlyArray<ToolCall>) =>
+      AssistantAgentMessage.make({
+        parts: [
+          AssistantTextPart.make({ content }),
+          ...calls.map(call => HostToolCallPart.make({ call }))
+        ]
+      })
+
+    const call = (id: string) => ToolCall.make({ id, name: 'search', params: { id } })
+
+    const result = (id: string) =>
+      ToolResultMessage.make({ toolCallId: id, content: `found ${id}` })
+
+    // A chat that already holds a turn with an answer, then a question with none.
+    const chat = () =>
+      ask(
+        applyAgentEventToChatMessages(
+          ask([], 'earlier'),
+          AssistantMessageEvent.make({ message: answered('old') })
+        ),
+        'second'
+      )
+
+    const toolStates = (messages: ReadonlyArray<AgentChatMessage>) =>
+      messages.flatMap(message =>
+        message.parts.flatMap(part =>
+          Predicate.isTagged(part, 'ToolCall')
+            ? [
+                {
+                  callId: part.call.id,
+                  state: part.state._tag,
+                  result: Predicate.isTagged(part.state, 'Completed')
+                    ? part.state.result.content
+                    : undefined
+                }
+              ]
+            : []
+        )
+      )
+
+    const request = QuestionRequest.make({
+      requestId: 'question:q',
+      toolCallId: 'q',
+      call: call('q'),
+      questions: [QuestionPrompt.make({ id: 'choice', prompt: 'Go on?' })]
+    })
+
+    for (const [name, last, terminal, states] of [
+      [
+        'AgentEnd',
+        answered('done'),
+        (messages: ReadonlyArray<AgentMessage>) =>
+          AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage }),
+        [{ callId: 'c', state: 'Completed', result: 'found c' }]
+      ],
+      [
+        'AgentAwaitingInput',
+        answered('asking', call('q')),
+        (messages: ReadonlyArray<AgentMessage>) =>
+          AgentAwaitingInput.make({
+            requests: [request],
+            messages,
+            turns: 2,
+            usage: zeroAgentUsage
+          }),
+        [
+          { callId: 'c', state: 'Completed', result: 'found c' },
+          { callId: 'q', state: 'QuestionRequested', result: undefined }
+        ]
+      ]
+    ] as const) {
+      it(`pairs a tool result with its call (${name})`, () => {
+        const runMessages = [answered('looking', call('c')), result('c'), last]
+        const before = chat()
+        const ended = applyAgentEventToChatMessages(before, terminal(runMessages))
+        const appended = ended.slice(before.length)
+
+        expect(toolStates(appended)).toEqual(states)
+        expect(appended.map(message => message.role)).toEqual(['assistant', 'assistant'])
+        expect(toAgentMessages(appended)).toEqual(runMessages)
+      })
+    }
+
+    it("never pairs a call with another call's result at a start that aliases its slot", () => {
+      // Two questions: the appended messages start at sequence 2, the second call's input index.
+      const before = ask(ask([], 'first'), 'second')
+
+      expect(before.map(message => message.sequence)).toEqual([0, 1])
+
+      const messages = [
+        answered('a', call('a')),
+        result('a'),
+        answered('b', call('b')),
+        result('b')
+      ]
+
+      const ended = applyAgentEventToChatMessages(
+        before,
+        AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage })
+      )
+
+      const appended = ended.slice(before.length)
+
+      expect(toolStates(appended)).toEqual([
+        { callId: 'a', state: 'Completed', result: 'found a' },
+        { callId: 'b', state: 'Completed', result: 'found b' }
+      ])
+      expect(appended.every(message => message.role === 'assistant')).toBe(true)
+      expect(toAgentMessages(appended)).toEqual(messages)
+    })
+
+    it('joins the question’s turn, never a trailing error message', () => {
+      const failed = applyAgentEventToChatMessages(
+        ask([], 'question'),
+        AgentError.make({ code: 'provider_error', message: 'boom', retryable: true })
+      )
+
+      expect(failed.at(-1)?.turnId).toBe('error-turn')
+
+      const ended = applyAgentEventToChatMessages(
+        failed,
+        AgentEnd.make({ messages: [answered('answer')], turns: 1, usage: zeroAgentUsage })
+      )
+
+      expect(ended.at(-1)?.turnId).toBe(failed[0]?.turnId)
+    })
+
+    it('keeps a leading instruction message with the chat’s last message', () => {
+      const instruction = UserMessage.make({ content: 'be brief', instruction: { key: 'tone' } })
+      const before = chat()
+
+      const ended = applyAgentEventToChatMessages(
+        before,
+        AgentEnd.make({
+          messages: [instruction, answered('answer')],
+          turns: 1,
+          usage: zeroAgentUsage
+        })
+      )
+
+      expect(ended.length).toBe(before.length + 1)
+      expect(ended[before.length - 1]?.instructionsAfter).toEqual([instruction])
+      expect(toAgentMessages(ended).slice(-2)).toEqual([instruction, answered('answer')])
+    })
+
+    it('keeps a leading instruction off an error message, which the next run drops', () => {
+      const instruction = UserMessage.make({ content: 'be brief', instruction: { key: 'tone' } })
+
+      const failed = applyAgentEventToChatMessages(
+        ask([], 'question'),
+        AgentError.make({ code: 'provider_error', message: 'boom', retryable: true })
+      )
+
+      const ended = applyAgentEventToChatMessages(
+        failed,
+        AgentEnd.make({
+          messages: [instruction, instruction, answered('answer')],
+          turns: 1,
+          usage: zeroAgentUsage
+        })
+      )
+
+      // Several leading instructions all go to the question, never the error message.
+      expect(ended[0]?.instructionsAfter).toEqual([instruction, instruction])
+      expect(ended[1]?.id).toBe('error-message')
+      expect(ended[1]?.instructionsAfter).toBeUndefined()
+
+      // The next run's start clears the error message; the instructions stay.
+      const restarted = applyAgentEventToChatMessages(ended, AgentStart.make({}))
+
+      expect(toAgentMessages(restarted)).toEqual([
+        UserMessage.make({ content: 'question' }),
+        instruction,
+        instruction,
+        answered('answer')
+      ])
+    })
+
+    it('reads a large chat once per terminal, not once per run message', () => {
+      const history = Array.from({ length: 2_000 }, (_, index): AgentChatMessage => ({
+        id: `history-${index}`,
+        turnId: `history-turn-${index}`,
+        sequence: index,
+        role: index % 2 === 0 ? 'user' : 'assistant',
+        parts: [AgentChatPart.Text({ id: `history-text-${index}`, content: 'x', state: 'done' })]
+      }))
+
+      const before = ask(history, 'question')
+      const runMessages = Array.from({ length: 200 }, (_, index) => answered(`answer ${index}`))
+      const iterate = Array.prototype[Symbol.iterator]
+      let passes = 0
+
+      // Counts iterator passes (spread, for-of) over arrays at least as long as the chat: each copy
+      // or scan through the iterator. Indexed loops and `slice`/`map` copies are not counted.
+      // Restored before any assertion.
+      Array.prototype[Symbol.iterator] = function (this: Array<unknown>) {
+        if (this.length >= before.length) passes += 1
+
+        return iterate.call(this)
+      }
+
+      const ended = (() => {
+        try {
+          return applyAgentEventToChatMessages(
+            before,
+            AgentEnd.make({ messages: runMessages, turns: 200, usage: zeroAgentUsage })
+          )
+        } finally {
+          Array.prototype[Symbol.iterator] = iterate
+        }
+      })()
+
+      expect(ended.length).toBe(before.length + 200)
+      expect(new Set(ended.map(message => message.id)).size).toBe(ended.length)
+      expect(ended.slice(before.length).every(m => m.turnId === before.at(-1)?.turnId)).toBe(true)
+      // A few iterator passes over the chat, whatever the run messages (it was one per message).
+      expect(passes).toBeLessThan(10)
+    })
+  })
+
+  it("appends a terminal's run messages after the chat, in the current turn (#447)", () => {
+    const history = applyAgentEventToChatMessages(
+      applyAgentEventToChatMessages(
+        [],
+        UserMessageEvent.make({ message: UserMessage.make({ content: 'earlier' }) })
+      ),
+      AssistantMessageEvent.make({
+        message: AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'old' })] })
+      })
     )
 
+    const asked = applyAgentEventToChatMessages(
+      history,
+      UserMessageEvent.make({ message: UserMessage.make({ content: 'second' }) })
+    )
+
+    // The terminal commits answers the chat never showed: the chat appends them.
     const ended = applyAgentEventToChatMessages(
       asked,
       AgentEnd.make({
         messages: [
-          UserMessage.make({ content: 'first' }),
-          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'answer' })] })
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'one' })] }),
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'two' })] })
         ],
-        turns: 1,
+        turns: 2,
         usage: zeroAgentUsage
       })
     )
 
-    expect(ended.map(message => message.id)).toEqual([
-      'message-0-user',
-      'message-0-user',
-      'message-1-assistant'
+    const ids = ended.map(message => message.id)
+
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ended.map(message => message.sequence)).toEqual([0, 1, 2, 3, 4])
+
+    const question = ended[2]
+
+    expect(question?.role).toBe('user')
+    expect(ended.slice(3).map(message => message.turnId)).toEqual([
+      question?.turnId,
+      question?.turnId
     ])
 
-    // An anchor is the chat's last message when recorded: the latest with the id wins.
-    expect(turnStartIndex(ended, Option.some('message-0-user'))).toBe(2)
-    expect(turnStartIndex(ended, Option.some('message-1-assistant'))).toBe(3)
+    // Deleting the question's turn removes its answers; deleting the earlier turn keeps them.
+    const deleted = deleteChatTurn(ended, question?.id ?? '')
+
+    expect(Predicate.isTagged(deleted, 'Deleted') ? deleted.messages.map(m => m.id) : []).toEqual(
+      ids.slice(0, 2)
+    )
+
+    const earlier = deleteChatTurn(ended, ids[0] ?? '')
+
+    expect(Predicate.isTagged(earlier, 'Deleted') ? earlier.messages.map(m => m.id) : []).toEqual(
+      ids.slice(2)
+    )
   })
 })

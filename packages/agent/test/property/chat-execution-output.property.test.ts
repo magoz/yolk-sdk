@@ -49,6 +49,7 @@ import {
   type AgentChatMessage,
   type AgentChatState
 } from '../../src/chat/chat-schemas.ts'
+import { chatInvariants } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
 // Turn-scoped execution output (`chatExecutionOutput` in `chat-core.ts`) compares only the
@@ -297,6 +298,8 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
     const answers: Array<{
       readonly first: AssistantAgentMessage
       readonly last: AssistantAgentMessage
+      /** The turn's tool result, when its batch ran: terminal messages carry it (`run.ts`). */
+      readonly result: ToolResultMessage | undefined
     }> = []
 
     let lastCall: ToolCall | undefined
@@ -308,13 +311,23 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
       for (const event of result.events) push(event)
 
-      answers.push({ first: result.answers[0], last: result.answers.at(-1) ?? result.answers[0] })
+      answers.push({
+        first: result.answers[0],
+        last: result.answers.at(-1) ?? result.answers[0],
+        result:
+          result.call === undefined || turnPlan.batch === 'none'
+            ? undefined
+            : ToolResultMessage.make({ toolCallId: result.call.id, content: `result ${turn}` })
+      })
       lastCall = result.call
     }
 
-    const committed = answers.map(answer =>
-      step.committed === 'first' ? answer.first : answer.last
-    )
+    // A run's committed messages: each turn's answer, then its tool result (as the loop's
+    // `createdMessages` are), so appended run messages pair results with their calls.
+    const committed = answers.flatMap(answer => [
+      step.committed === 'first' ? answer.first : answer.last,
+      ...(answer.result === undefined ? [] : [answer.result])
+    ])
 
     Match.value(step.closing).pipe(
       Match.when('end', () =>
@@ -511,6 +524,10 @@ const foldBoth = (script: Script): Folded => {
 
     if (action === undefined) continue
 
+    // TODO(#449): compute `settlesChat(production, planned.event)` here, before the step, and pass
+    // it to `chatInvariants` below as `settled` (the streaming check), once a model tool-input
+    // event no longer moves a finished call back to input streaming.
+
     production = reduceAgentChatState(production, action)
     reference = referenceReduce(reference, action)
 
@@ -528,6 +545,9 @@ const foldBoth = (script: Script): Folded => {
         }
       }
     }
+
+    // Every check but the streaming one (#449, above).
+    chatInvariants(production)
 
     for (const tag of outputTags(production)) tags.add(tag)
   }
@@ -556,6 +576,94 @@ describe('turn-scoped execution output', () => {
     },
     propertyOptions
   )
+
+  // Shrunk counterexample the property found (#447): the chat held repeated message ids.
+  it('agrees when a delete edit removes the turn a later run streams into', () => {
+    foldBoth({
+      prefix: 0,
+      steps: [
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'user',
+          turns: [],
+          closing: 'pause',
+          committed: 'last',
+          replay: false
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'resume',
+          turns: [
+            turn({ call: 'call_1', stream: false, batch: 'none' }),
+            turn({ stream: false, batch: 'before' }),
+            turn({ stream: false, batch: 'none' })
+          ],
+          closing: 'none',
+          committed: 'last',
+          replay: false
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'user',
+          turns: [],
+          closing: 'end',
+          committed: 'first',
+          replay: true
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'none',
+          turns: [
+            turn({ call: 'none', attempts: 2, cut: 4, late: true, batch: 'none' }),
+            turn({ call: 'none', cut: 1, missedStart: true, batch: 'before' }),
+            turn({ cut: 6, late: true, missedStart: true, stream: false })
+          ],
+          closing: 'pause',
+          committed: 'first',
+          replay: false
+        },
+        { _tag: 'Edit', edit: 'delete', pick: 316 },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'resume',
+          turns: [
+            turn({
+              call: 'none',
+              attempts: 2,
+              cut: 1,
+              untagged: true,
+              stream: false,
+              batch: 'first'
+            }),
+            turn({
+              call: 'none',
+              cut: 7,
+              late: true,
+              missedStart: true,
+              stream: false,
+              batch: 'first'
+            }),
+            turn({
+              call: 'call_1',
+              attempts: 2,
+              cut: 5,
+              missedStart: true,
+              untagged: true,
+              batch: 'none'
+            })
+          ],
+          closing: 'error',
+          committed: 'first',
+          replay: true
+        }
+      ]
+    })
+  })
 
   it('agrees on a fixed session that records every output kind', () => {
     const { tags, production } = foldBoth({
