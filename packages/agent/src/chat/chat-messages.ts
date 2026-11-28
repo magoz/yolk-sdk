@@ -2708,9 +2708,10 @@ export const buildAgentChatMessages = (
   buildChatMessagesAt(input, { chat: [], sequence: 0, turnId: undefined })
 
 /**
- * Where built messages go in a chat: after `chat` (a leading instruction message attaches to its
- * last message), from `sequence` (ids and turn ids follow it, so they never repeat one the chat
- * holds), a leading non-user message in turn `turnId`.
+ * Where built messages go in a chat: after `chat` (instruction messages before the first built one
+ * attach to its last message without an error part, `withLeadingInstructions`), from `sequence`
+ * (ids and turn ids follow it, so they never repeat one the chat holds), a leading non-user message
+ * in turn `turnId`.
  */
 type ChatMessagesStart = {
   readonly chat: ReadonlyArray<AgentChatMessage>
@@ -2740,36 +2741,47 @@ const buildChatMessagesAt = (
     toolRunsByPart: collectToolRunsByPart(slots, toolRuns, toolResultsByPart)
   }
 
-  const builtMessages = messages.reduce<ReadonlyArray<AgentChatMessage>>(
+  // Built from empty, so the chat is never copied per input message; instruction messages before
+  // anything is built are kept aside for the chat (`leading`).
+  const built = messages.reduce<{
+    readonly messages: ReadonlyArray<AgentChatMessage>
+    readonly leading: ReadonlyArray<UserMessage>
+  }>(
     (current, message, index) => {
-      if (isInstructionMessage(message)) return withInstructionAfterLast(current, message)
+      if (isInstructionMessage(message)) {
+        return current.messages.length === 0
+          ? { ...current, leading: [...current.leading, message] }
+          : { ...current, messages: withInstructionAfterLast(current.messages, message) }
+      }
 
       const sequence = start.sequence + index
-      // The turn of the last message built so far; the chat's own messages are `start.turnId`'s.
-      const builtTurnId = current.length > start.chat.length ? lastTurnId(current) : undefined
 
       const currentTurnId = Predicate.isTagged(message, 'User')
         ? turnId(sequence)
-        : (builtTurnId ?? start.turnId ?? turnId(sequence))
+        : (lastTurnId(current.messages) ?? start.turnId ?? turnId(sequence))
 
-      return [
+      return {
         ...current,
-        ...chatMessagesFromProtocolMessage({
-          message,
-          sequence,
-          inputIndex: index,
-          currentTurnId,
-          toolNames,
-          pairedResults,
-          sources
-        })
-      ]
+        messages: [
+          ...current.messages,
+          ...chatMessagesFromProtocolMessage({
+            message,
+            sequence,
+            inputIndex: index,
+            currentTurnId,
+            toolNames,
+            pairedResults,
+            sources
+          })
+        ]
+      }
     },
-    start.chat
+    { messages: [], leading: [] }
   )
 
   return [
-    ...builtMessages,
+    ...withLeadingInstructions(start.chat, built.leading),
+    ...built.messages,
     ...draftUserMessage(userDraft),
     ...draftAssistantMessage({ reasoningDraft, assistantDraft }),
     ...errorChatMessage(error)
@@ -2928,6 +2940,27 @@ const protocolMessagesFromChatMessage = (
  * Attaches a host instruction message to the last chat message (`instructionsAfter`). A
  * transcript that starts with one has no message to carry it: the loop then appends it again.
  */
+/**
+ * `chat` with `instructions` after its last message without an error part (an `AgentStart` or
+ * `AgentError` drops error messages, and instructions must survive them): one pass back from the
+ * end. Dropped when the chat has no such message (an empty chat, as `buildAgentChatMessages` has).
+ */
+const withLeadingInstructions = (
+  chat: ReadonlyArray<AgentChatMessage>,
+  instructions: ReadonlyArray<UserMessage>
+): ReadonlyArray<AgentChatMessage> => {
+  if (instructions.length === 0) return chat
+
+  const index = findLastMessageIndex(chat, message => !hasErrorPart(message))
+
+  return index === -1
+    ? chat
+    : updateMessageAt(chat, index, message => ({
+        ...message,
+        instructionsAfter: [...(message.instructionsAfter ?? []), ...instructions]
+      }))
+}
+
 const withInstructionAfterLast = (
   messages: ReadonlyArray<AgentChatMessage>,
   instruction: UserMessage
