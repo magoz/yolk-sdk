@@ -224,18 +224,19 @@ const resolveStepTools = Effect.gen(function* () {
   `AbortSignal` to the driver). The ledger's timeouts interrupt the store operation and wait for
   it to stop, so they cannot cut uninterruptible work (an `Effect.uninterruptible` section, or a
   release or rollback that blocks): it holds the wait, heartbeat, or completion until it ends.
-- Renewal margin: a heartbeat starts one interval after the previous one ends, and each is bounded
-  by the shorter of `toolLedgerCompleteTimeoutMs` (5 s) and a sixth of `leaseMs`. A longer
-  `heartbeatIntervalMs` is clamped to half the lease minus that timeout, so after one heartbeat
-  fails or hangs until its timeout, the next one still lands within the lease. It covers one late
-  heartbeat only, when the claim and the other heartbeats are fast, and for `leaseMs` of at least
-  4 ms (smaller leases hit the 1 ms floors). It is not a guarantee: the margin is zero, to the
-  millisecond's rounding (`2 × interval + 2 × timeout = leaseMs`), for every lease of 30 s or less
-  at the default interval and for any clamped interval, the defaults included
-  (2 × 10 s + 2 × 5 s = 30 s), so a stalled process, a slow claim, a heartbeat after the faulty one
-  that takes its whole timeout, or several slow heartbeats (one slow but successful, then a hung
-  one) can still let the lease lapse, and a duplicate then reports the running call as abandoned
-  (#473).
+- Renewal margin: a heartbeat starts one interval after the previous one renewed the lease, and one
+  heartbeat timeout after one that failed or timed out (or one interval, when that is shorter:
+  `min(interval, timeout)`, #473); each is bounded by the shorter of `toolLedgerCompleteTimeoutMs`
+  (5 s) and a sixth of `leaseMs`. A longer `heartbeatIntervalMs` is clamped to half the lease minus
+  that timeout. After one heartbeat fails or hangs until its timeout, its retry lands within
+  `interval + 2 × timeout + min(interval, timeout)` of the last renewal, which leaves about a sixth
+  of the lease or more (5 s at the defaults: 10 s + 3 × 5 s = 25 s of a 30 s lease). While
+  heartbeats land, they still run one interval apart. It covers one late heartbeat at a time, when
+  the claim and the heartbeat before it are fast, and for `leaseMs` of at least 4 ms (smaller leases
+  hit the 1 ms floors). It is not a guarantee: a stalled process, two late heartbeats in a row (a
+  hung one, then a retry that also fails or hangs), or a slow success followed by a hang (its margin
+  is still zero at the defaults: L − I − 4T) can still let the lease lapse, and a duplicate then
+  reports the running call as abandoned.
 - Store latency: every `heartbeat`, and the `claim`, must answer in less than that timeout
   (`min(5 s, leaseMs / 6)`). On a short lease a slower store has each heartbeat cut at the timeout
   (for example a 6 s lease with 1.2 s heartbeats: every heartbeat is cut at 1 s), so the lease of a
