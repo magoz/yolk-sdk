@@ -13,7 +13,8 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
   Wakes,        \* the wake-up times `wakeAt` asks for in one turn (a step guard, a sleep)
   \* Guards: TRUE in the code. A configuration sets one FALSE to show what it carries.
-  OneTurnStart  \* `startNew` reads and creates the run with no await between them
+  OneTurnStart, \* `startNew` reads and creates the run with no await between them
+  AlarmChain    \* `armAlarm` calls run one at a time (`this.alarms`)
 
 None == "none"
 Unset == 0  \* no alarm (times are 1 and up)
@@ -69,9 +70,10 @@ StartCreate(c) ==
           /\ UNCHANGED run
   /\ UNCHANGED <<seen, alarm, armed, current>>
 
-\* `armAlarm(time)`: `await getAlarm()`...
+\* `armAlarm(time)`: once the call before it ended (`AlarmChain`), `await getAlarm()`...
 AlarmRead(t) ==
   /\ armed[t] = "idle"
+  /\ AlarmChain => \A other \in Wakes : armed[other] # "read"
   /\ armed' = [armed EXCEPT ![t] = "read"]
   /\ current' = [current EXCEPT ![t] = alarm]
   /\ UNCHANGED <<run, started, seen, alarm>>

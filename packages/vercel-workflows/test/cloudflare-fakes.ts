@@ -168,8 +168,15 @@ export const makeFakeWorkflowRuns = () => {
 
       if (instance !== undefined) instance.object = undefined
     },
-    /** Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). */
-    fireAlarm: (name: string) => objectOf(name).alarm(),
+    /**
+     * Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). A firing
+     * alarm is no longer set: `getAlarm()` reads none in the handler until it sets another.
+     */
+    fireAlarm: (name: string) => {
+      instanceNamed(name).alarm = null
+
+      return objectOf(name).alarm()
+    },
     alarmOf: (name: string) => instances.get(name)?.alarm ?? null,
     /** The tables an instance's storage holds (none until something wrote to it). */
     tablesOf: (name: string) =>

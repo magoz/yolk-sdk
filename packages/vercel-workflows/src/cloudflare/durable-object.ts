@@ -49,6 +49,8 @@ export class WorkflowRun extends DurableObject {
   private readonly settledWaiters = new Set<() => void>()
   /** On a hook index: the claim decided last, which the next one waits for. */
   private hookClaims: Promise<unknown> = Promise.resolve()
+  /** The alarm armed last, which the next `armAlarm` waits for. */
+  private alarms: Promise<unknown> = Promise.resolve()
 
   private get store(): RunStore {
     this.storeInstance ??= makeSqliteRunStore(this.ctx.storage.sql)
@@ -94,10 +96,19 @@ export class WorkflowRun extends DurableObject {
     return this.executionInstance
   }
 
-  private async armAlarm(time: number) {
-    const current = await this.ctx.storage.getAlarm()
+  // Arms the alarm no later than `time`. Calls run one at a time: each reads the alarm the one
+  // before set, so two wake-ups asked in one turn (a step's guard and a sleep) keep the earlier
+  // instead of whichever is set last (#469).
+  private armAlarm(time: number): Promise<void> {
+    const armed = this.alarms.then(async () => {
+      const current = await this.ctx.storage.getAlarm()
 
-    if (current === null || current > time) await this.ctx.storage.setAlarm(time)
+      if (current === null || current > time) await this.ctx.storage.setAlarm(time)
+    })
+
+    this.alarms = armed.catch(() => undefined)
+
+    return armed
   }
 
   private createRun(input: StartRunInput) {
@@ -267,6 +278,7 @@ export class WorkflowRun extends DurableObject {
 
     if (run === undefined) return
 
+    // `wake` may re-arm the step guard (`wakeAt`); the sleep's `armAlarm` below waits for it.
     this.execution.wake()
 
     const sleep = this.store.earliestPendingSleep()
