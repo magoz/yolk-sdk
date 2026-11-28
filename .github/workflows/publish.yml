@@ -13,13 +13,44 @@ on:
           - latest
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
+  # The pinned everystate binary runs here, never in the job that holds the npm OIDC token
+  # (ADR 0015's note).
+  models:
+    name: Check formal models
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.0.9 --activate
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check models
+        run: pnpm models:check
+
   publish:
     name: Publish packages
+    needs: models
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - name: Verify main branch
         run: test "$GITHUB_REF" = "refs/heads/main"
@@ -59,7 +90,6 @@ jobs:
           pnpm tsc
           pnpm lint
           pnpm format:check
-          pnpm models:check
           pnpm findings:check
           pnpm test:run
           pnpm --filter @yolk-sdk/vercel-workflows test:workflow
@@ -132,16 +162,18 @@ jobs:
       - name: Pack packages
         run: |
           mkdir -p .release
-          pnpm -r --filter './packages/*' pack --pack-destination "$PWD/.release"
+          # Private workspace packages (`@yolk-sdk/model-testing`) are never packed: pnpm's
+          # recursive pack includes them otherwise.
+          pnpm -r --filter './packages/*' --filter '!@yolk-sdk/model-testing' pack --pack-destination "$PWD/.release"
 
       - name: Publish tarballs
         run: |
           for tarball in .release/*.tgz; do
             package_spec="$(tar -xOf "$tarball" package/package.json | node -e "const fs = require('node:fs'); const pkg = JSON.parse(fs.readFileSync(0, 'utf8')); if (typeof pkg.name !== 'string' || typeof pkg.version !== 'string') throw new Error('tarball package.json missing name/version'); process.stdout.write(pkg.private === true ? '' : pkg.name + '@' + pkg.version)")"
-            # Private workspace packages (`@yolk-sdk/model-testing`) are never published.
+            # The Pack step leaves private packages out; one here is a bug in that filter.
             if [ -z "$package_spec" ]; then
-              echo "Skipping private $tarball"
-              continue
+              echo "Private package packed: $tarball" >&2
+              exit 1
             fi
             if npm view "$package_spec" version --json >/dev/null 2>&1; then
               echo "Skipping already-published $package_spec"

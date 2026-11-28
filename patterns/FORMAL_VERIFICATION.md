@@ -28,9 +28,9 @@ code reviewers models what the diff adds or changes in scratch, in minutes, and 
 like any reviewer. Commit a model (below) only for a subtle protocol whose code is fairly stable,
 where the drift check is worth its upkeep; a protocol that keeps drawing race findings in review
 (the `race` category of `docs/review-findings.md`) is the signal. It has fired for the harness, the
-Cloudflare Workflow hooks and the pool cooldowns (the note in ADR 0015). Pure functions stay with property tests
-([SIMULATION_PROPERTY_TESTING.md](./SIMULATION_PROPERTY_TESTING.md)); in-process timing stays with
-`TestClock` tests ([EFFECT_TESTING.md](./EFFECT_TESTING.md)).
+Cloudflare Workflow hooks and the pool cooldowns (the note in ADR 0015). Pure functions stay with
+property tests ([SIMULATION_PROPERTY_TESTING.md](./SIMULATION_PROPERTY_TESTING.md)); in-process
+timing stays with `TestClock` tests ([EFFECT_TESTING.md](./EFFECT_TESTING.md)).
 
 Whoever models reports the promise, the bounds, each property with the guard whose removal breaks
 it, and every counterexample found with its replay against the code; when a model is committed,
@@ -75,8 +75,9 @@ The manifest (`tool-ledger.model.json` in the illustration):
   its content when the model was last confirmed against it. Write each entry `path` first, then
   `sha256`, so `--sync` can update it in place.
 - `checks`: each configuration beside the manifest, with `violates` naming the invariant (or the
-  temporal property, `PROPERTY`, which everystate reports as `liveness`) it must break. At least one configuration must pass and at least one must break: a check never seen
-  failing proves nothing.
+  temporal property, `PROPERTY`, which everystate reports as `liveness`) it must break. At least
+  one configuration must pass and at least one must break: a check never seen failing proves
+  nothing.
 
 Give every invariant the model states a configuration that breaks it, with the guard it rests on
 removed. When removing one guard breaks nothing, keep that as a passing configuration: it records
@@ -183,9 +184,9 @@ package's own platform adapter (for example the harness's Durable Object driver,
 | `pnpm exec everystate -json Spec.tla` | Runs one spec ad hoc (`-config X.cfg`)                       |
 
 `pnpm models:check` (`scripts/check-formal-models.ts`) runs in `pnpm check` and in the publish
-workflow's Validate step. It skips hidden
-directories (`.git`, `.repos`, `.next`, ...), `node_modules`, `dist` and test output. With no
-manifest it passes and says so.
+workflow's read-only `models` job, which the `publish` job needs (it never runs beside the npm
+OIDC token). It skips hidden directories (`.git`, `.repos`, `.next`, ...), `node_modules`, `dist`
+and test output. With no manifest it passes and says so.
 
 ## Models
 

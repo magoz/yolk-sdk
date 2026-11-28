@@ -10,10 +10,24 @@ something these utils lack adds it here, with a test). This file is how.
 ## Provenance
 
 A copy of o-o's `src/lib/testing/model-based-testing/` (`magoz/o-o`, commit
-`b9b649021eefc78f12b228cc45e1067ad931938c`), with its one app import (`@/lib/canonical-json`)
-copied to `src/canonical-json.ts`. o-o and Yolk each hold a copy and change it on their own. It is
-extracted into a published package only if a third repository needs it or patches start flowing
-both ways (ADR 0016); until then, port a fix by hand and name the source commit in the PR.
+`b9b649021eefc78f12b228cc45e1067ad931938c`). o-o and Yolk each hold a copy and change it on their
+own. It is extracted into a published package only if a third repository needs it or patches start
+flowing both ways (ADR 0016); until then, port a fix by hand and name the source commit in the PR.
+
+What the copy changed, so a port in either direction knows what differs:
+
+- Its one app import (`@/lib/canonical-json`) is copied to `src/canonical-json.ts`, where
+  `isJsonObject` is no longer exported (nothing outside the file uses it).
+- `chart.ts` and `tla.ts` (and their tests and `tla-fixture/`) are left out here; they come with
+  the state charts (ADR 0017).
+- `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiles
+  against ES2022's lib, and both sort a fresh array (`Object.entries`, a spread), so nothing else
+  sees the order change.
+- Sources sit under `src/`, their tests and the two fixtures under `test/` (o-o keeps them in one
+  folder), and relative imports name their `.ts` file (`./model.ts`), as Yolk's packages do.
+- Doc comments name this package and its README instead of o-o's paths.
+- Later changes here (each in this README's history): `simulate` and `checkSimulation` take a
+  `coverage`, and regressions are replayed without it.
 
 ## The idea
 
@@ -210,10 +224,11 @@ checkSimulation(
 )
 ```
 
-Run these as unit tests before the code exists or changes: a broken promise here is a bug in the
-design or the spec (in o-o, the schedule writers' model-only test found one in an ADR).
-`modelTrace(model, commands)` returns the steps and transitions of one run for hand-written
-assertions.
+`simulate` and `checkSimulation` take a `coverage` too, counted as `runModel` counts it (the
+regressions `checkSimulation` replays are not counted; see "A coverage gate"). Run these as unit
+tests before the code exists or changes: a broken promise here is a bug in the design or the spec
+(in o-o, the schedule writers' model-only test found one in an ADR). `modelTrace(model, commands)`
+returns the steps and transitions of one run for hand-written assertions.
 
 ### Properties over a run
 
@@ -265,6 +280,11 @@ it.effect('the runs reach every write and failure', () =>
 
 `assertCoverage` fails with `ModelCoverageError`, naming what never ran and the full report. State
 labels come from the model's `label`.
+
+Regressions (`regressions` in `checkModel` and `checkSimulation`) run but never count: a gate that a
+committed counterexample alone satisfied would stay green after the generator stopped reaching what
+it checks. Only the generated runs count, so the generator itself must reach every case a gate
+names; give a case only a regression reaches its own generated path, or leave it out of the gate.
 
 ### External calls that fail
 
@@ -393,7 +413,8 @@ fixed `seed` and replay every regression they have found first (ADR 0016).
 
 ### Run counts
 
-Take `runs` from the package's `property-options.ts` (`PROPERTY_RUNS`, 50 by default). The publish
+Take `runs` from the package's `property-options.ts`: the larger of the suite's default (50 unless
+the suite sets more) and `PROPERTY_RUNS`, which is a floor, never a ceiling. The publish
 workflow's Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value.
 
 ## Reading a failure

@@ -434,7 +434,12 @@ const mixedSelection = Arbitrary.schema(
   ).check(Schema.isBetweenLength(1, gmailMetadataHeadersMaxItems))
 )
 
-const propertyOptions = { arbitrary: { runs: 100 } }
+// `PROPERTY_RUNS` is a floor: the larger of it and this suite's 100.
+const runs = Number(process.env.PROPERTY_RUNS)
+
+const propertyOptions = {
+  arbitrary: { runs: Number.isInteger(runs) && runs > 0 ? Math.max(100, runs) : 100 }
+}
 
 describe('Gmail metadataHeaders properties', () => {
   it.prop(

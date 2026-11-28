@@ -42,9 +42,14 @@ pnpm cloudflare:check
 pnpm tsc
 pnpm lint
 pnpm format:check
-pnpm test:run
+pnpm models:check
+pnpm findings:check
+PROPERTY_RUNS=500 pnpm test:run
 pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 ```
+
+`PROPERTY_RUNS=500` is what the workflow sets: a floor on every property and model-based suite's
+runs (a suite with a higher default keeps it).
 
 If readiness work touched `apps/docs`, also run `pnpm docs:check` and `pnpm build:docs`, serially
 with `pnpm tsc`. Do not repeat the suite per auditor.
@@ -83,7 +88,14 @@ gh run watch <run-id> --exit-status
 
 Use `canary` by default. Use `latest` only after explicit stable approval.
 
-Workflow runs:
+Workflow runs two jobs. `models` (`contents: read` only) runs the pinned everystate binary, away
+from the npm OIDC token:
+
+```bash
+pnpm models:check
+```
+
+`publish` (`needs: models`; the only job with `contents: write` and `id-token: write`):
 
 ```bash
 pnpm packages:build
@@ -94,13 +106,16 @@ pnpm cloudflare:check
 pnpm tsc
 pnpm lint
 pnpm format:check
-pnpm test:run
+pnpm findings:check
+PROPERTY_RUNS=500 pnpm test:run
 pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 verify lockstep version and missing git tag
-pnpm -r --filter './packages/*' pack --pack-destination .release
+pnpm -r --filter './packages/*' --filter '!@yolk-sdk/model-testing' pack --pack-destination .release
 npm publish each unpublished tarball --tag <tag> --access public
 git tag -a v<version> && git push origin v<version>
 ```
+
+A failed `models` job stops the release before `publish` starts.
 
 Verify after action completes:
 
@@ -150,6 +165,9 @@ Before publish:
 - public package names use `@yolk-sdk/*`
 - versions are lockstep
 - public `packages/*` are publishable; private apps stay private
+- the one private package under `packages/*`, `@yolk-sdk/model-testing` (ADR 0016), is never
+  versioned, packed or published: outside the fixed group, skipped by `packages:publint`, left out
+  of the Pack step by its filter, and a private tarball there fails the publish step
 - `publishConfig.access` is `public`
 - `files` includes `dist`, `src`, README, license as intended
 - `publishConfig.exports` points to `dist`
@@ -174,7 +192,7 @@ Configure each npm package trusted publisher:
 Current workflow policy:
 
 - Manual `workflow_dispatch` only.
-- Uses `contents: write` for git tags and `id-token: write`; publishes with `--provenance` (npm attestation linking each version to its commit and workflow run).
+- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each version to its commit and workflow run). The `models` job it needs runs `pnpm models:check` read-only.
 - Installs/builds/tests with `pnpm`.
 - Fails before publish if the requested dist-tag does not match the version channel (`canary` for prereleases, `latest` for stable versions).
 - Fails before publish if `v<version>` already exists.

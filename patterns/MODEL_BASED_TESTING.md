@@ -45,8 +45,11 @@ Model-based tests are optional. They pay off when a change touches:
   CHANGELOG, a TLA+ model), not from the code: a model read off the code copies its bugs.
 - Every suite has a coverage gate (`assertCoverage`) naming the commands, responses and states its
   promise depends on: a generator that stops reaching them must fail, not pass silently.
-- Take run counts from the package's `property-options.ts` (`PROPERTY_RUNS`, 50 by default); the
-  publish workflow's Validate step runs every suite with `PROPERTY_RUNS=500`.
+  Regressions never count toward it (`checkModel` and `checkSimulation` replay them without
+  `coverage`), so the generated runs alone must reach everything it names.
+- Take run counts from the package's `property-options.ts`: the larger of the suite's default (50
+  unless the suite sets more) and `PROPERTY_RUNS`, a floor. The publish workflow's Validate step
+  sets `PROPERTY_RUNS=500`, so a release runs every suite at least 500 times.
 - Suites over the agent's own state (the chat projection, the loop) use a fixed `seed` and replay
   every shrunk counterexample they have found as a regression (`regressions`, `fixtureCommands`),
   so a fixed bug stays fixed whatever the generator draws.

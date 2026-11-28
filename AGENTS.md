@@ -11,7 +11,7 @@ SDK-first pnpm/Turbo monorepo. Public packages live in `packages/*`; private pro
 - Run `pnpm packages:check` when touching `packages/*`.
 - Run `pnpm docs:check` when touching `apps/docs`.
 - Run `pnpm cloudflare:check` when touching `cloudflare/*`.
-- Run `pnpm models:check` (part of `pnpm check`) when touching a file a `formal/*.model.json` covers: no CI runs on PRs; the publish workflow's Validate step runs it before a release.
+- Run `pnpm models:check` (part of `pnpm check`) when touching a file a `formal/*.model.json` covers: no CI runs on PRs; the publish workflow's read-only `models` job runs it before a release, and `publish` needs that job.
 - Follow local `AGENTS.md` before editing scoped app/package areas; root owns repo-wide boundaries only.
 - Never commit ignored generated/dev artifacts (`.next`, `.turbo`, `.source`, package `dist`, `.alchemy`, `.workflow-*`, `playwright-report`, `test-results`, coverage, `*.tsbuildinfo`, `next-env.d.ts`) or env files; tracked generated fallbacks need owning docs.
 
@@ -37,7 +37,7 @@ SDK-first pnpm/Turbo monorepo. Public packages live in `packages/*`; private pro
 - Interaction terminology: `CONTEXT.md`; accepted architecture decisions: `docs/adr/`.
 - Provider-facing tool schema compatibility: `patterns/AI_TOOL_SCHEMAS.md`.
 - Formal models of concurrency protocols (optional; `pnpm models:check`, part of `pnpm check`): `patterns/FORMAL_VERIFICATION.md`.
-- Simulation and model-based tests (generated command sequences; every suite has an `assertCoverage` gate): `patterns/MODEL_BASED_TESTING.md`, utils in the private `@yolk-sdk/model-testing` (`packages/model-testing/README.md`).
+- Simulation and model-based tests (generated command sequences; every suite has an `assertCoverage` gate, which committed regressions never satisfy; suites over the agent's own state, the chat projection and the loop, use a fixed `seed` and replay every counterexample they found as a regression): `patterns/MODEL_BASED_TESTING.md`, utils in the private `@yolk-sdk/model-testing` (`packages/model-testing/README.md`).
 - Review findings: after a PR review, add each accepted blocker or should-fix (and any repeat of a listed category) to `docs/review-findings.md` in the same PR; a category found in two PRs is promoted to a lint rule, type, test or script, or its decision says why it needs judgment (`pnpm findings:check`, part of `pnpm check`).
 - Next-only patterns: `examples/next/patterns/README.md`.
 - Patterns describe intent; code describes reality. Check code before assuming.

@@ -23,18 +23,23 @@ it, or the reason or plan did not hold. Improve the check or reconsider, then up
 PR; changing only the number is not reconsidering.
 
 The ledger was ported from o-o, where it turns recurring review findings into lint rules, tests and
-scripts. It starts empty here: findings from reviews before it are not back-filled.
+scripts. Findings from reviews before it are not back-filled, except the `race` fixes ADR 0015's
+note cites as its commit trigger.
 
 ## Categories
 
-| Category     | Meaning                                                               | Decision |
-| ------------ | --------------------------------------------------------------------- | -------- |
-| race         | Concurrent work can interleave into a wrong state                     | —        |
-| missing-test | A behavior change has no test that fails without it                   | —        |
-| stale-doc    | A doc names a path or identifier that no longer exists                | —        |
-| doc-accuracy | A doc or comment says something untrue about current code or behavior | —        |
+| Category     | Meaning                                                               | Decision                                                                                                          |
+| ------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| race         | Concurrent work can interleave into a wrong state                     | pending (#451): commit models and model-based suites for the harness, the Cloudflare hooks and the pool cooldowns |
+| missing-test | A behavior change has no test that fails without it                   | —                                                                                                                 |
+| stale-doc    | A doc names a path or identifier that no longer exists                | —                                                                                                                 |
+| doc-accuracy | A doc or comment says something untrue about current code or behavior | —                                                                                                                 |
 
 ## Findings
 
-| PR  | Category | Finding |
-| --- | -------- | ------- |
+| PR   | Category | Finding                                                                                                                                                                                                                  |
+| ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #313 | race     | A steer admitted just before a Ready continuation started, then a crash: the successor that skipped released the claim and stranded the answer (formal reviewer)                                                         |
+| #314 | race     | An owner already past its stopping check still ran `beginDrain` and consumed the intent of a steer admitted after the interrupt; a drain token stayed live when the interrupt landed between `beginDrain` and `endDrain` |
+| #316 | race     | A reading taken between two failures cleared a kept cooldown that carried the older `startedAtMs`, so the next request went back to the account that had just failed (#301)                                              |
+| #341 | race     | A newer run's `createHook` overwrote the `hook:<token>` index and took the token from a run whose hook was still live (the claim protocol, modelled in review)                                                           |

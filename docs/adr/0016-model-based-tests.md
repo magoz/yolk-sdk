@@ -37,9 +37,11 @@ hand-written suites missed.
   and states its promise depends on.
 - Suites over the agent's own state (the chat projection, the loop) use a fixed seed and replay
   every counterexample they have found as a regression.
-- Run counts come from `PROPERTY_RUNS` (50 by default). The publish workflow's Validate step runs
-  `pnpm test:run` with `PROPERTY_RUNS=500`, so every release validates property and model-based
-  suites at ten times the local count.
+- Run counts come from each suite's default (50 in the shared helpers; some suites set more, such
+  as the MCP call gate's 3000) and `PROPERTY_RUNS`, which is a floor, never a ceiling: a suite runs
+  the larger of the two. The publish workflow's Validate step runs `pnpm test:run` with
+  `PROPERTY_RUNS=500`, so every release runs each property and model-based suite at least 500
+  times, and none fewer than its default.
 - Models are derived from the promise (`patterns/AGENT_HITL.md`, an ADR, the CHANGELOG, a TLA+
   model), not only from the code.
 

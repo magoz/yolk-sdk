@@ -7,9 +7,9 @@
  * a file that can hold a check. Pending promotions are listed on every run. The decisions are pure
  * (`review-findings-ledger.ts`); this file reads the repository and prints.
  */
-import { existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { glob, readFile } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { Console, Data, Effect, Schema } from 'effect'
@@ -76,13 +76,36 @@ const errorLintRules = decoded(OxlintConfig, '.oxlintrc.json').pipe(
   })
 )
 
-// Repository-relative paths only: a cited path cannot point outside the repository.
-const fileExists = (path: string) =>
-  path !== '' &&
-  !path.startsWith('/') &&
-  path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..') &&
-  existsSync(join(repositoryRoot, path)) &&
-  statSync(join(repositoryRoot, path)).isFile()
+// Folders whose files never count as evidence: installed packages, build output, and hidden
+// folders (reference clones, caches), except `.github`, whose workflows can hold a check.
+const skippedFolders = new Set(['node_modules', 'dist'])
+
+const isSkippedFolder = (name: string) =>
+  skippedFolders.has(name) || (name.startsWith('.') && name !== '.github')
+
+/**
+ * Every file in the repository a cited path can name, repository-relative with `/`: a walk, so a
+ * path outside the repository, into an installed package or into build output never matches.
+ */
+const repositoryFiles = Effect.tryPromise({
+  try: async () => {
+    const files = new Set<string>()
+
+    // `**` skips dot folders, so `.github` is walked by its own pattern.
+    const entries = glob(['**/*', '.github/**/*'], {
+      cwd: repositoryRoot,
+      withFileTypes: true,
+      exclude: entry => entry.isDirectory() && isSkippedFolder(entry.name)
+    })
+
+    for await (const entry of entries)
+      if (entry.isFile())
+        files.add(relative(repositoryRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
+
+    return files
+  },
+  catch: () => new FindingsCheckReadError({ message: 'could not list the repository files' })
+})
 
 export const runFindingsCheck: Effect.Effect<LedgerOutcome, FindingsCheckReadError> = Effect.gen(
   function* () {
@@ -90,9 +113,11 @@ export const runFindingsCheck: Effect.Effect<LedgerOutcome, FindingsCheckReadErr
     const ledger = existsSync(ledgerFile) ? yield* readText(ledgerFile) : undefined
     const manifest = yield* decoded(PackageManifest, 'package.json')
 
+    const files = yield* repositoryFiles
+
     return checkFindingsLedger(ledger, {
       scripts: new Set(Object.keys(manifest.scripts ?? {})),
-      fileExists,
+      fileExists: path => files.has(path),
       errorLintRules: yield* errorLintRules
     })
   }

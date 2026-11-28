@@ -261,11 +261,16 @@ That env read is allowed only in test config, never package runtime code.
 PROPERTY_RUNS=1000 pnpm test:run
 ```
 
-The publish workflow's Validate step runs `pnpm test:run` with `PROPERTY_RUNS=500`.
+`PROPERTY_RUNS` is a floor, never a ceiling: a suite runs the larger of its own default and the
+variable, so a suite with a higher default (the MCP call gate's 3000, the pool's 200) keeps it. The
+publish workflow's Validate step runs `pnpm test:run` with `PROPERTY_RUNS=500`.
 
 ## Test shape
 
-Prefer `@effect/vitest` for Effect programs. Use direct `fast-check` if command shrinkers are needed.
+Prefer `@effect/vitest` for Effect programs. For generated command sequences (shrinking, replay,
+a model, a coverage gate), use the private `@yolk-sdk/model-testing` utils
+([MODEL_BASED_TESTING.md](./MODEL_BASED_TESTING.md)), not direct `fast-check` commands. Existing
+hand-rolled property suites move to them when next touched.
 
 Conceptual shape:
 

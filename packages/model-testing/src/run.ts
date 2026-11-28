@@ -269,6 +269,16 @@ export const checkResult = <A, E>(
     })
   )
 
+/**
+ * `options` for replaying a regression: without `coverage`. A gate passed only by a committed
+ * regression would stay green after the generator stopped reaching what it checks, so regressions
+ * never count toward it; the generated runs alone must reach every command, response and state.
+ */
+const withoutCoverage = <Options extends { readonly coverage?: Coverage }>({
+  coverage: _coverage,
+  ...rest
+}: Options): Omit<Options, 'coverage'> => rest
+
 /** Replays each fixed sequence, failing with the first one that still fails. */
 const replayRegressions = <Command, E, R>(
   regressions: ReadonlyArray<ReadonlyArray<Command>>,
@@ -298,8 +308,9 @@ const replayRegressions = <Command, E, R>(
   )
 
 /**
- * Replays `options.regressions`, then generates command sequences, runs each with `runModel`,
- * and shrinks a failing one to a shorter sequence that still fails. The failure names the commands
+ * Replays `options.regressions` (not counted by `options.coverage`), then generates command
+ * sequences, runs each with `runModel`, and shrinks a failing one to a shorter sequence that still
+ * fails. The failure names the commands
  * as a JSON fixture (decode it with `fixtureCommands`) and a replay token for `options.replay`.
  */
 export const checkModel = <
@@ -316,7 +327,7 @@ export const checkModel = <
   options: CheckModelOptions<State, Command, Response> = {}
 ) =>
   replayRegressions(options.regressions ?? [], sequence =>
-    runModel(model, driver, sequence, options)
+    runModel(model, driver, sequence, withoutCoverage(options))
   ).pipe(
     Effect.andThen(
       Arbitrary.checkEffect(
@@ -330,12 +341,13 @@ export const checkModel = <
 
 /**
  * Runs `commands` on the model alone, following each step's first outcome; fails at the first
- * state that breaks the invariant (any outcome's) or after which a property breaks.
+ * state that breaks the invariant (any outcome's) or after which a property breaks. `coverage`
+ * counts each step, as `runModel` does.
  */
 export const simulate = <State, Command extends Tagged, Response extends Tagged, Observation>(
   model: Model<State, Command, Response, Observation>,
   commands: ReadonlyArray<Command>,
-  options: Pick<RunOptions<State, Command, Response>, 'properties'> = {}
+  options: Pick<RunOptions<State, Command, Response>, 'properties' | 'coverage'> = {}
 ) =>
   Effect.gen(function* () {
     const lines: Array<string> = []
@@ -343,6 +355,7 @@ export const simulate = <State, Command extends Tagged, Response extends Tagged,
     let state = model.initial
 
     yield* checkInvariant(model, [state], lines)
+    options.coverage?.recordState(model.label?.(state))
 
     for (const command of commands) {
       const possible = outcomesOf(model.step(state, command))
@@ -358,13 +371,15 @@ export const simulate = <State, Command extends Tagged, Response extends Tagged,
       transitions.push({ before: state, command, response: next.response, after: next.state })
       state = next.state
       yield* checkProperties(options.properties ?? [], transitions, lines)
+      options.coverage?.record(command, next.response, model.label?.(state))
     }
 
     return state
   })
 
 /**
- * A simulation test: replays `options.regressions`, then runs generated sequences on the model
+ * A simulation test: replays `options.regressions` (not counted by `options.coverage`), then runs
+ * generated sequences on the model
  * alone, its invariant and properties checked after every step, a failing sequence shrunk. For
  * code that is its own model (a pure transform whose `step` calls the real functions), and for
  * checking a model's promises before running it against the code.
@@ -378,9 +393,14 @@ export const checkSimulation = <
   model: Model<State, Command, Response, Observation>,
   commands: Arbitrary.Arbitrary<ReadonlyArray<Command>>,
   options: Arbitrary.CheckOptions &
-    Pick<CheckModelOptions<State, Command, Response>, 'properties' | 'regressions'> = {}
+    Pick<
+      CheckModelOptions<State, Command, Response>,
+      'properties' | 'regressions' | 'coverage'
+    > = {}
 ) =>
-  replayRegressions(options.regressions ?? [], sequence => simulate(model, sequence, options)).pipe(
+  replayRegressions(options.regressions ?? [], sequence =>
+    simulate(model, sequence, withoutCoverage(options))
+  ).pipe(
     Effect.andThen(
       Arbitrary.checkEffect(
         commands,
