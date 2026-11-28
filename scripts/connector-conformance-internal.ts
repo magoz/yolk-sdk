@@ -3,12 +3,11 @@
  * conformance runners (`run-dropbox-conformance.ts`, `run-notion-conformance.ts`,
  * `run-todoist-conformance.ts`, `run-telegram-conformance.ts`, `run-github-conformance.ts`,
  * `run-google-conformance.ts`, `run-linkedin-search-conformance.ts`, `run-mcp-conformance.ts`; not
- * a CLI). Each runner
- * supplies a `ConnectorConformanceRunner` (its cases, seed sources, fixture modules, credential,
- * and ports) and gets the behaviour below, the owner-approval and CI gates included. The Fortnox
- * and Microsoft runners (`run-fortnox-conformance.ts`, `run-microsoft-conformance.ts`) keep their own
- * modules and import individual exports from here (their import lists are the only lists of them;
- * see `scripts/AGENTS.md`):
+ * a CLI). Each runner supplies a `ConnectorConformanceRunner` (its cases, seed sources, fixture
+ * modules, credential, and ports) and gets the behaviour below, the owner-approval and CI gates
+ * included. The Fortnox and Microsoft runners (`run-fortnox-conformance.ts`,
+ * `run-microsoft-conformance.ts`) keep their own modules and import individual exports from here
+ * (their import lists are the only lists of them; see `scripts/AGENTS.md`):
  *
  * - DRY RUN by default: prints every case id, its safety, whether it would run under the chosen
  *   flags, and the seeds it still needs; no network call and no credential read.
@@ -62,7 +61,8 @@
  *   is still present. A duplicate signal within a second (one Ctrl-C reaches every process of the
  *   foreground group, and the wrappers relay it) is ignored; a later one force-exits (cleanup may
  *   be skipped). Under `pnpm exec tsx` the prompt returns at the first Ctrl-C; the first-signal
- *   message names the pid to `kill -TERM`. Before any write case, the `leftovers` lookup warns about items earlier runs left
+ * message names the pid to `kill -TERM`. Before any write case, the `leftovers` lookup warns about
+ * items earlier runs left
  *   behind; nothing is deleted automatically.
  *
  * Promotion is manual: scrub the staged files of practice-account data, copy them into
@@ -121,6 +121,7 @@ import {
   workspaceRoot,
   type ProbeEnv
 } from './fixture-probe-internal.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 export type SeedSource<K extends string> = {
   readonly key: K
@@ -567,8 +568,8 @@ export const parseRunArgs = <K extends string, S extends SeedRecord<K>>(
 
   const parsed: RunOptions<K> = { live, help, record, ownerApproved, account, allowWrites, seeds }
 
-  // `allowIrreversible` is present only when a case was named, so runners without write-irreversible
-  // cases keep their exact option shape.
+  // `allowIrreversible` is present only when a case was named, so runners without
+  // write-irreversible cases keep their exact option shape.
   const options: RunOptions<K> =
     allowIrreversible.length === 0 ? parsed : { ...parsed, allowIrreversible }
 
@@ -843,7 +844,7 @@ export const renderFixtureModule = <K extends string, S extends SeedRecord<K>>(
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${spec.doc}`,
+    ...jsDocLines(spec.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}), ${runner.reviewNotice?.stagedFixture ?? 'scrubbed and promoted by hand'} from`,
     ` * \`${runnerCommand(runner)} --live --owner-approved --account <label> --record\`.`,
@@ -883,7 +884,8 @@ export const renderSeedsModule = <K extends string, S extends SeedRecord<K>>(
     )
   ].sort()
 
-  // The committed module's import, formatted as the formatter prints it (one line up to 100 columns).
+  // The committed module's import, formatted as the formatter prints it (one line up to 100
+  // columns).
   const oneLineImport =
     names.length === 0
       ? `import type { ${runner.seedsTypeName} } from './cases.ts'`
@@ -982,11 +984,14 @@ export type RecordingWriter = {
   readonly rename: (from: string, to: string) => void
   /** Remove a directory and everything in it. */
   readonly rm: (path: string) => void
-  /** The canonical physical path (symlinks resolved) of an existing path; `undefined` when absent. */
+  /**
+   * The canonical physical path (symlinks resolved) of an existing path; `undefined` when absent.
+   */
   readonly realpath: (path: string) => string | undefined
   /**
    * What is at `path` WITHOUT following it (lstat): nothing, something refused (a symbolic link,
-   * dangling ones included, or an entry that cannot be inspected), or an entry and its canonical path.
+   * dangling ones included, or an entry that cannot be inspected), or an entry and its canonical
+   * path.
    */
   readonly inspect: (path: string) => PathInspection
 }
@@ -1491,8 +1496,8 @@ const strictUtf8Text = (bytes: Uint8Array): string | undefined => {
 }
 
 /**
- * Inspect text: raw and escape-decoded, every `data:` line of an event stream, and every JSON string
- * value after parsing (so `\u0039` escapes are unescaped).
+ * Inspect text: raw and escape-decoded, every `data:` line of an event stream, and every JSON
+ * string value after parsing (so `\u0039` escapes are unescaped).
  */
 const inspectText = (text: string, forms: ReadonlyArray<string>): TokenVerdict => {
   if (textHasToken(text, forms)) return 'token'
@@ -2111,8 +2116,8 @@ export const stderrCleanupReporter = (
 
 /**
  * What the `--record` recorder keeps: the default request and response header allowlists plus the
- * runner's extras. Credential headers (`authorization`, cookies, API-key headers) are always dropped
- * by the recorder, whatever the lists say.
+ * runner's extras. Credential headers (`authorization`, cookies, API-key headers) are always
+ * dropped by the recorder, whatever the lists say.
  */
 export const recorderOptionsFor = <K extends string, S extends SeedRecord<K>, E, R>(
   runner: Pick<
@@ -2327,11 +2332,12 @@ export type RunInterruptiblyOptions = {
  * second signal within `duplicateSignalWindowMs` of the first is ignored as a duplicate; a later
  * one force-exits with a message that cleanup may have been skipped. `pnpm exec tsx …` returns to
  * the prompt at the first Ctrl-C (observed; `pnpm <script>` and `tsx` itself wait), so the
- * first-signal message names the pid to `kill -TERM` from there. Resolves when the program ends:
- * an interrupt-only exit prints a not-confirmed note plus the `afterInterrupt` lines and sets
- * exit code 130 (also when a case's cleanup failed meanwhile: Effect drops a typed failure whose
- * handler the interruption skipped, so the WARN lines carry it); any other failure prints its
- * message and sets exit code 1. The signal handlers stay installed until everything, `afterInterrupt` included, is done.
+ * first-signal message names the pid to `kill -TERM` from there. Resolves when the program ends: an
+ * interrupt-only exit prints a not-confirmed note plus the `afterInterrupt` lines and sets exit
+ * code 130 (also when a case's cleanup failed meanwhile: Effect drops a typed failure whose handler
+ * the interruption skipped, so the WARN lines carry it); any other failure prints its message and
+ * sets exit code 1. The signal handlers stay installed until everything, `afterInterrupt` included,
+ * is done.
  */
 export const runInterruptibly = <E>(
   program: Effect.Effect<void, E>,

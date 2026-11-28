@@ -1,7 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Folder create (201), parent listing including it, DELETE (204), and GET of the deleted folder (404).
+ * Folder create (201), parent listing including it, DELETE (204), and GET of the deleted folder
+ * (404).
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it.
  * `pnpm conformance:microsoft --live --owner-approved --account <label> --record` stages a

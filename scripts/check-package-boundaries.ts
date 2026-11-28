@@ -140,9 +140,9 @@ const extractorsForbiddenImports = [
   'react'
 ]
 
-// Files depend only on `@yolk-sdk/agent` (the sandbox is a structural port) and stay runtime-neutral (no Node builtins): hosts
-// provide object storage and the upload transport. Listed explicitly for the same self-import
-// reason as conformance.
+// Files depend only on `@yolk-sdk/agent` (the sandbox is a structural port) and stay
+// runtime-neutral (no Node builtins): hosts provide object storage and the upload transport. Listed
+// explicitly for the same self-import reason as conformance.
 const filesForbiddenImports = [
   ...retiredImports,
   '@yolk-sdk/agent/react',

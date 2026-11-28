@@ -9,8 +9,8 @@
  * untagged tool batch, and the terminal `AgentEnd`, with ids as the durable sequencer writes them.
  * Reports the median over `--runs` folds of the microseconds per event (all events, text deltas,
  * the other events), per history length. Flat rows mean the per-event cost does not grow with the
- * chat; `--turns` (default 16, about 240 events each) lengthens the run, which shows whether it grows
- * with the events already seen (the `eventId` dedupe).
+ * chat; `--turns` (default 16, about 240 events each) lengthens the run, which shows whether it
+ * grows with the events already seen (the `eventId` dedupe).
  *
  * A second table folds the same run into a projection that already folded N earlier runs of the
  * session (each with its own `streamId`, `--turns` short model turns and `AgentEnd`), as a host

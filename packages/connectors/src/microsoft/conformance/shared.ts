@@ -54,7 +54,9 @@ export const MicrosoftConformanceSeeds = Schema.Struct({
   attachmentMessageId: Schema.optionalKey(SeedString),
   /** A mail folder holding more than two messages. */
   pagingFolderId: Schema.optionalKey(SeedString),
-  /** Drive for the OneDrive cases (`/drives/{driveId}`); absent means `/me/drive`. Copy needs it. */
+  /**
+   * Drive for the OneDrive cases (`/drives/{driveId}`); absent means `/me/drive`. Copy needs it.
+   */
   driveId: Schema.optionalKey(SeedString),
   /** A concrete folder id (not `root`) the OneDrive cases create their own folders under. */
   driveParentItemId: Schema.optionalKey(SeedString),
@@ -62,7 +64,9 @@ export const MicrosoftConformanceSeeds = Schema.Struct({
   copySourceItemId: Schema.optionalKey(SeedString),
   /** A keyword `sharepoint.search_sites` finds the seeded site with (on its first page of 50). */
   siteSearchQuery: Schema.optionalKey(SeedString),
-  /** A SharePoint team site (`{hostname},{site-collection-id},{web-id}`) with a document library. */
+  /**
+   * A SharePoint team site (`{hostname},{site-collection-id},{web-id}`) with a document library.
+   */
   siteId: Schema.optionalKey(SeedString),
   /** A Teams chat of the signed-in user holding more than two messages (never written to). */
   chatId: Schema.optionalKey(SeedString),

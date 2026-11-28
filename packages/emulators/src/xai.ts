@@ -117,7 +117,9 @@ export const xAiGrokEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = [
   }
 ]
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const XAiGrokFaultMatch = EmulatorFaultMatch
 
 export type XAiGrokFaultMatch = typeof EmulatorFaultMatch.Type

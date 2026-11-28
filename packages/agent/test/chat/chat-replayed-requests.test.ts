@@ -464,8 +464,8 @@ describe('a replayed request after its call settled', () => {
 })
 
 describe('a replayed start of a finished call', () => {
-  // The same fence as `reduceAgentEvents`: a completed, accepted or errored call keeps its state and
-  // the run status when the tool batch's start of the same call replays.
+  // The same fence as `reduceAgentEvents`: a completed, accepted or errored call keeps its state
+  // and the run status when the tool batch's start of the same call replays.
   const kind = approval()
 
   const cases = kind.settles

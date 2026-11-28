@@ -84,7 +84,8 @@ export type CodeModeError = {
  * - `isolate`: the sandbox failed while running the script (Dynamic Workers: the isolate's `run`;
  *   pi: a `sandbox` failure of its worker or QuickJS VM).
  * - `cpu-limit`: the Dynamic Worker isolate failed for its CPU limit (the result is a `timeout`).
- * - `host-call`: a Dynamic Worker call's RPC to the host failed (the script sees a fixed rejection).
+ * - `host-call`: a Dynamic Worker call's RPC to the host failed (the script sees a fixed
+ *   rejection).
  */
 export type CodeModeInternalErrorStage = 'load' | 'isolate' | 'cpu-limit' | 'host-call'
 

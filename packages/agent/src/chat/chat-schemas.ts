@@ -209,8 +209,8 @@ export const AgentChatTurnStartSchema = Schema.Struct({
    * A run start, before the run's first model turn: it bounds host events. The model's tool events
    * before the run's first `LLMStreamStart` replay an earlier run's (a run's own model output
    * follows a start), so they act on a call before the run's messages when one holds their id, else
-   * as usual (`ChatEventScope.runOutput`). The run's first `LLMStreamStart` starts a new turn, never
-   * retries this one.
+   * as usual (`ChatEventScope.runOutput`). The run's first `LLMStreamStart` starts a new turn,
+   * never retries this one.
    */
   run: Schema.optional(Schema.Literal(true))
 })

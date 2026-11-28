@@ -395,7 +395,9 @@ const isCanonicalBase64 = (value: string) => {
 const base64DecodedLength = (value: string) =>
   (value.length / 4) * 3 - splitBase64Padding(value).padding
 
-/** The file's bytes as canonical, padded standard base64 (RFC 4648 section 4), without line breaks. */
+/**
+ * The file's bytes as canonical, padded standard base64 (RFC 4648 section 4), without line breaks.
+ */
 export const GmailDraftAttachmentBase64 = Schema.String.check(
   Schema.makeFilter(isCanonicalBase64, {
     expected: `a string matching the RegExp ${gmailBase64Pattern}`,
@@ -695,7 +697,9 @@ export const GmailAttachmentBase64Url = Schema.String
 
 export type GmailAttachmentBase64Url = typeof GmailAttachmentBase64Url.Type
 
-/** `GmailAttachmentBase64Url` converted to padded standard base64, unchecked for the same reason. */
+/**
+ * `GmailAttachmentBase64Url` converted to padded standard base64, unchecked for the same reason.
+ */
 export const GmailAttachmentBase64 = Schema.String
 
 export type GmailAttachmentBase64 = typeof GmailAttachmentBase64.Type

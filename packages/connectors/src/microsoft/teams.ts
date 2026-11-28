@@ -1,4 +1,4 @@
-import { Effect, type Types } from 'effect'
+import { Effect, Result, type Types } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import type { CredentialSlot } from '../credential.ts'
@@ -801,13 +801,8 @@ const invalidNextLink = (actionId: string) =>
     actionId
   })
 
-const decodedPathname = (url: URL) => {
-  try {
-    return decodeURIComponent(url.pathname)
-  } catch {
-    return undefined
-  }
-}
+const decodedPathname = (url: URL) =>
+  Result.getOrUndefined(Result.try(() => decodeURIComponent(url.pathname)))
 
 // Graph may echo the signed-in user's `/me` collections as `/users/{id}/…` in page links; a
 // delegated token still reaches only that user's own data.

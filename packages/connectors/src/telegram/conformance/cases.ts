@@ -485,9 +485,9 @@ const sendText = (runId: string) =>
 
 /**
  * Classify a send from its exit and its observed answer. A transport or decoding failure, no
- * status, a 408 or 5xx, or a 2xx whose observed body is not `{ ok: true }` is ambiguous (the message may
- * have been delivered: `sendOutcome: 'unknown'`); a 4xx is a definitive rejection (nothing was
- * sent); `undefined` for a success with an `ok: true` body.
+ * status, a 408 or 5xx, or a 2xx whose observed body is not `{ ok: true }` is ambiguous (the
+ * message may have been delivered: `sendOutcome: 'unknown'`); a 4xx is a definitive rejection
+ * (nothing was sent); `undefined` for a success with an `ok: true` body.
  */
 const classifySend = (
   text: string,

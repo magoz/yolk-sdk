@@ -1,7 +1,10 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed OpenCode Go Responses answer to a request replaying one earlier tool turn: the request `input` carries the user prompt, the assistant text with `phase: "commentary"`, the `function_call`, and its `function_call_output`; the response streams a `message` item and ends with `response.completed`.
+ * Streamed OpenCode Go Responses answer to a request replaying one earlier tool turn: the request
+ * `input` carries the user prompt, the assistant text with `phase: "commentary"`, the
+ * `function_call`, and its `function_call_output`; the response streams a `message` item and ends
+ * with `response.completed`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
  * with `pnpm conformance:opencode --live --owner-approved --account <label>` and the model flags.

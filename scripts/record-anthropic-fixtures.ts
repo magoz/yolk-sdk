@@ -70,6 +70,7 @@ import {
 } from '../packages/conformance/src/runner.ts'
 import { isCiEnvironment, type ProbeEnv } from './fixture-probe-internal.ts'
 import { isAllowedMember, scanJsonObjects, type JsonMember } from './json-members.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 export type ProbeOptions = {
   readonly live: boolean
@@ -767,7 +768,7 @@ export const renderFixtureModule = (
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${fixtureModule.doc}`,
+    ...jsDocLines(fixtureModule.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}). Regenerate with`,
     ' * `pnpm conformance:anthropic --live --owner-approved --account <label>`.',

@@ -5,8 +5,8 @@ import type { WireFixture } from '@yolk-sdk/conformance/fixture'
  * `config.creditUsagePercent` and the `config.currentPeriod` `{ type, start, end }`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
- * with
- * `pnpm conformance:usage --family grok --live --owner-approved --account <label> --client-version <version>`.
+ * with `pnpm conformance:usage --family grok --live --owner-approved --account <label>
+ * --client-version <version>`.
  */
 export const xAiGrokUsageSnapshotFixture: WireFixture = {
   id: 'xai.grok.usage.snapshot.synthetic',

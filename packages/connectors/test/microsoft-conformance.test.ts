@@ -80,7 +80,9 @@ const atTestNow = TestClock.setTime(now.getTime())
 
 const mailbox = 'ada@example.test'
 
-/** Static delegated OAuth credential whose account is the seeded mailbox (ordinary Mail.* slots). */
+/**
+ * Static delegated OAuth credential whose account is the seeded mailbox (ordinary Mail.* slots).
+ */
 const credentialLayer = staticCredentialResolverLayer(
   OAuthCredential.make({
     provider: 'microsoft',
@@ -1024,7 +1026,8 @@ describe('Microsoft conformance interruption', () => {
 
         yield* Deferred.await(moveSent)
 
-        // Interrupt between the remote move and the new id's registration, then let the response in.
+        // Interrupt between the remote move and the new id's registration, then let the response
+        // in.
         const interrupting = yield* Effect.forkChild(Fiber.interrupt(fiber))
 
         yield* Effect.yieldNow

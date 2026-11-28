@@ -217,12 +217,12 @@ const failureSummary = (cause: Cause.Cause<unknown>): string => {
 }
 
 /**
- * Run `use`, then ALWAYS run `restore` (also after a failure or interruption, uninterruptibly).
- * A failed restore fails the case with `FortnoxConformanceRestoreFailed`, which says whether the
+ * Run `use`, then ALWAYS run `restore` (also after a failure or interruption, uninterruptibly). A
+ * failed restore fails the case with `FortnoxConformanceRestoreFailed`, which says whether the
  * claim itself held and, if not, summarizes why; otherwise the outcome of `use` (including an
  * interruption) is returned unchanged. A failed restore raised while the case is being interrupted
- * is also handed to `ConformanceCleanupReporter` (via `failReporting`) before leaving the mask, since
- * an interruption may replace it.
+ * is also handed to `ConformanceCleanupReporter` (via `failReporting`) before leaving the mask,
+ * since an interruption may replace it.
  */
 const withRestore = <A, E, R, E2, R2>(
   caseId: string,

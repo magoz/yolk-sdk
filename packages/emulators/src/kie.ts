@@ -11,8 +11,8 @@
  * default seed holds the fixtures' `success` and `fail` tasks), or, for a seeded absent task id,
  * the recorded not-found envelope (`code` 422 at HTTP 200); a key a seed marks as rejected answers
  * the recorded 401 for any well-formed task id (the default seed rejects the synthetic invalid key
- * the unauthorized case sends). `createTask` accepts only the two recorded create flows (GPT Image 2
- * text-to-image, square at 1K; Wan 2.7 image-to-video, 720p for 5 seconds) and answers envelope
+ * the unauthorized case sends). `createTask` accepts only the two recorded create flows (GPT Image
+ * 2 text-to-image, square at 1K; Wan 2.7 image-to-video, 720p for 5 seconds) and answers envelope
  * `code` 200 with a minted task id. A create is irreversible on Kie (it spends credits and cannot
  * be cancelled), so the emulator records the created task in the state; created tasks are never
  * readable, since no fixture records a created task's `recordInfo`. Anything else answers one

@@ -21,7 +21,9 @@ import {
 import { vercelAiGatewayConformanceFixtures } from '@yolk-sdk/agent/providers/vercel/conformance'
 import { gatewayEmulatorRoutes, makeGatewayEmulator, type GatewayEmulator } from '../src/gateway.ts'
 
-/** Field names and value types of a JSON value, keys sorted, array element outlines deduplicated. */
+/**
+ * Field names and value types of a JSON value, keys sorted, array element outlines deduplicated.
+ */
 type Outline = string | ReadonlyArray<Outline> | { readonly [key: string]: Outline }
 
 const outlineOf = (value: Schema.Json): Outline => {

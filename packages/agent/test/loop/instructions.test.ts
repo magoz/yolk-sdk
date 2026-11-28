@@ -126,7 +126,8 @@ describe('instructions in the loop', () => {
       const requests: Array<LLMRequest> = []
       const recorded = instructionMessages([user], [catalog({ tools: 2 })])
 
-      // @effect-diagnostics-next-line floatingEffect:off -- type-only check that the config rejects `instructions`
+      // type-only check that the config rejects `instructions`
+      // @effect-diagnostics-next-line floatingEffect:off
       runModelTurn({
         messages: [user],
         systemPrompt: 'Be brief.',

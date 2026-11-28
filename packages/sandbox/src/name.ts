@@ -21,9 +21,9 @@ const stableHash = (value: string) => {
 }
 
 /**
- * The provider-side sandbox name for a `sandboxSessionId`: a stable hash, so the id itself (user and
- * session scope) never reaches the provider. The Vercel sandbox and the Cloudflare Durable Object
- * use it.
+ * The provider-side sandbox name for a `sandboxSessionId`: a stable hash, so the id itself (user
+ * and session scope) never reaches the provider. The Vercel sandbox and the Cloudflare Durable
+ * Object use it.
  */
 export const makeSandboxName = (sandboxSessionId: string) =>
   `sandbox-${stableHash(sandboxSessionId)}`

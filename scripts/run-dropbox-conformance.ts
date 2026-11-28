@@ -15,10 +15,10 @@
  * runs never share a folder; a definitive create rejection deletes nothing, and an ambiguous create
  * is reported with the exact path to check by hand. There are no write-irreversible Dropbox cases.
  *
- * `--record` (with `--live`) stages verified recordings all or nothing in a new run directory
- * under the gitignored `.conformance-recordings/dropbox/`; the recorder keeps `dropbox-api-arg` so
- * upload recordings show their mode. Promotion is manual: scrub the staged files of practice-account
- * data (file and folder names, paths, ids, revs, content hashes), copy them into
+ * `--record` (with `--live`) stages verified recordings all or nothing in a new run directory under
+ * the gitignored `.conformance-recordings/dropbox/`; the recorder keeps `dropbox-api-arg` so upload
+ * recordings show their mode. Promotion is manual: scrub the staged files of practice-account data
+ * (file and folder names, paths, ids, revs, content hashes), copy them into
  * `packages/connectors/src/dropbox/conformance/`, run `pnpm format:fix`, and update
  * `packages/connectors/test/dropbox-conformance.test.ts` and
  * `scripts/test/run-dropbox-conformance.test.ts` in the same change. See
@@ -159,7 +159,9 @@ export const dropboxCaseSpecs: ReadonlyArray<CaseSpec<DropboxConformanceSeedKey>
   }
 ]
 
-/** A fresh invocation-unique run id (`run-<8 hex>`), so concurrent live runs never share folders. */
+/**
+ * A fresh invocation-unique run id (`run-<8 hex>`), so concurrent live runs never share folders.
+ */
 export const generateRunId = (): string => `run-${randomBytes(4).toString('hex')}`
 
 /** The live credential: the practice account's bearer token. */

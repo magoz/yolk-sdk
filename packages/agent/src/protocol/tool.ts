@@ -321,7 +321,9 @@ export class ToolDef extends Schema.Class<ToolDef>('ToolDef')({
   execution: Schema.optional(Schema.Literal('background-v1')),
   /** Present only on generalized typed input tools. Never combined with approval/background. */
   input: Schema.optional(InputDescriptor),
-  /** Present only on action-backed interaction tools. Never combined with approval/background/input. */
+  /**
+   * Present only on action-backed interaction tools. Never combined with approval/background/input.
+   */
   interaction: Schema.optional(InteractionDescriptor),
   /** Host-marked stageable: code mode scripts may record calls of this approval-gated tool into a
    * staged tool plan that a person reviews once (ADR 0005). Only valid with `approval` and without
@@ -381,7 +383,10 @@ export class ToolResult extends Schema.Class<ToolResult>('ToolResult')({
   files: Schema.optional(Schema.Array(FileDescriptor))
 }) {}
 
-/** One provider-facing acknowledgement for the original call; never append its terminal result again. */
+/**
+ * One provider-facing acknowledgement for the original call; never append its terminal result
+ * again.
+ */
 export const makeBackgroundToolAcceptedResult = (input: {
   readonly toolCallId: string
   readonly acceptance: BackgroundToolAccepted

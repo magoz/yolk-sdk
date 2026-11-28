@@ -135,7 +135,9 @@ const graph = (path: string) => `${microsoftEmulatorBasePath}${path}`
 /** Folder message listing: the paging fixture's `$select`, `$top`, and `$skip`. */
 const paging: ReadonlyArray<string> = ['$select', '$top', '$skip']
 
-/** Calendar views and children listings: their fixtures send `$select` and `$top`, never `$skip`. */
+/**
+ * Calendar views and children listings: their fixtures send `$select` and `$top`, never `$skip`.
+ */
 const onePage: ReadonlyArray<string> = ['$select', '$top']
 
 /** The route table: evidence plus handler. `microsoftEmulatorRoutes` is its evidence part. */

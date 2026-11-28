@@ -47,7 +47,9 @@ import {
   type EmulatorRouteEvidence
 } from './route-evidence.ts'
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const ChatFaultMatch = EmulatorFaultMatch
 
 export type ChatFaultMatch = typeof ChatFaultMatch.Type
@@ -252,7 +254,9 @@ export type ChatWireProfile = {
   readonly streamUsage?: 'usage-chunk' | 'finish-event'
   /** The first streamed delta; default `{ role: 'assistant', content: '' }`. */
   readonly openingDelta?: Schema.JsonObject
-  /** Extra fields on every streamed choice, placed before `finish_reason` (for example `logprobs`). */
+  /**
+   * Extra fields on every streamed choice, placed before `finish_reason` (for example `logprobs`).
+   */
   readonly choiceFields?: Schema.JsonObject
   /** The default reasoning field for default and scripted output; default `reasoning_content`. */
   readonly reasoningField?: 'reasoning_content' | 'reasoning'

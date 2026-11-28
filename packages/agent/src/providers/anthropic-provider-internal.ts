@@ -335,7 +335,9 @@ const anthropicClaudeMessagesUrl = 'https://api.anthropic.com/v1/messages?beta=t
 
 const anthropicClaudeProvider = 'anthropic_claude'
 
-/** `AssistantReasoningReplay.provider` of the reasoning the Claude provider captures and replays. */
+/**
+ * `AssistantReasoningReplay.provider` of the reasoning the Claude provider captures and replays.
+ */
 export const anthropicClaudeReasoningReplayProvider = anthropicClaudeProvider
 
 const anthropicClaudeIdentitySystemBlock: AnthropicSystemBlock = {

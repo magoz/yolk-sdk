@@ -98,7 +98,9 @@ export const contentTypeName = (contentType: string | undefined) => {
   return name === undefined ? undefined : decodeEncodedWords(unquote(name))
 }
 
-/** The `filename` of a Content-Disposition value: quoted, RFC 2231 `filename*`, or continuations. */
+/**
+ * The `filename` of a Content-Disposition value: quoted, RFC 2231 `filename*`, or continuations.
+ */
 export const dispositionFilename = (disposition: string | undefined) => {
   const parameters = parametersOf(disposition ?? '')
   const plain = parameters.get('filename')

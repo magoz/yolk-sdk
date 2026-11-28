@@ -648,7 +648,8 @@ describe('Dropbox conformance restore', () => {
 
   it.effect('reports both a failed claim and a failed restore', () =>
     Effect.gen(function* () {
-      // The stale-rev tamper (the claim fails); its restore id delete (5) and path delete answer 500.
+      // The stale-rev tamper (the claim fails); its restore id delete (5) and path delete answer
+      // 500.
       const both = insertAfter(
         replaceResponse(
           tampers[7]?.fixture ?? expect.fail('missing tamper'),

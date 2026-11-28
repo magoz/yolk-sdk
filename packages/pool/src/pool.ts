@@ -171,10 +171,11 @@ const emptySnapshot: PoolStoreSnapshot = { pin: undefined, cooldowns: [], readin
  *
  * Each request goes to the account whose longest usage window resets soonest and still has quota
  * (expiring-first), or, without fresh readings, stays on the route's pinned account. An
- * account-scoped failure before the first event (an exhausted quota, rejected credentials) cools the
- * account down and the same request moves to the next account; every other failure, and any failure
- * after an event, reaches the caller unchanged. With every account out it fails `rate_limit`
- * (non-retryable) carrying the earliest quota reset, or `auth` when only auth cooldowns remain.
+ * account-scoped failure before the first event (an exhausted quota, rejected credentials) cools
+ * the account down and the same request moves to the next account; every other failure, and any
+ * failure after an event, reaches the caller unchanged. With every account out it fails
+ * `rate_limit` (non-retryable) carrying the earliest quota reset, or `auth` when only auth
+ * cooldowns remain.
  *
  * Store failures never fail a request: reads fall back to stateless fill-first and writes are
  * logged.
@@ -345,7 +346,9 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
     const exhaustedError = (input: {
       /** Cooldowns still active at the final pick. */
       readonly active: ReadonlyArray<PoolCooldown>
-      /** Every cooldown that put an account out, including ones this request recorded that ran out. */
+      /**
+       * Every cooldown that put an account out, including ones this request recorded that ran out.
+       */
       readonly all: ReadonlyArray<PoolCooldown>
       readonly lastError: LLMError | undefined
     }) => {

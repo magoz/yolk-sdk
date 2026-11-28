@@ -483,7 +483,8 @@ describe('OpenCode Go faults through the real provider', () => {
     'answers 400 not-emulated through the provider for a request shape no fixture records',
     () =>
       Effect.gen(function* () {
-        // A host output limit is latitude; a reasoning effort is not recorded, so it is not emulated.
+        // A host output limit is latitude; a reasoning effort is not recorded, so it is not
+        // emulated.
         const events = yield* Effect.gen(function* () {
           const llm = yield* LLMProvider
 

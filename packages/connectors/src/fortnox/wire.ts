@@ -163,8 +163,8 @@ export const WireNullableBoolean = Schema.optional(
   Schema.Union([Schema.Boolean, Schema.Null, EmptyStringToNull, BooleanStringToBoolean])
 )
 
-// Reference strings (supplier invoice numbers, OCR, cost centers, projects) that Fortnox may send as
-// JSON integers.
+// Reference strings (supplier invoice numbers, OCR, cost centers, projects) that Fortnox may send
+// as JSON integers.
 export const WireNullableReference = Schema.optional(
   Schema.Union([Schema.String, IntToString, Schema.Null])
 )

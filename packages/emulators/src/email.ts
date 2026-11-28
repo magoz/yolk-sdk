@@ -84,8 +84,8 @@ const legacySentCopy = 'email.smtp.legacy-host-sent-copy'
 const acceptanceNotDelivery = 'email.smtp.acceptance-not-delivery'
 
 /**
- * Route evidence manifest: every emulated `EmailClient` method (`PORT EmailClient.<method>`) and the
- * email conformance cases whose (synthetic, unverified) fixtures it follows. Write methods are
+ * Route evidence manifest: every emulated `EmailClient` method (`PORT EmailClient.<method>`) and
+ * the email conformance cases whose (synthetic, unverified) fixtures it follows. Write methods are
  * unverified connector writes: they need a pending entry in the repo's evidence check until an
  * owner-approved live run against a practice mailbox verifies them.
  */

@@ -1,6 +1,6 @@
-// Fortnox voucher file connections (`connectfile` scope): attach archive files to vouchers. Sources:
-// Fortnox OpenAPI `GET`/`POST /3/voucherfileconnections` (https://api.fortnox.se/apidocs; schemas
-// `fortnox_Da_VoucherFileConnection*`), the archived resource page
+// Fortnox voucher file connections (`connectfile` scope): attach archive files to vouchers.
+// Sources: Fortnox OpenAPI `GET`/`POST /3/voucherfileconnections` (https://api.fortnox.se/apidocs;
+// schemas `fortnox_Da_VoucherFileConnection*`), the archived resource page
 // (developer.fortnox.se/documentation/resources/voucher-file-connections), and the scopes guide
 // (https://www.fortnox.se/developer/guides-and-good-to-know/scopes: Voucher File Connections need
 // `connectfile`).
@@ -204,7 +204,8 @@ export const fortnoxCreateVoucherFileConnectionAction = defineAction({
         const connection = result.value
         const year = connection.VoucherYear
 
-        // Without VoucherYear the answer cannot prove the requested year: fail rather than claim it.
+        // Without VoucherYear the answer cannot prove the requested year: fail rather than claim
+        // it.
         return connection.FileId === input.FileId &&
           sameVoucherSeries(connection.VoucherSeries, input.VoucherSeries) &&
           connection.VoucherNumber === input.VoucherNumber &&

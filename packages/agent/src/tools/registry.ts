@@ -1167,7 +1167,9 @@ export function makeTool<
 export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
   options: MakeContentToolOptions<Context, ParamsSchema>
 ): ToolRegistration<Context>
-/** @deprecated Return `{ output }` with an `output` schema, or `{ content }` without one (ADR 0013). */
+/**
+ * @deprecated Return `{ output }` with an `output` schema, or `{ content }` without one (ADR 0013).
+ */
 export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
   options: MakeToolResultToolOptions<Context, ParamsSchema>
 ): ToolRegistration<Context>
@@ -1968,7 +1970,8 @@ export const resolveTools = <Context>(
       }
 
       // Loop-owned tool names keep their own lifecycle: `question` is intercepted before dispatch
-      // and `subagent` already owns an explicit acknowledgement helper keyed on its top-level params.
+      // and `subagent` already owns an explicit acknowledgement helper keyed on its top-level
+      // params.
       if (activated(tool) && loopOwnedToolNames.has(tool.def.name)) {
         return yield* Effect.fail(
           new ToolRegistryError({

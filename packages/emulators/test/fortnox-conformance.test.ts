@@ -61,7 +61,10 @@ import { EmulatedHttpClient, EmulatorRoute, InProcessHttpClient } from '../src/r
 
 const fortnoxOrigin = new URL(fortnoxApiBaseUrl).origin
 
-/** The payment-filter case reads "today" from the Effect Clock; the overdue invoice is due 2026-09-15. */
+/**
+ * The payment-filter case reads "today" from the Effect Clock; the overdue invoice is due
+ * 2026-09-15.
+ */
 const now = new Date('2026-09-29T12:00:00.000Z')
 
 const credentialLayer = staticCredentialResolverLayer(

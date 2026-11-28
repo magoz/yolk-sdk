@@ -26,7 +26,9 @@ export const ChunkCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const FaultCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const EmulatorFaultMatch = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String)
@@ -213,7 +215,10 @@ export const stringField = (value: Schema.Json | undefined, key: string): string
 
 const textEncoder = new TextEncoder()
 
-/** A JSON response; `body` is any JSON-serializable value (ledger snapshots, fault states, envelopes). */
+/**
+ * A JSON response; `body` is any JSON-serializable value (ledger snapshots, fault states,
+ * envelopes).
+ */
 export const jsonResponse = (
   status: number,
   body: unknown,

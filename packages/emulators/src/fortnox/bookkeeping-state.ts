@@ -289,7 +289,9 @@ const canonicalBase64 = (value: string): boolean =>
 
 const toOre = (value: number) => Math.round(value * 100)
 
-/** Integrity problems of the bookkeeping parts (duplicates, dangling references), or `undefined`. */
+/**
+ * Integrity problems of the bookkeeping parts (duplicates, dangling references), or `undefined`.
+ */
 export const bookkeepingProblem = (entities: FortnoxBookkeepingEntities): string | undefined => {
   const years = entities.financialYears.map(year => year.Id)
 

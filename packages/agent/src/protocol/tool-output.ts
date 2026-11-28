@@ -27,7 +27,9 @@ export const FileRef = Schema.Struct(FileDescriptor.fields).annotate({ identifie
 
 export type FileRef = typeof FileRef.Type
 
-/** A file field whose bytes were not stored: no file store, over the size bound, or storage failed. */
+/**
+ * A file field whose bytes were not stored: no file store, over the size bound, or storage failed.
+ */
 export const FileUnavailable = Schema.Struct({
   unavailable: Schema.String,
   name: Schema.String,

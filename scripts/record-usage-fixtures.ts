@@ -76,6 +76,7 @@ import {
   type ProbeEnv,
   type RedactionSpec
 } from './fixture-probe-internal.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 export type UsageFamily = 'claude' | 'codex' | 'grok'
 
@@ -448,10 +449,11 @@ export const renderFixtureModule = (options: ProbeOptions, fixture: WireFixture)
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${spec.doc}`,
+    ...jsDocLines(spec.doc),
     ' *',
-    ` * Verified recording (${fixture.recordedAt}). Regenerate with`,
-    ` * \`${spec.regenerateCommand}\`.`,
+    ...jsDocLines(
+      `Verified recording (${fixture.recordedAt}). Regenerate with \`${spec.regenerateCommand}\`.`
+    ),
     ' */',
     `export const ${spec.exportName}: WireFixture = ${JSON.stringify(fixture, null, 2)}`,
     ''

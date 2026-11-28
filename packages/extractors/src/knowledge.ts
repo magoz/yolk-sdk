@@ -90,7 +90,9 @@ export const makeFileKnowledgeExtractor = (extractor: FileExtractorApi): Knowled
   }
 })
 
-/** Provide `KnowledgeExtractor` from the `FileExtractor` in context (for example the Node layer). */
+/**
+ * Provide `KnowledgeExtractor` from the `FileExtractor` in context (for example the Node layer).
+ */
 export const FileKnowledgeExtractorLayer = Layer.effect(
   KnowledgeExtractor,
   Effect.gen(function* () {

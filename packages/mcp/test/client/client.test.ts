@@ -182,9 +182,9 @@ type LocalAnswer = (
 
 /**
  * A local stdio server that answers each request it reads on stdin by method, so a test sees
- * exactly which requests were sent (`sent`) and in which order. Requests without an answer get none.
- * Stdin lines that are no request or notification (the client's answers to server requests) are
- * kept as written in `replies`.
+ * exactly which requests were sent (`sent`) and in which order. Requests without an answer get
+ * none. Stdin lines that are no request or notification (the client's answers to server requests)
+ * are kept as written in `replies`.
  */
 const makeScriptedLocalMcpLayer = (
   answers: Readonly<Record<string, LocalAnswer>>,

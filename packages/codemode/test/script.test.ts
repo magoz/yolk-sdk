@@ -73,7 +73,10 @@ const classifier = makeClassifierTool<TestContext>({
     })
 })
 
-/** A tool that calls a model when it runs: an open-ended read (like `subagent`, which is never nested-callable) or a drafting write. */
+/**
+ * A tool that calls a model when it runs: an open-ended read (like `subagent`, which is never
+ * nested-callable) or a drafting write.
+ */
 const modelTool = (
   name: string,
   access: 'read' | 'write',

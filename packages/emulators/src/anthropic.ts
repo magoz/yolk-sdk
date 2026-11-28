@@ -121,7 +121,9 @@ export const anthropicEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = [
   }
 ]
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const AnthropicFaultMatch = EmulatorFaultMatch
 
 export type AnthropicFaultMatch = typeof EmulatorFaultMatch.Type

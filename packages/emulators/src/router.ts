@@ -64,7 +64,10 @@ export const EmulatorRoute = {
   })
 } as const
 
-/** A route table that cannot be used: bad origin, duplicate origin, wrong target, or non-loopback base URL. */
+/**
+ * A route table that cannot be used: bad origin, duplicate origin, wrong target, or non-loopback
+ * base URL.
+ */
 export class EmulatorRouteInvalid extends Data.TaggedError('EmulatorRouteInvalid')<{
   readonly reason: string
 }> {

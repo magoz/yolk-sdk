@@ -294,7 +294,8 @@ const checkBundleSplits = async (fixtureDir: string) => {
     const bundles = (chunk: (typeof chunks)[number]) =>
       chunk.moduleIds.some(id => id.includes(`/node_modules/${dependency}/`))
 
-    // The chunks evaluated when the entry is imported: the entry and its static imports, transitively.
+    // The chunks evaluated when the entry is imported: the entry and its static imports,
+    // transitively.
     const staticClosure = new Set<string>()
 
     const visit = (fileName: string) => {
@@ -636,7 +637,8 @@ const main = async () => {
           'const smokeXlsx = new Uint8Array(SheetJs.write(smokeBook, { type: "array", bookType: "xlsx" }))',
           'const extracted = await SmokeEffect.runPromise(SmokeEffect.gen(function* () { const extractor = yield* extractorsNode.FileExtractor; return yield* extractor.extract({ filename: "links.xlsx", mediaType: "", bytes: smokeXlsx }) }).pipe(SmokeEffect.provide(extractorsNode.FileExtractorLayer)))',
           'if (extracted.content !== "# Links\\nAcme <https://acme.example/>") throw new Error(`Extractor smoke failed: ${JSON.stringify(extracted)}`)',
-          // The default layer parses in the packaged worker file; prove it exists and enforces its limits.
+          // The default layer parses in the packaged worker file; prove it exists and enforces its
+          // limits.
           'const { existsSync: smokeExists } = await import("node:fs")',
           'const smokeWorkerFile = new URL("./extraction-worker.mjs", import.meta.resolve("@yolk-sdk/extractors/node"))',
           'if (!smokeExists(smokeWorkerFile) || import.meta.resolve("@yolk-sdk/extractors/node/extraction-worker") !== smokeWorkerFile.href) throw new Error("Missing packaged extraction worker")',

@@ -1192,7 +1192,9 @@ const interruptAfter = <A, E>(
     return yield* Fiber.await(fiber)
   })
 
-/** The comment fixture whose restore (after an interruption) fails: the restore delete answers 500. */
+/**
+ * The comment fixture whose restore (after an interruption) fails: the restore delete answers 500.
+ */
 const restoreDeleteFailing = replaceResponse(
   githubCommentLifecycleFixture,
   2,

@@ -4,8 +4,8 @@
  *
  * - `POST /inference/go/v1/chat/completions` (Bearer, `max_tokens`, streamed with usage);
  * - `POST /inference/go/v1/messages` (`x-api-key`, `anthropic-version: 2023-06-01`, streamed);
- * - `POST /inference/go/v1/responses` (Bearer, `max_output_tokens`, streamed; plain text or a replayed
- *   tool turn with commentary-tagged text);
+ * - `POST /inference/go/v1/responses` (Bearer, `max_output_tokens`, streamed; plain text or a
+ *   replayed tool turn with commentary-tagged text);
  * - `GET /inference/go/v1/usage` (Bearer).
  *
  * Fixture-only (the owner rule for new routes; `fixture-route.ts`): a request matching a recorded

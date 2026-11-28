@@ -4,9 +4,9 @@
  * The Microsoft connector has no calendar actions yet. These helpers send raw Graph v1.0 calendar
  * requests through the real connector ports (`ConnectorHttpClient`, `CredentialResolver` via
  * `resolveMicrosoftAccessToken`) and map non-2xx responses through the shared Graph failure
- * mapping, so the calendar cases pin expected Graph behaviour (unverified until a live run) for hosts
- * and the Microsoft Graph emulator (`@yolk-sdk/emulators/microsoft`).
- * The calendar slot hints and the instant helpers stay internal to the conformance module.
+ * mapping, so the calendar cases pin expected Graph behaviour (unverified until a live run) for
+ * hosts and the Microsoft Graph emulator (`@yolk-sdk/emulators/microsoft`). The calendar slot hints
+ * and the instant helpers stay internal to the conformance module.
  */
 import { Effect, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
@@ -43,7 +43,9 @@ export const GraphDateTimeTimeZone = Schema.Struct({
 
 export type GraphDateTimeTimeZone = typeof GraphDateTimeTimeZone.Type
 
-/** The calendar event fields the cases read. `id` is optional so a missing id is a claim failure. */
+/**
+ * The calendar event fields the cases read. `id` is optional so a missing id is a claim failure.
+ */
 export const GraphEvent = Schema.Struct({
   id: Schema.optional(Schema.String),
   subject: Schema.optional(Schema.NullOr(Schema.String)),

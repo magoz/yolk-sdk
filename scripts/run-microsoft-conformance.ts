@@ -129,6 +129,7 @@ import {
   type SignalSource
 } from './connector-conformance-internal.ts'
 import { isCiEnvironment, workspaceRoot } from './fixture-probe-internal.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 type SeedSource = {
   readonly key: MicrosoftConformanceSeedKey
@@ -834,7 +835,7 @@ export const renderFixtureModule = (spec: MicrosoftCaseSpec, fixture: WireFixtur
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${spec.doc}`,
+    ...jsDocLines(spec.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}), scrubbed and promoted by hand from`,
     ' * `pnpm conformance:microsoft --live --owner-approved --account <label> --record`.',
@@ -882,8 +883,8 @@ export const renderSeedsModule = (seeds: MicrosoftConformanceSeeds): string => {
     '',
     '/**',
     ' * Seed identities the committed Microsoft fixtures were recorded with. Replaying the fixtures needs',
-    ' * these exact seeds in `MicrosoftConformanceConfig`. `pnpm conformance:microsoft --record` stages an',
-    ' * updated copy for manual promotion together with the fixtures it records.',
+    ' * these exact seeds in `MicrosoftConformanceConfig`. `pnpm conformance:microsoft --record` stages',
+    ' * an updated copy for manual promotion together with the fixtures it records.',
     ' */',
     'export const microsoftConformanceFixtureSeeds: MicrosoftConformanceSeeds = {',
     entries.join('\n'),
@@ -1300,12 +1301,12 @@ const reviewEntry = (fileName: string, items: ReadonlyArray<string>): ReadonlyAr
 
 /**
  * What a person must check in each staged fixture, and in the staged seeds module (`seeds`, the
- * seeds it renders, each value scanned on its own, when given), before promoting it: email-like strings outside
- * `example.test`/`example.com`, names, subjects, and chat topics, body text, tenant host names,
- * tenant GUIDs (`tenantId` values, `tenantId=` URL parameters, and join-link `Tid` members), user
- * and object ids (join-link `Oid` members, `users('…')` keys, `userId` and `user.id` values, the
- * GUIDs of one-on-one chat ids, and GUIDs inside base64 ids), and binary bodies. Every string is
- * also scanned percent-decoded, up to three rounds. The fixtures' synthetic
+ * seeds it renders, each value scanned on its own, when given), before promoting it: email-like
+ * strings outside `example.test`/`example.com`, names, subjects, and chat topics, body text, tenant
+ * host names, tenant GUIDs (`tenantId` values, `tenantId=` URL parameters, and join-link `Tid`
+ * members), user and object ids (join-link `Oid` members, `users('…')` keys, `userId` and `user.id`
+ * values, the GUIDs of one-on-one chat ids, and GUIDs inside base64 ids), and binary bodies. Every
+ * string is also scanned percent-decoded, up to three rounds. The fixtures' synthetic
  * `00000000-0000-4000-8000-…` GUIDs are never listed. The script only lists candidates; it does not
  * decide what is personal data.
  */

@@ -1,8 +1,8 @@
 /**
  * Fortnox read-only resource conformance cases: company information, the customer list, and the
  * reads of the article, price, cost center, payment, offer, print template, inbox, settings,
- * settings register, profile, and bookkeeping modules (internal; `cases.ts` lists them and `index.ts`
- * re-exports them).
+ * settings register, profile, and bookkeeping modules (internal; `cases.ts` lists them and
+ * `index.ts` re-exports them).
  *
  * Every case is `read`: it only sends `GET` requests through the REAL connector actions (and the
  * host-only offer preview and inbox file downloads) and needs no seed. Identities come from what
@@ -1281,7 +1281,9 @@ export const fortnoxSieFileIbm437Case: FortnoxConformanceCase = defineConformanc
   })
 })
 
-/** The read cases, in fixture order (`fortnoxConformanceCases` lists them after the other seven). */
+/**
+ * The read cases, in fixture order (`fortnoxConformanceCases` lists them after the other seven).
+ */
 export const fortnoxReadConformanceCases: ReadonlyArray<FortnoxConformanceCase> = [
   fortnoxCompanyInformationCase,
   fortnoxCustomerListMatchesGetCase,

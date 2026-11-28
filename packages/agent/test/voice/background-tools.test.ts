@@ -96,7 +96,7 @@ describe('activated background tools fail closed in voice', () => {
     () =>
       Effect.gen(function* () {
         const { set } = yield* setup(false)
-        const def = set.tools[0]!
+        const def = set.tools[0] ?? expect.fail('no tool')
         const config = VoiceSessionConfig.make({ model: 'test', instructions: 'Help' })
 
         for (const advertise of [

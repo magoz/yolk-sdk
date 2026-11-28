@@ -1049,8 +1049,8 @@ export const gmailTrashUntrashCase: GoogleConformanceCase = defineConformanceCas
 const sendCaseId = 'google.gmail.send-practice-address'
 
 /**
- * The recipient header lines (`To`, `Cc`, `Bcc`, `Resent-*`) of a MIME message's header block, which
- * ends at the first empty line; any line break (CRLF, bare CR, bare LF) splits lines.
+ * The recipient header lines (`To`, `Cc`, `Bcc`, `Resent-*`) of a MIME message's header block,
+ * which ends at the first empty line; any line break (CRLF, bare CR, bare LF) splits lines.
  */
 const recipientHeaders = (mime: string): ReadonlyArray<string> => {
   const lines = mime.split(/\r\n|\r|\n/)

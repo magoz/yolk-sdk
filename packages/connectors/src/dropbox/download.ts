@@ -44,7 +44,10 @@ export class DropboxDownloadError extends Schema.TaggedError<DropboxDownloadErro
   { code: DropboxDownloadErrorCode }
 ) {}
 
-/** A Dropbox `/path`, `id:` identifier/relative path, `rev:` revision, or `ns:` path; never a share link. */
+/**
+ * A Dropbox `/path`, `id:` identifier/relative path, `rev:` revision, or `ns:` path; never a share
+ * link.
+ */
 export interface DropboxDownloadInput {
   readonly path: string
 }

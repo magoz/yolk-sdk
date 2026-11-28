@@ -83,7 +83,10 @@ const hostedFile = (
     }
   })
 
-/** Hosted Bot API only. URLs contain the token: hosts must never log them. No local filesystem paths. */
+/**
+ * Hosted Bot API only. URLs contain the token: hosts must never log them. No local filesystem
+ * paths.
+ */
 export const downloadTelegramFile = (
   integration: ConnectorIntegration,
   input: { readonly fileId: string },

@@ -1,7 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Source read, folder create, copy accepted with a monitor `Location`, a completed status poll, the folder listing, and the folder removal.
+ * Source read, folder create, copy accepted with a monitor `Location`, a completed status poll, the
+ * folder listing, and the folder removal.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it.
  * `pnpm conformance:microsoft --live --owner-approved --account <label> --record` stages a

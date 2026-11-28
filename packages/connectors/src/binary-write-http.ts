@@ -56,11 +56,11 @@ export interface ConnectorBinaryWriteHttpClientApi {
    * regular `ConnectorHttpClient`, never through `request`.
    *
    * Hosts must: allowlist the exact origin and path shape before connecting (Outlook:
-   * `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only); send the URL
-   * unchanged; add no Authorization, cookies or ambient credentials; never log, trace or
-   * persist the URL (including query strings) or bodies; follow no redirects; never retry;
-   * enforce the same TLS, DNS/socket, timeout, cancellation and streamed byte limits as
-   * `request`; and return response headers, including `Location` on a final 201.
+   * `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only); send
+   * the URL unchanged; add no Authorization, cookies or ambient credentials; never log, trace or
+   * persist the URL (including query strings) or bodies; follow no redirects; never retry; enforce
+   * the same TLS, DNS/socket, timeout, cancellation and streamed byte limits as `request`; and
+   * return response headers, including `Location` on a final 201.
    */
   readonly uploadSession?: (
     request: ConnectorBinaryUploadSessionRequest

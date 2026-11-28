@@ -5,14 +5,14 @@
  * create, adoption, restore, and reporting steps live here, once.
  *
  * The create request, its decoding, its classification (`classifyWriteExit`), the ownership check,
- * and the registration of what it created run uninterruptibly together. A definitive rejection (HTTP
- * 4xx other than 408) changed nothing and undoes nothing; an ambiguous outcome (a transport or
- * decoding failure, no status, HTTP 408, or HTTP 5xx) fails with the provider's action failure
+ * and the registration of what it created run uninterruptibly together. A definitive rejection
+ * (HTTP 4xx other than 408) changed nothing and undoes nothing; an ambiguous outcome (a transport
+ * or decoding failure, no status, HTTP 408, or HTTP 5xx) fails with the provider's action failure
  * (`writeOutcome: 'unknown'`) carrying `unknownRecovery`; an answer the ownership check refuses is
- * never adopted. Once adopted, the item is ALWAYS undone (uninterruptibly, also after a failed claim
- * or an interruption) while `pending`; a failed restore fails with the provider's restore failure,
- * which says whether the claim itself held. Cleanup problems raised while the case is being
- * interrupted also go to the `ConformanceCleanupReporter`.
+ * never adopted. Once adopted, the item is ALWAYS undone (uninterruptibly, also after a failed
+ * claim or an interruption) while `pending`; a failed restore fails with the provider's restore
+ * failure, which says whether the claim itself held. Cleanup problems raised while the case is
+ * being interrupted also go to the `ConformanceCleanupReporter`.
  */
 import { Cause, Effect, Exit, Option, Predicate, Ref } from 'effect'
 import { ConformanceMismatch } from '@yolk-sdk/conformance/case'
@@ -26,7 +26,9 @@ import {
   type WriteFailure
 } from './cleanup-reporter.ts'
 
-/** `true` while the cleanup must still undo the created item; a case clears it once it proved it. */
+/**
+ * `true` while the cleanup must still undo the created item; a case clears it once it proved it.
+ */
 export type Pending = Ref.Ref<boolean>
 
 /** The fields a provider's action failure is built from. */

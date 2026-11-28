@@ -1352,8 +1352,8 @@ const withEvidence = (response: Response, evidence: EmulatorEvidence): Response 
 /**
  * The recorded query: credential-named keys redacted, and any value that parses as a JSON object or
  * array (Dropbox's browser-style `arg` parameter, for example) recorded with its credential-named
- * keys redacted at any depth, and a JSON-looking value that does not parse recorded as `<redacted>`,
- * as a recorded JSON header is.
+ * keys redacted at any depth, and a JSON-looking value that does not parse recorded as
+ * `<redacted>`, as a recorded JSON header is.
  */
 const recordedQuery = (query: URLSearchParams): Readonly<Record<string, string>> =>
   Object.fromEntries(

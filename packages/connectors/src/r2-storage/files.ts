@@ -30,11 +30,17 @@ export interface R2ObjectMetadata {
 }
 
 export interface R2ObjectClientApi {
-  /** Host owns binding/signing/credentials. Enforce actual streamed bytes, cancellation and no logging. Missing objects fail not_found; failed conditions fail conflict, NOT empty success. */
+  /**
+   * Host owns binding/signing/credentials. Enforce actual streamed bytes, cancellation and no
+   * logging. Missing objects fail not_found; failed conditions fail conflict, NOT empty success.
+   */
   readonly get: (
     request: R2ObjectTarget & { readonly expectedEtag?: string; readonly maxBytes: number }
   ) => Effect.Effect<R2ObjectMetadata & { readonly bytes: Uint8Array }, ConnectorFileTransferError>
-  /** MUST atomically enforce absent (If-None-Match:*) or concrete If-Match at PUT. Never HEAD-then-PUT, unconditional fallback, multipart or automatic retry. */
+  /**
+   * MUST atomically enforce absent (If-None-Match:*) or concrete If-Match at PUT. Never
+   * HEAD-then-PUT, unconditional fallback, multipart or automatic retry.
+   */
   readonly put: (
     request: R2ObjectTarget & {
       readonly condition: R2ObjectCondition

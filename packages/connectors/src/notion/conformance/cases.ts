@@ -9,17 +9,18 @@
  * observed live yet (`observed` absent = unverified); sub-claims no live run has settled are marked
  * "(unverified: ...)" in their `wire`.
  *
- * The one write case creates its own page under the seeded parent page and registers its id for
- * the restore before any claim runs (the create and the registration run uninterruptibly). The
- * restore moves the page to the trash again when the claim did not (also after a failed claim or an
+ * The one write case creates its own page under the seeded parent page and registers its id for the
+ * restore before any claim runs (the create and the registration run uninterruptibly). The restore
+ * moves the page to the trash again when the claim did not (also after a failed claim or an
  * interruption), verifies it, and reports (never swallows) a failed restore. Any response that
  * shows the page trashed (`archived` or `in_trash` true), or a not-found read after a successful
  * archive, counts as trashed, so an uncertain claim about how a trashed page reads back is reported
  * as a claim failure, never as a failed restore. An ambiguous create (the shared
- * `classifyWriteExit`: a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) fails with
- * `NotionConformanceActionFailed` (`createOutcome: 'unknown'`) and says to trash the page by hand
- * if it exists. Neither the runner nor the bridges set a request timeout, so a hanging create delays an interruption until it answers. Notion keeps
- * trashed pages in the workspace trash (restorable) until they are deleted from there.
+ * `classifyWriteExit`: a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) fails
+ * with `NotionConformanceActionFailed` (`createOutcome: 'unknown'`) and says to trash the page by
+ * hand if it exists. Neither the runner nor the bridges set a request timeout, so a hanging create
+ * delays an interruption until it answers. Notion keeps trashed pages in the workspace trash
+ * (restorable) until they are deleted from there.
  */
 import { Cause, Context, Data, Effect, Exit, Option, Predicate, Ref, Result } from 'effect'
 import * as Schema from 'effect/Schema'
@@ -93,7 +94,10 @@ export const NotionConformanceSeeds = Schema.Struct({
   titlePageTitle: Schema.optionalKey(SeedString),
   /** A page (or block) with more than two top-level child blocks. */
   blocksPageId: Schema.optionalKey(SeedString),
-  /** A page with a paginated property (title, rich_text, relation, or people) of more than two items. */
+  /**
+   * A page with a paginated property (title, rich_text, relation, or people) of more than two
+   * items.
+   */
   propertyPageId: Schema.optionalKey(SeedString),
   /**
    * That property's id exactly as the page object returns it. It must contain a `%XX` escape (for

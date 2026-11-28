@@ -1,4 +1,4 @@
-import { Effect, Option } from 'effect'
+import { Effect, Option, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   FileDescriptor,
@@ -114,11 +114,10 @@ const toFileStoreError = (error: ObjectStorageError) =>
 const decodeName = (value: string | undefined) => {
   if (value === undefined) return 'file'
 
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
+  return Result.getOrElse(
+    Result.try(() => decodeURIComponent(value)),
+    () => value
+  )
 }
 
 /**

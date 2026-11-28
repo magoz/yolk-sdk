@@ -268,9 +268,11 @@ describe('generic email connector', () => {
     })
 
     // Plain literals on purpose: `make` would reject this deliberately malformed host output.
-    // @effect-diagnostics-next-line schemaClassObjectLiteral:off -- malformed host output under test
+    // malformed host output under test
+    // @effect-diagnostics-next-line schemaClassObjectLiteral:off
     const attachmentResult = ActionResult.success<EmailGetAttachmentOutput>({
-      // @effect-diagnostics-next-line schemaClassObjectLiteral:off -- malformed host output under test
+      // malformed host output under test
+      // @effect-diagnostics-next-line schemaClassObjectLiteral:off
       attachment: {
         id: 'mime-part-2',
         size: -1,

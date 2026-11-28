@@ -1,7 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed plain-text answer from the xAI Grok CLI proxy that ends with exactly one `response.completed` event (`response.status: completed`) as its last server-sent event.
+ * Streamed plain-text answer from the xAI Grok CLI proxy that ends with exactly one
+ * `response.completed` event (`response.status: completed`) as its last server-sent event.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording
  * replaces it. Regenerate with

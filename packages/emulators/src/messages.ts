@@ -204,7 +204,9 @@ const decodeMessagesRequest = Schema.decodeUnknownResult(MessagesRequest)
 // A non-empty bearer credential. The value is never checked or stored.
 const bearerPattern = /^bearer\s+\S+/i
 
-/** `anthropic-version` values the emulator accepts; the SDK providers send `2023-06-01` by default. */
+/**
+ * `anthropic-version` values the emulator accepts; the SDK providers send `2023-06-01` by default.
+ */
 const supportedAnthropicVersions: ReadonlyArray<string> = ['2023-06-01']
 
 const defaultText = ['Hello', ' from the', ' synthetic Anthropic emulator.']
@@ -511,31 +513,34 @@ const toolInput = (fragments: ReadonlyArray<string>): Schema.Json => {
   return parsed
 }
 
+/** One content block of the non-streamed `message` JSON body. */
+const messageContentBlock = (block: BlockPlan): Schema.JsonObject => {
+  switch (block.type) {
+    case 'thinking':
+      return {
+        type: 'thinking',
+        thinking: block.fragments.join(''),
+        signature: syntheticSignature
+      }
+    case 'text':
+      return { type: 'text', text: block.fragments.join('') }
+    case 'tool_use':
+      return {
+        type: 'tool_use',
+        id: block.id,
+        name: block.name,
+        input: toolInput(block.fragments)
+      }
+  }
+}
+
 /** The non-streamed `message` JSON body. */
 const messageBody = (
   plan: MessagePlan,
   identity: ResponseIdentity,
   usage: PlanUsage
 ): WireMessage => {
-  const content = plan.blocks.map((block): Schema.JsonObject => {
-    switch (block.type) {
-      case 'thinking':
-        return {
-          type: 'thinking',
-          thinking: block.fragments.join(''),
-          signature: syntheticSignature
-        }
-      case 'text':
-        return { type: 'text', text: block.fragments.join('') }
-      case 'tool_use':
-        return {
-          type: 'tool_use',
-          id: block.id,
-          name: block.name,
-          input: toolInput(block.fragments)
-        }
-    }
-  })
+  const content = plan.blocks.map(messageContentBlock)
 
   const body: WireMessage = {
     id: identity.id,

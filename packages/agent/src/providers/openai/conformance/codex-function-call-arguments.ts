@@ -1,7 +1,10 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed `function_call` item from the ChatGPT Codex Responses endpoint: `response.output_item.added` with the call id and name, `response.function_call_arguments.delta` fragments, `response.function_call_arguments.done`, `response.output_item.done`, and `response.completed` repeating the call in `output`.
+ * Streamed `function_call` item from the ChatGPT Codex Responses endpoint:
+ * `response.output_item.added` with the call id and name, `response.function_call_arguments.delta`
+ * fragments, `response.function_call_arguments.done`, `response.output_item.done`, and
+ * `response.completed` repeating the call in `output`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording
  * replaces it. Regenerate with `pnpm conformance:codex --live --owner-approved --account <label>`.

@@ -453,9 +453,9 @@ describe('CDATA never reaches SheetJS (F1)', () => {
           sharedStrings(`<si><t>${sharedString}</t></si>`)
         )
 
-        // Control: shared strings are decoded once (`unescapexml(utf8read(raw))`), so SheetJS 0.20.3
-        // does not expand this one; the check covers every chain of up to two conversions anyway.
-        // The shared-strings path SheetJS does expand is tag removal, tested below.
+        // Control: shared strings are decoded once (`unescapexml(utf8read(raw))`), so SheetJS
+        // 0.20.3 does not expand this one; the check covers every chain of up to two conversions
+        // anyway. The shared-strings path SheetJS does expand is tag removal, tested below.
         expect(String(readDirectly(parts).Sheets.Sheet1?.A1?.v)).toHaveLength(before + after + 9)
 
         yield* expectRejected(parts, cdataMessage)

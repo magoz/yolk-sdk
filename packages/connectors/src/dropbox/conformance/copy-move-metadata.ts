@@ -41,8 +41,8 @@ const file = (input: { name: string; folder: string; id: string; rev: string }) 
 })
 
 /**
- * The source lookup, absence check, the case-owned folder create, `copy_v2` and `move_v2`
- * answering `{ metadata }`, then the restore: delete by id and a not-found lookup of the owned path.
+ * The source lookup, absence check, the case-owned folder create, `copy_v2` and `move_v2` answering
+ * `{ metadata }`, then the restore: delete by id and a not-found lookup of the owned path.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it.
  * `pnpm conformance:dropbox --live --owner-approved --account <label> --record` stages a

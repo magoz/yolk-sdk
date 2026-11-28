@@ -56,7 +56,9 @@ export const openAiEmulatorDefaultModels: ReadonlyArray<string> = [
   'gpt-6-luna'
 ]
 
-/** Reasoning models (hidden reasoning, reasoning-model parameter rules), the conformance default. */
+/**
+ * Reasoning models (hidden reasoning, reasoning-model parameter rules), the conformance default.
+ */
 export const openAiEmulatorDefaultReasoningModels: ReadonlyArray<string> = ['gpt-6-luna']
 
 /**
@@ -83,7 +85,9 @@ export const openAiEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = [
   }
 ]
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const OpenAiFaultMatch = ChatFaultMatch
 
 export type OpenAiFaultMatch = ChatFaultMatch

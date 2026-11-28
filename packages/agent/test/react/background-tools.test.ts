@@ -198,13 +198,14 @@ it('preserves the whole accepted call across all active replays, end and a new t
     })
   ]
 
-  // `AgentStart` (a run start) is covered below: host events naming another call get their own part.
+  // `AgentStart` (a run start) is covered below: host events naming another call get their own
+  // part.
   for (const boundary of [
     undefined,
     AgentEnd.make({ messages: transcript, turns: 1, usage: zeroAgentUsage }),
     UserMessageEvent.make({ message: UserMessage.make({ content: 'next turn' }) })
   ]) {
-    if (boundary !== undefined) chat = apply(boundary)
+    if (boundary !== undefined) apply(boundary)
 
     for (const event of activeEvents) {
       chat = apply(event)
@@ -222,7 +223,7 @@ it('preserves the whole accepted call across all active replays, end and a new t
     }
   }
 
-  chat = apply(ToolExecutionStarted.make({ call: ToolCall.make({ ...call, id: 'sibling' }) }))
+  apply(ToolExecutionStarted.make({ call: ToolCall.make({ ...call, id: 'sibling' }) }))
 
   for (const event of activeEvents) {
     chat = apply(event)

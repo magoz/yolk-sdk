@@ -67,6 +67,7 @@ import {
   type ProbeEnv,
   type RedactionSpec
 } from './fixture-probe-internal.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 export type ProbeOptions = {
   readonly live: boolean
@@ -470,7 +471,7 @@ export const renderFixtureModule = (
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${fixtureModule.doc}`,
+    ...jsDocLines(fixtureModule.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}). Regenerate with`,
     ` * \`${regenerateCommand}\`.`,

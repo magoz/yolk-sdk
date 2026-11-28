@@ -104,7 +104,9 @@ export type McpServerPrompt<R = never> = {
   ) => Option.Option<Effect.Effect<McpServerCallOutcome, McpServerError, R>>
 }
 
-/** Most UTF-8 bytes of a prompt's message plus form (JSON): a larger prompt is refused, never cut. */
+/**
+ * Most UTF-8 bytes of a prompt's message plus form (JSON): a larger prompt is refused, never cut.
+ */
 export const mcpServerMaxPromptBytes = 65_536
 
 /** The `inputRequests` key of the approval elicitation. */
@@ -166,7 +168,9 @@ export type McpServerApprovals = Data.TaggedEnum<{
     readonly codec: RequestStateCodec<ApprovalState>
     /** Signs forwarded rounds (`forward.ts`): same key and principal, its own binding. */
     readonly forwardCodec: RequestStateCodec<unknown>
-    /** How long a prompt stays answerable; a forwarded prompt asked again keeps its first expiry. */
+    /**
+     * How long a prompt stays answerable; a forwarded prompt asked again keeps its first expiry.
+     */
     readonly ttlSeconds: number
   }
 }>

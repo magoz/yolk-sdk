@@ -2,8 +2,8 @@ import type { MicrosoftConformanceSeeds } from './cases.ts'
 
 /**
  * Seed identities the committed Microsoft fixtures were recorded with. Replaying the fixtures needs
- * these exact seeds in `MicrosoftConformanceConfig`. `pnpm conformance:microsoft --record` stages an
- * updated copy for manual promotion together with the fixtures it records.
+ * these exact seeds in `MicrosoftConformanceConfig`. `pnpm conformance:microsoft --record` stages
+ * an updated copy for manual promotion together with the fixtures it records.
  */
 export const microsoftConformanceFixtureSeeds: MicrosoftConformanceSeeds = {
   mailbox: 'ada@example.test',

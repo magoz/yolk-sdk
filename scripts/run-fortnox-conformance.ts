@@ -22,16 +22,16 @@
  * re-runs each case on replay against its new fixture, and renders every fixture module plus the
  * seeds module. Only if every recorded case verified and passed the secret scan, no recorded
  * exchange carries the live access token (the shared `recordingContainsAccessToken`, before
- * rendering), and no rendered file or review-checklist line does either (`textCarriesSecret`),
- * does it write them, all or nothing, to a NEW run directory under the GITIGNORED root
- * `.conformance-recordings/fortnox/<YYYY-MM-DD>T<HHMMSS>Z-<random>/`: it writes the whole batch into
- * a sibling temp directory and publishes it with one rename, refuses an existing destination, and
- * leaves no run directory when anything fails. It never writes committed sources. Like the shared
- * connector runners (`connector-conformance-internal.ts`), it refuses a recordings directory that is
- * not physically where it appears to be (every component checked with lstat, symlinks refused,
- * dangling ones included, re-checked before the rename); this guards against misconfiguration, not
- * a concurrent local process. It then prints a review checklist (email-like strings outside
- * `example.test`/`example.com`, names, `Comments` values, and any PDF body).
+ * rendering), and no rendered file or review-checklist line does either (`textCarriesSecret`), does
+ * it write them, all or nothing, to a NEW run directory under the GITIGNORED root
+ * `.conformance-recordings/fortnox/<YYYY-MM-DD>T<HHMMSS>Z-<random>/`: it writes the whole batch
+ * into a sibling temp directory and publishes it with one rename, refuses an existing destination,
+ * and leaves no run directory when anything fails. It never writes committed sources. Like the
+ * shared connector runners (`connector-conformance-internal.ts`), it refuses a recordings directory
+ * that is not physically where it appears to be (every component checked with lstat, symlinks
+ * refused, dangling ones included, re-checked before the rename); this guards against
+ * misconfiguration, not a concurrent local process. It then prints a review checklist (email-like
+ * strings outside `example.test`/`example.com`, names, `Comments` values, and any PDF body).
  *
  * Live runs are interruptible (the shared `runInterruptibly`): the first SIGINT/SIGTERM interrupts
  * the run fiber, so a running row or customer case still attempts its uninterruptible restore, and
@@ -131,6 +131,7 @@ import {
   type SignalSource
 } from './connector-conformance-internal.ts'
 import { isCiEnvironment, workspaceRoot } from './fixture-probe-internal.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 type SeedSource = {
   readonly key: FortnoxConformanceSeedKey
@@ -731,7 +732,7 @@ export const renderFixtureModule = (spec: FortnoxCaseSpec, fixture: WireFixture)
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${spec.doc}`,
+    ...jsDocLines(spec.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}), scrubbed and promoted by hand from`,
     ' * `pnpm conformance:fortnox --live --owner-approved --account <label> --record`.',
@@ -757,6 +758,8 @@ export const renderSeedsModule = (seeds: FortnoxConformanceSeeds): string => {
       case 'email':
         return [`  ${source.key}: ${quoted(value)}`]
     }
+
+    return []
   })
 
   return [

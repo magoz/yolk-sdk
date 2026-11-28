@@ -53,7 +53,8 @@ const runOxlint = (args, files) => {
         `stdout: ${result.stdout}`,
         `stderr: ${result.stderr}`,
         `parse error: ${error instanceof Error ? error.message : String(error)}`
-      ].join('\n')
+      ].join('\n'),
+      { cause: error }
     )
   }
 
@@ -512,5 +513,82 @@ describe('local rule regression coverage', () => {
     expect(fetchHits).toHaveLength(1)
     expect(fetchHits[0].severity).toBe('error')
     expect(fetchHits[0].message).toContain('raw fetch()')
+  })
+})
+
+describe('local/max-comment-width', () => {
+  it('reports comment lines past 100 columns that wrapping or moving would fix', () => {
+    const directory = makeTempDir('yolk-local-comment-width-')
+    const words = 'word '.repeat(22).trim()
+    const url = `https://example.com/${'a'.repeat(110)}`
+
+    const filename = writeFile(
+      directory,
+      'probe.ts',
+      `// ${words}
+       /** ${words} */
+       // ${url}
+       const short = 1 // ${'trailing '.repeat(10).trim()}
+       const text = '${'x'.repeat(120)}'
+       // fits within the width
+       export { short, text }`
+    )
+
+    const hits = byCode(lintLocal([filename]).diagnostics, 'local(max-comment-width)')
+
+    expect(hits.map(hit => hit.labels[0].span.line)).toEqual([1, 2, 4])
+    expect(hits.every(hit => hit.severity === 'error')).toBe(true)
+    expect(hits[0].message).toContain('Oxfmt does not wrap comments')
+  })
+})
+
+describe('local/effect-native-control-flow', () => {
+  // The rule scopes by cwd-relative path, so Oxlint runs from the fixture directory.
+  const lintFrom = (directory, files) => {
+    const result = spawnSync(
+      process.execPath,
+      [oxlintPath, '--config', localConfig, '--no-ignore', '--format', 'json', ...files],
+      { cwd: directory, encoding: 'utf8' }
+    )
+
+    return JSON.parse(result.stdout).diagnostics.filter(
+      diagnostic => diagnostic.code === 'local(effect-native-control-flow)'
+    )
+  }
+
+  const promiseCode = `export const a = async () => {
+       try {
+         await Promise.resolve(1)
+       } catch {
+         return new Promise(resolve => resolve(2))
+       }
+     }`
+
+  it('reports try, async, await and new Promise in the scoped SDK packages', () => {
+    const directory = makeTempDir('yolk-local-effect-native-')
+    const inScope = writeFile(directory, 'packages/agent/src/probe.ts', promiseCode)
+
+    const hits = lintFrom(directory, [inScope])
+
+    expect(hits.map(hit => hit.message.split(' ')[0]).toSorted()).toEqual([
+      'An',
+      '`await`',
+      '`new',
+      '`try`'
+    ])
+    expect(hits.every(hit => hit.severity === 'error')).toBe(true)
+  })
+
+  it('leaves tests, testing fakes and boundary packages alone', () => {
+    const directory = makeTempDir('yolk-local-effect-native-out-')
+
+    const files = [
+      writeFile(directory, 'packages/agent/src/probe.test.ts', promiseCode),
+      writeFile(directory, 'packages/agent/src/testing/fake.ts', promiseCode),
+      writeFile(directory, 'packages/vercel-workflows/src/step.ts', promiseCode),
+      writeFile(directory, 'examples/next/lib/probe.ts', promiseCode)
+    ]
+
+    expect(lintFrom(directory, files)).toEqual([])
   })
 })

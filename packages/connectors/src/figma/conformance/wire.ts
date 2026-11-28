@@ -23,7 +23,9 @@ import { figmaMcpConformanceTools } from './tools.ts'
 /** Calendar date of the synthetic fixtures. */
 export const figmaMcpConformanceRecordedAt = '2026-11-20'
 
-/** The legacy protocol version the pinned client asks for in `initialize` and the server answers. */
+/**
+ * The legacy protocol version the pinned client asks for in `initialize` and the server answers.
+ */
 export const figmaMcpConformanceProtocolVersion = '2025-11-25'
 
 /** The modern protocol version the client's era probe (`server/discover`) carries. */

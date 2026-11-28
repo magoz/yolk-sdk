@@ -21,8 +21,8 @@ import { Predicate } from 'effect'
 import { AgentToolRun, toolRunsFromHitlRequests } from '../../src/client/state.ts'
 import { buildAgentChatMessages } from '../../src/chat/chat-messages.ts'
 
-// Providers reuse call ids across turns (`call_0` in every turn), so `toolRuns` can hold one run per
-// turn for an id (`reduceAgentEvents`), and snapshot hosts pass runs of several turns: pending
+// Providers reuse call ids across turns (`call_0` in every turn), so `toolRuns` can hold one run
+// per turn for an id (`reduceAgentEvents`), and snapshot hosts pass runs of several turns: pending
 // requests (`toolRunsFromHitlRequests`) and accepted interaction receipts. Each card shows its own
 // run (#356).
 

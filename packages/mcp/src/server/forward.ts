@@ -185,8 +185,8 @@ const answersOf = (state: ForwardState, ctx: ServerContext) =>
 
 /**
  * What a remote pause came from, by the host's once-only key of the round that answered it: the
- * approval (`Initial` of an approval forwarding tool), the forwarded round it resumed (`Resume`), or
- * a first round without approval (`call`), which has no key.
+ * approval (`Initial` of an approval forwarding tool), the forwarded round it resumed (`Resume`),
+ * or a first round without approval (`call`), which has no key.
  */
 type ForwardOrigin =
   | { readonly kind: 'approval'; readonly approvalId: string }

@@ -320,7 +320,8 @@ describe('native background tools', () => {
       expect(launches).toBe(1)
 
       const invalid = yield* resolve(registration(inline), {
-        // @effect-diagnostics-next-line schemaClassObjectLiteral:off -- malformed host receipt under test; make would reject it
+        // malformed host receipt under test; make would reject it
+        // @effect-diagnostics-next-line schemaClassObjectLiteral:off
         accept: () => Effect.succeed<BackgroundToolAccepted>({ version: 1, executionId: '' })
       })
 

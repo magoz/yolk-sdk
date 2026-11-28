@@ -1,4 +1,4 @@
-import { Match } from 'effect'
+import { Match, Result } from 'effect'
 import {
   UserMessage,
   assistantContent,
@@ -47,13 +47,14 @@ export const compactionContentText = (content: Content) => {
   return text.length === 0 ? contentPreview(content) : text
 }
 
-const jsonPreview = (value: unknown, options: CompactionMessageFormatOptions) => {
-  try {
-    return truncateCompactionToolOutput(JSON.stringify(value) ?? 'undefined', options)
-  } catch {
-    return truncateCompactionToolOutput(String(value), options)
-  }
-}
+const jsonPreview = (value: unknown, options: CompactionMessageFormatOptions) =>
+  truncateCompactionToolOutput(
+    Result.getOrElse(
+      Result.try(() => JSON.stringify(value) ?? 'undefined'),
+      () => String(value)
+    ),
+    options
+  )
 
 const isNonEmptyString = (value: string) => value.length > 0
 

@@ -4,9 +4,10 @@
  *
  * The fixtures are verified live recordings (`evidence: 'verified'`, recorded 2026-09-30 with the
  * synthetic account label `synthetic` and synthetic prompts) of the OpenAI-compatible Gateway Chat
- * Completions wire, written by `pnpm conformance:gateway --live --owner-approved --account <label>`.
- * The DeepSeek fixture was recorded with `deepseek/deepseek-v4.1-flash`, now the default reasoning
- * model, so `vercelAiGatewayConformanceDefaultModels` names the model of every committed fixture.
+ * Completions wire, written by
+ * `pnpm conformance:gateway --live --owner-approved --account <label>`. The DeepSeek fixture was
+ * recorded with `deepseek/deepseek-v4.1-flash`, now the default reasoning model, so
+ * `vercelAiGatewayConformanceDefaultModels` names the model of every committed fixture.
  *
  * The classifier (`POST /v1/evaluate`) cases and fixtures are exported apart from the chat arrays
  * (`vercelAiGatewayClassifierConformanceCases` / `vercelAiGatewayClassifierConformanceFixtures`).

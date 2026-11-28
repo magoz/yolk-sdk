@@ -104,7 +104,9 @@ export const microsoftEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = mic
 
 const FaultCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const MicrosoftFaultMatch = Schema.Struct({
   method: Schema.optionalKey(Schema.String),
   path: Schema.optionalKey(Schema.String)
@@ -212,7 +214,9 @@ export type MicrosoftEmulatorOptions = {
   readonly now?: () => number
   /** Origin of `@odata.nextLink` values. Defaults to `https://graph.microsoft.com`. */
   readonly baseUrl?: string
-  /** Origin of `webUrl` values and monitor URLs. Defaults to `https://synthetic-my.sharepoint.com`. */
+  /**
+   * Origin of `webUrl` values and monitor URLs. Defaults to `https://synthetic-my.sharepoint.com`.
+   */
   readonly sharePointOrigin?: string
   /**
    * In-progress monitor answers before a copy completes (integer 0-100, default 0: the first poll

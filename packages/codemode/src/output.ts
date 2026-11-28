@@ -72,7 +72,6 @@ export const boundCodeModeSegments = (
 
     headPartial = headCut(segment.text, headBudget)
     head.push({ type: 'text', text: segment.text.slice(0, headPartial) })
-    headBudget = 0
     break
   }
 
@@ -102,7 +101,6 @@ export const boundCodeModeSegments = (
 
     tailStart = tailCut(segment.text, segment.text.length - Math.min(available, tailBudget))
     tail.unshift({ type: 'text', text: segment.text.slice(tailStart) })
-    tailBudget = 0
     break
   }
 

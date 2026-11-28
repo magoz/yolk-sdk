@@ -261,20 +261,20 @@ const createdItem = <T, R>(
  *
  * The create request, its decoding, and the registration of the id in `pending` run
  * uninterruptibly, so an interruption cannot land between the remote create and the registration
- * the restore relies on (the create itself cannot be interrupted, and there is no request
- * timeout); `use` (the claims) runs interruptibly again. An ambiguous create failure (see
- * `createdItem`: a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may still have
- * created the item: it fails as a `MicrosoftConformanceActionFailed` with `createOutcome: 'unknown'`
- * whose message carries the manual-recovery advice. The restore runs uninterruptibly after `use`
- * succeeds, fails, or is interrupted, and does nothing once `pending` is empty. A failed restore
- * fails the case with `MicrosoftConformanceRestoreFailed`, which says whether the claim itself
- * held and, if not, summarizes why; otherwise the outcome of `use` (including an interruption) is returned unchanged. A create that succeeds without an id leaves
- * nothing to remove automatically: it fails with `MicrosoftConformanceRestoreFailed` too, so the
- * item is removed by hand. Each of these cleanup problems (an ambiguous create, an id-less create, a
- * failed restore) raised while the case is being interrupted is also handed to
- * `ConformanceCleanupReporter` (via `failReporting`) before leaving the mask, since an interruption
- * may replace it; an ambiguous create is reported with the case id in front, since several cases
- * share one create action.
+ * the restore relies on (the create itself cannot be interrupted, and there is no request timeout);
+ * `use` (the claims) runs interruptibly again. An ambiguous create failure (see `createdItem`: a
+ * transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may still have created the item:
+ * it fails as a `MicrosoftConformanceActionFailed` with `createOutcome: 'unknown'` whose message
+ * carries the manual-recovery advice. The restore runs uninterruptibly after `use` succeeds, fails,
+ * or is interrupted, and does nothing once `pending` is empty. A failed restore fails the case with
+ * `MicrosoftConformanceRestoreFailed`, which says whether the claim itself held and, if not,
+ * summarizes why; otherwise the outcome of `use` (including an interruption) is returned unchanged.
+ * A create that succeeds without an id leaves nothing to remove automatically: it fails with
+ * `MicrosoftConformanceRestoreFailed` too, so the item is removed by hand. Each of these cleanup
+ * problems (an ambiguous create, an id-less create, a failed restore) raised while the case is
+ * being interrupted is also handed to `ConformanceCleanupReporter` (via `failReporting`) before
+ * leaving the mask, since an interruption may replace it; an ambiguous create is reported with the
+ * case id in front, since several cases share one create action.
  */
 const withOwnItem = <T, A, R1, E, R, E2, R2>(
   caseId: string,
@@ -296,7 +296,8 @@ const withOwnItem = <T, A, R1, E, R, E2, R2>(
         if (Exit.isFailure(creation)) {
           const error = Cause.findErrorOption(creation.cause)
 
-          // Only an unknown-outcome create is a cleanup problem: a definitive rejection wrote nothing.
+          // Only an unknown-outcome create is a cleanup problem: a definitive rejection wrote
+          // nothing.
           if (
             Option.isSome(error) &&
             error.value instanceof MicrosoftConformanceActionFailed &&

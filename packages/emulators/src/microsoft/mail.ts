@@ -585,7 +585,9 @@ const attachmentBase = (attachment: MicrosoftEmulatorAttachment) => ({
   id: attachment.id
 })
 
-/** A listed attachment: base `attachment` properties only (no `contentId`), as the fixture shows. */
+/**
+ * A listed attachment: base `attachment` properties only (no `contentId`), as the fixture shows.
+ */
 const renderListedAttachment = (attachment: MicrosoftEmulatorAttachment) => ({
   ...attachmentBase(attachment),
   name: attachment.name,

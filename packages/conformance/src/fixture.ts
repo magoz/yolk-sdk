@@ -189,7 +189,9 @@ export type FixtureSecretIssueKind =
   | 'credential_query_param'
   | 'credential_field'
 
-/** A secret-scan finding. `location` is a path into the fixture; the secret itself is never echoed. */
+/**
+ * A secret-scan finding. `location` is a path into the fixture; the secret itself is never echoed.
+ */
 export type FixtureSecretIssue = {
   readonly kind: FixtureSecretIssueKind
   readonly location: string

@@ -239,8 +239,8 @@ export type RunCodeModeScriptOptions = {
   readonly beforeNestedCall?: CodeModeBeforeNestedCall
   /**
    * Runs after each nested call `beforeNestedCall` admitted, with its outcome; the script sees the
-   * call settle after it. A failing hook (a failure, a defect, or a synchronous throw) is logged and
-   * never changes the call's result.
+   * call settle after it. A failing hook (a failure, a defect, or a synchronous throw) is logged
+   * and never changes the call's result.
    */
   readonly afterNestedCall?: (input: CodeModeNestedCallSettledInput) => Effect.Effect<void>
   /**
@@ -592,7 +592,8 @@ export const runCodeModeScript = (
           const fibers = yield* FiberSet.make<ToolResult>().pipe(Scope.provide(scope))
           const runFork = yield* FiberSet.runtime(fibers)<never>()
           const records: Array<CallRecord> = []
-          // Nested calls that paused for input (ADR 0014), reported even when the script caught them.
+          // Nested calls that paused for input (ADR 0014), reported even when the script caught
+          // them.
           const paused: Array<ToolInputRequiredRef> = []
 
           // Staged tool plans: only when the resolution offers staging and the host keeps it on.

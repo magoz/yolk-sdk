@@ -8,9 +8,9 @@ const propertyTimeout = (runs: number) => Math.max(5_000, runs * 40)
 
 /**
  * Property runs: the larger of `defaultRuns` and `PROPERTY_RUNS` when that is a positive integer.
- * `PROPERTY_RUNS` is a floor (the publish workflow sets 500), so a suite with a higher default keeps
- * it; stress a property with a large `PROPERTY_RUNS`. The options carry the timeout of the runs
- * they resolve (`propertyTimeout`).
+ * `PROPERTY_RUNS` is a floor (the publish workflow sets 500), so a suite with a higher default
+ * keeps it; stress a property with a large `PROPERTY_RUNS`. The options carry the timeout of the
+ * runs they resolve (`propertyTimeout`).
  */
 export const propertyOptionsWith = (defaultRuns: number) => {
   const parsed = Number(process.env.PROPERTY_RUNS)

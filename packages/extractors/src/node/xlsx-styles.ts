@@ -65,7 +65,9 @@ const removeDoctype = (text: string) => {
   return element === null ? text : text.slice(0, doctype) + text.slice(element.index)
 }
 
-/** SheetJS `str_match_xml_ns`: the first `<tag>` start tag through the next `</tag>` (any prefix). */
+/**
+ * SheetJS `str_match_xml_ns`: the first `<tag>` start tag through the next `</tag>` (any prefix).
+ */
 const sheetJsRegion = (text: string, tag: string) => {
   const start = new RegExp(`<(?:\\w+:)?${tag}\\b[^<>]*>`, 'g')
   const end = new RegExp(`</(?:\\w+:)?${tag}>`, 'g')

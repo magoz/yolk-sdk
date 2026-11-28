@@ -114,7 +114,9 @@ export const codexEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = [
   }
 ]
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const CodexFaultMatch = EmulatorFaultMatch
 
 export type CodexFaultMatch = typeof EmulatorFaultMatch.Type

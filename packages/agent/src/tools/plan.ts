@@ -215,7 +215,9 @@ export type ToolPlanOptions = {
   readonly store: ToolPlanStore
   /** Staged calls per plan; `stage` rejects past it (never truncates). Default 500. */
   readonly maxCalls?: number
-  /** Canonical JSON bytes of all staged arguments of a plan; `stage` rejects past it. Default 1 MiB. */
+  /**
+   * Canonical JSON bytes of all staged arguments of a plan; `stage` rejects past it. Default 1 MiB.
+   */
   readonly maxArgsBytes?: number
   /**
    * The plan id of a staging (code mode) call; default the call id. Staged keys are
@@ -306,7 +308,10 @@ export type ToolPlanStaging = {
   readonly reviewToolName: string
   readonly maxCalls: number
   readonly maxArgsBytes: number
-  /** Starts this call's plan (id: `ToolPlanOptions.planId`, default the call id). `maxCalls` may only lower the resolution cap. */
+  /**
+   * Starts this call's plan (id: `ToolPlanOptions.planId`, default the call id). `maxCalls` may
+   * only lower the resolution cap.
+   */
   readonly begin: (options?: { readonly maxCalls?: number }) => ToolPlanBuilder
 }
 

@@ -17,7 +17,7 @@
  *
  * @experimental
  */
-import { Effect, Equal, Layer, Option, Predicate } from 'effect'
+import { Effect, Equal, Layer, Option, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   redactPortPayload,
@@ -74,15 +74,10 @@ export const r2BytesToBase64 = (bytes: Uint8Array): string => {
 }
 
 /** Bytes of standard base64, or `undefined` when it does not decode. */
-const base64ToBytes = (base64: string): Uint8Array | undefined => {
-  try {
-    const binary = atob(base64)
-
-    return Uint8Array.from(binary, character => character.charCodeAt(0))
-  } catch {
-    return undefined
-  }
-}
+const base64ToBytes = (base64: string): Uint8Array | undefined =>
+  Result.getOrUndefined(
+    Result.try(() => Uint8Array.from(atob(base64), character => character.charCodeAt(0)))
+  )
 
 /** The credential-free JSON request of a `presignPutObject` call. */
 export const r2PresignRequestJson = (input: R2PresignInput): Schema.Json => ({
@@ -585,13 +580,11 @@ export const findR2PortFixtureSecrets = (fixture: PortFixture): ReadonlyArray<st
 
 /** One presigned URL with its credential replaced by the synthetic placeholders. */
 const scrubUrl = (text: string): string => {
-  let url: URL
-
-  try {
-    url = new URL(text)
-  } catch {
+  if (!URL.canParse(text)) {
     return text
   }
+
+  const url = new URL(text)
 
   const names = [...url.searchParams.keys()]
 

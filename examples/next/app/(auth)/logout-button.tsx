@@ -22,7 +22,8 @@ export const LogoutButton = ({ className, asChild, ...props }: LogoutButtonProps
         onSuccess: async () => {
           // sendTelegram(`🚪 User logged out: ${email}`)
 
-          // We cannot use router.push, or the layout will not be updated, since router.push doesn't revalidate layouts while using cache components
+          // We cannot use router.push, or the layout will not be updated, since router.push doesn't
+          // revalidate layouts while using cache components
           window.location.href = '/'
         }
       }

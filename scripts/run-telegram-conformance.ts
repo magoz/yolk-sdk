@@ -12,23 +12,25 @@
  * write-reversible Telegram cases. The one write case, `telegram.messages.send-message`, is
  * write-irreversible: it posts a real message to `--chat` that the connector cannot delete, so it
  * runs only when named with `--allow-irreversible telegram.messages.send-message` (`--allow-writes`
- * never starts it). Its text names a fresh random `runId` the runner generates per invocation (never
- * a flag); an ambiguous send is reported with the exact text to look for in the chat. There is no
- * leftover lookup: the Bot API cannot list the messages a bot sent, and nothing is ever cleaned up.
+ * never starts it). Its text names a fresh random `runId` the runner generates per invocation
+ * (never a flag); an ambiguous send is reported with the exact text to look for in the chat. There
+ * is no leftover lookup: the Bot API cannot list the messages a bot sent, and nothing is ever
+ * cleaned up.
  *
  * The bot token is part of every Bot API URL (`/bot<token>/`), so `--record` replaces it with the
  * synthetic `telegramConformanceReplayBotToken` in every recorded URL before the fixture is built,
- * verifies on replay with that token, and refuses to stage any recording in which the live token, or
- * its secret part, survives anywhere (URLs, headers, decoded bodies, reassembled stream chunks,
+ * verifies on replay with that token, and refuses to stage any recording in which the live token,
+ * or its secret part, survives anywhere (URLs, headers, decoded bodies, reassembled stream chunks,
  * unescaped JSON strings; raw, percent-encoded, escaped, or base64-encoded) or that holds a body
  * outside the guard's inspectable allowlist, strict UTF-8 text without NUL characters (binary,
  * compressed, and UTF-16 bodies are refused, so seed a small plain UTF-8 text file). A live token
  * that is not `<bot id>:<secret>` is refused before any request. When the send is enabled, the run
  * id is printed before any case runs. `--record` stages verified recordings all or nothing in a new
- * run directory under the gitignored `.conformance-recordings/telegram/`. Promotion is manual: scrub the staged files of
- * practice-account data (chat ids and titles, bot and user names, file ids and paths, message
- * text, file bytes), copy them into `packages/connectors/src/telegram/conformance/`, run
- * `pnpm format:fix`, and update `packages/connectors/test/telegram-conformance.test.ts` and
+ * run directory under the gitignored `.conformance-recordings/telegram/`. Promotion is manual:
+ * scrub the staged files of practice-account data (chat ids and titles, bot and user names, file
+ * ids and paths, message text, file bytes), copy them into
+ * `packages/connectors/src/telegram/conformance/`, run `pnpm format:fix`, and update
+ * `packages/connectors/test/telegram-conformance.test.ts` and
  * `scripts/test/run-telegram-conformance.test.ts` in the same change. See
  * `connector-conformance-internal.ts` for the shared gates.
  *

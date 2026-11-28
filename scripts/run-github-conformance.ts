@@ -32,8 +32,8 @@
  * still refuses to stage any recording in which the live token survives anywhere (an echo in a body
  * or header; raw, percent-encoded, escaped, or base64-encoded) or that holds a body outside the
  * guard's inspectable allowlist (strict UTF-8 text without NUL characters), and the fixture secret
- * scan refuses credential query parameters (a private repository's contents `download_url` carries a
- * `token` parameter, so use a public practice repository to record the contents case). `--record`
+ * scan refuses credential query parameters (a private repository's contents `download_url` carries
+ * a `token` parameter, so use a public practice repository to record the contents case). `--record`
  * keeps the `link` response header (the paging claim reads it) and the `x-github-api-version`
  * request header, and stages verified recordings all or nothing in a new run directory under the
  * gitignored `.conformance-recordings/github/`. Promotion is manual: scrub the staged files of

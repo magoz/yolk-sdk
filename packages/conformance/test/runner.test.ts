@@ -43,7 +43,8 @@ describe('conformanceSkipReason (safety policy)', () => {
 
   const id = 'example.items.send'
 
-  // [target label, target, expected skip reason per safety: read, write-reversible, write-irreversible]
+  // [target label, target, expected skip reason per safety: read, write-reversible,
+  // write-irreversible]
   const matrix: ReadonlyArray<
     readonly [
       string,
