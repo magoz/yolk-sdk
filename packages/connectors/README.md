@@ -859,12 +859,13 @@ recorded `DueDate`.
 ranges and cancellation to pre-authenticated session URLs, refusing credential headers there), or
 all three via `connectorHttpClientsFromEffectHttpClientLayer`, over any Effect `HttpClient` (for
 example `ReplayHttpClient.layer` or `FetchHttpClient.layer`), and `staticCredentialResolverLayer`.
-**These are for conformance and tests only, not production adapters:** they enforce no streamed
-byte limits, redirect, DNS/IP, timeout, or TLS policy (binary `maxBytes`/`maxErrorBodyBytes` are
-checked only after buffering), forward `redirect: 'manual'`/`credentials: 'omit'` as
-`FetchHttpClient.RequestInit` options, and map transport failures to code-only errors without URLs,
-headers, or bodies. The static resolver ignores scopes and never refreshes; hosts own real
-credential storage.
+**These are for conformance and tests only, not production adapters:** they enforce no redirect,
+DNS/IP, timeout, or TLS policy, and binary `maxBytes`/`maxErrorBodyBytes` are checked only after
+buffering, except in the binary bridge's `stream`, which counts an HTTP 200 body against `maxBytes`
+while it streams and aborts the connection when the scope closes. They forward
+`redirect: 'manual'`/`credentials: 'omit'` as `FetchHttpClient.RequestInit` options, and map
+transport failures to code-only errors without URLs, headers, or bodies. The static resolver ignores scopes and never
+refreshes; hosts own real credential storage.
 
 ```ts
 import { Layer } from 'effect'
@@ -985,6 +986,10 @@ redirects, cookies, or ambient auth; connection-time public DNS/IP policy; TLS; 
 cancellation; and actual streamed byte limits with `response_too_large` on overflow and
 `bodyComplete: false` only for bounded non-200 bodies. Offline fake-port tests cover protocol flow,
 byte identity, bounds, status handling, and redaction, not socket enforcement.
+
+To keep the file out of the host's memory, use `streamDropboxFile` (same checks, streamed body) or
+`getDropboxTemporaryLink` (a 4-hour pre-authorized link another component fetches); see
+[Streamed downloads and pre-authorized links](#streamed-downloads-and-pre-authorized-links).
 
 ### Dropbox conformance cases (experimental)
 
@@ -1404,6 +1409,10 @@ They do **not** test socket DNS enforcement, streaming cancellation or timeouts.
 app materialization/read tools, extraction/provenance coverage and any live tenant validation remain
 host work. Do not route the raw result into generic model tool JSON.
 
+To keep the file out of the host's memory, use `streamOneDriveItem` (same walk and redirects,
+streamed body) or `getOneDriveDownloadUrl` (Graph's short-lived pre-authenticated URL); see
+[Streamed downloads and pre-authorized links](#streamed-downloads-and-pre-authorized-links).
+
 Notion and Todoist actions decode provider wire pagination and expose SDK outputs with camelCase fields such as `nextCursor`. Inputs accept documented camelCase fields and common provider-native snake_case aliases where useful, such as Notion `data_source_id` / `rich_text` and Todoist `project_id` / `task_id` / `filter_lang`.
 
 LinkedIn email lookup may return `{ status: 'queued', email: null }` when Enrich Layer accepts the lookup asynchronously.
@@ -1766,18 +1775,18 @@ with `ConnectorFileTransferError` carrying only `code` plus an optional HTTP `st
 base64 attachment actions remain unchanged. Full API/policy reference:
 [Transfer connector files](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/connectors/files.mdx).
 
-| Subpath      | Retrieval helpers                                                                                                        | Create/update helpers                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `dropbox`    | `downloadDropboxFile`                                                                                                    | `createDropboxFile`, `updateDropboxFile`                           |
-| `microsoft`  | `downloadOneDriveItem`, `downloadOutlookAttachment`                                                                      | `createOneDriveFile`, `updateOneDriveFile`, `addOutlookAttachment` |
-| `r2-storage` | `getR2Object`                                                                                                            | `createR2Object`, `updateR2Object`                                 |
-| `google`     | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `downloadGmailAttachment`                                            | Not added                                                          |
-| `fortnox`    | `downloadFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `downloadFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile`               |
-| `notion`     | `downloadNotionFile`                                                                                                     | Not added                                                          |
-| `email`      | `downloadEmailAttachment`                                                                                                | Not added                                                          |
-| `telegram`   | `downloadTelegramFile`                                                                                                   | Not added                                                          |
-| `todoist`    | `downloadTodoistAttachment`                                                                                              | Not added                                                          |
-| `github`     | Not added                                                                                                                | `uploadGithubAttachment`                                           |
+| Subpath      | Retrieval helpers                                                                                                                                          | Create/update helpers                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `dropbox`    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                                                      | `createDropboxFile`, `updateDropboxFile`                           |
+| `microsoft`  | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`, `downloadOutlookAttachment`                                                        | `createOneDriveFile`, `updateOneDriveFile`, `addOutlookAttachment` |
+| `r2-storage` | `getR2Object`                                                                                                                                              | `createR2Object`, `updateR2Object`                                 |
+| `google`     | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText`, `downloadGmailAttachment` | Not added                                                          |
+| `fortnox`    | `downloadFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `downloadFortnoxInboxFile`                                   | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile`               |
+| `notion`     | `downloadNotionFile`                                                                                                                                       | Not added                                                          |
+| `email`      | `downloadEmailAttachment`                                                                                                                                  | Not added                                                          |
+| `telegram`   | `downloadTelegramFile`                                                                                                                                     | Not added                                                          |
+| `todoist`    | `downloadTodoistAttachment`, `streamTodoistAttachment`                                                                                                     | Not added                                                          |
+| `github`     | Not added                                                                                                                                                  | `uploadGithubAttachment`                                           |
 
 Host integration fragment (approval, integration, transport layers and runtime omitted):
 
@@ -1920,6 +1929,80 @@ state rather than dropping conditions or silently changing modes.
   Only initial `files.todoist.com` receives bearer auth; `todoist.b-cdn.net` and
   `d1ysz50cxb9zwl.cloudfront.net` are unauthenticated. At most five safe HTTPS redirects, no reauth.
 
+### Streamed downloads and pre-authorized links
+
+The buffered helpers above hold the whole file in the host's memory. Where that matters (an
+isolate shared by several sessions, for example), avoid downloading through the host where the
+provider allows it, and stream where it does not.
+
+**Pre-authorized links (no download).** `getDropboxTemporaryLink(integration, { path })`
+(`POST /2/files/get_temporary_link` over `ConnectorHttpClient`, `files.content.read`) and
+`getOneDriveDownloadUrl(integration, { itemId, driveId? }, budget)` (the `downloadOneDriveItem`
+metadata walk selecting `@microsoft.graph.downloadUrl`) answer `{ url, expiresAt, source,
+requested }`: the provider's short-lived link to the file's content, usable without credentials,
+so another component can fetch the file. Same slots, guards, identity checks and error codes as the
+downloads. `url` is a `Redacted<string>`: logs, `String()` and `JSON.stringify` print
+`<redacted>`; `Redacted.value(url)` reveals it. Links are secrets: anyone holding one reads the file
+until it expires, so never log them, and the host decides who may use them. `expiresAt` (epoch ms)
+is conservative: the request time plus the provider's documented lifetime
+(`dropboxTemporaryLinkLifetimeMs`, 4 hours; `oneDriveDownloadUrlLifetimeMs`, about 1 hour, treated
+as an upper bound) minus `connectorLinkExpiryMarginMs` (5 minutes); a link may still stop working
+sooner.
+The SDK screens a link's syntax (public HTTPS) only: the component that fetches it enforces the
+binary port's network policy (public DNS/IP on every hop, TLS, no ambient credentials). Drive blobs
+and Todoist attachments have no credential-free links, so they stream.
+
+**Google-native text.** `exportGoogleDriveText(integration, { fileId, resourceKey? }, budget)`
+exports a Doc as Markdown, a Sheet as CSV (first sheet) and Slides as plain text
+(`googleDriveTextExportTypes`), decoded as UTF-8, so the host needs neither a binary download nor a
+document parser. Other types fail `not_downloadable` before any content request.
+
+**Streams.** `ConnectorBinaryHttpClientApi.stream` is optional and additive: the same request and
+guarantees as `request`, but an HTTP 200 answers
+`ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })`, whose
+`body` is a `Stream<Uint8Array, ConnectorBinaryHttpError>` and whose `contentLength` is the
+**decoded** length (omit it when `Content-Encoding` is not `identity`: `fetch` decompresses but
+keeps the compressed `Content-Length`; the SDK ignores it there anyway), and every other status
+answers the bounded
+`ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })`. It runs in a
+`Scope`; the host closes the connection when the scope closes. Hosts enforce `maxBytes` while
+streaming: more bytes fail the body with `response_too_large`, never a truncated success.
+
+`streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`, `streamGoogleDriveExport` and
+`streamTodoistAttachment` take their buffered twin's arguments and answer its metadata plus
+`{ body, contentLength }` (`ConnectorFileStream`), with the same requests, redirect rules, checks
+and errors. Metadata, identity and provider size against `maxBytes` are checked before the body is
+read; the SDK counts the body again on top of the host, refuses a declared length over `maxBytes`
+before reading, and fails a body that does not end at the provider's `size` (Dropbox, Drive blobs)
+or the declared length with `partial_content`. OneDrive's metadata `size`, like the buffered
+helper's, only bounds the download against `maxBytes`. Each request (every redirect hop) opens in
+its own child scope: a redirect, an error answer or a check that fails before the body closes its
+connection at once; only the final body stays open until your scope closes. Read the body inside
+the same scope:
+
+```ts
+import { Effect, Stream } from 'effect'
+import { streamDropboxFile } from '@yolk-sdk/connectors/dropbox'
+
+const copied = Effect.scoped(
+  Effect.gen(function* () {
+    const file = yield* streamDropboxFile(integration, { path: selectedFile.id }, budget)
+    // Pipe into host storage; the body is never held whole. hostStorage is app-owned.
+    return yield* hostStorage.put(fileKey, file.body, file.contentLength)
+  })
+)
+```
+
+A host whose port has no `stream` still works: the helpers fall back to `request` and answer its
+bytes as one chunk (bounded by `maxBytes`, but buffered). For reuse caches, key on the provider's
+file revision, which the streamed, buffered and link results all carry in `source`: Dropbox `rev`,
+OneDrive `cTag` (content) or `eTag` (any change), Drive `headRevisionId` (blobs) or `version`;
+Todoist reports none, so key on `commentId`. Hosts that need a content hash compute it while
+piping. Not streamed:
+`fortnox.get_sie_file` (an agent action whose bytes become a file through `fileOutput`; at most
+50 MiB), Gmail and other base64 attachments (base64 inside JSON, Gmail at most 25 MB), and the small
+bounded Telegram, Teams transcript and Fortnox preview/archive/inbox reads.
+
 ### MCP reuse and host enforcement
 
 Afloat's canonical `https://useafloat.com/mcp` exposes invoice/quote PDF and
@@ -2054,6 +2137,7 @@ descriptions, never Figma's) and the two that write, and no `readTool`;
 - Own OAuth routes, callbacks, state, token persistence, and required-scope consent.
 - Provide the `ConnectorHttpClient` implementation and Effect layers required by enabled connectors.
 - Provide `ConnectorBinaryHttpClient` / `ConnectorBinaryWriteHttpClient` when using host-only byte APIs; never log URLs/bodies; enforce streamed limits, TLS, and connection-time DNS/IP policy.
+- Implement the optional `ConnectorBinaryHttpClient.stream` to keep downloads out of memory (close I/O when the scope closes); treat links from `getDropboxTemporaryLink`/`getOneDriveDownloadUrl` as secrets and fetch them with the same network policy.
 - Implement optional `ConnectorBinaryWriteHttpClient.uploadSession` only with an origin/path allowlist for pre-authenticated session URLs, no Authorization, redirects, retries, or URL logging, and response headers (including `Location`) returned intact.
 - Provide `R2ObjectClient` for conditional R2 get/create/update; provide `EmailClient` (including optional `getAttachmentBytes`) for email.
 - Keep byte results out of `makeConnectorToolModule` / generic tool JSON; own materialization, scanning, and format readers.

@@ -1,9 +1,17 @@
-import { Effect } from 'effect'
+import { Clock, Effect, Predicate, Redacted, Result } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { ConnectorBinaryHttpClient } from '../binary-http.ts'
-import type { ConnectorBinaryHttpResponse } from '../binary-http.ts'
+import type {
+  ConnectorBinaryHttpClientApi,
+  ConnectorBinaryHttpRequest,
+  ConnectorBinaryHttpResponse
+} from '../binary-http.ts'
 import type { CredentialResolver } from '../credential.ts'
+import { connectorLinkExpiryMarginMs } from '../file-transfer.ts'
+import type { ConnectorFileStream } from '../file-transfer.ts'
 import type { ConnectorIntegration } from '../integration.ts'
+import { checkedStream, withOpenedBinary } from '../transfer-internal.ts'
 import { oneDriveReadSlot } from './drive.ts'
 import { microsoftAuthorizationHeaders, microsoftConnectorId } from './oauth.ts'
 import { microsoftGraphApiBaseUrl, resolveMicrosoftAccessToken } from './shared.ts'
@@ -111,8 +119,12 @@ const Metadata = Schema.Struct({
   file: Schema.optional(Schema.Struct({ mimeType: Schema.optional(Schema.String) })),
   folder: Schema.optional(Schema.Unknown),
   deleted: Schema.optional(Schema.Unknown),
-  remoteItem: Schema.optional(RemoteItem)
+  remoteItem: Schema.optional(RemoteItem),
+  // Selected only by getOneDriveDownloadUrl; a secret capability URL, never logged or exposed.
+  '@microsoft.graph.downloadUrl': Schema.optional(Schema.String)
 })
+
+const downloadUrlProperty = '@microsoft.graph.downloadUrl'
 
 const metadataSelect = [
   'id',
@@ -223,17 +235,54 @@ const checkBody = (
   return Effect.void
 }
 
+type ResolvedItem = {
+  readonly requested: OneDriveDownloadInput
+  readonly limits: OneDriveDownloadBudget
+  readonly token: string
+  readonly http: ConnectorBinaryHttpClientApi
+  readonly source: OneDriveDownloadSource
+  /** `@microsoft.graph.downloadUrl`, only when `resolveItem` was asked to select it. */
+  readonly downloadUrl: string | undefined
+}
+
+const bufferedRequest = (
+  http: ConnectorBinaryHttpClientApi,
+  limits: OneDriveDownloadBudget,
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  maxBytes: number
+) =>
+  http.request(binaryRequest(limits, url, headers, maxBytes)).pipe(
+    Effect.mapError(error => new OneDriveDownloadError({ code: error.code })),
+    Effect.tap(response => checkBody(response, maxBytes, limits.maxErrorBodyBytes))
+  )
+
+const binaryRequest = (
+  limits: OneDriveDownloadBudget,
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  maxBytes: number
+): ConnectorBinaryHttpRequest => ({
+  method: 'GET',
+  url,
+  headers,
+  maxBytes,
+  maxErrorBodyBytes: limits.maxErrorBodyBytes,
+  redirect: 'manual',
+  credentials: 'omit'
+})
+
 /**
- * Download original file bytes using the current microsoft.oauth binding. Not registered in
- * MicrosoftConnector: a host must materialize and read the result with its own file pipeline.
- * Metadata redirects are rejected; all content redirects are unauthenticated, even back to Graph.
+ * Validate, authorize and walk bounded Graph metadata (remote items at most four deep) to the
+ * file the input names. Shared by the download, stream and download-URL helpers.
  */
-export const downloadOneDriveItem = (
+const resolveItem = (
   integration: ConnectorIntegration,
   input: OneDriveDownloadInput,
-  budget: OneDriveDownloadBudget
+  budget: OneDriveDownloadBudget,
+  selectDownloadUrl: boolean
 ): Effect.Effect<
-  OneDriveDownloadResult,
+  ResolvedItem,
   OneDriveDownloadError,
   ConnectorBinaryHttpClient | CredentialResolver
 > =>
@@ -258,21 +307,7 @@ export const downloadOneDriveItem = (
 
     const http = yield* ConnectorBinaryHttpClient
 
-    const request = (url: string, headers: Readonly<Record<string, string>>, maxBytes: number) =>
-      http
-        .request({
-          method: 'GET',
-          url,
-          headers,
-          maxBytes,
-          maxErrorBodyBytes: limits.maxErrorBodyBytes,
-          redirect: 'manual',
-          credentials: 'omit'
-        })
-        .pipe(
-          Effect.mapError(error => new OneDriveDownloadError({ code: error.code })),
-          Effect.tap(response => checkBody(response, maxBytes, limits.maxErrorBodyBytes))
-        )
+    const select = selectDownloadUrl ? `${metadataSelect},${downloadUrlProperty}` : metadataSelect
 
     let target: OneDriveDownloadInput = requested
     const visited = new Set<string>()
@@ -284,8 +319,10 @@ export const downloadOneDriveItem = (
       if (visited.has(url)) return yield* fail('remote_item_limit')
       visited.add(url)
 
-      const response = yield* request(
-        `${url}?${new URLSearchParams({ $select: metadataSelect })}`,
+      const response = yield* bufferedRequest(
+        http,
+        limits,
+        `${url}?${new URLSearchParams({ $select: select })}`,
         { ...microsoftAuthorizationHeaders(token), accept: 'application/json' },
         limits.maxMetadataBytes
       )
@@ -347,33 +384,204 @@ export const downloadOneDriveItem = (
         lastModifiedDateTime: metadata.lastModifiedDateTime
       })
 
-      // Use resolved metadata drive identity when available, including /me discovery.
-      let contentUrl = `${yield* itemUrl({ itemId: source.itemId, driveId: source.driveId })}/content`
-      let headers: Readonly<Record<string, string>> = microsoftAuthorizationHeaders(token)
-      let redirects = 0
-
-      while (true) {
-        const content = yield* request(contentUrl, headers, limits.maxBytes)
-
-        if (content.status === 200)
-          return {
-            bytes: content.bytes,
-            byteLength: content.bytes.byteLength,
-            source,
-            requested
-          }
-
-        if (![301, 302, 303, 307, 308].includes(content.status))
-          return yield* fail(statusCode(content.status))
-
-        if (redirects >= maxRedirects) return yield* fail('redirect_limit')
-        const location = locationHeader(content.headers)
-
-        if (location === undefined || publicHttpsUrl(location) === undefined)
-          return yield* fail('invalid_redirect')
-        contentUrl = location
-        headers = {} // Never restore ANY original headers, even when redirecting back to Graph.
-        redirects++
+      return {
+        requested,
+        limits,
+        token,
+        http,
+        source,
+        downloadUrl: metadata[downloadUrlProperty]
       }
+    }
+  })
+
+// Use resolved metadata drive identity when available, including /me discovery.
+const contentUrl = (source: OneDriveDownloadSource) =>
+  itemUrl({ itemId: source.itemId, driveId: source.driveId }).pipe(
+    Effect.map(url => `${url}/content`)
+  )
+
+/** The next hop of a content redirect; never restores ANY original header, even back to Graph. */
+const nextHop = (
+  response: { readonly status: number; readonly headers: Readonly<Record<string, string>> },
+  redirects: number
+) =>
+  Effect.gen(function* () {
+    if (![301, 302, 303, 307, 308].includes(response.status))
+      return yield* fail(statusCode(response.status))
+
+    if (redirects >= maxRedirects) return yield* fail('redirect_limit')
+    const location = locationHeader(response.headers)
+
+    if (location === undefined || publicHttpsUrl(location) === undefined)
+      return yield* fail('invalid_redirect')
+
+    return location
+  })
+
+/**
+ * Download original file bytes using the current microsoft.oauth binding. Not registered in
+ * MicrosoftConnector: a host must materialize and read the result with its own file pipeline.
+ * Metadata redirects are rejected; all content redirects are unauthenticated, even back to Graph.
+ */
+export const downloadOneDriveItem = (
+  integration: ConnectorIntegration,
+  input: OneDriveDownloadInput,
+  budget: OneDriveDownloadBudget
+): Effect.Effect<
+  OneDriveDownloadResult,
+  OneDriveDownloadError,
+  ConnectorBinaryHttpClient | CredentialResolver
+> =>
+  Effect.gen(function* () {
+    const { requested, limits, token, http, source } = yield* resolveItem(
+      integration,
+      input,
+      budget,
+      false
+    )
+
+    let url = yield* contentUrl(source)
+    let headers: Readonly<Record<string, string>> = microsoftAuthorizationHeaders(token)
+
+    for (let redirects = 0; ; redirects++) {
+      const content = yield* bufferedRequest(http, limits, url, headers, limits.maxBytes)
+
+      if (content.status === 200)
+        return {
+          bytes: content.bytes,
+          byteLength: content.bytes.byteLength,
+          source,
+          requested
+        }
+
+      url = yield* nextHop(content, redirects)
+      headers = {}
+    }
+  })
+
+/** Host-only streamed download. The body is readable only inside the scope that opened it. */
+export interface OneDriveDownloadStream extends ConnectorFileStream<OneDriveDownloadError> {
+  /** Resolved target metadata observed BEFORE download; not a verified byte snapshot. */
+  readonly source: OneDriveDownloadSource
+  readonly requested: OneDriveDownloadInput
+}
+
+const bodyFailure = (code: OneDriveDownloadErrorCode) => new OneDriveDownloadError({ code })
+
+/**
+ * `downloadOneDriveItem` without holding the file: the same metadata walk, slots, guards and at
+ * most five unauthenticated content redirects, but the HTTP 200 body streams through
+ * `ConnectorBinaryHttpClient.stream` (or one `request` chunk when the host has none). Each
+ * redirect hop closes before the next opens. The body fails with `response_too_large` past
+ * `maxBytes` and with `partial_content` when it does not end at a declared length; like the
+ * buffered twin it is not held to Graph's metadata `size`. Closing the scope closes the I/O.
+ */
+export const streamOneDriveItem = (
+  integration: ConnectorIntegration,
+  input: OneDriveDownloadInput,
+  budget: OneDriveDownloadBudget
+): Effect.Effect<
+  OneDriveDownloadStream,
+  OneDriveDownloadError,
+  ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const { requested, limits, token, http, source } = yield* resolveItem(
+      integration,
+      input,
+      budget,
+      false
+    )
+
+    let url = yield* contentUrl(source)
+    let headers: Readonly<Record<string, string>> = microsoftAuthorizationHeaders(token)
+
+    for (let redirects = 0; ; redirects++) {
+      // Each hop gets its own scope: a redirect closes before the next hop opens.
+      const hop = yield* withOpenedBinary(
+        http,
+        binaryRequest(limits, url, headers, limits.maxBytes),
+        bodyFailure,
+        (
+          opened
+        ): Effect.Effect<
+          Result.Result<ConnectorFileStream<OneDriveDownloadError>, string>,
+          OneDriveDownloadError
+        > =>
+          Predicate.isTagged(opened, 'Stream')
+            ? // Graph's metadata `size` is no byte snapshot (edits between reads, SharePoint
+              // property promotion), exactly as the buffered twin treats it: only `maxBytes`
+              // (checked against `size` in `resolveItem`) and a declared length bind the body.
+              checkedStream(opened, undefined, bodyFailure).pipe(Effect.map(Result.succeed))
+            : nextHop(opened, redirects).pipe(Effect.map(Result.fail))
+      )
+
+      if (Result.isSuccess(hop)) return { ...hop.success, source, requested }
+
+      url = hop.failure
+      headers = {}
+    }
+  })
+
+/**
+ * Microsoft Graph documents `@microsoft.graph.downloadUrl` as short-lived, valid for about an
+ * hour. Treated as an UPPER bound: the real lifetime is not an exact contract (unverified live).
+ */
+export const oneDriveDownloadUrlLifetimeMs = 60 * 60 * 1000
+
+/** A provider-issued, pre-authorized download link. Host-only; never model content. */
+export interface OneDriveDownloadUrl {
+  /**
+   * Graph's `@microsoft.graph.downloadUrl`: GET it with no `Authorization` header for the file's
+   * content. It is a secret: anyone holding it reads the file until it expires, and removing a
+   * permission may not invalidate it at once. Redacted so logs and `JSON.stringify` never print
+   * it; `Redacted.value` reveals it to the component the host lets fetch the file.
+   */
+  readonly url: Redacted.Redacted<string>
+  /**
+   * Epoch ms, conservative: the time the metadata walk started plus `oneDriveDownloadUrlLifetimeMs`
+   * (an upper bound) minus `connectorLinkExpiryMarginMs`. Graph's lifetime is approximate, so the
+   * link may still fail sooner.
+   */
+  readonly expiresAt: number
+  /**
+   * Resolved target metadata observed with the link; not a verified byte snapshot. `source.cTag`
+   * (content) and `source.eTag` (any change) are the revisions a host reuse cache can key on.
+   */
+  readonly source: OneDriveDownloadSource
+  readonly requested: OneDriveDownloadInput
+}
+
+/**
+ * Resolve a OneDrive/SharePoint file like `downloadOneDriveItem` (same slots, guards, remote-item
+ * walk and size check) and answer Graph's pre-authenticated `@microsoft.graph.downloadUrl`, so
+ * another component can fetch the file without the host downloading it or holding a token. The
+ * URL passes only a public-HTTPS syntax screen: whoever fetches it must enforce the binary port's
+ * network policy (public DNS/IP on every hop, TLS, no ambient credentials) and must never log
+ * it. Not registered in MicrosoftConnector.
+ */
+export const getOneDriveDownloadUrl = (
+  integration: ConnectorIntegration,
+  input: OneDriveDownloadInput,
+  budget: OneDriveDownloadBudget
+): Effect.Effect<
+  OneDriveDownloadUrl,
+  OneDriveDownloadError,
+  ConnectorBinaryHttpClient | CredentialResolver
+> =>
+  Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis
+    const { requested, source, downloadUrl } = yield* resolveItem(integration, input, budget, true)
+
+    if (downloadUrl === undefined) return yield* fail('invalid_metadata')
+
+    if (publicHttpsUrl(downloadUrl) === undefined) return yield* fail('network_policy_rejected')
+
+    return {
+      url: Redacted.make(downloadUrl),
+      expiresAt: startedAt + oneDriveDownloadUrlLifetimeMs - connectorLinkExpiryMarginMs,
+      source,
+      requested
     }
   })

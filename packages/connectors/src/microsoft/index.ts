@@ -1,14 +1,19 @@
 export {
   downloadOneDriveItem,
+  getOneDriveDownloadUrl,
   OneDriveDownloadError,
   OneDriveDownloadErrorCode,
-  OneDriveDownloadSource
+  OneDriveDownloadSource,
+  oneDriveDownloadUrlLifetimeMs,
+  streamOneDriveItem
 } from './download.ts'
 
 export type {
   OneDriveDownloadBudget,
   OneDriveDownloadInput,
-  OneDriveDownloadResult
+  OneDriveDownloadResult,
+  OneDriveDownloadStream,
+  OneDriveDownloadUrl
 } from './download.ts'
 
 export {

@@ -1,11 +1,13 @@
+import { createServer, type Server } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from '@effect/vitest'
-import { Context, Effect, Layer, Option, Predicate, Tracer } from 'effect'
+import { Context, Effect, Layer, Option, Predicate, Stream, Tracer } from 'effect'
 import {
   FetchHttpClient,
   HttpClient,
   HttpClientError,
-  HttpClientResponse,
-  type HttpClientRequest
+  HttpClientRequest,
+  HttpClientResponse
 } from 'effect/http'
 import {
   ApiKeyCredential,
@@ -19,6 +21,7 @@ import {
   makeCredentialBinding,
   makeIntegration,
   type ConnectorBinaryHttpRequest,
+  type ConnectorBinaryHttpStreamResponse,
   type ConnectorBinaryUploadSessionRequest,
   type ConnectorBinaryWriteHttpRequest,
   type CredentialResolveRequest
@@ -30,6 +33,7 @@ import {
   connectorHttpClientsFromEffectHttpClientLayer,
   staticCredentialResolverLayer
 } from '@yolk-sdk/connectors/conformance'
+import { streamTodoistAttachment } from '@yolk-sdk/connectors/todoist'
 
 const secretUrl = 'https://api.example.test/v1/items/7?token=synthetic-query-secret'
 
@@ -324,6 +328,351 @@ describe('connectorBinaryHttpClientFromEffectHttpClientLayer', () => {
         Effect.provide(binaryLayer(200, tenBytes, seen)),
         Effect.flip
       )
+
+      expect(invalid.code).toBe('transport_failed')
+      expect(seen).toHaveLength(0)
+    })
+  )
+})
+
+/** A fetch body served in `chunks`; `aborted` turns true once the request's signal aborts. */
+const chunkedHttpClient = (
+  seen: Array<Seen>,
+  status: number,
+  chunks: ReadonlyArray<Uint8Array<ArrayBuffer>>,
+  headers: Readonly<Record<string, string>> = {}
+) => {
+  const state = { aborted: false, pulled: 0 }
+
+  const layer = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request, url, signal, fiber) => {
+      seen.push({
+        request,
+        url: url.toString(),
+        requestInit: Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)
+      })
+      signal.addEventListener('abort', () => {
+        state.aborted = true
+      })
+      const queue = [...chunks]
+
+      const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        pull: controller => {
+          const next = queue.shift()
+
+          if (next === undefined) {
+            controller.close()
+
+            return
+          }
+
+          state.pulled++
+          controller.enqueue(next)
+        }
+      })
+
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, new Response(body, { status, headers: { ...headers } }))
+      )
+    })
+  )
+
+  return {
+    layer: connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(Layer.provide(layer)),
+    state
+  }
+}
+
+const gzipDecoded = new Uint8Array(4096).map((_, i) => (i * 7) % 251)
+
+const gzipCompressed = gzipSync(gzipDecoded)
+
+/**
+ * A local HTTP server for the scope: `/api/v1/comments/c` answers a Todoist comment JSON whose
+ * attachment is `https://files.todoist.com/x`; every other path answers `gzipDecoded` gzipped,
+ * with the compressed `Content-Length`, so `fetch` decompresses it as it would a real CDN's.
+ */
+const gzipServer = () =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{ readonly server: Server; readonly port: number }>(resolve => {
+          const server = createServer((request, response) => {
+            if (request.url === '/api/v1/comments/c') {
+              response.writeHead(200, { 'content-type': 'application/json' })
+              response.end(
+                JSON.stringify({
+                  id: 'c',
+                  content: '',
+                  file_attachment: { file_url: 'https://files.todoist.com/x' }
+                })
+              )
+
+              return
+            }
+
+            response.writeHead(200, {
+              'content-type': 'application/octet-stream',
+              'content-encoding': 'gzip',
+              'content-length': String(gzipCompressed.byteLength)
+            })
+            response.end(gzipCompressed)
+          })
+
+          server.listen(0, '127.0.0.1', () => {
+            const address = server.address()
+            resolve({
+              server,
+              port: address !== null && !Predicate.isString(address) ? address.port : 0
+            })
+          })
+        })
+    ),
+    ({ server }) => Effect.promise(() => new Promise<void>(done => server.close(() => done())))
+  ).pipe(Effect.map(({ port }) => port))
+
+const openStream = (request: ConnectorBinaryHttpRequest) =>
+  Effect.gen(function* () {
+    const http = yield* ConnectorBinaryHttpClient
+
+    if (http.stream === undefined) return yield* Effect.die('the bridge implements stream')
+
+    return yield* http.stream(request)
+  })
+
+const streamedBytes = (response: ConnectorBinaryHttpStreamResponse) =>
+  Predicate.isTagged(response, 'Stream')
+    ? Stream.runCollect(response.body).pipe(
+        Effect.map(chunks => chunks.flatMap(chunk => Array.from(chunk)))
+      )
+    : Effect.die('expected a streamed body')
+
+describe('connectorBinaryHttpClientFromEffectHttpClientLayer stream', () => {
+  it.effect('streams an HTTP 200 body chunk by chunk with fetch semantics', () =>
+    Effect.gen(function* () {
+      const seen: Array<Seen> = []
+
+      const host = chunkedHttpClient(seen, 200, [tenBytes.slice(0, 4), tenBytes.slice(4)], {
+        'content-length': '10'
+      })
+
+      const bytes = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const response = yield* openStream(binaryRequest({ maxBytes: 10, maxErrorBodyBytes: 4 }))
+          expect(response).toMatchObject({ _tag: 'Stream', status: 200, contentLength: 10 })
+
+          return yield* streamedBytes(response)
+        })
+      ).pipe(Effect.provide(host.layer))
+
+      expect(bytes).toEqual(Array.from(tenBytes))
+      expect(host.state.pulled).toBe(2)
+      expect(seen[0]?.request.method).toBe('GET')
+      expect(seen[0]?.request.headers).toEqual({ authorization: 'Bearer synthetic-token' })
+      expect(seen[0]?.requestInit).toEqual({ redirect: 'manual', credentials: 'omit' })
+    })
+  )
+
+  it.effect('fails the body with response_too_large once more than maxBytes arrive', () =>
+    Effect.gen(function* () {
+      const host = chunkedHttpClient([], 200, [tenBytes, tenBytes, tenBytes])
+
+      const error = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 15, maxErrorBodyBytes: 4 })).pipe(
+          Effect.flatMap(streamedBytes)
+        )
+      ).pipe(Effect.provide(host.layer), Effect.flip)
+
+      expect(error).toMatchObject({ _tag: 'ConnectorBinaryHttpError', code: 'response_too_large' })
+      // The third chunk is never pulled: the limit fails the stream as soon as it is crossed.
+      expect(host.state.pulled).toBe(2)
+    })
+  )
+
+  it.effect('refuses a declared Content-Length over maxBytes before reading the body', () =>
+    Effect.gen(function* () {
+      const host = chunkedHttpClient([], 200, [tenBytes], { 'content-length': '10' })
+
+      const error = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 9, maxErrorBodyBytes: 4 }))
+      ).pipe(Effect.provide(host.layer), Effect.flip)
+
+      expect(error.code).toBe('response_too_large')
+      expect(host.state.pulled).toBe(0)
+    })
+  )
+
+  it.effect('buffers and truncates non-200 answers, redirects included, without following', () =>
+    Effect.gen(function* () {
+      const seen: Array<Seen> = []
+
+      const host = chunkedHttpClient(seen, 302, [tenBytes], {
+        location: 'https://files.example.test/elsewhere'
+      })
+
+      const response = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 }))
+      ).pipe(Effect.provide(host.layer))
+
+      expect(response).toMatchObject({ _tag: 'Bytes', status: 302, bodyComplete: false })
+      expect(Predicate.isTagged(response, 'Bytes') ? Array.from(response.bytes) : []).toEqual([
+        0x25, 0x50, 0x44, 0x46
+      ])
+      expect(response.headers).toMatchObject({ location: 'https://files.example.test/elsewhere' })
+      expect(seen).toHaveLength(1)
+    })
+  )
+
+  it.effect('aborts the connection when the scope closes, read or not', () =>
+    Effect.gen(function* () {
+      const host = chunkedHttpClient([], 200, [tenBytes, tenBytes])
+
+      yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 })).pipe(
+          Effect.tap(() => Effect.sync(() => expect(host.state.aborted).toBe(false)))
+        )
+      ).pipe(Effect.provide(host.layer))
+
+      expect(host.state.aborted).toBe(true)
+      expect(host.state.pulled).toBe(0)
+    })
+  )
+
+  it.effect('omits contentLength for an encoded body, which fetch decompresses (real gzip)', () =>
+    Effect.gen(function* () {
+      const port = yield* gzipServer()
+
+      const layer = connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(
+        Layer.provide(FetchHttpClient.layer)
+      )
+
+      const { response, bytes } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* openStream({
+            ...binaryRequest({ maxBytes: gzipDecoded.byteLength, maxErrorBodyBytes: 64 }),
+            url: `http://127.0.0.1:${port}/file`
+          })
+
+          return { response: opened, bytes: yield* streamedBytes(opened) }
+        })
+      ).pipe(Effect.provide(layer))
+
+      expect(gzipCompressed.byteLength).toBeLessThan(gzipDecoded.byteLength)
+      expect(response).toMatchObject({ _tag: 'Stream', status: 200, contentLength: undefined })
+      expect(response.headers).toMatchObject({ 'content-encoding': 'gzip' })
+      expect(bytes).toEqual(Array.from(gzipDecoded))
+    })
+  )
+
+  it.effect('fails an encoded body whose decoded size passes maxBytes (real gzip)', () =>
+    Effect.gen(function* () {
+      const port = yield* gzipServer()
+      // Over the compressed size, under the decoded one: only the decoded count catches it.
+      const maxBytes = 1000
+
+      expect(gzipCompressed.byteLength).toBeLessThan(maxBytes)
+      expect(gzipDecoded.byteLength).toBeGreaterThan(maxBytes)
+
+      const bridge = yield* Effect.scoped(
+        openStream({
+          ...binaryRequest({ maxBytes, maxErrorBodyBytes: 64 }),
+          url: `http://127.0.0.1:${port}/file`
+        }).pipe(Effect.flatMap(streamedBytes))
+      ).pipe(
+        Effect.provide(
+          connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(
+            Layer.provide(FetchHttpClient.layer)
+          )
+        ),
+        Effect.flip
+      )
+
+      expect(bridge).toMatchObject({ _tag: 'ConnectorBinaryHttpError', code: 'response_too_large' })
+
+      // The SDK path: a real helper over the bridge, every request sent to the local server.
+      const local = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(HttpClient.HttpClient, client =>
+          HttpClient.mapRequest(client, request => {
+            const url = new URL(request.url)
+
+            return HttpClientRequest.setUrl(
+              request,
+              `http://127.0.0.1:${port}${url.pathname}${url.search}`
+            )
+          })
+        )
+      ).pipe(Layer.provide(FetchHttpClient.layer))
+
+      const helper = yield* Effect.scoped(
+        streamTodoistAttachment(
+          makeIntegration({
+            connectorId: 'todoist',
+            credentialBindings: [
+              makeCredentialBinding({ slotId: 'todoist.api_token', credentialRef: 'ref' })
+            ]
+          }),
+          { commentId: 'c' },
+          { maxBytes, maxMetadataBytes: 4096, maxErrorBodyBytes: 64 }
+        ).pipe(Effect.flatMap(file => Stream.runDrain(file.body)))
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(Layer.provide(local)),
+            staticCredentialResolverLayer(ApiKeyCredential.make({ key: 'synthetic-token' }))
+          )
+        ),
+        Effect.flip
+      )
+
+      expect(helper).toMatchObject({
+        _tag: 'ConnectorFileTransferError',
+        code: 'response_too_large'
+      })
+    })
+  )
+
+  it.effect('stops reading a non-200 body once it passes maxErrorBodyBytes', () =>
+    Effect.gen(function* () {
+      const host = chunkedHttpClient([], 404, [tenBytes, tenBytes, tenBytes])
+
+      const response = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 }))
+      ).pipe(Effect.provide(host.layer))
+
+      expect(response).toMatchObject({ _tag: 'Bytes', status: 404, bodyComplete: false })
+      expect(host.state.pulled).toBe(1)
+
+      const buffered = yield* sendBytes(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 })).pipe(
+        Effect.provide(chunkedHttpClient([], 404, [tenBytes, tenBytes, tenBytes]).layer)
+      )
+
+      expect(buffered).toMatchObject({ status: 404, bodyComplete: false })
+      expect(Array.from(buffered.bytes)).toEqual([0x25, 0x50, 0x44, 0x46])
+    })
+  )
+
+  it.effect('maps transport failures and invalid requests to transport_failed', () =>
+    Effect.gen(function* () {
+      const failed = yield* Effect.scoped(
+        openStream({ ...binaryRequest({ maxBytes: 10, maxErrorBodyBytes: 4 }), url: secretUrl })
+      ).pipe(
+        Effect.provide(
+          connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(Layer.provide(failingHttpClient))
+        ),
+        Effect.flip
+      )
+
+      expect(failed).toMatchObject({ _tag: 'ConnectorBinaryHttpError', code: 'transport_failed' })
+      expect(JSON.stringify(failed)).not.toContain('api.example.test')
+
+      const seen: Array<Seen> = []
+      const host = chunkedHttpClient(seen, 200, [tenBytes])
+
+      const invalid = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: Number.NaN, maxErrorBodyBytes: 4 }))
+      ).pipe(Effect.provide(host.layer), Effect.flip)
 
       expect(invalid.code).toBe('transport_failed')
       expect(seen).toHaveLength(0)

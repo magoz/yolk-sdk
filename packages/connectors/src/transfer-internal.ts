@@ -1,11 +1,16 @@
-import { Effect, Predicate } from 'effect'
+import { Data, Effect, Exit, Predicate, Ref, Scope, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { ConnectorBinaryHttpClient } from './binary-http.ts'
-import type { ConnectorBinaryHttpResponse } from './binary-http.ts'
+import type {
+  ConnectorBinaryHttpClientApi,
+  ConnectorBinaryHttpError,
+  ConnectorBinaryHttpRequest,
+  ConnectorBinaryHttpResponse
+} from './binary-http.ts'
 import { ConnectorBinaryWriteHttpClient } from './binary-write-http.ts'
 import type { ConnectorBinaryWriteHttpRequest } from './binary-write-http.ts'
 import { ConnectorFileTransferError } from './file-transfer.ts'
-import type { ConnectorFileTransferBudget } from './file-transfer.ts'
+import type { ConnectorFileStream, ConnectorFileTransferBudget } from './file-transfer.ts'
 import type { ConnectorIntegration } from './integration.ts'
 
 export const failTransfer = (code: ConnectorFileTransferError['code'], status?: number) =>
@@ -161,6 +166,254 @@ export const readBytes = (
       .pipe(Effect.mapError(e => new ConnectorFileTransferError({ code: e.code })))
 
     return yield* checkResponse(response, maxBytes, budget.maxErrorBodyBytes)
+  })
+
+/** Codes an opened body can fail with; each helper maps them into its own error. */
+export type BodyFailureCode = ConnectorBinaryHttpError['code'] | 'partial_content'
+
+/**
+ * An HTTP 200 whose body is not yet read or checked, or any other status as bounded bytes. A
+ * `Stream` answer's body is reachable only through `checkedStream`, which applies the limits.
+ */
+export type OpenedBinary<E> = Data.TaggedEnum<{
+  Stream: {
+    readonly headers: Readonly<Record<string, string>>
+    /** The decoded length the response declared (never for an encoded body). */
+    readonly contentLength: number | undefined
+    readonly maxBytes: number
+    readonly unchecked: Stream.Stream<Uint8Array, E>
+  }
+  Bytes: {
+    readonly status: number
+    readonly headers: Readonly<Record<string, string>>
+    readonly bytes: Uint8Array
+    readonly bodyComplete: boolean
+  }
+}>
+
+interface OpenedBinaryDefinition extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: OpenedBinary<this['A']>
+}
+
+const OpenedBinary = Data.taggedEnum<OpenedBinaryDefinition>()
+
+const hasContentRange = (headers: Readonly<Record<string, string>>) =>
+  Object.keys(headers).some(k => k.toLowerCase() === 'content-range')
+
+// fetch decompresses an encoded body but keeps its compressed Content-Length.
+const isEncoded = (headers: Readonly<Record<string, string>>) =>
+  Object.entries(headers).some(
+    ([name, value]) =>
+      name.toLowerCase() === 'content-encoding' && value.trim().toLowerCase() !== 'identity'
+  )
+
+const isByteCount = (value: number) => Number.isSafeInteger(value) && value >= 0
+
+/**
+ * Count a body's bytes as they stream, on top of the host's own limit: more than `maxBytes` fails
+ * with response_too_large, and with a known `length` the body must end exactly there
+ * (partial_content otherwise), so a completed stream is never a truncated file.
+ */
+const checkedBody = <E>(
+  body: Stream.Stream<Uint8Array, E>,
+  limits: { readonly maxBytes: number; readonly length: number | undefined },
+  fail: (code: BodyFailureCode) => E
+): Stream.Stream<Uint8Array, E> =>
+  Stream.unwrap(
+    Ref.make(0).pipe(
+      Effect.map(received =>
+        body.pipe(
+          Stream.mapEffect(chunk =>
+            isBytes(chunk)
+              ? Ref.updateAndGet(received, n => n + chunk.byteLength).pipe(
+                  Effect.flatMap(n =>
+                    n > limits.maxBytes
+                      ? Effect.fail(fail('response_too_large'))
+                      : limits.length !== undefined && n > limits.length
+                        ? Effect.fail(fail('partial_content'))
+                        : Effect.succeed(chunk)
+                  )
+                )
+              : Effect.fail(fail('transport_failed'))
+          ),
+          Stream.concat(
+            Stream.fromEffectDrain(
+              Ref.get(received).pipe(
+                Effect.flatMap(n =>
+                  limits.length !== undefined && n !== limits.length
+                    ? Effect.fail(fail('partial_content'))
+                    : Effect.void
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+
+const bufferedAnswer = <E>(
+  response: ConnectorBinaryHttpResponse,
+  request: ConnectorBinaryHttpRequest,
+  fail: (code: BodyFailureCode) => E
+): Effect.Effect<OpenedBinary<E>, E> => {
+  if (response.status === 200 || !isBytes(response.bytes))
+    return Effect.fail(fail('transport_failed'))
+
+  return response.bytes.byteLength > request.maxErrorBodyBytes
+    ? Effect.fail(fail('response_too_large'))
+    : Effect.succeed(
+        OpenedBinary.Bytes({
+          status: response.status,
+          headers: response.headers,
+          bytes: response.bytes,
+          bodyComplete: response.bodyComplete
+        })
+      )
+}
+
+/**
+ * Open one GET through the port's optional `stream`, or through `request` when the host has none
+ * (the body is then one bounded chunk). Non-200 answers stay bounded bytes. An HTTP 200 must be
+ * whole (no `Content-Range`), and a declared length over `maxBytes` fails before any body is read.
+ */
+const openBinary = <E>(
+  http: ConnectorBinaryHttpClientApi,
+  request: ConnectorBinaryHttpRequest,
+  fail: (code: BodyFailureCode) => E
+): Effect.Effect<OpenedBinary<E>, E, Scope.Scope> =>
+  Effect.gen(function* () {
+    if (http.stream === undefined) {
+      const response = yield* http.request(request).pipe(Effect.mapError(e => fail(e.code)))
+
+      if (response.status !== 200) return yield* bufferedAnswer(response, request, fail)
+
+      if (!isBytes(response.bytes) || response.bytes.byteLength > request.maxBytes)
+        return yield* Effect.fail(fail('response_too_large'))
+
+      if (!response.bodyComplete || hasContentRange(response.headers))
+        return yield* Effect.fail(fail('partial_content'))
+
+      return OpenedBinary.Stream({
+        headers: response.headers,
+        contentLength: response.bytes.byteLength,
+        maxBytes: request.maxBytes,
+        unchecked: Stream.succeed<Uint8Array>(response.bytes)
+      })
+    }
+
+    const response = yield* http.stream(request).pipe(Effect.mapError(e => fail(e.code)))
+
+    if (Predicate.isTagged(response, 'Bytes')) return yield* bufferedAnswer(response, request, fail)
+
+    // The type says 200; a host is still a runtime boundary.
+    if (response.status !== 200) return yield* Effect.fail(fail('transport_failed'))
+
+    if (hasContentRange(response.headers)) return yield* Effect.fail(fail('partial_content'))
+
+    // A host that passed on the compressed length of an encoded body would fail every download.
+    const declared = isEncoded(response.headers) ? undefined : response.contentLength
+
+    if (declared !== undefined && !isByteCount(declared))
+      return yield* Effect.fail(fail('transport_failed'))
+
+    if (declared !== undefined && declared > request.maxBytes)
+      return yield* Effect.fail(fail('response_too_large'))
+
+    return OpenedBinary.Stream({
+      headers: response.headers,
+      contentLength: declared,
+      maxBytes: request.maxBytes,
+      unchecked: response.body.pipe(Stream.mapError(e => fail(e.code)))
+    })
+  })
+
+/**
+ * Open one request in its own child of the caller's scope and hand the answer to `use`. The child
+ * closes at once when the answer is bounded bytes (a redirect or an error, so a redirect chain
+ * holds one connection at a time) or when opening or `use` fails or is interrupted (a check
+ * before the body fails); a `Stream` answer that `use` accepts stays open until the caller's scope
+ * closes, since its body is read later.
+ */
+export const withOpenedBinary = <E, A, R>(
+  http: ConnectorBinaryHttpClientApi,
+  request: ConnectorBinaryHttpRequest,
+  fail: (code: BodyFailureCode) => E,
+  use: (opened: OpenedBinary<E>) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R | Scope.Scope> =>
+  Effect.gen(function* () {
+    const child = yield* Scope.fork(yield* Scope.Scope)
+
+    const [, value] = yield* openBinary(http, request, fail).pipe(
+      Effect.flatMap(opened => use(opened).pipe(Effect.map(value => [opened, value] as const))),
+      Scope.provide(child),
+      Effect.onExit(exit =>
+        Exit.isSuccess(exit) && Predicate.isTagged(exit.value[0], 'Stream')
+          ? Effect.void
+          : Scope.close(child, exit)
+      )
+    )
+
+    return value
+  })
+
+/**
+ * The checked body of a `Stream` answer, applied once: more than `maxBytes` fails with
+ * response_too_large, and the body must end at exactly `size` (a provider-reported length) or,
+ * without one, the declared length; a declared length that differs from `size` fails at once.
+ */
+export const checkedStream = <E>(
+  opened: Data.TaggedEnum.Value<OpenedBinary<E>, 'Stream'>,
+  size: number | undefined,
+  fail: (code: BodyFailureCode) => E
+): Effect.Effect<ConnectorFileStream<E>, E> => {
+  if (size !== undefined && size > opened.maxBytes) return Effect.fail(fail('response_too_large'))
+
+  if (size !== undefined && opened.contentLength !== undefined && opened.contentLength !== size)
+    return Effect.fail(fail('partial_content'))
+  const length = size ?? opened.contentLength
+
+  return Effect.succeed({
+    contentLength: length,
+    body: checkedBody(opened.unchecked, { maxBytes: opened.maxBytes, length }, fail)
+  })
+}
+
+const transferFailure = (code: BodyFailureCode) => new ConnectorFileTransferError({ code })
+
+/**
+ * `readBytes` for the file body itself, streamed: same request, checks and error codes; the body
+ * must end at `size` when the provider reported one.
+ */
+export const streamBytes = (
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  budget: ConnectorFileTransferBudget,
+  size: number | undefined
+) =>
+  Effect.gen(function* () {
+    const http = yield* ConnectorBinaryHttpClient
+
+    return yield* withOpenedBinary(
+      http,
+      {
+        method: 'GET',
+        url,
+        headers,
+        redirect: 'manual',
+        credentials: 'omit',
+        maxBytes: budget.maxBytes,
+        maxErrorBodyBytes: budget.maxErrorBodyBytes
+      },
+      transferFailure,
+      opened =>
+        Predicate.isTagged(opened, 'Bytes')
+          ? // Non-200 answers keep `readBytes`' status mapping.
+            checkResponse(opened, budget.maxBytes, budget.maxErrorBodyBytes).pipe(
+              Effect.andThen(failTransfer('upstream_failed', opened.status))
+            )
+          : checkedStream(opened, size, transferFailure)
+    )
   })
 
 export const writeBytes = (request: ConnectorBinaryWriteHttpRequest) =>

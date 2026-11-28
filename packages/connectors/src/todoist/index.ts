@@ -3,10 +3,13 @@ import { todoistListCommentsAction } from './files.ts'
 export {
   todoistListCommentsAction,
   downloadTodoistAttachment,
+  streamTodoistAttachment,
   TodoistCommentMetadata,
   TodoistListCommentsInput,
   TodoistListCommentsOutput
 } from './files.ts'
+
+export type { TodoistAttachmentSource, TodoistAttachmentStream } from './files.ts'
 
 import { Effect, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'

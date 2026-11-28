@@ -482,17 +482,18 @@ See [Figma MCP conformance](../connectors/figma#conformance-cases).
 `@yolk-sdk/connectors/conformance` provides the connector ports from an Effect `HttpClient`, so
 connector cases run the real connector actions over replay, an emulator, or a host's live client:
 
-| Export                                                    | Purpose                                                                                                                                                                                                                     |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connectorHttpClientFromEffectHttpClientLayer`            | `ConnectorHttpClient` over the `HttpClient` in context; keeps method, URL, headers, string body, content type, status, and body text                                                                                        |
-| `connectorBinaryHttpClientFromEffectHttpClientLayer`      | GET-only `ConnectorBinaryHttpClient`; buffers, then fails oversize 200s (`response_too_large`) and truncates error bodies                                                                                                   |
-| `connectorBinaryWriteHttpClientFromEffectHttpClientLayer` | `ConnectorBinaryWriteHttpClient` with `uploadSession`: POST/PUT bytes, and PUT ranges / empty DELETE cancellation to pre-authenticated session URLs; refuses bad requests and credential headers on sessions before sending |
-| `connectorHttpClientsFromEffectHttpClientLayer`           | All three bridges                                                                                                                                                                                                           |
-| `ConformanceCleanupReporter`                              | `Context.Reference` receiving cleanup problems a write case raises while being interrupted; default `Effect.logWarning`; the Dropbox, Notion, Todoist, and Telegram live runners print WARN lines                           |
-| `staticCredentialResolverLayer(credentials)`              | `CredentialResolver` returning one `RuntimeCredential` for every slot, or credentials keyed by slot id (missing: `credential_missing`)                                                                                      |
+| Export                                                    | Purpose                                                                                                                                                                                                                              |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `connectorHttpClientFromEffectHttpClientLayer`            | `ConnectorHttpClient` over the `HttpClient` in context; keeps method, URL, headers, string body, content type, status, and body text                                                                                                 |
+| `connectorBinaryHttpClientFromEffectHttpClientLayer`      | GET-only `ConnectorBinaryHttpClient`; `request` buffers, then fails oversize 200s (`response_too_large`) and truncates error bodies; `stream` streams 200 bodies (failing past `maxBytes` while streaming) and aborts on scope close |
+| `connectorBinaryWriteHttpClientFromEffectHttpClientLayer` | `ConnectorBinaryWriteHttpClient` with `uploadSession`: POST/PUT bytes, and PUT ranges / empty DELETE cancellation to pre-authenticated session URLs; refuses bad requests and credential headers on sessions before sending          |
+| `connectorHttpClientsFromEffectHttpClientLayer`           | All three bridges                                                                                                                                                                                                                    |
+| `ConformanceCleanupReporter`                              | `Context.Reference` receiving cleanup problems a write case raises while being interrupted; default `Effect.logWarning`; the Dropbox, Notion, Todoist, and Telegram live runners print WARN lines                                    |
+| `staticCredentialResolverLayer(credentials)`              | `CredentialResolver` returning one `RuntimeCredential` for every slot, or credentials keyed by slot id (missing: `credential_missing`)                                                                                               |
 
-These bridges are **not production adapters**. They enforce no streamed byte limits, redirect,
-DNS/IP, timeout, or TLS policy; binary limits are checked only after buffering. `redirect: 'manual'`
+These bridges are **not production adapters**. They enforce no redirect, DNS/IP, timeout, or TLS
+policy; binary limits are checked only after buffering, except that the binary bridge's `stream`
+counts an HTTP 200 body against `maxBytes` while it streams. `redirect: 'manual'`
 and `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit` options, and transport
 failures become code-only errors without URLs, headers, or bodies. The static resolver ignores
 scopes and never refreshes; hosts own real credential storage.
