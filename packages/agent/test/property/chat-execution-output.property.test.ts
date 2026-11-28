@@ -49,6 +49,7 @@ import {
   type AgentChatMessage,
   type AgentChatState
 } from '../../src/chat/chat-schemas.ts'
+import { chatInvariants } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
 // Turn-scoped execution output (`chatExecutionOutput` in `chat-core.ts`) compares only the
@@ -523,6 +524,10 @@ const foldBoth = (script: Script): Folded => {
 
     if (action === undefined) continue
 
+    // TODO(#449): compute `settlesChat(production, planned.event)` here, before the step, and pass
+    // it to `chatInvariants` below as `settled` (the streaming check), once a model tool-input
+    // event no longer moves a finished call back to input streaming.
+
     production = reduceAgentChatState(production, action)
     reference = referenceReduce(reference, action)
 
@@ -541,41 +546,8 @@ const foldBoth = (script: Script): Folded => {
       }
     }
 
-    // Ids never repeat, and a call shows only its own result (#447).
-    const ids = production.chatMessages.map(message => message.id)
-
-    expect(new Set(ids).size).toBe(ids.length)
-
-    for (const message of production.chatMessages) {
-      for (const part of message.parts) {
-        if (Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'Completed')) {
-          expect(part.state.result.toolCallId).toBe(part.call.id)
-        }
-      }
-    }
-
-    // A result shows on its own only when no call of its turn is waiting for it.
-    for (const [index, message] of production.chatMessages.entries()) {
-      if (message.role !== 'system') continue
-
-      for (const part of message.parts) {
-        if (!Predicate.isTagged(part, 'ToolResult')) continue
-
-        const waiting = production.chatMessages
-          .slice(0, index)
-          .filter(prior => prior.turnId === message.turnId)
-          .some(prior =>
-            prior.parts.some(
-              candidate =>
-                Predicate.isTagged(candidate, 'ToolCall') &&
-                candidate.call.id === part.toolCallId &&
-                Predicate.isTagged(candidate.state, 'Called')
-            )
-          )
-
-        expect(waiting).toBe(false)
-      }
-    }
+    // Every check but the streaming one (#449, above).
+    chatInvariants(production)
 
     for (const tag of outputTags(production)) tags.add(tag)
   }

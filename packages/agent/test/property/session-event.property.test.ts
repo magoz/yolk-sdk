@@ -28,6 +28,8 @@ import {
   type RuntimeSessionEvent,
   type RuntimeSessionEventLog
 } from '../../src/runtime'
+import { buildAgentChatMessages } from '../../src/chat/chat-messages.ts'
+import { chatInvariants } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
 const runId = Schema.Literals(['run_1', 'run_2', 'run_3'])
@@ -176,6 +178,25 @@ describe('session event property tests', () => {
       expect(replayRuntimeSessionEvents(log.events)).toEqual(expectedReplayMessages(commands))
       expect(replayRuntimeHitlResponses(log.events)).toEqual(expectedHitlResponses(commands))
       expect(latestIncompleteRuntimeRun(log.events)).toEqual(expectedLatestIncompleteRun(commands))
+
+      // A host hydrating its chat from the log after any event gets a valid, settled chat.
+      for (const end of log.events.keys()) {
+        const messages = replayRuntimeSessionEvents(log.events.slice(0, end + 1))
+
+        chatInvariants(
+          {
+            chatMessages: buildAgentChatMessages({
+              messages,
+              userDraft: '',
+              assistantDraft: '',
+              reasoningDraft: '',
+              toolRuns: [],
+              error: null
+            })
+          },
+          { settled: true }
+        )
+      }
     },
     propertyOptions
   )

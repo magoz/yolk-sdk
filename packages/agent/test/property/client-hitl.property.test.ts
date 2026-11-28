@@ -42,6 +42,11 @@ import {
   toolRunsFromHitlRequests
 } from '../../src/client'
 import { AgentToolRun } from '../../src/client/state.ts'
+import {
+  makeAgentChatEventProjectionState,
+  stepAgentChatProjection
+} from '../../src/chat/chat-core.ts'
+import { chatInvariants, settlesChat } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
 const terminalKind = Schema.Literals([
@@ -397,6 +402,16 @@ const multiClientEvent = (
   }
 }
 
+/** Folds the events through the chat projection too, checking the chat after every step. */
+const foldChatChecked = (events: ReadonlyArray<AgentEvent>) =>
+  events.reduce((projection, event) => {
+    const next = stepAgentChatProjection(projection, event, { nowMs: 1 }).projection
+
+    chatInvariants(next, { settled: settlesChat(projection, event) })
+
+    return next
+  }, makeAgentChatEventProjectionState())
+
 const isTerminalToolRun = (run: ReturnType<typeof reduceAgentEvents>['toolRuns'][number]) =>
   !isActiveToolRun(run)
 
@@ -453,6 +468,8 @@ describe('client HITL property tests', () => {
     ([input]) => {
       const events = eventSequence(input.kinds)
       const state = reduceAgentEvents([...events, ...events])
+
+      foldChatChecked([...events, ...events])
       const ids = toolRunIds(state.toolRuns)
       const activeRuns = state.toolRuns.filter(isActiveToolRun)
 
@@ -476,6 +493,8 @@ describe('client HITL property tests', () => {
       ]
 
       const state = reduceAgentEvents([...events, ...events])
+
+      foldChatChecked([...events, ...events])
       const ids = toolRunIds(state.toolRuns)
       const activeRuns = state.toolRuns.filter(isActiveToolRun)
       const terminalRuns = state.toolRuns.filter(isTerminalToolRun)
@@ -492,10 +511,14 @@ describe('client HITL property tests', () => {
     'new submissions and terminal local states prune active runs but keep completed runs',
     [multiClientEventCaseArbitrary],
     ([input]) => {
-      const state = reduceAgentEvents([
+      const resetEvents = [
         AgentStart.make({ eventId: 'reset_event_start' }),
         ...input.commands.slice(0, 64).map(multiClientEvent)
-      ])
+      ]
+
+      const state = reduceAgentEvents(resetEvents)
+
+      foldChatChecked(resetEvents)
 
       const completedBefore = state.toolRuns.filter(run => Predicate.isTagged(run, 'Completed'))
       const submitted = submitAgentUserMessage(state, UserMessage.make({ content: 'next' }))
