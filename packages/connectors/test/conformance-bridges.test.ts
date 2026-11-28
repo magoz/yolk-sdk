@@ -510,7 +510,10 @@ describe('connectorBinaryHttpClientFromEffectHttpClientLayer stream', () => {
 
               server.listen(0, '127.0.0.1', () => {
                 const address = server.address()
-                resolve({ server, port: Predicate.isObject(address) ? address.port : 0 })
+                resolve({
+                  server,
+                  port: address !== null && !Predicate.isString(address) ? address.port : 0
+                })
               })
             })
         ),

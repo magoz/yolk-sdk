@@ -4,10 +4,11 @@ import * as Schema from 'effect/Schema'
 import { ConnectorBinaryHttpClient } from '../binary-http.ts'
 import type { ConnectorBinaryHttpRequest, ConnectorBinaryHttpResponse } from '../binary-http.ts'
 import type { CredentialResolver } from '../credential.ts'
+import { connectorLinkExpiryMarginMs } from '../file-transfer.ts'
 import type { ConnectorFileStream } from '../file-transfer.ts'
 import { ConnectorHttpClient, ConnectorHttpRequest } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
-import { openBinary, safeHttpsUrl, withSize } from '../transfer-internal.ts'
+import { checkedStream, safeHttpsUrl, withOpenedBinary } from '../transfer-internal.ts'
 import {
   DropboxContentReadOAuthCredentialSlot,
   dropboxApiBaseUrl,
@@ -372,18 +373,27 @@ export const streamDropboxFile = (
     const token = yield* contentToken(integration)
     const http = yield* ConnectorBinaryHttpClient
 
-    const opened = yield* openBinary(
+    return yield* withOpenedBinary(
       http,
       contentRequest(token, requested.path, limits),
-      bodyFailure
+      bodyFailure,
+      opened =>
+        Predicate.isTagged(opened, 'Bytes')
+          ? failedAnswer(opened)
+          : Effect.gen(function* () {
+              const source = yield* headerSource(opened.headers, requested)
+              const sized = yield* checkedStream(opened, source.size, bodyFailure)
+
+              const stream: DropboxDownloadStream = {
+                body: sized.body,
+                contentLength: source.size,
+                source,
+                requested
+              }
+
+              return stream
+            })
     )
-
-    if (Predicate.isTagged(opened, 'Bytes')) return yield* failedAnswer(opened)
-
-    const source = yield* headerSource(opened.headers, requested)
-    const sized = yield* withSize(opened, source.size, limits.maxBytes, bodyFailure)
-
-    return { body: sized.body, contentLength: source.size, source, requested }
   })
 
 /** Dropbox documents that a temporary link expires four hours after it is issued. */
@@ -398,12 +408,15 @@ export interface DropboxTemporaryLink {
    */
   readonly url: Redacted.Redacted<string>
   /**
-   * Epoch ms: the time the request was sent plus `dropboxTemporaryLinkLifetimeMs`, so never later
-   * than Dropbox's documented expiry. The link may stop working sooner (for example when the file
-   * is deleted or access is revoked).
+   * Epoch ms, conservative: the time the request was sent plus `dropboxTemporaryLinkLifetimeMs`
+   * minus `connectorLinkExpiryMarginMs`, so always before Dropbox's documented expiry. The link may
+   * stop working sooner (for example when the file is deleted or access is revoked).
    */
   readonly expiresAt: number
-  /** Metadata Dropbox returned with the link; the content hash is not verified here. */
+  /**
+   * Metadata Dropbox returned with the link; the content hash is not verified here. `source.rev`
+   * is the file revision a host reuse cache can key on.
+   */
   readonly source: DropboxDownloadSource
   readonly requested: DropboxDownloadInput
 }
@@ -470,7 +483,7 @@ export const getDropboxTemporaryLink = (
 
     return {
       url: Redacted.make(answer.link),
-      expiresAt: sentAt + dropboxTemporaryLinkLifetimeMs,
+      expiresAt: sentAt + dropboxTemporaryLinkLifetimeMs - connectorLinkExpiryMarginMs,
       source,
       requested
     }

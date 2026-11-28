@@ -18,10 +18,8 @@ import {
   readBytes,
   safeToken,
   streamBytes,
-  validateTransfer,
-  withSize
+  validateTransfer
 } from '../transfer-internal.ts'
-import type { BodyFailureCode } from '../transfer-internal.ts'
 import { GoogleDriveFileOAuthCredentialSlot, googleOAuthSlotId } from './oauth.ts'
 import { resolveGoogleAccessToken } from './shared.ts'
 
@@ -64,6 +62,9 @@ const Metadata = Schema.Struct({
   name: SafeText,
   mimeType: SafeText,
   size: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/u))),
+  // Revision markers for host reuse caches; Drive sends `version` as an int64 string.
+  version: Schema.optional(SafeText),
+  headRevisionId: Schema.optional(SafeText),
   capabilities: Schema.Struct({ canDownload: Schema.Boolean }),
   downloadRestrictions: Schema.optional(
     Schema.Struct({
@@ -160,7 +161,7 @@ const prepare = (
     const root = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(target.fileId)}`
 
     const fields =
-      'id,name,mimeType,size,capabilities(canDownload),downloadRestrictions(effectiveDownloadRestrictionWithContext)'
+      'id,name,mimeType,size,version,headRevisionId,capabilities(canDownload),downloadRestrictions(effectiveDownloadRestrictionWithContext)'
 
     const metadataResponse = yield* readBytes(
       `${root}?supportsAllDrives=true&fields=${encodeURIComponent(fields)}`,
@@ -218,7 +219,9 @@ const prepare = (
         name: metadata.name,
         mimeType: mimeType ?? metadata.mimeType,
         sourceMimeType: metadata.mimeType,
-        exported: mimeType !== undefined
+        exported: mimeType !== undefined,
+        version: metadata.version,
+        headRevisionId: metadata.headRevisionId
       }
     }
   })
@@ -240,8 +243,6 @@ const transfer = (
     return { ...fileBytes(r.bytes), source: plan.source }
   })
 
-const transferFailure = (code: BodyFailureCode) => new ConnectorFileTransferError({ code })
-
 const streamed = (
   integration: ConnectorIntegration,
   input: GoogleDriveDownloadInput,
@@ -251,8 +252,7 @@ const streamed = (
 ) =>
   Effect.gen(function* () {
     const plan = yield* prepare(integration, input, budget, requestedMimeType, choose)
-    const opened = yield* streamBytes(plan.url, plan.headers, plan.limits)
-    const sized = yield* withSize(opened, plan.size, plan.limits.maxBytes, transferFailure)
+    const sized = yield* streamBytes(plan.url, plan.headers, plan.limits, plan.size)
     const stream: GoogleDriveDownloadStream = { ...sized, source: plan.source }
 
     return stream
@@ -291,6 +291,13 @@ export interface GoogleDriveFileSource {
   readonly mimeType: string
   readonly sourceMimeType: string
   readonly exported: boolean
+  /**
+   * Drive's file `version`, which grows with every change (metadata included): a revision for host
+   * reuse caches, not a content hash.
+   */
+  readonly version?: string | undefined
+  /** The blob's head revision id (blobs only); changes only when the content changes. */
+  readonly headRevisionId?: string | undefined
 }
 
 /** Host-only streamed download or export. Readable only inside the scope that opened it. */
@@ -381,6 +388,9 @@ export const exportGoogleDriveText = (
 
     const text = yield* Effect.try({
       try: () => new TextDecoder('utf-8', { fatal: true }).decode(exported.bytes),
+      // `ConnectorFileTransferError` has no content code; `invalid_metadata` already means "the
+      // provider answered something this helper cannot read", and adding a code would break
+      // exhaustive host switches over the shared error.
       catch: () => new ConnectorFileTransferError({ code: 'invalid_metadata' })
     })
 

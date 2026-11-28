@@ -1944,8 +1944,10 @@ so another component can fetch the file. Same slots, guards, identity checks and
 downloads. `url` is a `Redacted<string>`: logs, `String()` and `JSON.stringify` print
 `<redacted>`; `Redacted.value(url)` reveals it. Links are secrets: anyone holding one reads the file
 until it expires, so never log them, and the host decides who may use them. `expiresAt` (epoch ms)
-is the request time plus the provider's documented lifetime (`dropboxTemporaryLinkLifetimeMs`, 4
-hours; `oneDriveDownloadUrlLifetimeMs`, about 1 hour, approximate); a link may stop working sooner.
+is conservative: the request time plus the provider's documented lifetime
+(`dropboxTemporaryLinkLifetimeMs`, 4 hours; `oneDriveDownloadUrlLifetimeMs`, about 1 hour, treated
+as an upper bound) minus `connectorLinkExpiryMarginMs` (5 minutes); a link may still stop working
+sooner.
 The SDK screens a link's syntax (public HTTPS) only: the component that fetches it enforces the
 binary port's network policy (public DNS/IP on every hop, TLS, no ambient credentials). Drive blobs
 and Todoist attachments have no credential-free links, so they stream.
@@ -1958,7 +1960,9 @@ document parser. Other types fail `not_downloadable` before any content request.
 **Streams.** `ConnectorBinaryHttpClientApi.stream` is optional and additive: the same request and
 guarantees as `request`, but an HTTP 200 answers
 `ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })`, whose
-`body` is a `Stream<Uint8Array, ConnectorBinaryHttpError>`, and every other status answers the
+`body` is a `Stream<Uint8Array, ConnectorBinaryHttpError>` and whose `contentLength` is the
+**decoded** length (omit it when `Content-Encoding` is not `identity`: `fetch` decompresses but
+keeps the compressed `Content-Length`; the SDK ignores it there anyway), and every other status answers the
 bounded `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })`. It
 runs in a `Scope`; the host closes the connection when the scope closes. Hosts enforce `maxBytes`
 while streaming: more bytes fail the body with `response_too_large`, never a truncated success.
@@ -1967,8 +1971,11 @@ while streaming: more bytes fail the body with `response_too_large`, never a tru
 `{ body, contentLength }` (`ConnectorFileStream`), with the same requests, redirect rules, checks
 and errors. Metadata, identity and provider size against `maxBytes` are checked before the body is
 read; the SDK counts the body again on top of the host, refuses a declared length over `maxBytes`
-before reading, and fails a body that does not end at the provider's `size` (or the declared
-length) with `partial_content`. Read the body inside the same scope:
+before reading, and fails a body that does not end at the provider's `size` (Dropbox, Drive blobs)
+or the declared length with `partial_content`. OneDrive's metadata `size`, like the buffered
+helper's, only bounds the download against `maxBytes`. Each request (every redirect hop) opens in
+its own child scope: a redirect, an error answer or a check that fails before the body closes its
+connection at once; only the final body stays open until your scope closes. Read the body inside the same scope:
 
 ```ts
 import { Effect, Stream } from 'effect'
@@ -1984,8 +1991,11 @@ const copied = Effect.scoped(
 ```
 
 A host whose port has no `stream` still works: the helpers fall back to `request` and answer its
-bytes as one chunk (bounded by `maxBytes`, but buffered). Hosts that stream and need a content hash
-compute it while piping, or use the provider's (`source.contentHash` on Dropbox). Not streamed:
+bytes as one chunk (bounded by `maxBytes`, but buffered). For reuse caches, key on the provider's
+file revision, which the streamed, buffered and link results all carry in `source`: Dropbox `rev`,
+OneDrive `cTag` (content) or `eTag` (any change), Drive `headRevisionId` (blobs) or `version`;
+Todoist reports none, so key on `commentId`. Hosts that need a content hash compute it while
+piping. Not streamed:
 `fortnox.get_sie_file` (an agent action whose bytes become a file through `fileOutput`; at most
 50 MiB), Gmail and other base64 attachments (base64 inside JSON, Gmail at most 25 MB), and the small
 bounded Telegram, Teams transcript and Fortnox preview/archive/inbox reads.

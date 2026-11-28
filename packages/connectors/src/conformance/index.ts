@@ -4,9 +4,10 @@
  *
  * **Conformance and testing only; not for production.** These layers let connector conformance
  * cases run the real connector actions over a replay `HttpClient` (`@yolk-sdk/conformance/replay`),
- * an emulator, or a host's live client driven by hand. They enforce NO streamed byte limits,
- * redirect policy, DNS/IP policy, timeouts, or TLS policy beyond what the wrapped `HttpClient`
- * does. No bridge propagates trace context; upload-session requests and requests without an
+ * an emulator, or a host's live client driven by hand. They enforce NO redirect policy, DNS/IP
+ * policy, timeouts, or TLS policy beyond what the wrapped `HttpClient` does, and no streamed byte
+ * limits except one: the binary bridge's `stream` counts an HTTP 200 body against `maxBytes`
+ * while it streams (and its error bodies are read only up to `maxErrorBodyBytes`). No bridge propagates trace context; upload-session requests and requests without an
  * `Authorization` header (whose URL may be the credential) get no client span, since the span would
  * record the URL and its query string. A host `HttpClient.TracerDisabledWhen` still applies on top.
  * Production hosts implement `ConnectorHttpClient` / `ConnectorBinaryHttpClient` /
@@ -225,7 +226,14 @@ const binaryResponse = (
     : Effect.succeed({ status, headers, bytes, bodyComplete: true })
 }
 
+/**
+ * The decoded length an HTTP 200 declared. `fetch` decompresses an encoded body but keeps the
+ * compressed `Content-Length`, so a `Content-Encoding` other than `identity` declares none.
+ */
 const contentLength = (headers: Readonly<Record<string, string>>): number | undefined => {
+  const encoding = headerValue(headers, 'content-encoding')
+
+  if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity') return undefined
   const value = headerValue(headers, 'content-length')
 
   if (value === undefined || !/^\d+$/.test(value)) return undefined
@@ -233,6 +241,34 @@ const contentLength = (headers: Readonly<Record<string, string>>): number | unde
 
   return Number.isSafeInteger(length) ? length : undefined
 }
+
+/**
+ * Read a non-200 body only until it passes `limit` (at most one chunk past it), so an error body
+ * never buffers whole; `binaryResponse` then truncates it and reports `bodyComplete: false`.
+ */
+const readErrorBody = (
+  response: HttpClientResponse.HttpClientResponse,
+  limit: number
+): Effect.Effect<Uint8Array, HttpClientError.HttpClientError> =>
+  response.stream.pipe(
+    Stream.mapAccum(
+      () => 0,
+      (total, chunk) => [total + chunk.byteLength, [{ chunk, total: total + chunk.byteLength }]]
+    ),
+    Stream.takeUntil(({ total }) => total > limit),
+    Stream.runCollect,
+    Effect.map(parts => {
+      const bytes = new Uint8Array(parts.reduce((n, part) => n + part.chunk.byteLength, 0))
+      let offset = 0
+
+      for (const part of parts) {
+        bytes.set(part.chunk, offset)
+        offset += part.chunk.byteLength
+      }
+
+      return bytes
+    })
+  )
 
 /**
  * Count a streamed success body against `maxBytes` and fail it with `response_too_large` (never
@@ -265,14 +301,14 @@ const boundedBodyStream = (
 /**
  * `ConnectorBinaryHttpClient` over the `HttpClient` in context. Conformance/testing only.
  *
- * GET only. `request` buffers the whole response, then applies the port contract: an HTTP 200
- * body larger than `maxBytes` fails with `response_too_large`; any other status keeps at most
- * `maxErrorBodyBytes` bytes and reports `bodyComplete: false` when it truncated. `stream` sends
- * the same request through `HttpClient.withScope`, so closing the caller's scope aborts the
+ * GET only. `request` buffers the whole HTTP 200 body, then fails one larger than `maxBytes` with
+ * `response_too_large`; any other status is read only until it passes `maxErrorBodyBytes`, keeps
+ * at most that many bytes and reports `bodyComplete: false` when it truncated. `stream` sends the
+ * same request through `HttpClient.withScope`, so closing the caller's scope aborts the
  * connection: an HTTP 200 answers its body as a stream that fails with `response_too_large` once
- * more than `maxBytes` arrive (the one limit this bridge enforces while streaming, counted after
- * decompression by the wrapped client), with the `Content-Length` it declared; any other status
- * is buffered and truncated as `request` does. Beyond that it enforces no redirect, DNS/IP,
+ * more than `maxBytes` arrive (counted after decompression by the wrapped client), with the
+ * decoded length it declared (none for an encoded body, whose `Content-Length` is the compressed
+ * one); any other status is read, truncated and buffered as `request` does. Beyond that it enforces no redirect, DNS/IP,
  * timeout, or TLS policy beyond the wrapped client. `redirect: 'manual'` and
  * `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit` options. Transport
  * failures become `ConnectorBinaryHttpError` `transport_failed` without URL, headers, or body.
@@ -304,11 +340,14 @@ export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
             toEffectRequest({ method: 'GET', url: request.url, headers: request.headers }),
             fetchOptions(request),
             response =>
-              response.arrayBuffer.pipe(
-                Effect.map(buffer => ({
+              (response.status === 200
+                ? response.arrayBuffer.pipe(Effect.map(buffer => new Uint8Array(buffer)))
+                : readErrorBody(response, request.maxErrorBodyBytes)
+              ).pipe(
+                Effect.map(bytes => ({
                   status: response.status,
                   headers: plainHeaders(response),
-                  bytes: new Uint8Array(buffer)
+                  bytes
                 }))
               )
           ).pipe(Effect.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' })))
@@ -345,8 +384,7 @@ export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
             })
           }
 
-          const bytes = yield* response.arrayBuffer.pipe(
-            Effect.map(buffer => new Uint8Array(buffer)),
+          const bytes = yield* readErrorBody(response, request.maxErrorBodyBytes).pipe(
             Effect.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' }))
           )
 

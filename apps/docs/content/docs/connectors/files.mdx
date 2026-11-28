@@ -88,9 +88,11 @@ and error codes match the downloads.
 - **Links are secrets.** Anyone holding one reads the file until it expires. `url` is a
   `Redacted<string>`: logs, `String()` and `JSON.stringify` print `<redacted>`, and no error ever
   carries it. Your host decides who may use it and must not log it either.
-- **Lifetime.** `expiresAt` (epoch ms) is the request time plus the provider's documented lifetime:
-  `dropboxTemporaryLinkLifetimeMs` (4 hours; then Dropbox answers 410) and
-  `oneDriveDownloadUrlLifetimeMs` (about 1 hour; Graph documents it only as short-lived). A link may
+- **Lifetime.** `expiresAt` (epoch ms) is conservative: the request time plus the provider's
+  documented lifetime, minus `connectorLinkExpiryMarginMs` (5 minutes, so a link is not handed on
+  just before it ends): `dropboxTemporaryLinkLifetimeMs` (4 hours; then Dropbox answers 410) and
+  `oneDriveDownloadUrlLifetimeMs` (about 1 hour, treated as an upper bound; Graph documents it only
+  as short-lived). A link may
   stop working sooner, and removing a permission may not invalidate a Graph link at once.
 - **Network policy.** The SDK screens a link's syntax (public HTTPS) only. The component that
   fetches it must apply the binary port's policy: public DNS and socket IP on every hop, TLS, no
@@ -127,7 +129,9 @@ const stored = Effect.scoped(
 `streamTodoistAttachment` take the same arguments as their buffered twins and send the same
 requests (same slots, redirect rules and errors). They answer the same `source` metadata plus
 `body` and `contentLength` (`ConnectorFileStream`): the exact length a completed body has, when the
-provider reported a size or the response declared one. The body is only readable inside the scope
+provider reported a size (Dropbox, Drive blobs) or the response declared a decoded one. OneDrive's
+metadata `size` is no byte snapshot, so, as in the buffered helper, it only bounds the download
+against `maxBytes`. The body is only readable inside the scope
 that opened it; closing the scope closes the connection, read or not.
 
 - Every check that does not need the body runs before it opens: metadata, identity,
@@ -136,13 +140,18 @@ that opened it; closing the scope closes the connection, read or not.
   `response_too_large`, a declared length over `maxBytes` fails before reading, and a body that does
   not end at exactly the provider's `size` (or the declared length) fails with `partial_content`. A
   body that completes is never a truncated file.
+- Each request opens in its own child of your scope: a redirect hop, an error answer, or a check
+  that fails before the body closes its connection at once, so a redirect chain holds one
+  connection at a time. Only the final body stays open until your scope closes.
 - Non-200 answers stay bounded bytes and are classified exactly as the buffered helpers classify
   them.
 - A host whose port has no `stream` still works: the helpers fall back to `request` and answer its
   bytes as one chunk. That is still bounded by `maxBytes`, but buffered.
-- When you need a content hash for dedup, compute it while piping the body (for example with
-  `Stream.tap`, or `crypto.DigestStream` on Workers), or use the provider's (`source.contentHash`
-  on Dropbox; the SDK verifies none).
+- For reuse caches, key on the provider's file revision in `source` (streamed, buffered and link
+  results alike): Dropbox `rev`, OneDrive `cTag` (content) or `eTag` (any change), Drive
+  `headRevisionId` (blobs) or `version` (any change); Todoist reports none, so key on `commentId`.
+  When you need a content hash, compute it while piping the body (for example with `Stream.tap`,
+  or `crypto.DigestStream` on Workers); the SDK verifies none.
 
 Not streamed: `fortnox.get_sie_file` (an agent action whose bytes become a file through
 `fileOutput`; at most 50 MiB), Gmail and the other base64 attachment reads (base64 inside a JSON
@@ -393,7 +402,8 @@ keeps every guarantee: one hop, no redirects or ambient credentials, public DNS 
 on every hop, and `maxBytes` enforced while streaming, so an oversize body fails with
 `response_too_large` instead of ending early. It runs in a `Scope` and answers
 `ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })` for HTTP
-200 or `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })` for any
+200 (`contentLength` is the decoded length; omit it for a `Content-Encoding` other than `identity`,
+whose `Content-Length` `fetch` keeps compressed) or `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })` for any
 other status, bounded by `maxErrorBodyBytes`. Close the connection when the scope closes, whether or
 not the body was read. Existing adapters without `stream` keep compiling. Write requests carry raw bytes, `maxUploadBytes`, successful metadata
 `maxBytes`, `maxErrorBodyBytes`, `successStatuses: [200, 201]`, manual redirects and omitted ambient

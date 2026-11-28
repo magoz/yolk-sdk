@@ -332,8 +332,8 @@ answers `ConnectorBinaryHttpStreamResponse` (`Stream` for HTTP 200, else bounded
 `ConnectorBinaryHttpBodyStream` and `ConnectorBinaryHttpBufferedResponse`) inside a `Scope`.
 `streamOneDriveItem` answers `OneDriveDownloadStream` (the same `source` plus `body` and
 `contentLength`), and `getOneDriveDownloadUrl` answers `OneDriveDownloadUrl` (Graph's
-`@microsoft.graph.downloadUrl` as a `Redacted` `url`, `expiresAt` from
-`oneDriveDownloadUrlLifetimeMs`, `source`, `requested`). See
+`@microsoft.graph.downloadUrl` as a `Redacted` `url`, a conservative `expiresAt` from
+`oneDriveDownloadUrlLifetimeMs` minus the root `connectorLinkExpiryMarginMs`, `source`, `requested`). See
 [Stream, or skip the download](../connectors/files#stream-or-skip-the-download).
 
 The Dropbox equivalent is `downloadDropboxFile`, with `DropboxDownloadError`,
@@ -344,8 +344,8 @@ same `ConnectorBinaryHttpClient` port and `CredentialResolver`, requests the
 redirects, and returns `source` metadata taken from the `Dropbox-API-Result` header of the served
 response. The content hash is not verified. `streamDropboxFile` answers `DropboxDownloadStream`
 (the same `source` plus `body` and `contentLength`), and `getDropboxTemporaryLink(integration,
-{ path })` answers `DropboxTemporaryLink` (a `Redacted` `url`, `expiresAt` from
-`dropboxTemporaryLinkLifetimeMs`, `source`, `requested`) over `ConnectorHttpClient`. Dropbox scope exports now include
+{ path })` answers `DropboxTemporaryLink` (a `Redacted` `url`, a conservative `expiresAt` from
+`dropboxTemporaryLinkLifetimeMs` minus `connectorLinkExpiryMarginMs`, `source`, `requested`) over `ConnectorHttpClient`. Dropbox scope exports now include
 `dropboxFilesContentReadScope`, `dropboxContentReadScopes`, and `dropboxContentApiBaseUrl`.
 
 `GoogleCalendarEventDateTime` is the exclusive union `{ date, timeZone? } | { dateTime,

@@ -31,14 +31,20 @@ export interface ConnectorBinaryHttpResponse {
 
 /**
  * What `stream` answers. Build answers with the constructors
- * (`ConnectorBinaryHttpStreamResponse.Stream(...)`, `.Bytes(...)`) and branch with `$match`/`$is`.
+ * (`ConnectorBinaryHttpStreamResponse.Stream(...)`, `.Bytes(...)`), never literal `_tag` objects;
+ * branch with `Predicate.isTagged(response, 'Stream')` (as the SDK does) or the enum's `$is`/`$match`.
  */
 export type ConnectorBinaryHttpStreamResponse = Data.TaggedEnum<{
   /** An HTTP 200 whose body is still being read. Only valid inside the `stream` call's scope. */
   Stream: {
     readonly status: 200
     readonly headers: Readonly<Record<string, string>>
-    /** The declared `Content-Length` when the host knows it; never proof of the actual length. */
+    /**
+     * The DECODED body length the response declared, when the host knows it; never proof of the
+     * actual length. Omit it when the response has a `Content-Encoding` other than `identity`:
+     * `fetch` decompresses such bodies but keeps the compressed `Content-Length`. The SDK requires
+     * a body that completes to be exactly this long, and ignores it on an encoded response.
+     */
     readonly contentLength?: number | undefined
     /**
      * Actual decoded body bytes. Fails with `response_too_large` once more than `maxBytes` arrive

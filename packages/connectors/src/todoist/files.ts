@@ -1,8 +1,9 @@
-import { Chunk, Effect, Predicate } from 'effect'
+import { Chunk, Effect, Predicate, Result } from 'effect'
 import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { ConnectorBinaryHttpClient } from '../binary-http.ts'
+import type { ConnectorBinaryHttpRequest } from '../binary-http.ts'
 import type { CredentialResolver } from '../credential.ts'
 import { ConnectorError } from '../error.ts'
 import { ConnectorFileTransferError } from '../file-transfer.ts'
@@ -20,12 +21,13 @@ import {
   failTransfer,
   fileBytes,
   isBytes,
-  openBinary,
   readBytes,
   safeHttpsUrl,
   safeToken,
   singleHeader,
-  validateTransfer
+  validateTransfer,
+  withOpenedBinary,
+  checkedStream
 } from '../transfer-internal.ts'
 import type { BodyFailureCode } from '../transfer-internal.ts'
 import { resolveTodoistToken, todoistApiBaseUrl } from './shared.ts'
@@ -207,6 +209,22 @@ const redirectTarget = (headers: Readonly<Record<string, string>>, hop: number) 
 
 const isRedirect = (status: number) => [301, 302, 303, 307, 308].includes(status)
 
+/** One hop's GET: the same bounds, manual redirects and omitted credentials, buffered or streamed. */
+const hopRequest = (
+  url: URL,
+  hop: number,
+  token: string,
+  limits: ConnectorFileTransferBudget
+): ConnectorBinaryHttpRequest => ({
+  method: 'GET',
+  url: url.href,
+  headers: hopHeaders(url, hop, token),
+  maxBytes: limits.maxBytes,
+  maxErrorBodyBytes: limits.maxErrorBodyBytes,
+  redirect: 'manual',
+  credentials: 'omit'
+})
+
 /** Lookup by owning comment ID. files.todoist.com is authenticated; known CDN origins are not. */
 export const downloadTodoistAttachment = (
   integration: ConnectorIntegration,
@@ -214,27 +232,14 @@ export const downloadTodoistAttachment = (
   budget: ConnectorFileTransferBudget
 ) =>
   Effect.gen(function* () {
-    const {
-      limits,
-      token,
-      source,
-      url: first
-    } = yield* resolveAttachment(integration, input, budget)
-
-    let url = first
+    const attachment = yield* resolveAttachment(integration, input, budget)
+    const { limits, token, source } = attachment
+    let url = attachment.url
     const http = yield* ConnectorBinaryHttpClient
 
     for (let hop = 0; hop <= 5; hop++) {
       const response = yield* http
-        .request({
-          method: 'GET',
-          url: url.href,
-          headers: hopHeaders(url, hop, token),
-          maxBytes: limits.maxBytes,
-          maxErrorBodyBytes: limits.maxErrorBodyBytes,
-          redirect: 'manual',
-          credentials: 'omit'
-        })
+        .request(hopRequest(url, hop, token, limits))
         .pipe(Effect.mapError(e => new ConnectorFileTransferError({ code: e.code })))
 
       if (isRedirect(response.status)) {
@@ -252,7 +257,10 @@ export const downloadTodoistAttachment = (
     return yield* failTransfer('unexpected_redirect')
   })
 
-/** What a Todoist attachment download answers about its source. */
+/**
+ * What a Todoist attachment download answers about its source. Todoist reports no file revision:
+ * an attachment belongs to its comment, so a host reuse cache keys on `commentId`.
+ */
 export interface TodoistAttachmentSource {
   readonly commentId: string
   readonly filename: string | undefined
@@ -268,10 +276,10 @@ const transferFailure = (code: BodyFailureCode) => new ConnectorFileTransferErro
 
 /**
  * `downloadTodoistAttachment` without holding the file: the same comment lookup, host allowlist,
- * first-request-only authentication and five-hop redirect loop, but the HTTP 200 body streams
- * through `ConnectorBinaryHttpClient.stream` (or one `request` chunk when the host has none).
- * Todoist reports no size, so only `maxBytes` and a declared `Content-Length` bound the body.
- * Closing the scope closes the connection.
+ * first-request-only authentication and five-hop redirect loop (each hop closes before the next
+ * opens), but the HTTP 200 body streams through `ConnectorBinaryHttpClient.stream` (or one
+ * `request` chunk when the host has none). Todoist reports no size, so only `maxBytes` and a
+ * declared length bound the body. Closing the scope closes the connection.
  */
 export const streamTodoistAttachment = (
   integration: ConnectorIntegration,
@@ -283,49 +291,38 @@ export const streamTodoistAttachment = (
   ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
 > =>
   Effect.gen(function* () {
-    const {
-      limits,
-      token,
-      source,
-      url: first
-    } = yield* resolveAttachment(integration, input, budget)
-
-    let url = first
+    const attachment = yield* resolveAttachment(integration, input, budget)
+    const { limits, token, source } = attachment
+    let url = attachment.url
     const http = yield* ConnectorBinaryHttpClient
 
     for (let hop = 0; hop <= 5; hop++) {
-      const opened = yield* openBinary(
+      const step = yield* withOpenedBinary(
         http,
-        {
-          method: 'GET',
-          url: url.href,
-          headers: hopHeaders(url, hop, token),
-          maxBytes: limits.maxBytes,
-          maxErrorBodyBytes: limits.maxErrorBodyBytes,
-          redirect: 'manual',
-          credentials: 'omit'
-        },
-        transferFailure
+        hopRequest(url, hop, token, limits),
+        transferFailure,
+        (
+          opened
+        ): Effect.Effect<
+          Result.Result<ConnectorFileStream<ConnectorFileTransferError>, URL>,
+          ConnectorFileTransferError
+        > =>
+          Predicate.isTagged(opened, 'Stream')
+            ? checkedStream(opened, undefined, transferFailure).pipe(Effect.map(Result.succeed))
+            : isRedirect(opened.status)
+              ? redirectTarget(opened.headers, hop).pipe(Effect.map(Result.fail))
+              : checkResponse(opened, limits.maxBytes, limits.maxErrorBodyBytes).pipe(
+                  Effect.andThen(failTransfer('upstream_failed', opened.status))
+                )
       )
 
-      if (Predicate.isTagged(opened, 'Stream')) {
-        const stream: TodoistAttachmentStream = {
-          body: opened.body,
-          contentLength: opened.contentLength,
-          source
-        }
+      if (Result.isSuccess(step)) {
+        const stream: TodoistAttachmentStream = { ...step.success, source }
 
         return stream
       }
 
-      if (isRedirect(opened.status)) {
-        url = yield* redirectTarget(opened.headers, hop)
-        continue
-      }
-
-      yield* checkResponse(opened, limits.maxBytes, limits.maxErrorBodyBytes)
-
-      return yield* failTransfer('upstream_failed', opened.status)
+      url = step.failure
     }
 
     return yield* failTransfer('unexpected_redirect')

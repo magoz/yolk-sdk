@@ -1,4 +1,4 @@
-import { Clock, Effect, Predicate, Redacted } from 'effect'
+import { Clock, Effect, Predicate, Redacted, Result } from 'effect'
 import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { ConnectorBinaryHttpClient } from '../binary-http.ts'
@@ -8,9 +8,10 @@ import type {
   ConnectorBinaryHttpResponse
 } from '../binary-http.ts'
 import type { CredentialResolver } from '../credential.ts'
+import { connectorLinkExpiryMarginMs } from '../file-transfer.ts'
 import type { ConnectorFileStream } from '../file-transfer.ts'
 import type { ConnectorIntegration } from '../integration.ts'
-import { openBinary, withSize } from '../transfer-internal.ts'
+import { checkedStream, withOpenedBinary } from '../transfer-internal.ts'
 import { oneDriveReadSlot } from './drive.ts'
 import { microsoftAuthorizationHeaders, microsoftConnectorId } from './oauth.ts'
 import { microsoftGraphApiBaseUrl, resolveMicrosoftAccessToken } from './shared.ts'
@@ -471,9 +472,10 @@ const bodyFailure = (code: OneDriveDownloadErrorCode) => new OneDriveDownloadErr
 /**
  * `downloadOneDriveItem` without holding the file: the same metadata walk, slots, guards and at
  * most five unauthenticated content redirects, but the HTTP 200 body streams through
- * `ConnectorBinaryHttpClient.stream` (or one `request` chunk when the host has none). It fails
- * with `response_too_large` past `maxBytes` and, when Graph reported a `size`, with
- * `partial_content` unless it ends at exactly that many bytes. Closing the scope closes the I/O.
+ * `ConnectorBinaryHttpClient.stream` (or one `request` chunk when the host has none). Each
+ * redirect hop closes before the next opens. The body fails with `response_too_large` past
+ * `maxBytes` and with `partial_content` when it does not end at a declared length; like the
+ * buffered twin it is not held to Graph's metadata `size`. Closing the scope closes the I/O.
  */
 export const streamOneDriveItem = (
   integration: ConnectorIntegration,
@@ -496,26 +498,35 @@ export const streamOneDriveItem = (
     let headers: Readonly<Record<string, string>> = microsoftAuthorizationHeaders(token)
 
     for (let redirects = 0; ; redirects++) {
-      const opened = yield* openBinary(
+      // Each hop gets its own scope: a redirect closes before the next hop opens.
+      const hop = yield* withOpenedBinary(
         http,
         binaryRequest(limits, url, headers, limits.maxBytes),
-        bodyFailure
+        bodyFailure,
+        (
+          opened
+        ): Effect.Effect<
+          Result.Result<ConnectorFileStream<OneDriveDownloadError>, string>,
+          OneDriveDownloadError
+        > =>
+          Predicate.isTagged(opened, 'Stream')
+            ? // Graph's metadata `size` is no byte snapshot (edits between reads, SharePoint
+              // property promotion), exactly as the buffered twin treats it: only `maxBytes`
+              // (checked against `size` in `resolveItem`) and a declared length bind the body.
+              checkedStream(opened, undefined, bodyFailure).pipe(Effect.map(Result.succeed))
+            : nextHop(opened, redirects).pipe(Effect.map(Result.fail))
       )
 
-      if (Predicate.isTagged(opened, 'Stream')) {
-        const sized = yield* withSize(opened, source.size, limits.maxBytes, bodyFailure)
+      if (Result.isSuccess(hop)) return { ...hop.success, source, requested }
 
-        return { ...sized, source, requested }
-      }
-
-      url = yield* nextHop(opened, redirects)
+      url = hop.failure
       headers = {}
     }
   })
 
 /**
  * Microsoft Graph documents `@microsoft.graph.downloadUrl` as short-lived, valid for about an
- * hour (not an exact contract; unverified live).
+ * hour. Treated as an UPPER bound: the real lifetime is not an exact contract (unverified live).
  */
 export const oneDriveDownloadUrlLifetimeMs = 60 * 60 * 1000
 
@@ -529,11 +540,15 @@ export interface OneDriveDownloadUrl {
    */
   readonly url: Redacted.Redacted<string>
   /**
-   * Epoch ms: the time the metadata walk started plus `oneDriveDownloadUrlLifetimeMs`. Graph's
-   * lifetime is approximate, so treat this as an estimate and expect the link to fail sooner.
+   * Epoch ms, conservative: the time the metadata walk started plus `oneDriveDownloadUrlLifetimeMs`
+   * (an upper bound) minus `connectorLinkExpiryMarginMs`. Graph's lifetime is approximate, so the
+   * link may still fail sooner.
    */
   readonly expiresAt: number
-  /** Resolved target metadata observed with the link; not a verified byte snapshot. */
+  /**
+   * Resolved target metadata observed with the link; not a verified byte snapshot. `source.cTag`
+   * (content) and `source.eTag` (any change) are the revisions a host reuse cache can key on.
+   */
   readonly source: OneDriveDownloadSource
   readonly requested: OneDriveDownloadInput
 }
@@ -565,7 +580,7 @@ export const getOneDriveDownloadUrl = (
 
     return {
       url: Redacted.make(downloadUrl),
-      expiresAt: startedAt + oneDriveDownloadUrlLifetimeMs,
+      expiresAt: startedAt + oneDriveDownloadUrlLifetimeMs - connectorLinkExpiryMarginMs,
       source,
       requested
     }

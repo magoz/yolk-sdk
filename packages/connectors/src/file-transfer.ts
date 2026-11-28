@@ -49,3 +49,10 @@ export interface ConnectorFileStream<E> {
   /** The exact length a completed body has, when the provider or the response declared one. */
   readonly contentLength: number | undefined
 }
+
+/**
+ * Subtracted from every pre-authorized link's documented lifetime when the SDK reports its
+ * `expiresAt` (`getDropboxTemporaryLink`, `getOneDriveDownloadUrl`): a link handed on near its end
+ * would expire while another component is still fetching it, and clocks differ between hosts.
+ */
+export const connectorLinkExpiryMarginMs = 5 * 60 * 1000
