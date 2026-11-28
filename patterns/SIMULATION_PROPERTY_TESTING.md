@@ -75,6 +75,10 @@ Every simulation should expose enough state to debug:
 
 ## Tooling
 
+For stateful flows (generated command sequences checked after every step, with or without a model),
+use `@yolk-sdk/model-testing` ([MODEL_BASED_TESTING.md](./MODEL_BASED_TESTING.md)) rather than a
+hand-rolled loop.
+
 Use existing test stack:
 
 - `vitest`
@@ -218,7 +222,11 @@ test/property/
   options.ts
 ```
 
-Avoid `packages/testing` until at least three domains need the same helpers.
+Avoid `packages/testing` until at least three domains need the same helpers. That rule is
+superseded for the command runner, which more than three domains need: generated command sequences,
+models, shrinking, replay and coverage come from the private `@yolk-sdk/model-testing` package
+(`patterns/MODEL_BASED_TESTING.md`, ADR 0016). Domain fakes and models still live beside their
+tests.
 
 ## Naming
 
@@ -253,9 +261,16 @@ That env read is allowed only in test config, never package runtime code.
 PROPERTY_RUNS=1000 pnpm test:run
 ```
 
+`PROPERTY_RUNS` is a floor, never a ceiling: a suite runs the larger of its own default and the
+variable, so a suite with a higher default (the MCP call gate's 3000, the pool's 200) keeps it. The
+publish workflow's Validate step runs `pnpm test:run` with `PROPERTY_RUNS=500`.
+
 ## Test shape
 
-Prefer `@effect/vitest` for Effect programs. Use direct `fast-check` if command shrinkers are needed.
+Prefer `@effect/vitest` for Effect programs. For generated command sequences (shrinking, replay,
+a model, a coverage gate), use the private `@yolk-sdk/model-testing` utils
+([MODEL_BASED_TESTING.md](./MODEL_BASED_TESTING.md)), not direct `fast-check` commands. Existing
+hand-rolled property suites move to them when next touched.
 
 Conceptual shape:
 

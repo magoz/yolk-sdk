@@ -10,9 +10,12 @@ import {
   type PoolWindow
 } from '@yolk-sdk/pool'
 
-const runs = Number(process.env.PROPERTY_RUNS ?? 200)
+// `PROPERTY_RUNS` is a floor: the larger of it and this suite's 200.
+const runs = Number(process.env.PROPERTY_RUNS)
 
-const propertyOptions = { arbitrary: { runs: Number.isInteger(runs) && runs > 0 ? runs : 200 } }
+const propertyOptions = {
+  arbitrary: { runs: Number.isInteger(runs) && runs > 0 ? Math.max(200, runs) : 200 }
+}
 
 const nowMs = Date.parse('2026-10-09T12:00:00.000Z')
 

@@ -4,20 +4,7 @@ import { UserMessage } from '@yolk-sdk/agent/protocol'
 import { ToolResult } from '@yolk-sdk/agent/protocol'
 import { EmptyToolParams, makeTool } from '@yolk-sdk/agent/tools'
 import { toAnthropicClaudeRequestBody } from '../../../src/providers/anthropic/claude-provider.ts'
-
-const defaultPropertyRuns = 50
-
-const propertyRunsEnv = process.env.PROPERTY_RUNS
-
-const parsedPropertyRuns =
-  propertyRunsEnv === undefined ? defaultPropertyRuns : Number(propertyRunsEnv)
-
-const propertyRuns =
-  Number.isInteger(parsedPropertyRuns) && parsedPropertyRuns > 0
-    ? parsedPropertyRuns
-    : defaultPropertyRuns
-
-const propertyOptions = { arbitrary: { runs: propertyRuns } }
+import { propertyOptions } from '../../property/property-options.ts'
 
 const schemaVariant = Schema.Literals([
   'emptyParams',

@@ -12,7 +12,10 @@ const CoveredFile = Schema.Struct({ path: Schema.String, sha256: Schema.String }
 /** One configuration of the model, and what everystate must answer for it. */
 const ModelCheck = Schema.Struct({
   config: Schema.String,
-  /** The invariant this configuration must break; absent, the configuration must pass. */
+  /**
+   * The invariant (or temporal property, `PROPERTY`) this configuration must break; absent, the
+   * configuration must pass.
+   */
   violates: Schema.optional(Schema.String)
 })
 
@@ -105,7 +108,9 @@ export const checkVerdict = (check: ModelCheck, result: EverystateResult): Check
         })
   }
 
-  return result.status === 'invariant' && result.name === check.violates
+  // everystate names the broken invariant (`invariant`) or temporal property (`liveness`).
+  return (result.status === 'invariant' || result.status === 'liveness') &&
+    result.name === check.violates
     ? CheckVerdict.Matched({
         config: check.config,
         violates: check.violates,

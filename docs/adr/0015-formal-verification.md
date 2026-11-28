@@ -1,6 +1,17 @@
 # Formal verification of concurrency protocols
 
-Status: accepted.
+Status: accepted. Amended by the note below and complemented by
+[ADR 0016](./0016-model-based-tests.md) (model-based tests).
+
+> **Note (2026-11-28): the commit trigger has fired.** "A protocol that keeps drawing race findings
+> is the signal to commit one" (Consequences): the harness (#313, #314), the Cloudflare Workflow
+> hooks (#341) and the pool cooldowns (#316, fixing #301) each needed race fixes after review.
+> Committed models and model-based suites for those areas follow, on the tooling of ADR 0016. Two
+> rules below change with it: `pnpm models:check` now also runs in the publish workflow, in a
+> `models` job with only `contents: read` that the `publish` job needs, so a release cannot ship
+> with a model that no longer holds or covers changed code, and the pinned binary never runs beside
+> the npm OIDC token (`id-token: write`, held by `publish` alone); and a check's `violates` may name
+> a temporal property (`PROPERTY`), which everystate reports as `liveness`.
 
 Yolk's guarantees about concurrent work live in protocols spread across fibers, host stores and
 platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use
@@ -46,7 +57,8 @@ a file to maintain.
   release age (one day; `pnpm-workspace.yaml` sets no other) without an exception. Move it
   deliberately, to a release that has aged. It has no install script and runs only in
   `pnpm models:check` and in its own tests under `pnpm test:tooling` (which run the real checker
-  on temporary models): not in the Vercel builds and not in the package publish workflow.
+  on temporary models): not in the Vercel builds, and in the package publish workflow only in its
+  read-only `models` job (the note above), never in the job that publishes.
 
 ## Alternatives
 
