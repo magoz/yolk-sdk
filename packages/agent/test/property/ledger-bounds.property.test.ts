@@ -33,14 +33,27 @@ import { propertyRuns } from './property-options'
  * notices, so a replay still names them; these are never cut, so only they may exceed the bound.
  *
  * Checked for every generated result, stored and replayed (a second `executeLedgered` of the same
- * call on the same store):
- * - the refs: the marker (`toolInputRequired`), the plan and the pauses, equal to the live ones;
- * - their text: the review call, the plan notice, then the pause notice, in that order, at the end;
- * - the bound: the stored copy is within `maxResultBytes`, or its content is that text alone;
- * - the cut: the text before them is the live text, or a prefix of it and the truncation marker.
+ * call on the same store), by how the copy came out:
+ * - `Whole`: the live result fitted;
+ * - `Reduced`: the live text whole (media as placeholders), the reduction note added, other
+ *   structured fields dropped;
+ * - `Cut`: a prefix of the live text and the truncation marker, then the review text uncut (the
+ *   binary search in `fitText`);
+ * - `ReviewTextOnly`: only the review text was left (a bound below it).
+ * In every one: the refs (the marker, the plan, the pauses) equal the live ones; the review call,
+ * the plan notice, then the pause notice end the text, in that order (an input-required text
+ * without its review call, `inputRequiredBare`, gets it rebuilt once the text is cut); and the
+ * copy is within `maxResultBytes` unless only the review text is left. A code mode result whose
+ * text lacks its notices keeps no refs: `test/tools/ledger.test.ts` covers that shape.
  */
 
-const Kind = Schema.Literals(['inputRequired', 'plan', 'pauses', 'planAndPauses'])
+const Kind = Schema.Literals([
+  'inputRequired',
+  'inputRequiredBare',
+  'plan',
+  'pauses',
+  'planAndPauses'
+])
 
 type Kind = typeof Kind.Type
 
@@ -75,6 +88,8 @@ const pauseRefs = (
   return [{ reviewToolName: 'review_input', pauseIds: [first, ...rest] }]
 }
 
+const isInputRequired = (kind: Kind) => kind === 'inputRequired' || kind === 'inputRequiredBare'
+
 const hasPlan = (kind: Kind) => kind === 'plan' || kind === 'planAndPauses'
 
 const hasPauses = (kind: Kind) => kind === 'pauses' || kind === 'planAndPauses'
@@ -83,7 +98,7 @@ const hasPauses = (kind: Kind) => kind === 'pauses' || kind === 'planAndPauses'
 const reviewText = (input: Case) => {
   const [ref] = pauseRefs(input.pauses)
 
-  if (input.kind === 'inputRequired') return inputRequiredInstruction(ref)
+  if (isInputRequired(input.kind)) return inputRequiredInstruction(ref)
 
   return [
     ...(hasPlan(input.kind) ? [stagedToolPlanNotice(plan)] : []),
@@ -91,7 +106,13 @@ const reviewText = (input: Case) => {
   ].join('\n\n')
 }
 
-const separator = (input: Case) => (input.kind === 'inputRequired' ? '\n' : '\n\n')
+const separator = (input: Case) => (isInputRequired(input.kind) ? '\n' : '\n\n')
+
+/** The live text as written: the bare kind never wrote its review call. */
+const liveText = (input: Case) =>
+  input.kind === 'inputRequiredBare'
+    ? input.piece.repeat(input.length)
+    : `${input.piece.repeat(input.length)}${separator(input)}${reviewText(input)}`
 
 const image = ImagePart.make({
   source: InlineBase64AttachmentSource.make({ data: 'iVBORw0KGgo'.repeat(40) }),
@@ -102,7 +123,7 @@ const image = ImagePart.make({
 const liveResult = (input: Case): ToolResult => {
   const body = input.piece.repeat(input.length)
   const half = Math.floor(body.length / 2)
-  const text = `${body}${separator(input)}${reviewText(input)}`
+  const text = liveText(input)
   const extra = 'f'.repeat(input.extra)
   const [ref] = pauseRefs(input.pauses)
 
@@ -115,7 +136,7 @@ const liveResult = (input: Case): ToolResult => {
     : text
 
   // As `makeInputRequiredToolResult` writes it, with one more field the bound drops.
-  if (input.kind === 'inputRequired')
+  if (isInputRequired(input.kind))
     return ToolResult.make({
       toolCallId: 'call_1',
       content,
@@ -157,53 +178,63 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.st
 
 const reducedSuffix = `\n\n${reducedNote}`
 
-/** What a stored or replayed copy breaks of the promise, or `undefined`. */
-const brokenPromise = (input: Case, stored: ToolResult): string | undefined => {
+const imagePlaceholder = '[image omitted from the stored result]'
+
+/** The live text as the stored copy holds it: media as placeholders. */
+const flatLiveText = (input: Case) => {
+  const text = liveText(input)
+  const half = Math.floor(input.piece.repeat(input.length).length / 2)
+
+  return input.parts ? `${text.slice(0, half)}${imagePlaceholder}${text.slice(half)}` : text
+}
+
+type Outcome = 'Whole' | 'Reduced' | 'Cut' | 'ReviewTextOnly'
+
+/** How a stored or replayed copy came out, or the promise it broke. */
+const outcomeOf = (input: Case, live: ToolResult, stored: ToolResult): Outcome | string => {
   const text = contentText(stored.content)
   const review = reviewText(input)
   const [ref] = pauseRefs(input.pauses)
 
-  if (input.kind === 'inputRequired') {
-    if (!same(Option.getOrUndefined(toolInputRequired(stored)), ref)) return 'marker'
+  if (isInputRequired(input.kind)) {
+    if (!same(Option.getOrUndefined(toolInputRequired(stored)), ref)) return 'broke marker'
   } else {
     const refs = Option.getOrUndefined(codeModeRefs(stored.structuredContent))?.codemode
 
-    if (hasPlan(input.kind) && !same(refs?.plan, plan)) return 'plan'
+    if (hasPlan(input.kind) && !same(refs?.plan, plan)) return 'broke plan'
 
     if (hasPauses(input.kind) && !same(refs?.inputRequired, pauseRefs(input.pauses)))
-      return 'pauses'
+      return 'broke pauses'
   }
 
-  // The review text ends the content, before the reduction note when the copy was reduced.
-  const reduced = text.endsWith(reducedSuffix)
-  const ending = reduced ? text.slice(0, -reducedSuffix.length) : text
+  if (same(stored, live)) return 'Whole'
 
-  if (!ending.endsWith(review)) return 'review-text'
+  if (!text.endsWith(reducedSuffix) && text !== review) return 'broke reduction-note'
 
-  if (bytes(stored) > input.maxBytes && text !== review) return 'bound'
+  const ending = text.endsWith(reducedSuffix) ? text.slice(0, -reducedSuffix.length) : text
 
-  if (input.parts || !reduced) return undefined
+  if (ending === review) return 'ReviewTextOnly'
 
-  // The cut: before the review text, the live text whole, or a prefix of it and the marker.
-  const before = ending.slice(0, ending.length - review.length)
+  if (bytes(stored) > input.maxBytes) return 'broke bound'
 
-  const kept = before.endsWith(separator(input))
-    ? before.slice(0, -separator(input).length)
-    : before
+  if (ending === flatLiveText(input)) return 'Reduced'
 
-  const body = input.piece.repeat(input.length)
+  // The cut: a prefix of the live text before its review text, the marker, the review text.
+  const body =
+    input.kind === 'inputRequiredBare'
+      ? flatLiveText(input)
+      : flatLiveText(input).slice(0, -(separator(input).length + review.length))
 
-  if (kept === body || kept === '') return undefined
+  const tail = `…${separator(input)}${review}`
 
-  return kept.endsWith('…') && body.startsWith(kept.slice(0, -1)) ? undefined : 'cut'
+  if (!ending.endsWith(tail)) return 'broke review-text'
+
+  return body.startsWith(ending.slice(0, -tail.length)) ? 'Cut' : 'broke cut'
 }
 
-const outcomeOf = (input: Case, live: ToolResult, stored: ToolResult) =>
-  bytes(stored) === bytes(live) && contentText(stored.content) === contentText(live.content)
-    ? 'Whole'
-    : contentText(stored.content) === reviewText(input)
-      ? 'ReviewTextOnly'
-      : 'Cut'
+const outcomes: ReadonlyArray<Outcome> = ['Whole', 'Reduced', 'Cut', 'ReviewTextOnly']
+
+const isOutcome = (value: string): value is Outcome => outcomes.some(outcome => outcome === value)
 
 /** Stores the live result through the ledger, then replays it (a redelivered call). */
 const storeAndReplay = (input: Case, live: ToolResult) =>
@@ -234,19 +265,23 @@ const checkCase = (input: Case, coverage?: ReturnType<typeof makeCoverage>) =>
     const stored = toolLedgerResult(live, input.maxBytes)
     const { first, replayed } = yield* storeAndReplay(input, live)
 
-    coverage?.record({ _tag: input.kind }, { _tag: outcomeOf(input, live, stored) }, undefined)
+    const outcome = outcomeOf(input, live, stored)
+
+    if (isOutcome(outcome)) coverage?.record({ _tag: input.kind }, { _tag: outcome }, undefined)
 
     // The live call returns the original; a replay, the stored copy, naming the same.
     const broken =
-      first === live
-        ? same(replayed, stored)
-          ? brokenPromise(input, stored)
-          : 'replay differs from the stored copy'
-        : 'the live call did not return its result'
+      first !== live
+        ? 'the live call did not return its result'
+        : !same(replayed, stored)
+          ? 'replay differs from the stored copy'
+          : isOutcome(outcome)
+            ? undefined
+            : outcome
 
     return broken === undefined
       ? true
-      : yield* new BrokenPromise({ message: `broke ${broken}: ${JSON.stringify(stored)}` })
+      : yield* new BrokenPromise({ message: `${broken}: ${JSON.stringify(stored)}` })
   })
 
 /**
@@ -278,7 +313,9 @@ const regressions: ReadonlyArray<Case> = [
   }
 ]
 
-const runs = propertyRuns * 20
+// A case takes well under a millisecond: 1,000 cases keep the coverage gate met, and
+// `PROPERTY_RUNS` is a floor over them (`patterns/MODEL_BASED_TESTING.md`).
+const runs = Math.max(1_000, propertyRuns)
 
 describe('the tool ledger keeps what a result leaves to review (property)', () => {
   it.effect('a bounded copy and its replay still name the marker, plan, pauses and notices', () =>
@@ -296,11 +333,7 @@ describe('the tool ledger keeps what a result leaves to review (property)', () =
 
       yield* checkResult(result)
       yield* assertCoverage(coverage, {
-        responses: Kind.literals.flatMap(kind => [
-          `${kind}->Whole`,
-          `${kind}->Cut`,
-          `${kind}->ReviewTextOnly`
-        ])
+        responses: Kind.literals.flatMap(kind => outcomes.map(outcome => `${kind}->${outcome}`))
       })
     })
   )

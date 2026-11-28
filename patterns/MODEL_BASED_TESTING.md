@@ -80,8 +80,10 @@ chart shows and a diff hides. How: the package README, "State charts".
 - `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
   ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
   failing heartbeats; a duplicate claiming at any moment), with a property that a running call
-  inside the README's bound never reads `Abandoned`, the README's zero margin at the defaults
-  checked, and the counterexample it found on the code before #311 replayed first.
+  inside the README's bound never reads `Abandoned` (a duplicate claiming in the window after a
+  fault required by its coverage gate), the margin the README's arithmetic leaves at zero checked
+  at the defaults (1 ms before a renewal that takes its whole timeout; #473), and the
+  counterexample it found on the code before #311 replayed first.
 - `packages/agent/test/property/ledger-bounds.property.test.ts`: a property of the ledger's result
   bounding (input-required markers, staged plans, pauses and their notices kept over
   `maxResultBytes`, and named by a replay), with a coverage gate over each kind and how it was cut,

@@ -6,8 +6,8 @@ import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
 import type { DriverFactory, Model } from '@yolk-sdk/model-testing/model'
 import { never } from '@yolk-sdk/model-testing/properties'
 import { checkModel, fixtureCommands, modelTrace, runModel } from '@yolk-sdk/model-testing/run'
-import { ToolLedgerError } from '../../src/tools/ledger.ts'
 import {
+  ToolLedgerError,
   executeLedgered,
   makeInMemoryToolLedgerStore,
   resolveToolLedgerOptions,
@@ -32,11 +32,16 @@ import { propertyRuns } from './property-options'
  * lease has ended reads as abandoned.
  *
  * The promise: a running call heartbeating inside its bound never reads `Abandoned`. The bound is
- * the README's: the claim is fast, at most one heartbeat fails or hangs, only the heartbeat right
- * after it may be slow (and lands within its timeout), and every other heartbeat is fast. The
- * README says the margin is exactly zero at the defaults (2 × 10 s + 2 × 5 s = 30 s): a separate
- * test runs that schedule and shows the renewal landing 1 ms before the lease ends, and a claim
- * 2 ms slower letting it lapse.
+ * the README's: the claim is fast; between two fast heartbeats at most one fails or hangs, and only
+ * the heartbeat right after it may be slow (landing within its timeout). The window that matters
+ * is after such a fault, before a fast heartbeat lands again (`recovering`): the coverage gate
+ * requires runs that reach it and a duplicate claiming in it.
+ *
+ * The margin is exactly zero, by the README's `2 × interval + 2 × timeout ≤ lease`, for every lease
+ * of 30 s or less at the default interval and for any clamped interval (the defaults included:
+ * 2 × 10 s + 2 × 5 s = 30 s). A separate test runs that schedule: the renewal lands 1 ms before the
+ * lease ends (the heartbeat stays 1 ms under its timeout), and a claim 2 ms slower lets it lapse.
+ * #473 proposes a margin.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -110,6 +115,17 @@ const timingOf = (config: Config): Timing => {
   return { lease, interval, timeout }
 }
 
+/** How far each `Advance` moves the clock, from the README's timing (model and driver alike). */
+const advanceMillis = (by: (typeof Advance.Type)['by'], timing: Timing) =>
+  Match.value(by).pipe(
+    Match.when('tick', () => 1),
+    Match.when('nearlyTimeout', () => timing.timeout - 1),
+    Match.when('timeout', () => timing.timeout),
+    Match.when('interval', () => timing.interval),
+    Match.when('halfLease', () => Math.floor(timing.lease / 2)),
+    Match.exhaustive
+  )
+
 /** A heartbeat's latency: how long its store call takes before it lands or fails. */
 const latencyOf = (fault: HeartbeatFault | 'fast', timing: Timing) =>
   Match.value(fault).pipe(
@@ -131,12 +147,14 @@ type State = {
   readonly running: boolean
   readonly heartbeat: Heartbeat
   readonly queued: ReadonlyArray<HeartbeatFault>
-  /** Heartbeats that failed or hung. */
+  /** Heartbeats that failed or hung since a fast one last landed. */
   readonly faults: number
   /** The last heartbeat failed or hung: the next one may be slow within the bound. */
   readonly afterFault: boolean
   /** The run left the README's bound (a slow claim, a second fault, a slow heartbeat elsewhere). */
   readonly beyond: boolean
+  /** The last command was a duplicate's claim. */
+  readonly duplicated: boolean
 }
 
 const initialState = (config: Config): State => {
@@ -152,7 +170,8 @@ const initialState = (config: Config): State => {
     queued: [],
     faults: 0,
     afterFault: false,
-    beyond: config.claimLatencyMs > 0
+    beyond: config.claimLatencyMs > 0,
+    duplicated: false
   }
 }
 
@@ -162,10 +181,11 @@ const startHeartbeat = (state: State, at: number): State => {
   const latency = latencyOf(fault, state.timing)
   const faulty = fault === 'hang' || fault === 'fail'
 
+  // A fast heartbeat lands at once and starts a fresh window: the bound allows one fault again.
   const bounded = {
     ...state,
     queued,
-    faults: state.faults + (faulty ? 1 : 0),
+    faults: fault === 'fast' ? 0 : state.faults + (faulty ? 1 : 0),
     afterFault: faulty,
     beyond: state.beyond || (faulty && state.faults > 0) || (fault === 'slow' && !state.afterFault)
   }
@@ -215,29 +235,21 @@ const advanceTo = (state: State, target: number): State => {
 
 type Stepped = { readonly state: State; readonly response: LeaseResponse }
 
-const stepOf = (state: State, command: LeaseCommand): Stepped =>
-  Match.valueTags(command, {
-    Advance: ({ by }): Stepped => {
-      const { timing } = state
+const stepOf = (before: State, command: LeaseCommand): Stepped => {
+  const state = { ...before, duplicated: false }
 
-      const millis = Match.value(by).pipe(
-        Match.when('tick', () => 1),
-        Match.when('nearlyTimeout', () => timing.timeout - 1),
-        Match.when('timeout', () => timing.timeout),
-        Match.when('interval', () => timing.interval),
-        Match.when('halfLease', () => Math.floor(timing.lease / 2)),
-        Match.exhaustive
-      )
-
-      return { state: advanceTo(state, state.now + millis), response: { _tag: 'Advanced' } }
-    },
+  return Match.valueTags(command, {
+    Advance: ({ by }): Stepped => ({
+      state: advanceTo(state, state.now + advanceMillis(by, state.timing)),
+      response: { _tag: 'Advanced' }
+    }),
     Fault: ({ fault }): Stepped =>
       state.queued.length >= 3
         ? { state, response: { _tag: 'Full' } }
         : { state: { ...state, queued: [...state.queued, fault] }, response: { _tag: 'Armed' } },
     // `classifyToolLedgerEntry`: no outcome and the lease ended at or before now reads abandoned.
     Duplicate: (): Stepped => ({
-      state,
+      state: { ...state, duplicated: true },
       response: !state.running
         ? { _tag: 'Completed' }
         : state.expiresAt > state.now
@@ -249,15 +261,21 @@ const stepOf = (state: State, command: LeaseCommand): Stepped =>
         ? { state: { ...state, running: false }, response: { _tag: 'Finished' } }
         : { state, response: { _tag: 'Finished' } }
   })
+}
 
 const leaseModel = (config: Config): Model<State, LeaseCommand, LeaseResponse, Observation> => ({
   initial: initialState(config),
   step: stepOf,
   observe: state => ({ now: state.now, expiresAt: state.expiresAt, completed: !state.running }),
-  label: state =>
-    `${state.beyond ? 'beyond' : 'within'}/${
-      !state.running ? 'done' : state.expiresAt > state.now ? 'live' : 'lapsed'
-    }`
+  label: state => {
+    const phase = !state.running ? 'done' : state.expiresAt > state.now ? 'live' : 'lapsed'
+
+    // Within the bound after a fault, before a fast heartbeat lands: the window the margin covers.
+    if (!state.beyond && state.faults > 0 && phase === 'live')
+      return state.duplicated ? 'recovering/duplicate' : 'recovering/live'
+
+    return `${state.beyond ? 'beyond' : 'within'}/${phase}`
+  }
 })
 
 /** The promise: inside the bound, a duplicate never reads a running call as abandoned. */
@@ -328,16 +346,9 @@ const leaseDriver = (
       send: (command: LeaseCommand): Effect.Effect<LeaseResponse> =>
         Match.valueTags(command, {
           Advance: ({ by }) => {
-            const millis = Match.value(by).pipe(
-              Match.when('tick', () => 1),
-              Match.when('nearlyTimeout', () => timing.timeout - 1),
-              Match.when('timeout', () => timing.timeout),
-              Match.when('interval', () => timing.interval),
-              Match.when('halfLease', () => Math.floor(timing.lease / 2)),
-              Match.exhaustive
+            return TestClock.adjust(advanceMillis(by, timing)).pipe(
+              Effect.as<LeaseResponse>({ _tag: 'Advanced' })
             )
-
-            return TestClock.adjust(millis).pipe(Effect.as<LeaseResponse>({ _tag: 'Advanced' }))
           },
           Fault: ({ fault }) =>
             Effect.sync((): LeaseResponse => {
@@ -440,9 +451,9 @@ const configs: ReadonlyArray<Config> = [
   { name: 'the defaults with a claim 2 ms slow', ledger: {}, claimLatencyMs: 2 }
 ]
 
-// A session takes about a millisecond: ten times the package's run count (`propertyRuns`: 50, or
-// `PROPERTY_RUNS` when larger) keeps the coverage gate met, a lapse being rare.
-const leaseRuns = propertyRuns * 10
+// A session takes about a millisecond: 500 runs keep the coverage gate met (a lapse is rare), and
+// `PROPERTY_RUNS` is a floor over them (`patterns/MODEL_BASED_TESTING.md`).
+const leaseRuns = Math.max(500, propertyRuns)
 
 /**
  * The README's zero margin at the defaults: the heartbeat at 10 s hangs until its 5 s timeout, the
@@ -498,33 +509,45 @@ describe('the tool ledger lease (model-based testing)', () => {
           states:
             config.claimLatencyMs > 0
               ? ['beyond/live', 'beyond/lapsed', 'beyond/done']
-              : ['within/live', 'within/done', 'beyond/live', 'beyond/lapsed']
+              : [
+                  'within/live',
+                  'within/done',
+                  'recovering/live',
+                  'recovering/duplicate',
+                  'beyond/live',
+                  'beyond/lapsed'
+                ]
         })
       })
     )
   }
 
-  it.effect('has exactly zero margin at the defaults: a claim 2 ms slow lets the lease lapse', () =>
-    Effect.gen(function* () {
-      const [zeroMargin] = yield* fixtures
-      const [defaults, slowClaim] = [configs[0], configs[4]]
+  it.effect(
+    "has a 1 ms margin at the defaults (zero by the README's ≤ arithmetic): a claim 2 ms slow lets the lease lapse",
+    () =>
+      Effect.gen(function* () {
+        const [zeroMargin] = yield* fixtures
+        const [defaults, slowClaim] = [configs[0], configs[4]]
 
-      if (zeroMargin === undefined || defaults === undefined || slowClaim === undefined)
-        return expect.fail('missing fixture or configuration')
+        if (zeroMargin === undefined || defaults === undefined || slowClaim === undefined)
+          return expect.fail('missing fixture or configuration')
 
-      // The claim leases to 30_000; the renewal lands at 29_999, 1 ms before: the margin is the
-      // 1 ms the heartbeat stayed under its timeout.
-      expect(duplicateReads(defaults, zeroMargin)).toEqual(['29998: InFlight', '29999: InFlight'])
+        // The claim leases to 30_000; the renewal lands at 29_999, 1 ms before: the margin is the
+        // 1 ms the heartbeat stayed under its timeout.
+        expect(duplicateReads(defaults, zeroMargin)).toEqual(['29998: InFlight', '29999: InFlight'])
 
-      // 2 ms later, the renewal lands at 30_001, after the claim's lease ended at 30_000.
-      expect(duplicateReads(slowClaim, zeroMargin)).toEqual(['30000: Abandoned', '30001: InFlight'])
+        // 2 ms later, the renewal lands at 30_001, after the claim's lease ended at 30_000.
+        expect(duplicateReads(slowClaim, zeroMargin)).toEqual([
+          '30000: Abandoned',
+          '30001: InFlight'
+        ])
 
-      // The code reads the same at every step.
-      for (const config of [defaults, slowClaim]) {
-        yield* runModel(leaseModel(config), leaseDriver(config), zeroMargin, {
-          properties: [noAbandonedWithinBound]
-        })
-      }
-    })
+        // The code reads the same at every step.
+        for (const config of [defaults, slowClaim]) {
+          yield* runModel(leaseModel(config), leaseDriver(config), zeroMargin, {
+            properties: [noAbandonedWithinBound]
+          })
+        }
+      })
   )
 })
