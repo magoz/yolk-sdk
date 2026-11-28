@@ -102,7 +102,8 @@ type Config = {
   readonly claimLatencyMs: number
   /**
    * What the gate requires a duplicate to read: `Abandoned` too (a lapse), or only `InFlight`
-   * (with three faults queued at most, a lease that never lapses).
+   * (a lease that rarely lapses: about five faults in a row at a 1 s interval, two at the
+   * defaults with a slow claim).
    */
   readonly lapses: boolean
 }

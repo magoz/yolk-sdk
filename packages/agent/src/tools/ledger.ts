@@ -867,11 +867,12 @@ export const resolveToolLedgerOptions = (options: ToolLedgerOptions): ResolvedTo
   const leaseMs = positive(options.leaseMs, defaultToolLedgerLeaseMs)
 
   // Renewal margin so a single late heartbeat does not let the lease lapse: a heartbeat that fails
-  // at its timeout is retried one timeout later (`heartbeats` in `executeLedgered`, #473), so the
-  // retry lands within `interval + 3 * timeout` of the last renewal. A sixth of the lease bounds
-  // the timeout and the interval is clamped to half the lease minus it, which leaves about a sixth
-  // of the lease of margin or more (5 s at the default 30 s lease, 10 s interval and 5 s timeout).
-  // Not a guarantee: a stalled process or two late heartbeats in a row can let the lease expire.
+  // at its timeout is retried after `min(interval, timeout)` (`heartbeats` in `executeLedgered`,
+  // #473), so the retry lands within `interval + 2 * timeout + min(interval, timeout)` of the last
+  // renewal. A sixth of the lease bounds the timeout and the interval is clamped to half the lease
+  // minus it, which leaves about a sixth of the lease of margin or more (5 s at the default 30 s
+  // lease, 10 s interval and 5 s timeout). Not a guarantee: a stalled process or two late
+  // heartbeats in a row can let the lease expire.
   const heartbeatTimeoutMs = Math.min(
     toolLedgerCompleteTimeoutMs,
     Math.max(1, Math.floor(leaseMs / 6))
