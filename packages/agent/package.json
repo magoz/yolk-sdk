@@ -428,5 +428,8 @@
     "react": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@yolk-sdk/model-testing": "workspace:*"
   }
 }
