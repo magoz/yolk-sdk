@@ -1,6 +1,7 @@
-import { Effect, Exit, Option, Schema } from 'effect'
+import { Data, Effect, Exit, Option, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
+  capturedFileParts,
   contentText,
   encodeToolOutput,
   FileBytes,
@@ -30,6 +31,7 @@ import {
   FileStoreError,
   makeInMemoryToolLedgerStore,
   makeTool,
+  makeToolFileCapture,
   modelVisibleToolError,
   resolveTools,
   toolJsonSchemaFromSchema,
@@ -1036,12 +1038,14 @@ describe('stored file fields (FileStored)', () => {
     Effect.gen(function* () {
       const store = scopedStore(hostWritten('ws_1'), 'ws_1')
 
-      const result = yield* run(
-        fetchStored(new FileStored({ ...invoiceRef, fileId: '../ws_other/file_PDFinvoice' })),
-        { store }
-      )
+      for (const fileId of ['../ws_other/file_PDFinvoice', 'file_a%2F..', 'file_a\n']) {
+        const result = yield* run(fetchStored(new FileStored({ ...invoiceRef, fileId })), {
+          store
+        })
 
-      expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+        expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+      }
+
       expect(store.calls).toEqual([])
     })
   )
@@ -1056,6 +1060,22 @@ describe('stored file fields (FileStored)', () => {
       const result = yield* run(fetchStored(storedInvoice), { store })
 
       expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+    })
+  )
+
+  it.effect('answers a head failing with not_found as not found', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(new Map(), 'ws_1', {
+        head: () => Effect.fail(new FileStoreError({ reason: 'not_found', message: 'gone' }))
+      })
+
+      const result = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(result.structuredContent).toEqual({
+        path: '/a/invoice.pdf',
+        file: { unavailable: 'not found', name: 'invoice.pdf', mimeType: 'application/pdf' }
+      })
+      expect(result.files).toBeUndefined()
     })
   )
 
@@ -1201,15 +1221,68 @@ describe('stored file fields (FileStored)', () => {
     })
   )
 
-  it.effect('fails a look-alike plain object in a file field', () =>
+  it.effect('fails look-alike plain objects in a file field without a store call', () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        encodeToolOutput(Schema.Struct({ file: ToolFile }), { file: { ...invoiceRef } })
-      )
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
 
-      expect(Exit.isFailure(exit)).toBe(true)
+      for (const file of [{ ...invoiceRef }, { _tag: 'FileStored', ...invoiceRef }]) {
+        const exit = yield* Effect.exit(
+          encodeToolOutput(Schema.Struct({ file: ToolFile }), { file }).pipe(
+            Effect.provideService(ToolFileCapture, makeToolFileCapture({ store }))
+          )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+      }
+
+      expect(store.calls).toEqual([])
     })
   )
+
+  // Another installed copy of the package has its own classes: capture switches on the tag, so
+  // such a file is still verified (or answered unavailable), never treated as bytes.
+  it.effect("verifies a FileStored of another package copy's class", () =>
+    Effect.gen(function* () {
+      class OtherFileStored extends Data.TaggedClass('FileStored')<{
+        readonly fileId: string
+        readonly name: string
+        readonly mimeType: string
+        readonly size: number
+      }> {}
+
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+      const capture = makeToolFileCapture({ store })
+      const found = yield* capture.capture(new OtherFileStored(invoiceRef))
+
+      const missing = yield* capture.capture(
+        new OtherFileStored({ ...invoiceRef, fileId: 'file_missing' })
+      )
+
+      expect(found).toEqual(invoiceRef)
+      expect(missing).toEqual({
+        unavailable: 'not found',
+        name: 'invoice.pdf',
+        mimeType: 'application/pdf'
+      })
+      expect(store.calls).toEqual(['head:file_PDFinvoice', 'head:file_missing'])
+    })
+  )
+
+  it("shows a viewable FileBytes of another package copy's class", () => {
+    class OtherFileBytes extends Data.TaggedClass('FileBytes')<{
+      readonly bytes: Uint8Array
+      readonly name: string
+      readonly mimeType: string
+      readonly view?: boolean
+    }> {}
+
+    const parts = capturedFileParts(
+      new OtherFileBytes({ bytes: png, name: 'chart.png', mimeType: 'image/png', view: true }),
+      { fileId: 'file_png1', name: 'chart.png', mimeType: 'image/png', size: 4 }
+    )
+
+    expect(parts.map(part => part._tag)).toEqual(['Image', 'File'])
+  })
 
   it('keeps the output JSON Schema and the parameters guard', () => {
     expect(fetchStored(storedInvoice).def.outputSchema).toEqual(download(invoice).def.outputSchema)
