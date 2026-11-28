@@ -483,12 +483,6 @@ const everystateTimeoutMs = 10 * 60_000
 // Node's own buffer for the checker's output: past it, Node kills the checker.
 const everystateMaxOutputBytes = 1 << 26
 
-// The checker selection (`everystateChecker`) lives in `@yolk-sdk/model-testing/everystate`, shared
-// with the TLA+ state charts; re-exported here for this script's tests.
-export { everystateChecker, EverystateChecker, everystateLauncher }
-
-export type { EverystateEnvironment }
-
 const runEverystate = (
   root: string,
   checker: EverystateChecker,

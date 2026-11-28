@@ -1,6 +1,13 @@
 # Model-based tests share one private utils package
 
-Status: accepted. Complements [ADR 0015](./0015-formal-verification.md).
+Status: accepted. Complements [ADR 0015](./0015-formal-verification.md). Amended by
+[ADR 0017](./0017-state-charts-in-pr-descriptions.md) (the note below).
+
+> **Note (2026-11-28): repository scripts import the package too.** `scripts/check-formal-models.ts`
+> imports `@yolk-sdk/model-testing/everystate` (the checker selection) and `scripts/models-chart.ts`
+> imports `/chart`. Scripts are tooling that never ships, so the "from tests" rule below now reads
+> "from tests and repository scripts"; packages, apps and examples still import it from tests only.
+> See ADR 0017, "Where the checker runs".
 
 A TLA+ model shows that a protocol's design keeps its promise in every order of its steps, under
 assumptions about the outside world. It never runs the code. Yolk's property tests run the code on

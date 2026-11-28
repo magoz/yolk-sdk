@@ -1,7 +1,8 @@
 # State charts of the models go in the PR description, drawn from the code on both sides
 
 Status: accepted. Builds on [ADR 0015](./0015-formal-verification.md) (TLA+ models) and
-[ADR 0016](./0016-model-based-tests.md) (model-based tests). Ported from o-o's ADRs 0051 and 0052.
+[ADR 0016](./0016-model-based-tests.md) (model-based tests), and amends both (the dated notes there,
+and "Where the checker runs" below). Ported from o-o's ADRs 0051 and 0052.
 
 A model says which steps the code allows, but a reviewer reads it as code. A change to what can
 happen shows in a diff only as changed lines: a step a fix adds, and above all one it removes, is
@@ -22,12 +23,15 @@ shows how.
 - A view in the same file groups and names the states in the owner's words and marks the states
   that break the promise. It separates every state the promise tells apart. A TLA+ view separates
   the endings by every invariant of the promise, and its test draws it under each configuration of
-  the model's manifest and requires a red ending of the invariant each failing one `violates`.
+  the model's manifest and requires a red ending of the invariant each failing one `violates`
+  (a `*.checker.test.ts`, below).
 - Every chart records a shortest path into each red state it reaches.
 - Charts live only in PR descriptions, like screenshots. `pnpm models:chart`
   (`scripts/models-chart.ts`) draws every chart on the branch and at its merge base with
-  `origin/main`. The base is drawn by its own code, in a temporary worktree with its own offline
-  install. The command prints a before and after Mermaid block for each chart whose picture
+  `origin/main` (`--base <ref>` for another: a stacked PR passes `--base origin/<its base branch>`,
+  so the chart compares against the branch it merges into). The base is drawn by its own code, in a
+  temporary worktree with its own offline install, under the gitignored `.models-chart/` (on the
+  checkout's filesystem, so pnpm links from its store), and skipped when the base has no chart. The command prints a before and after Mermaid block for each chart whose picture
   changed, with the paths into red states, and names the red states a change makes unreachable.
   Nothing it draws is committed.
 - Every PR runs it on a clean checkout of its head and puts what it prints in the description
@@ -38,6 +42,22 @@ shows how.
   line instead of two identical pictures.
 - The Mermaid is GitHub's own and reads in light and dark themes: boxes without fill, thick
   arrows for what changed, one red (`#cf222e`) for broken states.
+
+### Where the checker runs
+
+This amends ADR 0015 (everystate ran only in `pnpm models:check` and its own `test:tooling` tests)
+and ADR 0016 (the utils are imported from tests only):
+
+- `@yolk-sdk/model-testing` holds the checker selection (`src/everystate.ts`), which
+  `scripts/check-formal-models.ts` imports, and the charts, which `scripts/models-chart.ts` imports.
+  Repository scripts are tooling that never ships, so they may import the package as tests do;
+  packages, apps and examples still import it from tests only.
+- A test that runs the native checker (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's test) is
+  named `*.checker.test.ts` and is skipped when `EVERYSTATE_TESTS=skip` (`checkerTestsSkipped`).
+  `pnpm test:checker` runs those files in every package. The publish workflow runs it in its
+  read-only `models` job beside `pnpm models:check`, and sets `EVERYSTATE_TESTS=skip` in the job
+  that holds the npm OIDC token. So the pinned binary never runs beside the token (the owner's
+  decision on #451). Locally `pnpm test:run` still runs them.
 
 ## Consequences
 

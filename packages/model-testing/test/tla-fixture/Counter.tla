@@ -1,7 +1,7 @@
 ---- MODULE Counter ----
-\* A toy for the TLA+ chart tests (`lib/testing/model-based-testing/tla.test.ts`): a counter that
-\* steps up to 3, or, in fast mode, jumps from 0 to 3; 3 breaks `Small`, and nothing leaves it (a
-\* deadlock, which the chart's dump must not stop at).
+\* A toy for the TLA+ chart tests (`packages/model-testing/test/tla.checker.test.ts`): a counter
+\* that steps up to 3, or, in fast mode, jumps from 0 to 3; 3 breaks `Small`, and nothing leaves it
+\* (a deadlock, which the chart's dump must not stop at).
 EXTENDS Naturals
 
 VARIABLES x, mode

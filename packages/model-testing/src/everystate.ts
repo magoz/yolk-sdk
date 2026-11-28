@@ -7,7 +7,7 @@ import { Data, Result } from 'effect'
  * (`scripts/check-formal-models.ts`) and the TLA+ state charts (`tla.ts`).
  */
 
-/** The environment the checker selection reads (only `EVERYSTATE_BINARY`). */
+/** The environment the checker selection reads (`EVERYSTATE_BINARY`, and `EVERYSTATE_TESTS` for `checkerTestsSkipped`). */
 export type EverystateEnvironment = Readonly<Record<string, string | undefined>>
 
 /**
@@ -100,3 +100,11 @@ export const everystateChecker = (
  */
 export const everystateLauncher = (root: string) =>
   join(root, 'node_modules', 'everystate', 'bin', 'everystate.mjs')
+
+/**
+ * Whether `environment` skips the tests that run everystate (`*.checker.test.ts`):
+ * `EVERYSTATE_TESTS=skip`, set by the publish workflow's job that holds the npm OIDC token. Those
+ * tests run in its read-only `models` job instead (`pnpm test:checker`; ADR 0017).
+ */
+export const checkerTestsSkipped = (environment: EverystateEnvironment) =>
+  environment['EVERYSTATE_TESTS'] === 'skip'
