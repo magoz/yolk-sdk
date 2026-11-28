@@ -29,8 +29,9 @@ concurrency:
 permissions:
   contents: read
 
-# No dependency cache, as in `publish.yml`: a store a pull request's run saved would be restored
-# by the runs on `main` and by releases (cache poisoning), and a cold install takes about a minute.
+# No dependency cache, as in `publish.yml`, and a cold install takes about a minute. GitHub scopes
+# caches by ref, so a pull request's run cannot write one `main` restores; but a cache saved by a
+# run on `main` would sit in the scope releases run in.
 jobs:
   check:
     if: >-

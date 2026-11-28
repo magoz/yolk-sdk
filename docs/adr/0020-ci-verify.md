@@ -2,7 +2,7 @@
 
 Status: accepted.
 
-Yolk had no CI on pull requests: `publish.yml` validated only at release (its `models` job and
+Yolk had no CI on pull requests: `publish.yml` validated only at release (its `checks` job and
 Validate step), so a change that broke `pnpm check` or a suite merged unseen, and the drift checks
 (`pnpm models:check`, `pnpm findings:check`, `pnpm packages:evidence`, `pnpm docs:refs`) ran before
 a release or when someone remembered them. o-o runs its gates in `.github/workflows/verify.yml` on
@@ -25,10 +25,10 @@ minutes are metered, so drafts skip it).
   `check` runs on Node 24 because the vendored anti-slop harness in `pnpm check` pins it
   (`tools/oxlint/anti-slop/UPSTREAM.md`); release validation does not run that harness, and the rest
   of `pnpm check` also passes on Node 22.
-- No dependency cache, as in `publish.yml`: a store a pull request's run saved would be restored by
-  the runs on `main` and by releases (cache poisoning); a cold install takes about a minute.
-  Checkouts keep no credentials (`persist-credentials: false`), and the workflow reads only
-  `contents`.
+- No dependency cache, as in `publish.yml`, and a cold install takes about a minute. GitHub scopes
+  caches by ref, so a pull request's run cannot save one that `main` restores; a cache saved by a
+  run on `main`, though, would be shared with releases, which run there. Checkouts keep no
+  credentials (`persist-credentials: false`), and the workflow reads only `contents`.
 - `pnpm verify` is the same list locally: `pnpm check`, then `pnpm test:run`.
 - e2e stays out of CI: it needs `.env.test`'s Neon database and the app's secrets, and cannot use a
   local database until its three Neon-HTTP users get a TCP driver for local URLs: Better Auth's
