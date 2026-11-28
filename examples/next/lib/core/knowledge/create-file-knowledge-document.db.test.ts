@@ -16,12 +16,10 @@ import { deleteKnowledgeDocument } from './delete-knowledge-document'
 import { getKnowledgeContext } from './get-knowledge-context'
 import { searchUserKnowledge } from './search-user-knowledge'
 
-const describeWithDb = process.env.DATABASE_URL ? describe : describe.skip
-
 const embedding = (activeIndex: 0 | 1) =>
   Array.from({ length: 1536 }, (_, index) => (index === activeIndex ? 1 : 0))
 
-describeWithDb('createFileKnowledgeDocument', () => {
+describe('createFileKnowledgeDocument', () => {
   it.effect(
     'stores original file and chunks extracted content',
     () => {

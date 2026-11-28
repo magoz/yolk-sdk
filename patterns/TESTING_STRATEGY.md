@@ -125,16 +125,26 @@ behavior and observable state; share a Layer only when tests remain isolated. Se
 
 ## Test Commands
 
-| Command            | Description                      | Use When               |
-| ------------------ | -------------------------------- | ---------------------- |
-| `pnpm test`        | Run tests in watch mode          | Development            |
-| `pnpm test:run`    | Run all tests once               | CI or pre-commit       |
-| `pnpm test:e2e`    | Run Playwright E2E tests         | Full flow validation   |
-| `pnpm test:e2e:ui` | Run E2E tests with Playwright UI | Debugging E2E failures |
+| Command                | Description                                                      | Use When               |
+| ---------------------- | ---------------------------------------------------------------- | ---------------------- |
+| `pnpm test`            | Watch mode, every project but `db`                               | Development            |
+| `pnpm test:unit:since` | Tests whose recorded imports changed since their last run        | While iterating        |
+| `pnpm test:unit`       | Every package and app suite once, one Vitest run, no database    | Before finishing       |
+| `pnpm test:db`         | DB suites (`*.db.test.ts`) on `pnpm test:pg`'s local PostgreSQL  | Data code changed      |
+| `pnpm test:run`        | `test:unit`, then `test:db`                                      | CI or pre-commit       |
+| `pnpm test:pg`         | The checkout's own tmpfs PostgreSQL (`up`, `down`, `run -- cmd`) | DB suites, e2e         |
+| `pnpm test:e2e`        | Run Playwright E2E tests                                         | Full flow validation   |
+| `pnpm test:e2e:ui`     | Run E2E tests with Playwright UI                                 | Debugging E2E failures |
+
+Projects (root `vitest.config.ts`): each package by its own config (Node), `apps` (`examples/*`,
+`cloudflare/*`, `apps/*` in Node), `apps-dom` (`*.dom.test.ts[x]`, jsdom) and `db`. A test that
+needs `window` or `document` is a `*.dom.test.ts[x]` file; one that needs PostgreSQL is a
+`*.db.test.ts` file. The DB suites need Docker (`newgrp docker` for a user outside its group;
+`docs/adr/0018-local-test-database.md`).
 
 **Pre-commit checklist:**
 
-1. `pnpm test:run` - unit tests pass
+1. `pnpm test:run` - unit and DB tests pass
 2. `pnpm tsc` - types pass
 3. `pnpm lint` - no lint errors
 

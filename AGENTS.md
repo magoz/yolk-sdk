@@ -7,7 +7,7 @@ SDK-first pnpm/Turbo monorepo. Public packages live in `packages/*`; private pro
 - Use `pnpm` for repo/package scripts; use `npm` only for registry publish/view/trust flows documented in `patterns/PACKAGE_DISTRIBUTION.md`.
 - Run `pnpm tsc` before finishing.
 - Run `pnpm lint` before finishing.
-- Run `pnpm test:run` before committing broad changes.
+- Run `pnpm test:unit:since` while iterating and `pnpm test:run` (unit, then DB suites on `pnpm test:pg`) before committing broad changes.
 - Run `pnpm packages:check` when touching `packages/*`.
 - Run `pnpm docs:check` when touching `apps/docs`.
 - Run `pnpm cloudflare:check` when touching `cloudflare/*`.
@@ -112,5 +112,5 @@ Reference repos are shallow, gitignored, read-only inspiration. Run `pnpm clone-
 - No full CI workflow currently checked in; Vercel auto-deploys app. Package publish policy lives in `patterns/PACKAGE_DISTRIBUTION.md`.
 - `pnpm tsc` is TypeScript 7 (Effect-patched tsrs) with Effect diagnostics; editors should run the
   Effect language server (`patterns/TYPESCRIPT_CONVENTIONS.md`), and `pnpm tsc` is the truth.
-- Root Vitest may discover package tests; `pnpm test:run` also runs package tests.
+- Root Vitest runs every package as its own project beside the app projects (`apps`, `apps-dom`, `db`); `docs/adr/0018-local-test-database.md`.
 - This is canonical root knowledge.

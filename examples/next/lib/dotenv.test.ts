@@ -83,3 +83,44 @@ describe('test environment database selection', () => {
     }
   )
 })
+
+describe('test environment database under pnpm test:pg', () => {
+  const containerUrl = 'postgresql://postgres:postgres@127.0.0.1:49153/yolk_test_0123456789'
+  const workerCopyUrl = 'postgresql://postgres:postgres@127.0.0.1:49153/yolk_test_0123456789_w1'
+
+  it.each([containerUrl, workerCopyUrl])(
+    'keeps the container database it was given over the test file (%s)',
+    async databaseUrl => {
+      vi.stubEnv('YOLK_TEST_PG_URL', containerUrl)
+      vi.stubEnv('DATABASE_URL', databaseUrl)
+      vi.mocked(dotenv.config).mockImplementation(() => {
+        process.env.DATABASE_URL = pooledUrl
+
+        return { parsed: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl } }
+      })
+
+      await import('./dotenv')
+
+      expect(process.env.DATABASE_URL).toBe(databaseUrl)
+      expect(process.env.DATABASE_URL_UNPOOLED).toBeUndefined()
+    }
+  )
+
+  it.each([
+    ['a remote database', pooledUrl],
+    ['another server', 'postgresql://postgres:postgres@127.0.0.1:5432/yolk_test_0123456789']
+  ])('refuses %s beside the container', async (_, databaseUrl) => {
+    vi.stubEnv('YOLK_TEST_PG_URL', containerUrl)
+    vi.stubEnv('DATABASE_URL', databaseUrl)
+
+    await expect(import('./dotenv')).rejects.toThrow('must name the test-pg container')
+    expect(dotenv.config).not.toHaveBeenCalled()
+  })
+
+  it('refuses a container URL that is not on loopback', async () => {
+    vi.stubEnv('YOLK_TEST_PG_URL', pooledUrl)
+    vi.stubEnv('DATABASE_URL', pooledUrl)
+
+    await expect(import('./dotenv')).rejects.toThrow('must name the test-pg container')
+  })
+})

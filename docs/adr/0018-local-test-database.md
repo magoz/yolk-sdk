@@ -1,0 +1,50 @@
+# Tests run in one Vitest run, and DB suites on a local test database
+
+Status: accepted.
+
+`pnpm test:run` pushed the Next example's schema into `.env.test`'s Neon database (dropping its
+`public` schema), ran the root suite in jsdom, then each package's suite in its own Vitest process
+through `pnpm --filter`. A checkout without `.env.test` skipped the DB suites
+(`describe.skip` when `DATABASE_URL` is absent), so most runs, `publish.yml`'s included, never ran
+them, and a run that did reset a remote database. Ported from o-o (its ADR 0061, parallel test
+databases, magoz/o-o#335).
+
+## Decision
+
+- **One Vitest run.** The root `vitest.config.ts` lists every package as a project (its own
+  `vitest.config.ts`, or Vitest's defaults; named by its `package.json`) beside three app projects:
+  `apps` (`examples/*`, `cloudflare/*`, `apps/*` in Node), `apps-dom` (`*.dom.test.ts[x]` in jsdom)
+  and `db` (`*.db.test.ts`). `pnpm test:unit` runs every project but `db` in one worker pool;
+  `pnpm test:unit:since` runs only the tests whose recorded imports changed since their last run,
+  and the last failures (Vitest's `--sinceLastRun`). Each package's own `test:run` still works.
+- **The test database is local and disposable.** `pnpm test:pg` (`scripts/test-pg.ts`) starts or
+  reuses the checkout's own PostgreSQL container (`pgvector/pgvector:pg17`, data on tmpfs, `fsync`,
+  `synchronous_commit` and `full_page_writes` off, a free loopback port), named and labelled by the
+  checkout's path so worktrees never share or remove another's. `pnpm test:db` runs the `db`
+  project through it (`test:pg run -- …`); `pnpm test:run` is `test:unit` then `test:db`. DB suites
+  never skip: without the container they fail, saying how to run them.
+- **One source for the URL and the permission to reset it.** `test:pg run` hands the command its
+  container's URL as `YOLK_TEST_PG_URL` and `DATABASE_URL` (and unsets `DATABASE_URL_UNPOOLED`),
+  after checking the container is this checkout's. `examples/next/lib/dotenv.ts` then keeps that
+  `DATABASE_URL` over `.env.test`'s, and refuses one that is not on the same loopback server. The
+  DB setup drops and creates databases only on a `YOLK_TEST_PG_URL` on `127.0.0.1`.
+- **Each worker gets its own copy, cloned from a template.** The `db` project's global setup
+  creates `<database>_template` with the `vector` extension and the schema `drizzle-kit export`
+  prints for `examples/next/lib/services/db/schema.ts` (what `drizzle-kit push` would apply to an
+  empty database); each Vitest worker clones it on its first suite (`<database>_w<pool id>`,
+  `CREATE DATABASE … TEMPLATE … STRATEGY FILE_COPY`) and runs on it
+  (`examples/next/lib/services/db/testing/`). The next run drops them.
+- **Docker is a test prerequisite.** A user outside the `docker` group runs the suites under
+  `newgrp docker`; the CLI says so when the socket refuses it.
+
+## Consequences
+
+- Package suites share one pool and one start-up. On the owner's 32-core host, back to back
+  (load 14–29): `pnpm test:run` 44 s before, 23–24 s after, its DB suites now included (they were
+  skipped before). Vitest 5.1's file module cache and Node's compile cache (`NODE_COMPILE_CACHE`,
+  set in `vitest.config.ts`) make warm runs faster; a `test:unit:since` run with nothing changed
+  takes about a second.
+- `pnpm test:run` no longer touches `.env.test`'s database; `pnpm test:db:push` remains for e2e.
+- `publish.yml`'s `pnpm test:run` now runs the DB suites on the runner's Docker.
+- Two runs of the `db` project on one checkout at once take each other's copies; other checkouts
+  have their own container.

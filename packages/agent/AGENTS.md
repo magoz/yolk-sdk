@@ -136,7 +136,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 ## Tests
 
 - Area tests live under `test/protocol`, `test/loop`, `test/runtime`, `test/client`, `test/classification`, `test/compaction`, `test/tools`, `test/chat`, `test/react`, `test/oauth`, `test/providers`, `test/skillset`, `test/voice`, and `test/property`.
-- Package suites run independently of root jsdom config; DOM-dependent hook suites declare `@vitest-environment jsdom` per file. Keep runtime-portability suites in Node.
+- Package suites run in Node as their own root Vitest project; DOM-dependent hook suites declare `@vitest-environment jsdom` per file. Keep runtime-portability suites in Node.
 - Relative-URL transport fixtures use `HttpClient.makeWith` at the request-service seam. `HttpClient.make` resolves URLs before invoking its fake runner and fails without a browser origin in Node; assert specific parse/header failures and captured requests so an early URL error cannot falsely pass.
 - Use `@yolk-sdk/agent/loop/testing` for fake providers/tool executors outside loop internals.
 - Cover subagent tool schema, unknown subagent rejection, and result formatting in `test/tools`.

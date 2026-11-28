@@ -12,6 +12,6 @@ export default defineConfig({
     exclude: ['**/node_modules/**', 'tools/oxlint/anti-slop/**'],
     testTimeout: 120000,
     hookTimeout: 120000,
-    fileParallelism: false
+    fileParallelism: true
   }
 })
