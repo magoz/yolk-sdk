@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { Effect, Layer, Match, Redacted, Schema, Stream } from 'effect'
+import { Effect, Layer, Redacted, Schema, Stream } from 'effect'
 import type { Scope } from 'effect'
 import {
   ConnectorBinaryHttpClient,
@@ -10,6 +10,7 @@ import {
   ConnectorHttpResponse,
   CredentialResolver,
   OAuthCredential,
+  connectorLinkExpiryMarginMs,
   makeCredentialBinding,
   makeIntegration,
   type ConnectorBinaryHttpClientApi,
@@ -104,7 +105,7 @@ type Mode = 'stream' | 'request'
  */
 const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
   const requests: Array<ConnectorBinaryHttpRequest & { readonly via: Mode }> = []
-  const state = { opened: 0, closed: 0, pulled: 0 }
+  const state = { opened: 0, closed: 0, pulled: 0, bodyEnded: 0 }
 
   const next = (request: ConnectorBinaryHttpRequest, via: Mode) => {
     const answer = answers[requests.length]
@@ -152,7 +153,8 @@ const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
         Stream.tap(() => Effect.sync(() => state.pulled++)),
         Stream.concat(
           answer.breaksWith === undefined ? Stream.empty : Stream.fail(answer.breaksWith)
-        )
+        ),
+        Stream.ensuring(Effect.sync(() => state.bodyEnded++))
       )
 
       return ConnectorBinaryHttpStreamResponse.Stream({
@@ -285,7 +287,8 @@ const helperCases: ReadonlyArray<HelperCase> = [
     ],
     buffered: downloadOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget),
     streamed: streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget),
-    contentLength: original.byteLength
+    // Graph's metadata size is not a byte snapshot: only a declared length binds the body.
+    contentLength: undefined
   },
   {
     name: 'Google Drive blob',
@@ -540,7 +543,7 @@ describe('ConnectorBinaryHttpClient.stream guarantees, rechecked by the SDK', ()
         )
       ).pipe(Effect.provide(unread.layer))
 
-      expect(unread.state).toEqual({ opened: 1, closed: 1, pulled: 0 })
+      expect(unread.state).toEqual({ opened: 1, closed: 1, pulled: 0, bodyEnded: 0 })
 
       const failed = dropboxStream([dropboxContent([original.slice(0, 5)])])
       yield* failed.run.pipe(Effect.flip)
@@ -597,6 +600,218 @@ describe('ConnectorBinaryHttpClient.stream guarantees, rechecked by the SDK', ()
         ).pipe(Effect.provide(invalid.layer), Effect.flip)
       ).toMatchObject({ code: 'invalid_input' })
       expect(invalid.requests).toHaveLength(0)
+    })
+  )
+})
+
+describe('review fixes (#440)', () => {
+  it.effect(
+    'ignores a declared length of an encoded body (fetch keeps the compressed length)',
+    () =>
+      Effect.gen(function* () {
+        // The host decompressed the body but passed on the compressed Content-Length.
+        const { run } = todoistStream({
+          status: 200,
+          headers: { 'Content-Encoding': 'gzip', 'content-length': '4' },
+          chunks: halves,
+          contentLength: 4
+        })
+
+        const { result, bytes } = yield* run
+        expect(Array.from(bytes)).toEqual(Array.from(original))
+        expect(result.contentLength).toBeUndefined()
+
+        const identity = todoistStream({
+          status: 200,
+          headers: { 'content-encoding': 'identity' },
+          chunks: [original.slice(0, 5)],
+          contentLength: original.byteLength
+        })
+
+        expect(yield* identity.run.pipe(Effect.flip)).toMatchObject({ code: 'partial_content' })
+      })
+  )
+
+  it.effect('streams OneDrive bodies whose length differs from Graph metadata, as buffered', () =>
+    Effect.gen(function* () {
+      const answers: ReadonlyArray<Answer> = [
+        json({ ...oneDriveFile, size: 5 }),
+        { status: 200, chunks: halves }
+      ]
+
+      for (const mode of ['stream', 'request'] as const) {
+        const { result, bytes } = yield* readAll(
+          streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget)
+        ).pipe(Effect.provide(scriptedHost(answers, mode).layer))
+
+        expect(Array.from(bytes)).toEqual(Array.from(original))
+        expect(result.source.size).toBe(5)
+      }
+
+      const buffered = yield* downloadOneDriveItem(
+        integration('microsoft'),
+        { itemId: oneDriveFile.id },
+        budget
+      ).pipe(Effect.provide(scriptedHost(answers, 'request').layer))
+
+      expect(buffered.byteLength).toBe(original.byteLength)
+
+      // The metadata precheck against maxBytes stays.
+      const oversize = scriptedHost([json({ ...oneDriveFile, size: 17 })], 'stream')
+
+      expect(
+        yield* readAll(
+          streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget)
+        ).pipe(Effect.provide(oversize.layer), Effect.flip)
+      ).toMatchObject({ code: 'response_too_large' })
+      expect(oversize.state.opened).toBe(0)
+    })
+  )
+
+  it.effect('closes each redirect hop at once, before the body is read', () =>
+    Effect.gen(function* () {
+      const oneDrive = scriptedHost(helperCases[1]?.answers ?? [], 'stream')
+
+      yield* Effect.scoped(
+        streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget).pipe(
+          Effect.tap(() =>
+            Effect.sync(() =>
+              expect([oneDrive.state.opened, oneDrive.state.closed]).toEqual([2, 1])
+            )
+          )
+        )
+      ).pipe(Effect.provide(oneDrive.layer))
+
+      expect(oneDrive.state.closed).toBe(2)
+
+      const todoist = scriptedHost(
+        [
+          json(todoistComment),
+          { status: 302, headers: { location: 'https://todoist.b-cdn.net/x?signed=SECRET' } },
+          { status: 200, chunks: halves }
+        ],
+        'stream'
+      )
+
+      yield* Effect.scoped(
+        streamTodoistAttachment(integration('todoist'), { commentId: 'c' }, budget).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => expect([todoist.state.opened, todoist.state.closed]).toEqual([2, 1]))
+          )
+        )
+      ).pipe(Effect.provide(todoist.layer))
+    })
+  )
+
+  it.effect('closes the connection at once when a check fails before the body is read', () =>
+    Effect.gen(function* () {
+      for (const answer of [
+        dropboxContent(halves, { ...dropboxFile, id: 'id:other' }),
+        dropboxContent([original], { ...dropboxFile, size: 17 }),
+        { status: 409, chunks: [new TextEncoder().encode('{"error_summary":"path/not_found/"}')] }
+      ]) {
+        const host = scriptedHost([answer], 'stream')
+
+        yield* Effect.scoped(
+          streamDropboxFile(integration('dropbox'), { path: dropboxFile.id }, budget).pipe(
+            Effect.flip,
+            Effect.tap(() =>
+              Effect.sync(() => expect(host.state).toMatchObject({ opened: 1, closed: 1 }))
+            )
+          )
+        ).pipe(Effect.provide(host.layer))
+      }
+    })
+  )
+
+  it.effect('ends the host body when the consumer stops partway', () =>
+    Effect.gen(function* () {
+      const host = scriptedHost(
+        [json(todoistComment), { status: 200, chunks: [...halves, original] }],
+        'stream'
+      )
+
+      const taken = yield* Effect.scoped(
+        streamTodoistAttachment(integration('todoist'), { commentId: 'c' }, budget).pipe(
+          Effect.flatMap(file => Stream.runCollect(Stream.take(file.body, 1))),
+          Effect.tap(() => Effect.sync(() => expect(host.state.bodyEnded).toBe(1)))
+        )
+      ).pipe(Effect.provide(host.layer))
+
+      expect(taken.map(chunk => Array.from(chunk))).toEqual([Array.from(halves[0] ?? [])])
+      expect(host.state.pulled).toBe(1)
+      expect(host.state.closed).toBe(1)
+    })
+  )
+
+  it.effect('caps a Drive export at 10 MB with a real oversize body', () =>
+    Effect.gen(function* () {
+      const exportBudget = { ...budget, maxBytes: 20_000_000 }
+      const oversize = new Uint8Array(10_000_001)
+      const input = { fileId: 'file', mimeType: 'application/pdf' }
+
+      for (const mode of ['stream', 'request'] as const) {
+        const host = scriptedHost([json(driveDoc), { status: 200, chunks: [oversize] }], mode)
+
+        const error = yield* readAll(
+          streamGoogleDriveExport(integration('google'), input, exportBudget)
+        ).pipe(Effect.provide(host.layer), Effect.flip)
+
+        expect(error).toMatchObject({ code: 'response_too_large' })
+        expect(host.requests[1]?.maxBytes).toBe(10_000_000)
+      }
+
+      const buffered = yield* exportGoogleDriveFile(
+        integration('google'),
+        input,
+        exportBudget
+      ).pipe(
+        Effect.provide(
+          scriptedHost([json(driveDoc), { status: 200, chunks: [oversize] }], 'request').layer
+        ),
+        Effect.flip
+      )
+
+      expect(buffered).toMatchObject({ code: 'response_too_large' })
+    })
+  )
+
+  it.effect('answers the provider revision in streamed and link results for reuse caches', () =>
+    Effect.gen(function* () {
+      const driveHost = scriptedHost(
+        [
+          json({ ...driveBlob, version: '42', headRevisionId: 'rev-head-1' }),
+          { status: 200, chunks: halves }
+        ],
+        'stream'
+      )
+
+      const { result } = yield* readAll(
+        streamGoogleDriveFile(integration('google'), { fileId: 'file' }, budget)
+      ).pipe(Effect.provide(driveHost.layer))
+
+      expect(result.source).toMatchObject({ version: '42', headRevisionId: 'rev-head-1' })
+      const fields = new URL(driveHost.requests[0]?.url ?? '').searchParams.get('fields') ?? ''
+      expect(fields.split(',')).toEqual(expect.arrayContaining(['version', 'headRevisionId']))
+
+      const dropbox = yield* readAll(
+        streamDropboxFile(integration('dropbox'), { path: dropboxFile.id }, budget)
+      ).pipe(Effect.provide(scriptedHost([dropboxContent()], 'stream').layer))
+
+      expect(dropbox.result.source.rev).toBe(dropboxFile.rev)
+
+      const oneDrive = yield* readAll(
+        streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget)
+      ).pipe(
+        Effect.provide(
+          scriptedHost(
+            [json({ ...oneDriveFile, cTag: '"c-1"' }), { status: 200, chunks: halves }],
+            'stream'
+          ).layer
+        )
+      )
+
+      expect(oneDrive.result.source).toMatchObject({ eTag: '"version-1"', cTag: '"c-1"' })
     })
   )
 })
@@ -660,7 +875,8 @@ describe('getDropboxTemporaryLink', () => {
       expect(String(link.url)).not.toContain('LINK-SECRET')
       expect(JSON.stringify(link)).not.toMatch(/SECRET|sharing_info/)
       // TestClock starts at 0: the request was sent at 0.
-      expect(link.expiresAt).toBe(dropboxTemporaryLinkLifetimeMs)
+      expect(link.expiresAt).toBe(dropboxTemporaryLinkLifetimeMs - connectorLinkExpiryMarginMs)
+      expect(connectorLinkExpiryMarginMs).toBe(5 * 60 * 1000)
       expect(dropboxTemporaryLinkLifetimeMs).toBe(4 * 60 * 60 * 1000)
       expect(link.source).toMatchObject({ id: dropboxFile.id, rev: dropboxFile.rev, size: 9 })
       expect(link.requested).toEqual({ path: dropboxFile.id })
@@ -770,7 +986,7 @@ describe('getOneDriveDownloadUrl', () => {
       expect(Redacted.value(link.url)).toBe(downloadUrl)
       expect(JSON.stringify(link)).not.toContain('URL-SECRET')
       expect(String(link.url)).not.toContain('URL-SECRET')
-      expect(link.expiresAt).toBe(oneDriveDownloadUrlLifetimeMs)
+      expect(link.expiresAt).toBe(oneDriveDownloadUrlLifetimeMs - connectorLinkExpiryMarginMs)
       expect(link.source).toMatchObject({ itemId: 'remote-1', driveId: 'drive-2', size: 9 })
       expect(link.requested).toEqual({ itemId: oneDriveFile.id })
       expect(host.requests).toHaveLength(2)
@@ -912,6 +1128,3 @@ describe('exportGoogleDriveText', () => {
     })
   )
 })
-
-// Keep the Match import used when a credential kind needs switching in future cases.
-void Match

@@ -1,3 +1,5 @@
+import { createServer, type Server } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from '@effect/vitest'
 import { Context, Effect, Layer, Option, Predicate, Stream, Tracer } from 'effect'
 import {
@@ -485,6 +487,75 @@ describe('connectorBinaryHttpClientFromEffectHttpClientLayer stream', () => {
 
       expect(host.state.aborted).toBe(true)
       expect(host.state.pulled).toBe(0)
+    })
+  )
+
+  it.effect('omits contentLength for an encoded body, which fetch decompresses (real gzip)', () =>
+    Effect.gen(function* () {
+      const decoded = new Uint8Array(4096).map((_, i) => (i * 7) % 251)
+      const compressed = gzipSync(decoded)
+
+      const port = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<{ readonly server: Server; readonly port: number }>(resolve => {
+              const server = createServer((_request, response) => {
+                response.writeHead(200, {
+                  'content-type': 'application/octet-stream',
+                  'content-encoding': 'gzip',
+                  'content-length': String(compressed.byteLength)
+                })
+                response.end(compressed)
+              })
+
+              server.listen(0, '127.0.0.1', () => {
+                const address = server.address()
+                resolve({ server, port: Predicate.isObject(address) ? address.port : 0 })
+              })
+            })
+        ),
+        ({ server }) => Effect.promise(() => new Promise<void>(done => server.close(() => done())))
+      )
+
+      const layer = connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(
+        Layer.provide(FetchHttpClient.layer)
+      )
+
+      const { response, bytes } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* openStream({
+            ...binaryRequest({ maxBytes: decoded.byteLength, maxErrorBodyBytes: 64 }),
+            url: `http://127.0.0.1:${port.port}/file`
+          })
+
+          return { response: opened, bytes: yield* streamedBytes(opened) }
+        })
+      ).pipe(Effect.provide(layer))
+
+      expect(compressed.byteLength).toBeLessThan(decoded.byteLength)
+      expect(response).toMatchObject({ _tag: 'Stream', status: 200, contentLength: undefined })
+      expect(response.headers).toMatchObject({ 'content-encoding': 'gzip' })
+      expect(bytes).toEqual(Array.from(decoded))
+    })
+  )
+
+  it.effect('stops reading a non-200 body once it passes maxErrorBodyBytes', () =>
+    Effect.gen(function* () {
+      const host = chunkedHttpClient([], 404, [tenBytes, tenBytes, tenBytes])
+
+      const response = yield* Effect.scoped(
+        openStream(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 }))
+      ).pipe(Effect.provide(host.layer))
+
+      expect(response).toMatchObject({ _tag: 'Bytes', status: 404, bodyComplete: false })
+      expect(host.state.pulled).toBe(1)
+
+      const buffered = yield* sendBytes(binaryRequest({ maxBytes: 64, maxErrorBodyBytes: 4 })).pipe(
+        Effect.provide(chunkedHttpClient([], 404, [tenBytes, tenBytes, tenBytes]).layer)
+      )
+
+      expect(buffered).toMatchObject({ status: 404, bodyComplete: false })
+      expect(Array.from(buffered.bytes)).toEqual([0x25, 0x50, 0x44, 0x46])
     })
   )
 
