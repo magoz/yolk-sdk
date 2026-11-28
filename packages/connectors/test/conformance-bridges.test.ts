@@ -6,8 +6,8 @@ import {
   FetchHttpClient,
   HttpClient,
   HttpClientError,
-  HttpClientResponse,
-  type HttpClientRequest
+  HttpClientRequest,
+  HttpClientResponse
 } from 'effect/http'
 import {
   ApiKeyCredential,
@@ -33,6 +33,7 @@ import {
   connectorHttpClientsFromEffectHttpClientLayer,
   staticCredentialResolverLayer
 } from '@yolk-sdk/connectors/conformance'
+import { streamTodoistAttachment } from '@yolk-sdk/connectors/todoist'
 
 const secretUrl = 'https://api.example.test/v1/items/7?token=synthetic-query-secret'
 
@@ -383,6 +384,54 @@ const chunkedHttpClient = (
   }
 }
 
+const gzipDecoded = new Uint8Array(4096).map((_, i) => (i * 7) % 251)
+
+const gzipCompressed = gzipSync(gzipDecoded)
+
+/**
+ * A local HTTP server for the scope: `/api/v1/comments/c` answers a Todoist comment JSON whose
+ * attachment is `https://files.todoist.com/x`; every other path answers `gzipDecoded` gzipped,
+ * with the compressed `Content-Length`, so `fetch` decompresses it as it would a real CDN's.
+ */
+const gzipServer = () =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{ readonly server: Server; readonly port: number }>(resolve => {
+          const server = createServer((request, response) => {
+            if (request.url === '/api/v1/comments/c') {
+              response.writeHead(200, { 'content-type': 'application/json' })
+              response.end(
+                JSON.stringify({
+                  id: 'c',
+                  content: '',
+                  file_attachment: { file_url: 'https://files.todoist.com/x' }
+                })
+              )
+
+              return
+            }
+
+            response.writeHead(200, {
+              'content-type': 'application/octet-stream',
+              'content-encoding': 'gzip',
+              'content-length': String(gzipCompressed.byteLength)
+            })
+            response.end(gzipCompressed)
+          })
+
+          server.listen(0, '127.0.0.1', () => {
+            const address = server.address()
+            resolve({
+              server,
+              port: address !== null && !Predicate.isString(address) ? address.port : 0
+            })
+          })
+        })
+    ),
+    ({ server }) => Effect.promise(() => new Promise<void>(done => server.close(() => done())))
+  ).pipe(Effect.map(({ port }) => port))
+
 const openStream = (request: ConnectorBinaryHttpRequest) =>
   Effect.gen(function* () {
     const http = yield* ConnectorBinaryHttpClient
@@ -492,33 +541,7 @@ describe('connectorBinaryHttpClientFromEffectHttpClientLayer stream', () => {
 
   it.effect('omits contentLength for an encoded body, which fetch decompresses (real gzip)', () =>
     Effect.gen(function* () {
-      const decoded = new Uint8Array(4096).map((_, i) => (i * 7) % 251)
-      const compressed = gzipSync(decoded)
-
-      const port = yield* Effect.acquireRelease(
-        Effect.promise(
-          () =>
-            new Promise<{ readonly server: Server; readonly port: number }>(resolve => {
-              const server = createServer((_request, response) => {
-                response.writeHead(200, {
-                  'content-type': 'application/octet-stream',
-                  'content-encoding': 'gzip',
-                  'content-length': String(compressed.byteLength)
-                })
-                response.end(compressed)
-              })
-
-              server.listen(0, '127.0.0.1', () => {
-                const address = server.address()
-                resolve({
-                  server,
-                  port: address !== null && !Predicate.isString(address) ? address.port : 0
-                })
-              })
-            })
-        ),
-        ({ server }) => Effect.promise(() => new Promise<void>(done => server.close(() => done())))
-      )
+      const port = yield* gzipServer()
 
       const layer = connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(
         Layer.provide(FetchHttpClient.layer)
@@ -527,18 +550,86 @@ describe('connectorBinaryHttpClientFromEffectHttpClientLayer stream', () => {
       const { response, bytes } = yield* Effect.scoped(
         Effect.gen(function* () {
           const opened = yield* openStream({
-            ...binaryRequest({ maxBytes: decoded.byteLength, maxErrorBodyBytes: 64 }),
-            url: `http://127.0.0.1:${port.port}/file`
+            ...binaryRequest({ maxBytes: gzipDecoded.byteLength, maxErrorBodyBytes: 64 }),
+            url: `http://127.0.0.1:${port}/file`
           })
 
           return { response: opened, bytes: yield* streamedBytes(opened) }
         })
       ).pipe(Effect.provide(layer))
 
-      expect(compressed.byteLength).toBeLessThan(decoded.byteLength)
+      expect(gzipCompressed.byteLength).toBeLessThan(gzipDecoded.byteLength)
       expect(response).toMatchObject({ _tag: 'Stream', status: 200, contentLength: undefined })
       expect(response.headers).toMatchObject({ 'content-encoding': 'gzip' })
-      expect(bytes).toEqual(Array.from(decoded))
+      expect(bytes).toEqual(Array.from(gzipDecoded))
+    })
+  )
+
+  it.effect('fails an encoded body whose decoded size passes maxBytes (real gzip)', () =>
+    Effect.gen(function* () {
+      const port = yield* gzipServer()
+      // Over the compressed size, under the decoded one: only the decoded count catches it.
+      const maxBytes = 1000
+
+      expect(gzipCompressed.byteLength).toBeLessThan(maxBytes)
+      expect(gzipDecoded.byteLength).toBeGreaterThan(maxBytes)
+
+      const bridge = yield* Effect.scoped(
+        openStream({
+          ...binaryRequest({ maxBytes, maxErrorBodyBytes: 64 }),
+          url: `http://127.0.0.1:${port}/file`
+        }).pipe(Effect.flatMap(streamedBytes))
+      ).pipe(
+        Effect.provide(
+          connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(
+            Layer.provide(FetchHttpClient.layer)
+          )
+        ),
+        Effect.flip
+      )
+
+      expect(bridge).toMatchObject({ _tag: 'ConnectorBinaryHttpError', code: 'response_too_large' })
+
+      // The SDK path: a real helper over the bridge, every request sent to the local server.
+      const local = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(HttpClient.HttpClient, client =>
+          HttpClient.mapRequest(client, request => {
+            const url = new URL(request.url)
+
+            return HttpClientRequest.setUrl(
+              request,
+              `http://127.0.0.1:${port}${url.pathname}${url.search}`
+            )
+          })
+        )
+      ).pipe(Layer.provide(FetchHttpClient.layer))
+
+      const helper = yield* Effect.scoped(
+        streamTodoistAttachment(
+          makeIntegration({
+            connectorId: 'todoist',
+            credentialBindings: [
+              makeCredentialBinding({ slotId: 'todoist.api_token', credentialRef: 'ref' })
+            ]
+          }),
+          { commentId: 'c' },
+          { maxBytes, maxMetadataBytes: 4096, maxErrorBodyBytes: 64 }
+        ).pipe(Effect.flatMap(file => Stream.runDrain(file.body)))
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            connectorBinaryHttpClientFromEffectHttpClientLayer.pipe(Layer.provide(local)),
+            staticCredentialResolverLayer(ApiKeyCredential.make({ key: 'synthetic-token' }))
+          )
+        ),
+        Effect.flip
+      )
+
+      expect(helper).toMatchObject({
+        _tag: 'ConnectorFileTransferError',
+        code: 'response_too_large'
+      })
     })
   )
 

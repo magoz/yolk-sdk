@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { Effect, Layer, Redacted, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Redacted, Schema, Stream } from 'effect'
 import type { Scope } from 'effect'
 import {
   ConnectorBinaryHttpClient,
@@ -74,6 +74,8 @@ type Answer = {
   readonly breaksWith?: ConnectorBinaryHttpError
   /** Answer `stream` with buffered bytes even for HTTP 200 (a contract violation). */
   readonly bufferedOnStream?: boolean
+  /** Open the connection, signal `hung`, then never answer (for interruption). */
+  readonly hangs?: boolean
 }
 
 const concat = (chunks: ReadonlyArray<Uint8Array>) => {
@@ -106,6 +108,7 @@ type Mode = 'stream' | 'request'
 const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
   const requests: Array<ConnectorBinaryHttpRequest & { readonly via: Mode }> = []
   const state = { opened: 0, closed: 0, pulled: 0, bodyEnded: 0 }
+  const hung = Deferred.makeUnsafe<void>()
 
   const next = (request: ConnectorBinaryHttpRequest, via: Mode) => {
     const answer = answers[requests.length]
@@ -139,6 +142,13 @@ const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
 
       state.opened++
       yield* Effect.addFinalizer(() => Effect.sync(() => state.closed++))
+
+      if (answer.hangs === true) {
+        yield* Deferred.succeed(hung, undefined)
+
+        return yield* Effect.never
+      }
+
       const headers = answer.headers ?? {}
 
       if (answer.status !== 200 || answer.bufferedOnStream === true)
@@ -179,7 +189,7 @@ const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
     Layer.succeed(ConnectorBinaryHttpClient, mode === 'stream' ? { ...api, stream } : api)
   )
 
-  return { layer, requests, state }
+  return { layer, requests, state, hung }
 }
 
 /** Open a helper's stream, read it to its end inside one scope, and answer bytes and result. */
@@ -604,7 +614,7 @@ describe('ConnectorBinaryHttpClient.stream guarantees, rechecked by the SDK', ()
   )
 })
 
-describe('review fixes (#440)', () => {
+describe('encoded lengths, per-hop scopes, early stops and revisions', () => {
   it.effect(
     'ignores a declared length of an encoded body (fetch keeps the compressed length)',
     () =>
@@ -700,6 +710,67 @@ describe('review fixes (#440)', () => {
           )
         )
       ).pipe(Effect.provide(todoist.layer))
+
+      expect(todoist.state.closed).toBe(2)
+    })
+  )
+
+  it.effect('closes every hop when interrupted while the second hop opens', () =>
+    Effect.gen(function* () {
+      const host = scriptedHost(
+        [
+          json(oneDriveFile),
+          { status: 302, headers: { Location: 'https://cdn.sharepoint-df.com/x?tempauth=SECRET' } },
+          { status: 200, hangs: true }
+        ],
+        'stream'
+      )
+
+      const fiber = yield* Effect.scoped(
+        streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget)
+      ).pipe(Effect.provide(host.layer), Effect.forkChild)
+
+      yield* Deferred.await(host.hung)
+      expect(host.state).toMatchObject({ opened: 2, closed: 1 })
+
+      yield* Fiber.interrupt(fiber)
+
+      expect(host.state.closed).toBe(host.state.opened)
+      expect(host.requests).toHaveLength(3)
+    })
+  )
+
+  it.effect('omits an odd Drive revision instead of failing the download', () =>
+    Effect.gen(function* () {
+      for (const odd of [
+        { version: 42, headRevisionId: '' },
+        { version: '', headRevisionId: ['rev'] },
+        { version: null, headRevisionId: 'bad\u0000rev' }
+      ]) {
+        const answers: ReadonlyArray<Answer> = [
+          json({ ...driveBlob, ...odd }),
+          { status: 200, chunks: halves }
+        ]
+
+        const buffered = yield* downloadGoogleDriveFile(
+          integration('google'),
+          { fileId: 'file' },
+          budget
+        ).pipe(Effect.provide(scriptedHost(answers, 'request').layer))
+
+        const { result, bytes } = yield* readAll(
+          streamGoogleDriveFile(integration('google'), { fileId: 'file' }, budget)
+        ).pipe(Effect.provide(scriptedHost(answers, 'stream').layer))
+
+        for (const source of [buffered.source, result.source]) {
+          expect(source.version).toBeUndefined()
+          expect(source.headRevisionId).toBeUndefined()
+          expect(Object.keys(source)).not.toContain('version')
+        }
+
+        expect(Array.from(buffered.bytes)).toEqual(Array.from(original))
+        expect(Array.from(bytes)).toEqual(Array.from(original))
+      }
     })
   )
 
