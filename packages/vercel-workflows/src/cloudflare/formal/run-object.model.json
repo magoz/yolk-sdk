@@ -1,0 +1,15 @@
+{
+  "spec": "RunObject.tla",
+  "promise": "A run object creates its run at most once and answers every startNew; its alarm is armed no later than each wake-up asked of it (broken today when two are asked in one turn: RunObjectTwoWakes.cfg).",
+  "covers": [
+    {
+      "path": "packages/vercel-workflows/src/cloudflare/durable-object.ts",
+      "sha256": "425fd6e2bbec31e28a3eb213daef2e879629c3ee988e84db71ef87ce8bd0f308"
+    }
+  ],
+  "checks": [
+    { "config": "RunObject.cfg" },
+    { "config": "RunObjectSplitStart.cfg", "violates": "StartNewAnswers" },
+    { "config": "RunObjectTwoWakes.cfg", "violates": "AlarmNoLaterThanAsked" }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "spec": "HookClaims.tla",
+  "promise": "A workflow hook token has at most one live holder, a payload reaches only a hook the token's index granted, a journaled refusal replays the same, and a token freed by its holder's end can be claimed again.",
+  "covers": [
+    {
+      "path": "packages/vercel-workflows/src/cloudflare/durable-object.ts",
+      "sha256": "425fd6e2bbec31e28a3eb213daef2e879629c3ee988e84db71ef87ce8bd0f308"
+    },
+    {
+      "path": "packages/vercel-workflows/src/cloudflare/execution.ts",
+      "sha256": "24ca58d22cd08ede920c04db426391a51355dd7c14b02ad50711e364724c75cc"
+    },
+    {
+      "path": "packages/vercel-workflows/src/cloudflare/api.ts",
+      "sha256": "660d15b7c5a6b0ad6bb9a467d6886f99bfb60887dea041070220ba39f1fd9156"
+    }
+  ],
+  "checks": [
+    { "config": "HookClaims.cfg" },
+    { "config": "HookClaimsRestartA.cfg" },
+    { "config": "HookClaimsRestartB.cfg" },
+    { "config": "HookClaimsNoChain.cfg", "violates": "OneLiveHolder" },
+    { "config": "HookClaimsNoHeldCheck.cfg", "violates": "OneLiveHolder" },
+    { "config": "HookClaimsNoClaiming.cfg", "violates": "OneLiveHolder" },
+    { "config": "HookClaimsRowFirst.cfg", "violates": "NoPayloadToUnclaimed" },
+    { "config": "HookClaimsReclaim.cfg", "violates": "RefusalReplays" },
+    { "config": "HookClaimsEndHolds.cfg", "violates": "FreedTokenClaimable" }
+  ]
+}
