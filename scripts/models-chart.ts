@@ -3,23 +3,29 @@
  * `docs/adr/0017-state-charts-in-pr-descriptions.md`).
  *
  * Imports every `*.chart.ts` in the checkout (each exports `chart`, a `StateChart` from
- * `@yolk-sdk/model-testing/chart` or `/tla`), runs its own `--json` mode at the merge base of
- * `<ref>` (default `origin/main`) and `HEAD` in a temporary worktree with its own offline install
- * (under the gitignored `.models-chart/`, on the store's filesystem; skipped when it has no chart),
- * and prints Markdown for the PR description: a before and after Mermaid chart per changed chart,
- * with a shortest path into each red state. Prints "No state chart changed." otherwise. The worktree
- * is removed whatever happens, its creation included. It writes nothing in the working tree and
- * draws the working tree as it is: run it on a clean checkout of the head the PR shows. Ported from
- * o-o's `cli/models-chart/`.
+ * `@yolk-sdk/model-testing/chart` or `/tla`) and prints Markdown for the PR description: a before
+ * and after Mermaid chart per changed chart, with a shortest path into each red state, or "No state
+ * chart changed.".
+ *
+ * The before side is the merge base of `<ref>` (default `origin/main`) and `HEAD`, checked out in a
+ * temporary worktree under `.models-chart/` in the checkout (gitignored and hidden, on the store's
+ * filesystem so the offline install links from it). A base with no `*.chart.ts` (or from before
+ * this script) has no charts: nothing is installed or run there. Otherwise the base gets its own
+ * `pnpm install --frozen-lockfile --prefer-offline --ignore-scripts` and runs its own `--json`
+ * mode. The worktree is removed whatever happens, its creation included, and `.models-chart/` with
+ * it once empty (another run's worktree keeps it). Each worktree is locked with its run's pid, so
+ * one a killed run left (Ctrl-C) is removed by the next run. Nothing else is written in the
+ * working tree, which is drawn as it is: run it on a clean checkout of the head the PR shows.
+ * Ported from o-o's `cli/models-chart/`.
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { glob, mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises'
+import { glob, mkdir, mkdtemp, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { Console, Context, Data, Effect, Layer, Option, Schema } from 'effect'
+import { Console, Context, Data, Effect, Layer, Option, Result, Schema } from 'effect'
 import {
   brokenPathsMarkdown,
   chartChangeMermaid,
@@ -442,9 +448,91 @@ const defaultBaseCommands = (root: string): BaseCommands => ({
 })
 
 /**
+ * The lock reason of a base worktree: the process that made it, so a later run can tell one left
+ * by a run that was killed (Ctrl-C, a closed terminal) from one a run still uses.
+ */
+export const worktreeLockReason = (pid: number) => `models:chart pid ${pid}`
+
+const lockReasonPattern = /^models:chart pid (\d+)$/u
+
+/** Whether process `pid` exists: signal 0 checks without sending; `EPERM` means it does. */
+// A pid from another pid namespace (a devcontainer sharing the checkout) reads as gone, so a run
+// there could lose its worktree to a run here; charts are drawn from one host.
+export const processRunning = (pid: number) => {
+  const probe = Result.try(() => process.kill(pid, 0))
+
+  return (
+    Result.isSuccess(probe) ||
+    !(probe.failure instanceof Error && 'code' in probe.failure && probe.failure.code === 'ESRCH')
+  )
+}
+
+/**
+ * The base worktrees under `temporaryRoot` in `git worktree list --porcelain` whose run is gone:
+ * locked with `worktreeLockReason` by a pid `running` says no longer exists. Worktrees of a run
+ * still going, and any other worktree, are left alone.
+ */
+export const staleBaseWorktrees = (
+  porcelain: string,
+  temporaryRoot: string,
+  running: (pid: number) => boolean
+) =>
+  porcelain.split(/\n\s*\n/u).flatMap(block => {
+    const lines = block.split('\n')
+    const path = lines.find(line => line.startsWith('worktree '))?.slice('worktree '.length)
+    const reason = lines.find(line => line.startsWith('locked '))?.slice('locked '.length)
+    const pid = reason === undefined ? undefined : lockReasonPattern.exec(reason)?.[1]
+
+    return path !== undefined &&
+      pid !== undefined &&
+      resolve(dirname(path)) === resolve(temporaryRoot) &&
+      !running(Number(pid))
+      ? [path]
+      : []
+  })
+
+/**
+ * Removes a base worktree and its folder. `git worktree remove` deletes the folder and its record
+ * (twice `--force`: the worktree is locked); the `rm` after it is for a folder Git never made a
+ * worktree of.
+ */
+const removeBaseWorktree = (root: string, folder: string) =>
+  bestEffort(git(root, ['worktree', 'remove', '--force', '--force', folder])).pipe(
+    Effect.andThen(
+      bestEffort(
+        Effect.tryPromise({
+          try: () => rm(folder, { recursive: true, force: true }),
+          catch: () => new ModelsChartBaseError({ message: `could not remove ${folder}` })
+        })
+      )
+    )
+  )
+
+/**
+ * Removes the base worktrees killed runs left under `temporaryRoot` (`staleBaseWorktrees`): a run
+ * interrupted before its cleanup ran leaves its worktree, which the next run clears.
+ */
+const removeStaleBaseWorktrees = (root: string, temporaryRoot: string) =>
+  bestEffort(
+    Effect.gen(function* () {
+      // Git records a worktree's real path; no folder yet means nothing to remove.
+      const folder = yield* Effect.tryPromise(() => realpath(temporaryRoot))
+      const porcelain = yield* git(root, ['worktree', 'list', '--porcelain'])
+
+      yield* Effect.forEach(
+        staleBaseWorktrees(porcelain, folder, processRunning),
+        stale => removeBaseWorktree(root, stale),
+        { discard: true }
+      )
+    })
+  )
+
+/**
  * Checks the merge base out in a temporary worktree, installs its dependencies, runs its own
  * `scripts/models-chart.ts --json` there, and removes the worktree and its folder whatever
- * happened, the worktree's creation included.
+ * happened, the worktree's creation included. The worktree is locked with this process's pid
+ * (`worktreeLockReason`); a run killed before it removed its worktree leaves it, and the next run
+ * removes it first.
  */
 const chartsAtBase = (
   root: string,
@@ -455,6 +543,8 @@ const chartsAtBase = (
 ) =>
   Effect.gen(function* () {
     const commit = yield* git(root, ['merge-base', base, 'HEAD'])
+
+    yield* removeStaleBaseWorktrees(root, temporaryRoot)
 
     const charts = yield* Effect.acquireUseRelease(
       Effect.tryPromise({
@@ -467,7 +557,16 @@ const chartsAtBase = (
       }),
       folder =>
         Effect.gen(function* () {
-          yield* git(root, ['worktree', 'add', '--detach', folder, commit])
+          yield* git(root, [
+            'worktree',
+            'add',
+            '--detach',
+            '--lock',
+            '--reason',
+            worktreeLockReason(process.pid),
+            folder,
+            commit
+          ])
 
           // A base from before `pnpm models:chart`, or with no chart yet, has no charts: no
           // install.
@@ -504,19 +603,7 @@ const chartsAtBase = (
             )
           )
         }),
-      // `git worktree remove` deletes the folder and its record; the `rm` after it is for a
-      // folder Git never made a worktree of.
-      folder =>
-        bestEffort(git(root, ['worktree', 'remove', '--force', folder])).pipe(
-          Effect.andThen(
-            bestEffort(
-              Effect.tryPromise({
-                try: () => rm(folder, { recursive: true, force: true }),
-                catch: () => new ModelsChartBaseError({ message: `could not remove ${folder}` })
-              })
-            )
-          )
-        )
+      folder => removeBaseWorktree(root, folder)
     )
 
     return { commit, charts }

@@ -67,7 +67,7 @@ David Khourshid (XState, Stately), whose `@xstate/test` this follows:
 | `errors.ts`                | `ModelDivergence`, `ModelCheckFailure`, `ModelCoverageError`                                          |
 | `chart.ts`                 | `stateChart`, `ChartView`, `StateChart`, the Mermaid and the paths into red states (State charts)     |
 | `tla.ts`                   | `tlaStateChart`: a TLA+ model's chart, from everystate's state graph dump                             |
-| `everystate.ts`            | The checker selection `pnpm models:check` and `tla.ts` share; `checkerTestsSkipped`                   |
+| `everystate.ts`            | The checker selection `pnpm models:check` and `tla.ts` share; `checkerTestExclude`                    |
 | `test/register-fixture.ts` | A toy register and a driver with plantable bugs: the runner's own tests and examples                  |
 | `test/queue-fixture.ts`    | A toy outbox whose code delivers or queues each message: the tests of outcomes the code chooses       |
 
@@ -308,11 +308,16 @@ no red state, and one that breaks an invariant (`violates`) reaches a red ending
 so the view cannot miss an invariant a failing configuration names. `test/tla.checker.test.ts` does
 this for the toy `test/tla-fixture/Counter.tla`.
 
-A test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's own test) is named
-`*.checker.test.ts` and wraps its cases in `describe.skipIf(checkerTestsSkipped(process.env))`
-(`@yolk-sdk/model-testing/everystate`). `pnpm test:checker` runs every such file; the publish
-workflow runs it in its read-only `models` job and skips the files in the job that holds the npm
-OIDC token (`EVERYSTATE_TESTS=skip`; ADR 0017, "Where the checker runs").
+A package test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's own test)
+is named `*.checker.test.ts`, and its package's `vitest.config.ts` adds
+`checkerTestExclude(process.env)` (`@yolk-sdk/model-testing/everystate`) to `exclude`, as this
+package's does. `pnpm test:checker` runs every such file; the publish workflow runs it in its
+read-only `models` job, and in the job that holds the npm OIDC token (`EVERYSTATE_TESTS=skip`) the
+files are left out when Vitest collects them, so the charts they import never draw there.
+`dumpStateGraph` throws under the flag rather than run the checker, so a chart imported by any
+other file there fails the run. `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks
+that one exists and that each is collected for `pnpm test:checker` and left out under the flag
+(ADR 0017, "Where the checker runs").
 
 ### Properties over a run
 

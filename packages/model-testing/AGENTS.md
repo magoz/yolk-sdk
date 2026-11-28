@@ -30,4 +30,5 @@ How to use it: `README.md`. When: `patterns/MODEL_BASED_TESTING.md`.
 - `pnpm --filter @yolk-sdk/model-testing check`: type check of `src/`.
 - `pnpm --filter @yolk-sdk/model-testing test:run`: its own tests (root `pnpm test:run` runs them).
 - `pnpm test:checker`: every package's `*.checker.test.ts`, the tests that run everystate (the
-  publish workflow's `models` job; its `publish` job skips them with `EVERYSTATE_TESTS=skip`).
+  publish workflow's `models` job). Its `publish` job sets `EVERYSTATE_TESTS=skip`, under which
+  `vitest.config.ts` leaves them out (`checkerTestExclude`) and `dumpStateGraph` throws.

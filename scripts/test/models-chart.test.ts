@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
@@ -17,6 +17,8 @@ import {
   ModelsChartCommand,
   parseModelsChartArgs,
   runModelsChart,
+  staleBaseWorktrees,
+  worktreeLockReason,
   type BaseCommands,
   type NamedChart
 } from '../models-chart.ts'
@@ -269,6 +271,10 @@ const standIns: BaseCommands = {
   json: { file: process.execPath, args: ['stand-in.mjs'] }
 }
 
+/** The checkout's charts with the base's worktree in its default folder, `.models-chart/`. */
+const defaultCharts = (root: string) =>
+  ChartCheckouts.pipe(Effect.provide(ModelsChartAt(root, { commands: standIns })))
+
 const charts = (
   root: string,
   limits: { readonly timeoutMs?: number; readonly maxOutputBytes?: number } = {}
@@ -315,6 +321,25 @@ const leftovers = (root: string, git: (...args: ReadonlyArray<string>) => Effect
 
     return { worktrees, folders }
   })
+
+describe('staleBaseWorktrees', () => {
+  it('names only base worktrees locked by a run that is gone', () => {
+    const porcelain = [
+      'worktree /repo\nHEAD abc\nbranch refs/heads/feature',
+      'worktree /repo/.models-chart/models-chart-a\nHEAD abc\ndetached\nlocked models:chart pid 11',
+      'worktree /repo/.models-chart/models-chart-b\nHEAD abc\ndetached\nlocked models:chart pid 12',
+      'worktree /repo/.models-chart/models-chart-c\nHEAD abc\ndetached\nlocked',
+      'worktree /repo/.models-chart/models-chart-d\nHEAD abc\ndetached\nlocked on a USB disk',
+      'worktree /repo/.models-chart/models-chart-e\nHEAD abc\ndetached',
+      'worktree /elsewhere/models-chart-f\nHEAD abc\ndetached\nlocked models:chart pid 11',
+      ''
+    ].join('\n\n')
+
+    expect(staleBaseWorktrees(porcelain, '/repo/.models-chart', pid => pid === 12)).toEqual([
+      '/repo/.models-chart/models-chart-a'
+    ])
+  })
+})
 
 describe('ModelsChartAt', () => {
   it.live('draws every *.chart.ts in the checkout, and refuses one with no chart', () =>
@@ -467,6 +492,81 @@ describe('ModelsChartAt', () => {
   it('puts the base worktree in a hidden folder of the checkout', () => {
     expect(defaultTemporaryRoot('/repo')).toBe('/repo/.models-chart')
   })
+
+  // The stand-in base run writes where it ran; no `temporaryRoot`, so the default is used.
+  it.live(
+    'runs the base in .models-chart/ of the checkout, and removes the folder once empty',
+    () =>
+      withFolder(root =>
+        Effect.gen(function* () {
+          const ranIn = join(root, 'ran-in')
+
+          const git = yield* repository(
+            root,
+            `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(ranIn)}, process.cwd())\nconsole.log("[]")\n`
+          )
+
+          yield* (yield* defaultCharts(root)).atBase('main')
+
+          const folder = yield* Effect.promise(() => readFile(ranIn, 'utf8'))
+
+          expect(dirname(folder)).toBe(
+            join(yield* Effect.promise(() => realpath(root)), '.models-chart')
+          )
+          expect(basename(folder)).toMatch(/^models-chart-/u)
+          expect(existsSync(join(root, '.models-chart'))).toBe(false)
+          expect((yield* git('worktree', 'list')).split('\n')).toHaveLength(1)
+        })
+      ),
+    60_000
+  )
+
+  // One worktree locked by a process that has exited (a run killed before its cleanup), one by a
+  // process still running (this one, as another run would be).
+  it.live(
+    "removes the worktrees killed runs left, and keeps a running one's and its folder",
+    () =>
+      withFolder(root =>
+        Effect.gen(function* () {
+          const git = yield* repository(root, 'console.log("[]")\n')
+          const folder = join(root, '.models-chart')
+          const exited = spawnSync(process.execPath, ['-e', '0']).pid
+
+          const lockedBy = (pid: number, name: string) =>
+            git(
+              'worktree',
+              'add',
+              '-q',
+              '--detach',
+              '--lock',
+              '--reason',
+              worktreeLockReason(pid),
+              join(folder, name),
+              'main'
+            )
+
+          yield* lockedBy(exited, 'models-chart-killed')
+          yield* lockedBy(process.pid, 'models-chart-running')
+
+          yield* (yield* defaultCharts(root)).atBase('main')
+
+          const worktrees = yield* git('worktree', 'list')
+
+          expect(worktrees).not.toContain('models-chart-killed')
+          expect(worktrees).toContain('models-chart-running')
+          expect(yield* Effect.promise(() => readdir(folder))).toEqual(['models-chart-running'])
+
+          yield* git(
+            'worktree',
+            'remove',
+            '--force',
+            '--force',
+            join(folder, 'models-chart-running')
+          )
+        })
+      ),
+    60_000
+  )
 
   // A failing post-checkout hook makes `git worktree add` fail after it registered the worktree.
   it.live(

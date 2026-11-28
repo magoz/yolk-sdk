@@ -4,14 +4,13 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { brokenPathsMarkdown, chartMermaid, type ChartView } from '../src/chart.ts'
-import { checkerTestsSkipped } from '../src/everystate.ts'
 import { dumpStateGraph, tlaStateChart } from '../src/tla.ts'
 
 /*
  * The TLA+ chart cases that run everystate's native checker. A `*.checker.test.ts` file runs in the
- * publish workflow's read-only `models` job (`pnpm test:checker`) and is skipped in the job that
- * holds the npm OIDC token, which sets `EVERYSTATE_TESTS=skip` (ADR 0017). The parsing cases are in
- * `tla.test.ts`.
+ * publish workflow's read-only `models` job (`pnpm test:checker`); the job that holds the npm OIDC
+ * token sets `EVERYSTATE_TESTS=skip`, which leaves it out when files are collected
+ * (`vitest.config.ts`, ADR 0017). The parsing cases are in `tla.test.ts`.
  */
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), 'tla-fixture')
@@ -29,7 +28,7 @@ const counterView: ChartView<typeof Counter.Type, string> = {
   step: (_, action) => action.toLowerCase()
 }
 
-describe.skipIf(checkerTestsSkipped(process.env))('dumpStateGraph', () => {
+describe('dumpStateGraph', () => {
   // The launcher runs everystate's WebAssembly build, which writes no dump, and a kill would not
   // reach a native checker it started: only a native checker is run.
   it('refuses to run without a native checker', () => {
@@ -57,7 +56,7 @@ describe.skipIf(checkerTestsSkipped(process.env))('dumpStateGraph', () => {
   })
 })
 
-describe.skipIf(checkerTestsSkipped(process.env))('tlaStateChart', () => {
+describe('tlaStateChart', () => {
   // The config checks `Small`, which three breaks: the chart drops the check and still reaches it.
   it('charts every reachable state, those that break an invariant included', () => {
     const chart = tlaStateChart({

@@ -31,9 +31,10 @@ shows how.
   `origin/main` (`--base <ref>` for another: a stacked PR passes `--base origin/<its base branch>`,
   so the chart compares against the branch it merges into). The base is drawn by its own code, in a
   temporary worktree with its own offline install, under the gitignored `.models-chart/` (on the
-  checkout's filesystem, so pnpm links from its store), and skipped when the base has no chart. The command prints a before and after Mermaid block for each chart whose picture
-  changed, with the paths into red states, and names the red states a change makes unreachable.
-  Nothing it draws is committed.
+  checkout's filesystem, so pnpm links from its store), and skipped when the base has no chart.
+  The command prints a before and after Mermaid block for each chart whose picture changed, with
+  the paths into red states, and names the red states a change makes unreachable. Nothing it draws
+  is committed.
 - Every PR runs it on a clean checkout of its head and puts what it prints in the description
   under "State charts". No list of files decides, because a model can change through the code it
   imports. A push reruns it. When it prints "No state chart changed.", the section is left out.
@@ -52,12 +53,22 @@ and ADR 0016 (the utils are imported from tests only):
   `scripts/check-formal-models.ts` imports, and the charts, which `scripts/models-chart.ts` imports.
   Repository scripts are tooling that never ships, so they may import the package as tests do;
   packages, apps and examples still import it from tests only.
-- A test that runs the native checker (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's test) is
-  named `*.checker.test.ts` and is skipped when `EVERYSTATE_TESTS=skip` (`checkerTestsSkipped`).
-  `pnpm test:checker` runs those files in every package. The publish workflow runs it in its
-  read-only `models` job beside `pnpm models:check`, and sets `EVERYSTATE_TESTS=skip` in the job
-  that holds the npm OIDC token. So the pinned binary never runs beside the token (the owner's
-  decision on #451). Locally `pnpm test:run` still runs them.
+- A package test that runs the native checker (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's
+  test) is named `*.checker.test.ts`. `pnpm test:checker` runs those files in every package. The
+  publish workflow runs it in its read-only `models` job beside `pnpm models:check`, and sets
+  `EVERYSTATE_TESTS=skip` in the job that holds the npm OIDC token. So the pinned binary never runs
+  beside the token (the owner's decision on #451). Locally `pnpm test:run` still runs them.
+- Under `EVERYSTATE_TESTS=skip` the checker tests are left out when files are collected (the
+  package's `vitest.config.ts` excludes them with `checkerTestExclude`), not skipped case by case:
+  a skipped file is still imported, and a TLA+ chart draws itself on import. Behind that,
+  `dumpStateGraph` fails closed: it throws under the flag instead of running the checker, so a
+  chart imported anywhere else in that job fails the run loudly.
+- `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks that at least one
+  `*.checker.test.ts` exists and that each sits in a `packages/*` workspace whose Vitest collects
+  it for `pnpm test:checker` and leaves it out under the flag, since `--passWithNoTests` would pass
+  a checker test that never runs. The scripts' own tests run everystate too
+  (`scripts/test/check-formal-models.test.ts`), under `pnpm test:tooling`, which the publish
+  workflow does not run, so the naming rule does not apply to them.
 
 ## Consequences
 

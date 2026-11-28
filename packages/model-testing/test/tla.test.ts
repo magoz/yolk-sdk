@@ -1,9 +1,46 @@
 // @vitest-environment node
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { parseStateGraph, parseTlaValue, tlaGraph, unchecked } from '../src/tla.ts'
+import { checkerTestExclude } from '../src/everystate.ts'
+import { dumpStateGraph, parseStateGraph, parseTlaValue, tlaGraph, unchecked } from '../src/tla.ts'
 
-// The cases that run everystate are in `tla.checker.test.ts`.
+// The cases that run everystate are in `tla.checker.test.ts`; these run nothing, so they also run
+// in the job that sets `EVERYSTATE_TESTS=skip`.
+
+describe('beside the npm OIDC token (EVERYSTATE_TESTS=skip)', () => {
+  // A stand-in checker that leaves a mark: the refusal comes before any process starts.
+  it('dumpStateGraph refuses before it runs anything', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'tla-refusal-'))
+    const mark = join(folder, 'ran')
+
+    try {
+      expect(() =>
+        dumpStateGraph(
+          join(dirname(fileURLToPath(import.meta.url)), 'tla-fixture'),
+          'Counter.tla',
+          'Counter.cfg',
+          {
+            command: { file: 'sh', args: ['-c', 'touch "$0"', mark] },
+            environment: { EVERYSTATE_TESTS: 'skip' }
+          }
+        )
+      ).toThrow('everystate does not run where EVERYSTATE_TESTS=skip')
+      expect(existsSync(mark)).toBe(false)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('the checker tests are left out when files are collected, and only there', () => {
+    expect(checkerTestExclude({ EVERYSTATE_TESTS: 'skip' })).toEqual(['**/*.checker.test.ts'])
+    expect(checkerTestExclude({})).toEqual([])
+    expect(checkerTestExclude({ EVERYSTATE_TESTS: '1' })).toEqual([])
+  })
+})
 
 describe('parseTlaValue', () => {
   it('reads records, functions, sets, sequences, strings, numbers, booleans and model values', () => {

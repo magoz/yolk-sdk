@@ -7,7 +7,10 @@ import { Data, Result } from 'effect'
  * (`scripts/check-formal-models.ts`) and the TLA+ state charts (`tla.ts`).
  */
 
-/** The environment the checker selection reads (`EVERYSTATE_BINARY`, and `EVERYSTATE_TESTS` for `checkerTestsSkipped`). */
+/**
+ * The environment the checker selection reads (`EVERYSTATE_BINARY`, and `EVERYSTATE_TESTS` for
+ * `checkerTestsSkipped`).
+ */
 export type EverystateEnvironment = Readonly<Record<string, string | undefined>>
 
 /**
@@ -104,7 +107,22 @@ export const everystateLauncher = (root: string) =>
 /**
  * Whether `environment` skips the tests that run everystate (`*.checker.test.ts`):
  * `EVERYSTATE_TESTS=skip`, set by the publish workflow's job that holds the npm OIDC token. Those
- * tests run in its read-only `models` job instead (`pnpm test:checker`; ADR 0017).
+ * tests run in its read-only `models` job instead (`pnpm test:checker`; ADR 0017). `dumpStateGraph`
+ * refuses to run there.
  */
 export const checkerTestsSkipped = (environment: EverystateEnvironment) =>
   environment['EVERYSTATE_TESTS'] === 'skip'
+
+/** The tests that run everystate, as a Vitest glob. */
+export const checkerTestFiles = '**/*.checker.test.ts'
+
+/**
+ * What a package's Vitest `exclude` adds for `environment`: the checker tests when
+ * `checkerTestsSkipped`, else nothing. Left out when files are collected, a checker test is never
+ * imported, so neither is the TLA+ chart it draws, which would run everystate on import
+ * (`describe.skipIf` skips cases only after the file and its imports ran). Every package with a
+ * `*.checker.test.ts` applies it in its `vitest.config.ts`; `scripts/test/checker-tests.test.ts`
+ * checks that each one does.
+ */
+export const checkerTestExclude = (environment: EverystateEnvironment): ReadonlyArray<string> =>
+  checkerTestsSkipped(environment) ? [checkerTestFiles] : []

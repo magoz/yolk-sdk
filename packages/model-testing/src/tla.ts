@@ -5,7 +5,13 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Option, Result, Schema } from 'effect'
 import { graphChart, type ChartView, type StateChart } from './chart.ts'
-import { everystateChecker, EverystateChecker, everystateLauncher } from './everystate.ts'
+import {
+  checkerTestsSkipped,
+  everystateChecker,
+  EverystateChecker,
+  everystateLauncher,
+  type EverystateEnvironment
+} from './everystate.ts'
 import { stableKey } from './model.ts'
 
 /**
@@ -275,8 +281,8 @@ const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..',
 export type EverystateCommand = { readonly file: string; readonly args: ReadonlyArray<string> }
 
 /** The checker `pnpm models:check` would run (`everystateChecker`), as a command. */
-const everystateCommand = (): EverystateCommand =>
-  EverystateChecker.$match(everystateChecker(everystateLauncher(repositoryRoot), process.env), {
+const everystateCommand = (environment: EverystateEnvironment): EverystateCommand =>
+  EverystateChecker.$match(everystateChecker(everystateLauncher(repositoryRoot), environment), {
     Native: ({ file }) => ({ file, args: [] }),
     Wasm: ({ launcher }) => ({ file: process.execPath, args: [launcher] }),
     Unusable: ({ message }) => {
@@ -385,6 +391,11 @@ const checkerReason = (printed: string) => {
  * check off, and reads the graph it dumped. The native checker runs directly, as for
  * `pnpm models:check` (`everystateChecker`), so a timeout stops the process doing the work; the
  * dump needs it, so a checkout without one is refused.
+ *
+ * Refused before anything runs when `environment` (`process.env` by default) sets
+ * `EVERYSTATE_TESTS=skip` (`checkerTestsSkipped`): that is the publish job holding the npm OIDC
+ * token, and a chart imported there (a TLA+ `*.chart.ts` draws itself on import) must fail the
+ * run, not run the checker beside the token (ADR 0017).
  */
 export const dumpStateGraph = (
   directory: string,
@@ -394,9 +405,19 @@ export const dumpStateGraph = (
     readonly command?: EverystateCommand
     readonly timeoutMs?: number
     readonly maxOutputBytes?: number
+    readonly environment?: EverystateEnvironment
   } = {}
 ) => {
-  const command = options.command ?? everystateCommand()
+  const environment = options.environment ?? process.env
+
+  if (checkerTestsSkipped(environment))
+    throw new Error(
+      `everystate does not run where EVERYSTATE_TESTS=skip (the job that holds the npm OIDC ` +
+        `token): ${spec} (${config}) was to be dumped there; a test that draws a TLA+ chart is a ` +
+        `*.checker.test.ts, which that job leaves out`
+    )
+
+  const command = options.command ?? everystateCommand(environment)
 
   const timeoutMs = options.timeoutMs ?? 5 * 60_000
   const maxOutputBytes = options.maxOutputBytes ?? 64 * 1024 * 1024
