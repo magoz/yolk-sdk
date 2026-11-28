@@ -910,8 +910,9 @@ describe('agent chat messages', () => {
       const iterate = Array.prototype[Symbol.iterator]
       let passes = 0
 
-      // Counts every iteration (spread, for-of) of an array at least as long as the chat: one per
-      // copy of the chat, whatever copies it. Restored before any assertion.
+      // Counts iterator passes (spread, for-of) over arrays at least as long as the chat: each copy
+      // or scan through the iterator. Indexed loops and `slice`/`map` copies are not counted.
+      // Restored before any assertion.
       Array.prototype[Symbol.iterator] = function (this: Array<unknown>) {
         if (this.length >= before.length) passes += 1
 
@@ -932,7 +933,7 @@ describe('agent chat messages', () => {
       expect(ended.length).toBe(before.length + 200)
       expect(new Set(ended.map(message => message.id)).size).toBe(ended.length)
       expect(ended.slice(before.length).every(m => m.turnId === before.at(-1)?.turnId)).toBe(true)
-      // A few passes over the chat, however many run messages (it was a copy per run message).
+      // A few iterator passes over the chat, whatever the run messages (it was one per message).
       expect(passes).toBeLessThan(10)
     })
   })

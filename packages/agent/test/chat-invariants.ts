@@ -7,6 +7,13 @@ import type { AgentChatMessage, AgentChatPart } from '../src/chat/chat-schemas.t
  * Whether folding `event` into `before` settles the chat, so no part may still be streaming after
  * it: a run's terminal event (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) the projection
  * applies, never a replay it skips by `eventId` (its state is the one before, which may stream).
+ *
+ * - `AgentError` counts as settling; the projection does not finalize the draft there yet
+ *   (`markChatError`), a gap tracked in #449.
+ * - A terminal with an `executionId` of an execution that is no longer live is ignored by the
+ *   projection, so it would not settle anything. It cannot occur under the event contract (host
+ *   events carry no `executionId`) and the property generators never produce one, so it is not
+ *   checked here.
  */
 export const settlesChat = (
   before: { readonly seenEventIds: HashSet.HashSet<string> },
@@ -36,8 +43,8 @@ const isStreamingPart = (part: AgentChatPart) =>
  * 3. **No orphan results:** a tool result shown as its own system message has no call of the same
  *    turn before it still waiting (`Called`) for that result.
  * 4. **Settled:** with `settled: true` (pass `settlesChat(before, event)` for the event just
- *    folded, or `true` for a chat built from stored messages), no text, reasoning or tool input is still
- *    streaming.
+ *    folded, or `true` for a chat built from stored messages), no text, reasoning or tool input
+ *    is still streaming.
  *
  * Failures are Vitest assertion errors naming the broken invariant.
  */

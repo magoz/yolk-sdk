@@ -2937,10 +2937,6 @@ const protocolMessagesFromChatMessage = (
 ]
 
 /**
- * Attaches a host instruction message to the last chat message (`instructionsAfter`). A
- * transcript that starts with one has no message to carry it: the loop then appends it again.
- */
-/**
  * `chat` with `instructions` after its last message without an error part (an `AgentStart` or
  * `AgentError` drops error messages, and instructions must survive them): one pass back from the
  * end. Dropped when the chat has no such message (an empty chat, as `buildAgentChatMessages` has).
@@ -2961,6 +2957,10 @@ const withLeadingInstructions = (
       }))
 }
 
+/**
+ * Attaches a host instruction message to the last chat message (`instructionsAfter`). A
+ * transcript that starts with one has no message to carry it: the loop then appends it again.
+ */
 const withInstructionAfterLast = (
   messages: ReadonlyArray<AgentChatMessage>,
   instruction: UserMessage

@@ -5,9 +5,11 @@ import {
   type AgentMessage,
   AssistantAgentMessage,
   AssistantTextPart,
+  HostToolCallPart,
   ToolApprovalRequest,
   ToolApprovalResponse,
   ToolCall,
+  ToolResultMessage,
   ToolApprovalPolicy,
   UserMessage
 } from '@yolk-sdk/agent/protocol'
@@ -61,12 +63,25 @@ const emptyLog = (): RuntimeSessionEventLog => ({
   events: []
 })
 
-const assistantMessage = (index: number) =>
-  AssistantAgentMessage.make({
-    parts: [AssistantTextPart.make({ content: `assistant_${index}` })]
-  })
-
 const userMessage = (index: number) => UserMessage.make({ content: `user_${index}` })
+
+/**
+ * What a finished or paused run stores: an answer with a tool call and the call's result, as the
+ * loop's terminal messages carry them. Call ids alternate, so later runs reuse earlier runs' ids.
+ */
+const runMessages = (index: number): ReadonlyArray<AgentMessage> => {
+  const call = ToolCall.make({ id: `call_${index % 2}`, name: 'search', params: { index } })
+
+  return [
+    AssistantAgentMessage.make({
+      parts: [
+        AssistantTextPart.make({ content: `assistant_${index}` }),
+        HostToolCallPart.make({ call })
+      ]
+    }),
+    ToolResultMessage.make({ toolCallId: call.id, content: `result_${index}` })
+  ]
+}
 
 const toolCall = ToolCall.make({ id: 'call_1', name: 'weather', params: { city: 'Paris' } })
 
@@ -96,12 +111,12 @@ const eventForCommand = (
     case 'start':
       return RunStarted.make({ runId: command.runId })
     case 'complete':
-      return RunCompleted.make({ runId: command.runId, messages: [assistantMessage(index)] })
+      return RunCompleted.make({ runId: command.runId, messages: runMessages(index) })
     case 'await':
       return RunAwaitingInput.make({
         runId: command.runId,
         requests: [approvalRequest],
-        messages: [assistantMessage(index)]
+        messages: runMessages(index)
       })
     case 'fail':
       return RunFailed.make({
@@ -125,7 +140,7 @@ const expectedReplayMessages = (
         return [...messages, userMessage(index)]
       case 'complete':
       case 'await':
-        return [...messages, assistantMessage(index)]
+        return [...messages, ...runMessages(index)]
       case 'hitl':
       case 'start':
       case 'fail':
@@ -179,23 +194,29 @@ describe('session event property tests', () => {
       expect(replayRuntimeHitlResponses(log.events)).toEqual(expectedHitlResponses(commands))
       expect(latestIncompleteRuntimeRun(log.events)).toEqual(expectedLatestIncompleteRun(commands))
 
-      // A host hydrating its chat from the log after any event gets a valid, settled chat.
+      // A host hydrating its chat from the log after any event: every stored call shows its own
+      // result (ids reused across runs), no result is left on its own, and nothing streams.
       for (const end of log.events.keys()) {
         const messages = replayRuntimeSessionEvents(log.events.slice(0, end + 1))
 
-        chatInvariants(
-          {
-            chatMessages: buildAgentChatMessages({
-              messages,
-              userDraft: '',
-              assistantDraft: '',
-              reasoningDraft: '',
-              toolRuns: [],
-              error: null
-            })
-          },
-          { settled: true }
+        const chatMessages = buildAgentChatMessages({
+          messages,
+          userDraft: '',
+          assistantDraft: '',
+          reasoningDraft: '',
+          toolRuns: [],
+          error: null
+        })
+
+        chatInvariants({ chatMessages }, { settled: true })
+
+        // Every stored call has its result stored after it, so each shows completed.
+        const calls = chatMessages.flatMap(message =>
+          message.parts.flatMap(part => (Predicate.isTagged(part, 'ToolCall') ? [part] : []))
         )
+
+        expect(calls.every(part => Predicate.isTagged(part.state, 'Completed'))).toBe(true)
+        expect(calls.length).toBe(messages.filter(m => Predicate.isTagged(m, 'ToolResult')).length)
       }
     },
     propertyOptions
