@@ -72,7 +72,8 @@ import { propertyRuns } from './property-options'
  *   comes between steps, so nothing streams): `chatInvariants`, after every step.
  * - I2: delete, edit and regenerate leave every message before the target turn as it was; delete
  *   removes exactly the target turn, and the turns after it stay as they were.
- * - I5: replaying the run's events (same `eventId`s) changes no message.
+ * - I5: replaying the run's events (same `eventId`s), its terminal among them or not, changes no
+ *   message.
  * - I6: at `AgentEnd` and `AgentAwaitingInput`, the chat shows what `buildAgentChatMessages` shows
  *   for the stored transcript, under `shown` (the normalisation below).
  * - Round trip: there, `buildAgentChatMessages(toAgentMessages(chat))` shows the chat itself.
@@ -446,14 +447,15 @@ type EditKind = 'Delete' | 'Edit' | 'Regenerate'
 /**
  * TODO(#457): a run seen only through its terminal never clears an earlier run's notice (only
  * `AgentStart` does), so it would stay above the new question. A known failure, pinned at the end;
- * until #457 is fixed the generator starts no such run while the chat shows a notice.
+ * until #457 is fixed the generator asks no such question while the chat shows a notice. Edit and
+ * regenerate need no guard: the notice follows the question they target, and goes with the rest.
  */
 const staleNoticeAhead = (session: Session, seen: boolean) =>
   !seen && session.chat.chatMessages.some(isRunNotice)
 
 const editedContent = (k: number) => `edited ${k}`
 
-/** The transcript after an edit of the turn at `start` (`patterns/AGENT_HITL.md` edit rules). */
+/** The transcript after an edit of the turn at `start` (the agent README's "Editing a chat"). */
 const editTranscript = (
   transcript: ReadonlyArray<AgentMessage>,
   kind: EditKind,
@@ -496,8 +498,7 @@ const applyEdit = (
   if (
     !Predicate.isTagged(session.run, 'Idle') ||
     target === undefined ||
-    transcriptIndex === undefined ||
-    (kind !== 'Delete' && staleNoticeAhead(session, seen))
+    transcriptIndex === undefined
   )
     return [session, respond('Ignored')]
 
@@ -618,7 +619,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
           run: { ...run, turn, created: [...run.created, answer], pending: calls, steered: false }
         },
         respond(
-          calls.length === 2
+          run.seen && calls.length === 2
             ? 'AnsweredTwoCalls'
             : run.seen && turnCommand.attempts === 2
               ? 'AnsweredSuperseded'
@@ -734,8 +735,9 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
         })
       )
 
-      // The resumed batch settles the answered call first (`patterns/AGENT_HITL.md`: the loop
-      // resumes with `AgentStart`, then the paused batch's answers, starts and results).
+      // The resumed batch settles the answered call first (`run` in `loop/run.ts`: the loop
+      // resumes with `AgentStart`, then the paused batch's answers, starts and results,
+      // `makePendingToolResumeStream`).
       const call = request.call
       const content = `answered ${request.requestId}`
 
@@ -1050,12 +1052,17 @@ const editsTouchOnlyTheirTurn = always<Session, ChatCommand, ChatResponse>(
   }
 )
 
-/** I5: the run's events again, with the same ids, change no message. */
+/**
+ * I5: the run's events again, with the same ids, change no message: a replay that holds the run's
+ * terminal (`ReplayedTerminal`, nearly every replay after a session's first terminal) as much as
+ * one that does not (`Replayed`).
+ */
 const replayChangesNothing = always<Session, ChatCommand, ChatResponse>(
   'chat.replay-changes-nothing (I5)',
   ({ before, response, after }) =>
-    !Predicate.isTagged(response, 'Replayed') ||
-    JSON.stringify(after.chat.chatMessages) === JSON.stringify(before.chat.chatMessages)
+    !(
+      Predicate.isTagged(response, 'Replayed') || Predicate.isTagged(response, 'ReplayedTerminal')
+    ) || JSON.stringify(after.chat.chatMessages) === JSON.stringify(before.chat.chatMessages)
 )
 
 const chatFold = (exchanges: number): Model<Session, ChatCommand, ChatResponse, null> => ({
@@ -1351,8 +1358,10 @@ describe('the chat fold, simulated (model-based testing)', () => {
 
     expect(ended.settledBy).toBe('AgentEnd')
     expect(invariant(ended)).toContain('(I6)')
-    expect(ended.chat.chatMessages.findIndex(isRunNotice)).toBeLessThan(
-      ended.chat.chatMessages.length - 1
-    )
+    const notice = ended.chat.chatMessages.findIndex(isRunNotice)
+
+    // The notice is there, and a later message follows it.
+    expect(notice).toBeGreaterThanOrEqual(0)
+    expect(notice).toBeLessThan(ended.chat.chatMessages.length - 1)
   })
 })

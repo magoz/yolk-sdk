@@ -37,9 +37,11 @@ note cites as its commit trigger.
 
 ## Findings
 
-| PR   | Category | Finding                                                                                                                                                                                                                  |
-| ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| #313 | race     | A steer admitted just before a Ready continuation started, then a crash: the successor that skipped released the claim and stranded the answer (formal reviewer)                                                         |
-| #314 | race     | An owner already past its stopping check still ran `beginDrain` and consumed the intent of a steer admitted after the interrupt; a drain token stayed live when the interrupt landed between `beginDrain` and `endDrain` |
-| #316 | race     | A reading taken between two failures cleared a kept cooldown that carried the older `startedAtMs`, so the next request went back to the account that had just failed (#301)                                              |
-| #341 | race     | A newer run's `createHook` overwrote the `hook:<token>` index and took the token from a run whose hook was still live (the claim protocol, modelled in review)                                                           |
+| PR   | Category     | Finding                                                                                                                                                                                                                  |
+| ---- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #313 | race         | A steer admitted just before a Ready continuation started, then a crash: the successor that skipped released the claim and stranded the answer (formal reviewer)                                                         |
+| #314 | race         | An owner already past its stopping check still ran `beginDrain` and consumed the intent of a steer admitted after the interrupt; a drain token stayed live when the interrupt landed between `beginDrain` and `endDrain` |
+| #316 | race         | A reading taken between two failures cleared a kept cooldown that carried the older `startedAtMs`, so the next request went back to the account that had just failed (#301)                                              |
+| #341 | race         | A newer run's `createHook` overwrote the `hook:<token>` index and took the token from a run whose hook was still live (the claim protocol, modelled in review)                                                           |
+| #454 | missing-test | The chat fold's I5 checked only replays without a terminal (`Replayed`), so `ReplayedTerminal`, nearly every replay after a session's first terminal, passed unchecked                                                   |
+| #454 | doc-accuracy | The chat fold suite cited `patterns/AGENT_HITL.md` for the edit rules and the resume order, which the agent README's "Editing a chat" and `run` in `loop/run.ts` hold                                                    |

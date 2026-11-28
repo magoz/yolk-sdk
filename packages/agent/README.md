@@ -826,6 +826,12 @@ Hosts rely on what the owner's edits keep and drop. Each takes a chat message id
 the chat: the host stores the matching change in its transcript and, for edit and regenerate,
 starts the run that answers (the `useAgentChat` reducer records a run start, `turnStart.run`).
 
+Edit and regenerate, in the reducer (`AgentChatAction.EditUserMessage`,
+`AgentChatAction.RegenerateFrom`), also start a new stream: they reset the stream state, the event
+ids seen (`seenEventIds`), the executions and the HITL pauses, so the answering run's events are
+its own. Events of the stream before the edit are then new again, and a host that replays them
+after an edit has them applied a second time: send the answering run's stream only.
+
 | Edit            | Function, reducer action                                       | Keeps                                                                                                                    | Drops                                                                         |
 | --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, turn id and sequence, its content replaced by one text part | every message after it                                                        |
