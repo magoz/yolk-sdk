@@ -15,7 +15,7 @@
  *
  * @experimental
  */
-import { Effect, Layer, Option, Predicate } from 'effect'
+import { Effect, Layer, Option, Predicate, Ref, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   FetchHttpClient,
@@ -28,6 +28,7 @@ import {
   ConnectorBinaryHttpClient,
   ConnectorBinaryHttpError,
   type ConnectorBinaryHttpRequest,
+  ConnectorBinaryHttpStreamResponse,
   type ConnectorBinaryHttpResponse
 } from '../binary-http.ts'
 import {
@@ -106,15 +107,15 @@ const untracedWithoutAuthorization: TracerDisabledWhen = request =>
  * get no client span (whose attributes would carry the URL). A host `HttpClient.TracerDisabledWhen`
  * is kept: a request is untraced when either the host's predicate or the bridge's matches.
  */
-const executeWithPortSemantics = <A>(
-  client: HttpClient.HttpClient,
+const executeWithPortSemantics = <A, R = never>(
+  client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
   request: HttpClientRequest.HttpClientRequest,
   options: FetchOptions,
   read: (
     response: HttpClientResponse.HttpClientResponse
   ) => Effect.Effect<A, HttpClientError.HttpClientError>,
   tracerDisabledWhen: TracerDisabledWhen = untracedWithoutAuthorization
-): Effect.Effect<A, HttpClientError.HttpClientError> =>
+): Effect.Effect<A, HttpClientError.HttpClientError, R> =>
   Effect.gen(function* () {
     const hostDefaults = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
     const hostTracerDisabledWhen = yield* HttpClient.TracerDisabledWhen
@@ -224,16 +225,58 @@ const binaryResponse = (
     : Effect.succeed({ status, headers, bytes, bodyComplete: true })
 }
 
+const contentLength = (headers: Readonly<Record<string, string>>): number | undefined => {
+  const value = headerValue(headers, 'content-length')
+
+  if (value === undefined || !/^\d+$/.test(value)) return undefined
+  const length = Number(value)
+
+  return Number.isSafeInteger(length) ? length : undefined
+}
+
+/**
+ * Count a streamed success body against `maxBytes` and fail it with `response_too_large` (never
+ * a shorter success) as soon as more bytes arrive. Read errors become code-only
+ * `transport_failed`.
+ */
+const boundedBodyStream = (
+  body: Stream.Stream<Uint8Array, HttpClientError.HttpClientError>,
+  maxBytes: number
+): Stream.Stream<Uint8Array, ConnectorBinaryHttpError> =>
+  Stream.unwrap(
+    Ref.make(0).pipe(
+      Effect.map(received =>
+        body.pipe(
+          Stream.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' })),
+          Stream.mapEffect(chunk =>
+            Ref.updateAndGet(received, n => n + chunk.byteLength).pipe(
+              Effect.flatMap(n =>
+                n > maxBytes
+                  ? Effect.fail(new ConnectorBinaryHttpError({ code: 'response_too_large' }))
+                  : Effect.succeed(chunk)
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+
 /**
  * `ConnectorBinaryHttpClient` over the `HttpClient` in context. Conformance/testing only.
  *
- * GET only. Buffers the whole response, then applies the port contract: an HTTP 200 body larger
- * than `maxBytes` fails with `response_too_large`; any other status keeps at most
- * `maxErrorBodyBytes` bytes and reports `bodyComplete: false` when it truncated. Because limits
- * are checked only AFTER buffering, this enforces no streamed byte limit, and no redirect, DNS/IP,
- * timeout, or TLS policy beyond the wrapped client. `redirect: 'manual'` and `credentials: 'omit'`
- * are forwarded as `FetchHttpClient.RequestInit` options. Transport failures become
- * `ConnectorBinaryHttpError` `transport_failed` without URL, headers, or body. Not for production.
+ * GET only. `request` buffers the whole response, then applies the port contract: an HTTP 200
+ * body larger than `maxBytes` fails with `response_too_large`; any other status keeps at most
+ * `maxErrorBodyBytes` bytes and reports `bodyComplete: false` when it truncated. `stream` sends
+ * the same request through `HttpClient.withScope`, so closing the caller's scope aborts the
+ * connection: an HTTP 200 answers its body as a stream that fails with `response_too_large` once
+ * more than `maxBytes` arrive (the one limit this bridge enforces while streaming, counted after
+ * decompression by the wrapped client), with the `Content-Length` it declared; any other status
+ * is buffered and truncated as `request` does. Beyond that it enforces no redirect, DNS/IP,
+ * timeout, or TLS policy beyond the wrapped client. `redirect: 'manual'` and
+ * `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit` options. Transport
+ * failures become `ConnectorBinaryHttpError` `transport_failed` without URL, headers, or body.
+ * Not for production.
  */
 export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
   ConnectorBinaryHttpClient,
@@ -244,14 +287,15 @@ export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
 
+    const refused = (request: ConnectorBinaryHttpRequest) =>
+      request.method !== 'GET' ||
+      !isByteLimit(request.maxBytes) ||
+      !isByteLimit(request.maxErrorBodyBytes)
+
     return ConnectorBinaryHttpClient.of({
       request: request =>
         Effect.gen(function* () {
-          if (
-            request.method !== 'GET' ||
-            !isByteLimit(request.maxBytes) ||
-            !isByteLimit(request.maxErrorBodyBytes)
-          ) {
+          if (refused(request)) {
             return yield* new ConnectorBinaryHttpError({ code: 'transport_failed' })
           }
 
@@ -270,6 +314,45 @@ export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
           ).pipe(Effect.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' })))
 
           return yield* binaryResponse(request, status, headers, bytes)
+        }),
+      stream: request =>
+        Effect.gen(function* () {
+          if (refused(request)) {
+            return yield* new ConnectorBinaryHttpError({ code: 'transport_failed' })
+          }
+
+          const response = yield* executeWithPortSemantics(
+            HttpClient.withScope(client),
+            toEffectRequest({ method: 'GET', url: request.url, headers: request.headers }),
+            fetchOptions(request),
+            Effect.succeed
+          ).pipe(Effect.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' })))
+
+          const headers = plainHeaders(response)
+
+          if (response.status === 200) {
+            const declared = contentLength(headers)
+
+            if (declared !== undefined && declared > request.maxBytes) {
+              return yield* new ConnectorBinaryHttpError({ code: 'response_too_large' })
+            }
+
+            return ConnectorBinaryHttpStreamResponse.Stream({
+              status: 200,
+              headers,
+              contentLength: declared,
+              body: boundedBodyStream(response.stream, request.maxBytes)
+            })
+          }
+
+          const bytes = yield* response.arrayBuffer.pipe(
+            Effect.map(buffer => new Uint8Array(buffer)),
+            Effect.mapError(() => new ConnectorBinaryHttpError({ code: 'transport_failed' }))
+          )
+
+          const buffered = yield* binaryResponse(request, response.status, headers, bytes)
+
+          return ConnectorBinaryHttpStreamResponse.Bytes({ ...buffered })
         })
     })
   })

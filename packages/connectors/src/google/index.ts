@@ -213,15 +213,22 @@ export const GoogleConnector = defineConnector({
 export {
   downloadGoogleDriveFile,
   exportGoogleDriveFile,
+  exportGoogleDriveText,
   GoogleDriveReadonlyOAuthCredentialSlot,
   googleDriveReadonlyScope,
-  googleDriveExportMaxBytes
+  googleDriveExportMaxBytes,
+  googleDriveTextExportTypes,
+  streamGoogleDriveExport,
+  streamGoogleDriveFile
 } from './drive-download.ts'
 
 export type {
   GoogleDriveDownloadInput,
+  GoogleDriveDownloadStream,
   GoogleDriveExportInput,
-  GoogleDriveDownloadBudget
+  GoogleDriveDownloadBudget,
+  GoogleDriveFileSource,
+  GoogleDriveTextExport
 } from './drive-download.ts'
 
 export { downloadGmailAttachment } from './gmail-download.ts'

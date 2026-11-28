@@ -41,22 +41,113 @@ budget without `maxMetadataBytes`; existing OneDrive download keeps its original
 
 All names below are exported through the indicated `@yolk-sdk/connectors/*` subpath.
 
-| Provider/subpath       | Host byte retrieval                                                                                                      | Host byte writes                                     | Discovery and limits                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Dropbox (`dropbox`)    | `downloadDropboxFile`                                                                                                    | `createDropboxFile`, `updateDropboxFile`             | Existing metadata actions; 150,000,000-byte single upload cap                                                                        |
-| OneDrive (`microsoft`) | `downloadOneDriveItem`                                                                                                   | `createOneDriveFile`, `updateOneDriveFile`           | Existing drive actions; 250,000,000-byte single upload cap                                                                           |
-| R2 (`r2-storage`)      | `getR2Object`                                                                                                            | `createR2Object`, `updateR2Object`                   | Host supplies bucket/key and `R2ObjectClient`; 100,000,000-byte PUT cap                                                              |
-| Drive (`google`)       | `downloadGoogleDriveFile`, `exportGoogleDriveFile`                                                                       | Not added                                            | Blob versus explicit native export; 10,000,000-byte export cap                                                                       |
-| Fortnox (`fortnox`)    | `downloadFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `downloadFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile` | `fortnox.list_supplier_invoice_files`, `fortnox.get_inbox_folder`; previews are generated PDFs; 50 MiB inbox and archive upload caps |
-| Notion (`notion`)      | `downloadNotionFile`                                                                                                     | Not added                                            | Page/property/block file objects; required host URL policy                                                                           |
-| Gmail (`google`)       | `downloadGmailAttachment`                                                                                                | Not added                                            | Existing attachment discovery; canonical base64url decoded inside host helper                                                        |
-| Outlook (`microsoft`)  | `downloadOutlookAttachment`                                                                                              | `addOutlookAttachment` (drafts)                      | Existing discovery; file attachments only, raw `/$value`; uploads up to 150 MiB                                                      |
-| IMAP/POP3 (`email`)    | `downloadEmailAttachment`                                                                                                | Not added                                            | Optional `EmailClient.getAttachmentBytes`; no MIME library bundled                                                                   |
-| Telegram (`telegram`)  | `downloadTelegramFile`                                                                                                   | Not added                                            | File IDs from messages available to the bot; 20,000,000-byte hosted download cap                                                     |
-| Todoist (`todoist`)    | `downloadTodoistAttachment`                                                                                              | Not added                                            | `todoist.list_comments` with task/project selection; download by comment ID                                                          |
-| GitHub (`github`)      | Not added                                                                                                                | `uploadGithubAttachment`                             | Undocumented user-attachments endpoint; user token only; 10 MB image / 100 MB video cap                                              |
-| Afloat (`afloat`)      | Reuse remote MCP file grants                                                                                             | Reuse remote MCP upload intents                      | Dynamic discovery owns exact contracts; no duplicate SDK file wrappers                                                               |
-| Figma (`figma`)        | Reuse remote MCP asset exports                                                                                           | Reuse remote MCP asset/design tools                  | No whole `.fig` download or arbitrary file-upload claim                                                                              |
+| Provider/subpath       | Host byte retrieval                                                                                                             | Host byte writes                                     | Discovery and limits                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Dropbox (`dropbox`)    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                           | `createDropboxFile`, `updateDropboxFile`             | Existing metadata actions; 150,000,000-byte single upload cap                                                                        |
+| OneDrive (`microsoft`) | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`                                                          | `createOneDriveFile`, `updateOneDriveFile`           | Existing drive actions; 250,000,000-byte single upload cap                                                                           |
+| R2 (`r2-storage`)      | `getR2Object`                                                                                                                   | `createR2Object`, `updateR2Object`                   | Host supplies bucket/key and `R2ObjectClient`; 100,000,000-byte PUT cap                                                              |
+| Drive (`google`)       | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText` | Not added                                            | Blob versus explicit native export; 10,000,000-byte export cap                                                                       |
+| Fortnox (`fortnox`)    | `downloadFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `downloadFortnoxInboxFile`        | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile` | `fortnox.list_supplier_invoice_files`, `fortnox.get_inbox_folder`; previews are generated PDFs; 50 MiB inbox and archive upload caps |
+| Notion (`notion`)      | `downloadNotionFile`                                                                                                            | Not added                                            | Page/property/block file objects; required host URL policy                                                                           |
+| Gmail (`google`)       | `downloadGmailAttachment`                                                                                                       | Not added                                            | Existing attachment discovery; canonical base64url decoded inside host helper                                                        |
+| Outlook (`microsoft`)  | `downloadOutlookAttachment`                                                                                                     | `addOutlookAttachment` (drafts)                      | Existing discovery; file attachments only, raw `/$value`; uploads up to 150 MiB                                                      |
+| IMAP/POP3 (`email`)    | `downloadEmailAttachment`                                                                                                       | Not added                                            | Optional `EmailClient.getAttachmentBytes`; no MIME library bundled                                                                   |
+| Telegram (`telegram`)  | `downloadTelegramFile`                                                                                                          | Not added                                            | File IDs from messages available to the bot; 20,000,000-byte hosted download cap                                                     |
+| Todoist (`todoist`)    | `downloadTodoistAttachment`, `streamTodoistAttachment`                                                                          | Not added                                            | `todoist.list_comments` with task/project selection; download by comment ID                                                          |
+| GitHub (`github`)      | Not added                                                                                                                       | `uploadGithubAttachment`                             | Undocumented user-attachments endpoint; user token only; 10 MB image / 100 MB video cap                                              |
+| Afloat (`afloat`)      | Reuse remote MCP file grants                                                                                                    | Reuse remote MCP upload intents                      | Dynamic discovery owns exact contracts; no duplicate SDK file wrappers                                                               |
+| Figma (`figma`)        | Reuse remote MCP asset exports                                                                                                  | Reuse remote MCP asset/design tools                  | No whole `.fig` download or arbitrary file-upload claim                                                                              |
+
+## Stream, or skip the download
+
+A buffered download holds the whole file in the host's memory until it returns. Where memory is
+shared (several sessions in one isolate, for example), skip the download where the provider allows
+it and stream where it does not.
+
+### Pre-authorized links
+
+```ts
+import { Redacted } from 'effect'
+import { getDropboxTemporaryLink } from '@yolk-sdk/connectors/dropbox'
+import { getOneDriveDownloadUrl } from '@yolk-sdk/connectors/microsoft'
+
+const dropboxLink = getDropboxTemporaryLink(dropboxIntegration, { path: selectedFile.id })
+const oneDriveLink = getOneDriveDownloadUrl(microsoftIntegration, { itemId, driveId }, budget)
+// Result: { url: Redacted<string>, expiresAt, source, requested }.
+// Hand Redacted.value(result.url) only to the component allowed to fetch the file.
+```
+
+Both answer the provider's own short-lived link to the file's content, which works without
+credentials, so another component (a parser Worker, for example) can fetch the file and the host
+never holds it. `getDropboxTemporaryLink` calls `POST /2/files/get_temporary_link` over
+`ConnectorHttpClient` with the `files.content.read` slot and needs no budget (there is no body to
+bound). `getOneDriveDownloadUrl` runs the `downloadOneDriveItem` metadata walk (same slots, guards,
+remote items and size check) and selects `@microsoft.graph.downloadUrl`. Inputs, identity checks
+and error codes match the downloads.
+
+- **Links are secrets.** Anyone holding one reads the file until it expires. `url` is a
+  `Redacted<string>`: logs, `String()` and `JSON.stringify` print `<redacted>`, and no error ever
+  carries it. Your host decides who may use it and must not log it either.
+- **Lifetime.** `expiresAt` (epoch ms) is the request time plus the provider's documented lifetime:
+  `dropboxTemporaryLinkLifetimeMs` (4 hours; then Dropbox answers 410) and
+  `oneDriveDownloadUrlLifetimeMs` (about 1 hour; Graph documents it only as short-lived). A link may
+  stop working sooner, and removing a permission may not invalidate a Graph link at once.
+- **Network policy.** The SDK screens a link's syntax (public HTTPS) only. The component that
+  fetches it must apply the binary port's policy: public DNS and socket IP on every hop, TLS, no
+  cookies or ambient credentials.
+- Drive blobs (`webContentLink` needs a Google session) and Todoist attachments (`files.todoist.com`
+  needs the token) have no credential-free link: stream them.
+
+### Google-native files as text
+
+`exportGoogleDriveText(integration, { fileId, resourceKey? }, budget)` exports a Google Doc as
+Markdown, a Sheet as CSV (the first sheet only) and Slides as plain text
+(`googleDriveTextExportTypes`), through Drive's export and its 10,000,000-byte cap. It answers
+`{ text, byteLength, source }`: UTF-8 text without a leading byte order mark, so no binary
+download or document parser is needed. The format follows the file's type, read from its metadata
+first; other types, blobs included, fail with `not_downloadable` before any content request, and
+text that is not UTF-8 fails with `invalid_metadata`.
+
+### Streamed downloads
+
+```ts
+import { Effect } from 'effect'
+import { streamOneDriveItem } from '@yolk-sdk/connectors/microsoft'
+
+const stored = Effect.scoped(
+  Effect.gen(function* () {
+    const file = yield* streamOneDriveItem(microsoftIntegration, { itemId, driveId }, budget)
+    // file: { body: Stream<Uint8Array, OneDriveDownloadError>, contentLength, source, requested }
+    return yield* hostStorage.put(key, file.body, file.contentLength) // app-owned sink
+  })
+)
+```
+
+`streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`, `streamGoogleDriveExport` and
+`streamTodoistAttachment` take the same arguments as their buffered twins and send the same
+requests (same slots, redirect rules and errors). They answer the same `source` metadata plus
+`body` and `contentLength` (`ConnectorFileStream`): the exact length a completed body has, when the
+provider reported a size or the response declared one. The body is only readable inside the scope
+that opened it; closing the scope closes the connection, read or not.
+
+- Every check that does not need the body runs before it opens: metadata, identity,
+  `canDownload`, and the provider's size against `maxBytes`.
+- The SDK counts the body on top of the host: more than `maxBytes` fails it with
+  `response_too_large`, a declared length over `maxBytes` fails before reading, and a body that does
+  not end at exactly the provider's `size` (or the declared length) fails with `partial_content`. A
+  body that completes is never a truncated file.
+- Non-200 answers stay bounded bytes and are classified exactly as the buffered helpers classify
+  them.
+- A host whose port has no `stream` still works: the helpers fall back to `request` and answer its
+  bytes as one chunk. That is still bounded by `maxBytes`, but buffered.
+- When you need a content hash for dedup, compute it while piping the body (for example with
+  `Stream.tap`, or `crypto.DigestStream` on Workers), or use the provider's (`source.contentHash`
+  on Dropbox; the SDK verifies none).
+
+Not streamed: `fortnox.get_sie_file` (an agent action whose bytes become a file through
+`fileOutput`; at most 50 MiB), Gmail and the other base64 attachment reads (base64 inside a JSON
+body; Gmail caps a message at 25 MB), and the small, bounded Telegram, Teams transcript and Fortnox
+preview, archive and inbox reads.
 
 ## Create and update explicitly
 
@@ -296,8 +387,15 @@ to validate these capabilities.
 
 ## Host transport contract and failures
 
-The root exports `ConnectorBinaryWriteHttpClient` separately from the unchanged GET-only
-`ConnectorBinaryHttpClient`. Write requests carry raw bytes, `maxUploadBytes`, successful metadata
+The root exports `ConnectorBinaryWriteHttpClient` separately from the GET-only
+`ConnectorBinaryHttpClient`. Its optional `stream` method takes the same request as `request` and
+keeps every guarantee: one hop, no redirects or ambient credentials, public DNS and socket IP policy
+on every hop, and `maxBytes` enforced while streaming, so an oversize body fails with
+`response_too_large` instead of ending early. It runs in a `Scope` and answers
+`ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })` for HTTP
+200 or `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })` for any
+other status, bounded by `maxErrorBodyBytes`. Close the connection when the scope closes, whether or
+not the body was read. Existing adapters without `stream` keep compiling. Write requests carry raw bytes, `maxUploadBytes`, successful metadata
 `maxBytes`, `maxErrorBodyBytes`, `successStatuses: [200, 201]`, manual redirects and omitted ambient
 credentials. Reads accept HTTP 200 only. The optional `uploadSession` method takes a
 `ConnectorBinaryUploadSessionRequest` (`PUT` range or `DELETE` cancellation, success
@@ -322,7 +420,8 @@ New helpers fail with root `ConnectorFileTransferError` containing only `code` p
 `credential_failed`, `transport_failed`, `network_policy_rejected`, `response_too_large`,
 `upload_session_required`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `rate_limited`,
 `upstream_failed`, `invalid_metadata`, `not_downloadable`, `unexpected_redirect`, or `partial_content`.
-They do not return signed URLs, raw upstream errors or wrapped causes. Hosts must avoid adding
+They never carry signed URLs, raw upstream errors or wrapped causes; only the link helpers return a
+provider link, and only as `Redacted`. Hosts must avoid adding
 those details in their own errors/telemetry. Existing Dropbox/OneDrive downloads keep their original
 error types. Deterministic fake-port tests prove request orchestration only, not live provider or
 host network enforcement.

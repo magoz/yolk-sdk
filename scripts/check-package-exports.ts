@@ -6,7 +6,8 @@ import {
   ConnectorBinaryWriteHttpClient,
   ConnectorFileTransferError,
   ConnectorBinaryHttpClient,
-  ConnectorBinaryHttpError
+  ConnectorBinaryHttpError,
+  ConnectorBinaryHttpStreamResponse
 } from '../packages/connectors/src/index.ts'
 import {
   createDropboxFile,
@@ -14,7 +15,9 @@ import {
   downloadDropboxFile,
   DropboxDownloadError,
   DropboxDownloadErrorCode,
-  DropboxDownloadSource
+  DropboxDownloadSource,
+  getDropboxTemporaryLink,
+  streamDropboxFile
 } from '../packages/connectors/src/dropbox/index.ts'
 import {
   createOneDriveFile,
@@ -23,12 +26,17 @@ import {
   downloadOneDriveItem,
   OneDriveDownloadError,
   OneDriveDownloadErrorCode,
-  OneDriveDownloadSource
+  OneDriveDownloadSource,
+  getOneDriveDownloadUrl,
+  streamOneDriveItem
 } from '../packages/connectors/src/microsoft/index.ts'
 
 import {
   downloadGoogleDriveFile,
   exportGoogleDriveFile,
+  exportGoogleDriveText,
+  streamGoogleDriveExport,
+  streamGoogleDriveFile,
   downloadGmailAttachment,
   GoogleDriveReadonlyOAuthCredentialSlot
 } from '../packages/connectors/src/google/index.ts'
@@ -47,6 +55,7 @@ import { downloadEmailAttachment } from '../packages/connectors/src/email/index.
 import { downloadTelegramFile } from '../packages/connectors/src/telegram/index.ts'
 import {
   downloadTodoistAttachment,
+  streamTodoistAttachment,
   todoistListCommentsAction
 } from '../packages/connectors/src/todoist/index.ts'
 import {
@@ -456,6 +465,16 @@ if (
     downloadEmailAttachment,
     downloadTelegramFile,
     downloadTodoistAttachment,
+    streamDropboxFile,
+    getDropboxTemporaryLink,
+    streamOneDriveItem,
+    getOneDriveDownloadUrl,
+    streamGoogleDriveFile,
+    streamGoogleDriveExport,
+    exportGoogleDriveText,
+    streamTodoistAttachment,
+    ConnectorBinaryHttpStreamResponse.Stream,
+    ConnectorBinaryHttpStreamResponse.Bytes,
     createGithubAppInstallationToken,
     uploadGithubAttachment,
     R2ObjectClient,

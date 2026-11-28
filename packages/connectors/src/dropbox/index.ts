@@ -20,13 +20,18 @@ export {
   downloadDropboxFile,
   DropboxDownloadError,
   DropboxDownloadErrorCode,
-  DropboxDownloadSource
+  DropboxDownloadSource,
+  dropboxTemporaryLinkLifetimeMs,
+  getDropboxTemporaryLink,
+  streamDropboxFile
 } from './download.ts'
 
 export type {
   DropboxDownloadBudget,
   DropboxDownloadInput,
-  DropboxDownloadResult
+  DropboxDownloadResult,
+  DropboxDownloadStream,
+  DropboxTemporaryLink
 } from './download.ts'
 
 export {

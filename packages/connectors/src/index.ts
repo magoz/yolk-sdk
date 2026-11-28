@@ -1,6 +1,12 @@
-export { ConnectorBinaryHttpClient, ConnectorBinaryHttpError } from './binary-http.ts'
+export {
+  ConnectorBinaryHttpClient,
+  ConnectorBinaryHttpError,
+  ConnectorBinaryHttpStreamResponse
+} from './binary-http.ts'
 
 export type {
+  ConnectorBinaryHttpBodyStream,
+  ConnectorBinaryHttpBufferedResponse,
   ConnectorBinaryHttpClientApi,
   ConnectorBinaryHttpRequest,
   ConnectorBinaryHttpResponse
@@ -83,4 +89,8 @@ export type {
 
 export { ConnectorFileTransferError } from './file-transfer.ts'
 
-export type { ConnectorFileTransferBudget, ConnectorFileBytes } from './file-transfer.ts'
+export type {
+  ConnectorFileTransferBudget,
+  ConnectorFileBytes,
+  ConnectorFileStream
+} from './file-transfer.ts'

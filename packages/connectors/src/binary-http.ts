@@ -1,5 +1,5 @@
-import { Context } from 'effect'
-import type { Effect } from 'effect'
+import { Context, Data } from 'effect'
+import type { Effect, Scope, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 
 /** Host-only transport failure. Do not attach URLs, headers, bodies, or wrapped causes. */
@@ -29,6 +29,48 @@ export interface ConnectorBinaryHttpResponse {
   readonly bodyComplete: boolean
 }
 
+/**
+ * What `stream` answers. Build answers with the constructors
+ * (`ConnectorBinaryHttpStreamResponse.Stream(...)`, `.Bytes(...)`) and branch with `$match`/`$is`.
+ */
+export type ConnectorBinaryHttpStreamResponse = Data.TaggedEnum<{
+  /** An HTTP 200 whose body is still being read. Only valid inside the `stream` call's scope. */
+  Stream: {
+    readonly status: 200
+    readonly headers: Readonly<Record<string, string>>
+    /** The declared `Content-Length` when the host knows it; never proof of the actual length. */
+    readonly contentLength?: number | undefined
+    /**
+     * Actual decoded body bytes. Fails with `response_too_large` once more than `maxBytes` arrive
+     * (never ends early as if complete) and with `transport_failed` when the connection breaks.
+     */
+    readonly body: Stream.Stream<Uint8Array, ConnectorBinaryHttpError>
+  }
+  /** Every non-200 answer: the same bounded bytes `request` answers. */
+  Bytes: {
+    readonly status: number
+    readonly headers: Readonly<Record<string, string>>
+    readonly bytes: Uint8Array
+    /** False when the body was truncated at `maxErrorBodyBytes`. */
+    readonly bodyComplete: boolean
+  }
+}>
+
+export const ConnectorBinaryHttpStreamResponse =
+  Data.taggedEnum<ConnectorBinaryHttpStreamResponse>()
+
+/** The `Stream` answer of `stream`. */
+export type ConnectorBinaryHttpBodyStream = Data.TaggedEnum.Value<
+  ConnectorBinaryHttpStreamResponse,
+  'Stream'
+>
+
+/** The `Bytes` answer of `stream`. */
+export type ConnectorBinaryHttpBufferedResponse = Data.TaggedEnum.Value<
+  ConnectorBinaryHttpStreamResponse,
+  'Bytes'
+>
+
 export interface ConnectorBinaryHttpClientApi {
   /**
    * Hosts enforce connection-time public DNS/IP policy on EVERY hop, TLS verification,
@@ -40,6 +82,16 @@ export interface ConnectorBinaryHttpClientApi {
   readonly request: (
     request: ConnectorBinaryHttpRequest
   ) => Effect.Effect<ConnectorBinaryHttpResponse, ConnectorBinaryHttpError>
+  /**
+   * Optional: the same request with every guarantee of `request`, but an HTTP 200 answers its
+   * body as a stream (`_tag: 'Stream'`) instead of buffering it; every other status answers
+   * bounded bytes (`_tag: 'Bytes'`). `maxBytes` is enforced while streaming: more bytes fail the
+   * body with response_too_large. The host closes the connection when the scope closes, whether
+   * or not the body was read to its end. Helpers fall back to `request` when this is absent.
+   */
+  readonly stream?: (
+    request: ConnectorBinaryHttpRequest
+  ) => Effect.Effect<ConnectorBinaryHttpStreamResponse, ConnectorBinaryHttpError, Scope.Scope>
 }
 
 /** Optional host port, independent of the existing complete-string ConnectorHttpClient. */
