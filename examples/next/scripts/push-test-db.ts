@@ -1,5 +1,5 @@
 import '../lib/dotenv'
-import { neon } from '@neondatabase/serverless'
+import { runSql } from './database-sql'
 import { spawnSync } from 'node:child_process'
 
 const DATABASE_URL = process.env.DATABASE_URL
@@ -13,11 +13,9 @@ if (DATABASE_URL === undefined || DATABASE_URL.length === 0) {
   process.exit(0)
 }
 
-const sql = neon(DATABASE_URL)
+await runSql(DATABASE_URL, 'DROP SCHEMA IF EXISTS public CASCADE')
 
-await sql`DROP SCHEMA IF EXISTS public CASCADE`
-
-await sql`CREATE SCHEMA public`
+await runSql(DATABASE_URL, 'CREATE SCHEMA public')
 
 const setupResult = spawnSync('pnpm', ['db:setup'], {
   stdio: 'inherit',

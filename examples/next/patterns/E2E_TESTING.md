@@ -37,10 +37,11 @@ accessible name instead of using positional selectors.
 
 ## Env + App Startup
 
-1. `pnpm test:e2e*` delegates to `@yolk-example/next`.
-2. `examples/next/playwright.config.ts` loads only `.env.test` via `examples/next/lib/dotenv`.
-   `provision env --database` writes that file from Vercel's custom `test` environment and overlays
-   a disposable database.
+1. The root `pnpm test:e2e*` run `@yolk-example/next`'s under `pnpm test:pg run`, on the checkout's
+   local container; `pnpm test:e2e:provisioned` runs it on `.env.test`'s database.
+2. `examples/next/playwright.config.ts` loads only `.env.test` via `examples/next/lib/dotenv`, which
+   under `pnpm test:pg run` keeps the container's `DATABASE_URL`. `provision env --database` writes
+   that file from Vercel's custom `test` environment and overlays a disposable database.
 3. The app starts on fixed `E2E_PORT`/default `41773`; portless is intentionally not used.
 4. `global-setup.ts` resets DB, creates deterministic test user/session, and sets
    `TEST_SESSION_TOKEN`.

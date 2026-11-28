@@ -6,18 +6,45 @@ import * as schema from '../db/schema'
 import { emailOTP } from 'better-auth/plugins'
 import { Email } from '../email/live-layer'
 import { AuthApiError, AuthConfigError } from './errors'
-import { drizzle } from 'drizzle-orm/neon-http'
+import { drizzle as drizzleNeonHttp } from 'drizzle-orm/neon-http'
+import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
+import { isLocalDatabaseUrl } from '../db/database-url'
 import { getAuthOriginConfig } from './auth-origin-config'
 
-// Auth database service (internal) - uses Neon HTTP driver for serverless
-class AuthDb extends Context.Service<AuthDb, ReturnType<typeof drizzle>>()('@app/AuthDb') {}
+// Auth database service (internal): Neon's HTTP driver for serverless, or `pg` over TCP for a
+// server on this machine (`pnpm test:pg`'s container under e2e), which that driver cannot reach.
+class AuthDb extends Context.Service<
+  AuthDb,
+  ReturnType<typeof drizzleNeonHttp> | ReturnType<typeof drizzleNodePg>
+>()('@app/AuthDb') {}
+
+// One `pg` pool per local URL for the process: routes build this layer per request (`app/api/auth`)
+// and keep using the Better Auth instance after its scope closes, so a pool must outlive the layer.
+// Its idle connections close on their own (`pg`'s idle timeout).
+const localAuthDbs = new Map<string, ReturnType<typeof drizzleNodePg>>()
+
+const localAuthDb = (url: string) => {
+  const existing = localAuthDbs.get(url)
+
+  if (existing !== undefined) return existing
+
+  const db = drizzleNodePg({ connection: url, relations: schema.relations })
+
+  localAuthDbs.set(url, db)
+
+  return db
+}
 
 const AuthDbLive = Layer.effect(
   AuthDb,
   Effect.gen(function* () {
     const url = yield* Config.String('DATABASE_URL')
 
-    return drizzle({ connection: url, relations: schema.relations })
+    if (!isLocalDatabaseUrl(url)) {
+      return drizzleNeonHttp({ connection: url, relations: schema.relations })
+    }
+
+    return localAuthDb(url)
   })
 )
 
