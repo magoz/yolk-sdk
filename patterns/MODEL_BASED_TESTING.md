@@ -77,3 +77,12 @@ chart shows and a diff hides. How: the package README, "State charts".
   pinned as tests, each under its issue's `TODO`, and kept out of the generator until fixed: a stop
   in the middle of a model turn (#449), a terminal right after a promoted steer no turn answered
   (#455), and a terminal-only run after a stopped one keeping the old notice (#457).
+- `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
+  ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
+  failing heartbeats; a duplicate claiming at any moment), with a property that a running call
+  inside the README's bound never reads `Abandoned`, the README's zero margin at the defaults
+  checked, and the counterexample it found on the code before #311 replayed first.
+- `packages/agent/test/property/ledger-bounds.property.test.ts`: a property of the ledger's result
+  bounding (input-required markers, staged plans, pauses and their notices kept over
+  `maxResultBytes`, and named by a replay), with a coverage gate over each kind and how it was cut,
+  and the counterexamples it found on the code before #312 and #327 replayed first.
