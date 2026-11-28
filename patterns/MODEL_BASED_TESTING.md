@@ -61,3 +61,7 @@ Model-based tests are optional. They pay off when a change touches:
 
 - `packages/model-testing/test/register-fixture.ts`: a toy register with plantable bugs.
 - `packages/model-testing/test/queue-fixture.ts`: a toy outbox whose code chooses each outcome.
+- `packages/agent/test/property/chat-fold.property.test.ts`: a simulation test of the chat
+  projection's event fold against the transcript a host stores (ask, steer, turns with reused call
+  ids, results, pause, resume, end, stop, replay, delete, edit, regenerate), with a coverage gate
+  and the counterexamples it found on the code before #448 replayed first.

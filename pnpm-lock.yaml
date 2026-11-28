@@ -393,6 +393,10 @@ importers:
       react:
         specifier: '>=19'
         version: 19.2.3
+    devDependencies:
+      '@yolk-sdk/model-testing':
+        specifier: workspace:*
+        version: link:../model-testing
 
   packages/codemode:
     dependencies:
