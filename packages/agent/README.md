@@ -820,6 +820,21 @@ const json = Schema.encodeEffect(Schema.toCodecJson(AgentChatEventProjectionStat
 Use `applyAgentEventToChatMessages` only for ephemeral local streams where append-only deltas cannot
 replay.
 
+### Editing a chat
+
+Hosts rely on what the owner's edits keep and drop. Each takes a chat message id and changes only
+the chat: the host stores the matching change in its transcript and, for edit and regenerate,
+starts the run that answers (the `useAgentChat` reducer records a run start, `turnStart.run`).
+
+| Edit            | Function, reducer action                                       | Keeps                                                                                                                    | Drops                                                                         |
+| --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, turn id and sequence, its content replaced by one text part | every message after it                                                        |
+| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message                                                | every message after it, and the message itself when it is not a user message  |
+| Delete a turn   | `deleteChatTurn`, `AgentChatAction.DeleteTurn`                 | every other turn as it was, those after it included                                                                      | every message of the target's turn (`turnId`: a question and what answers it) |
+
+An unknown id answers `NotFound`, and editing a message that is not a user message answers
+`NotUserMessage`; neither changes the chat.
+
 Providers can reuse tool call ids across turns (some number calls per response: `call_0` in every
 turn). `applyAgentEventToChatProjection` and the `useAgentChat` reducer record where the latest
 model turn starts (`turnStart`, at each `LLMStreamStart`, with or without `executionId`), and a
