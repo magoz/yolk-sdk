@@ -88,14 +88,17 @@ gh run watch <run-id> --exit-status
 
 Use `canary` by default. Use `latest` only after explicit stable approval.
 
-Workflow runs two jobs. `models` (`contents: read` only) runs the pinned everystate binary, away
-from the npm OIDC token:
+Workflow runs two jobs. `checks` (`contents: read` only) runs the pinned everystate binary and the
+DB suites' Docker container (a digest-pinned `pgvector/pgvector` image), away from the npm OIDC
+token:
 
 ```bash
 pnpm models:check
+pnpm test:checker
+pnpm test:db
 ```
 
-`publish` (`needs: models`; the only job with `contents: write` and `id-token: write`):
+`publish` (`needs: checks`; the only job with `contents: write` and `id-token: write`):
 
 ```bash
 pnpm packages:build
@@ -107,7 +110,7 @@ pnpm tsc
 pnpm lint
 pnpm format:check
 pnpm findings:check
-PROPERTY_RUNS=500 pnpm test:run
+PROPERTY_RUNS=500 EVERYSTATE_TESTS=skip pnpm test:unit
 pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 verify lockstep version and missing git tag
 pnpm -r --filter './packages/*' --filter '!@yolk-sdk/model-testing' pack --pack-destination .release
@@ -115,7 +118,7 @@ npm publish each unpublished tarball --tag <tag> --access public
 git tag -a v<version> && git push origin v<version>
 ```
 
-A failed `models` job stops the release before `publish` starts.
+A failed `checks` job stops the release before `publish` starts.
 
 Verify after action completes:
 

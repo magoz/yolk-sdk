@@ -5,6 +5,7 @@ import {
   decidePort,
   dockerHint,
   dockerRunArgs,
+  exitCodeOfSignal,
   parseTestPgArgs,
   TestPgCommand,
   TestPgContainer,
@@ -103,6 +104,13 @@ describe('test-pg container', () => {
       DATABASE_URL: url,
       DATABASE_URL_UNPOOLED: undefined
     })
+  })
+
+  it('runs the pinned image and reports a signal as 128 plus its number', () => {
+    expect(testPgImage).toMatch(/^pgvector\/pgvector:pg17@sha256:[0-9a-f]{64}$/u)
+    expect(exitCodeOfSignal('SIGINT')).toBe(130)
+    expect(exitCodeOfSignal('SIGTERM')).toBe(143)
+    expect(exitCodeOfSignal(null)).toBe(1)
   })
 
   it('says what to do when the Docker socket refuses this user', () => {

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { layer as pgLayer } from '@effect/sql-pg/PgClient'
-import { Data, Duration, Effect, Redacted, Schedule, Schema } from 'effect'
+import { Brand, Data, Duration, Effect, Redacted, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql/SqlClient'
 
 /**
@@ -24,14 +24,26 @@ export class TestDatabaseError extends Data.TaggedError('TestDatabaseError')<{
 export const isLoopbackUrl = (value: string) =>
   URL.canParse(value) && new URL(value).hostname === '127.0.0.1'
 
+/** The name `scripts/test-pg.ts` gives the container's database: `yolk_test_<checkout hash>`. */
+const containerDatabasePattern = /^yolk_test_[0-9a-f]{10}$/
+
+/**
+ * A URL that names `pnpm test:pg`'s container database. Only `testPgUrl` makes one, so every
+ * operation that drops or creates databases takes it and cannot be handed any other URL.
+ */
+export type TestPgUrl = string & Brand.Brand<'TestPgUrl'>
+
+const TestPgUrl = Brand.nominal<TestPgUrl>()
+
 /**
  * `YOLK_TEST_PG_URL`, or a failure saying how to get it. A value that does not name `127.0.0.1`
- * (where the CLI publishes the container) fails: it did not come from the CLI, and nothing here
- * drops databases anywhere else.
+ * (where the CLI publishes the container) or whose database is not the container's own
+ * (`yolk_test_<hash>`) fails: it did not come from the CLI, and nothing here drops databases on
+ * any other server, a developer's own local Postgres included.
  */
 export const testPgUrl = (
   env: Readonly<Record<string, string | undefined>>
-): Effect.Effect<string, TestDatabaseError> => {
+): Effect.Effect<TestPgUrl, TestDatabaseError> => {
   const value = (env[testPgUrlVariable] ?? '').trim()
 
   if (value === '') {
@@ -42,11 +54,19 @@ export const testPgUrl = (
     )
   }
 
-  return isLoopbackUrl(value)
-    ? Effect.succeed(value)
+  if (!isLoopbackUrl(value)) {
+    return Effect.fail(
+      new TestDatabaseError({
+        message: `${testPgUrlVariable} must name the local test-pg container (pnpm test:pg).`
+      })
+    )
+  }
+
+  return containerDatabasePattern.test(decodeURIComponent(new URL(value).pathname.slice(1)))
+    ? Effect.succeed(TestPgUrl(value))
     : Effect.fail(
         new TestDatabaseError({
-          message: `${testPgUrlVariable} must name the local test-pg container (pnpm test:pg).`
+          message: `${testPgUrlVariable} must name the container's yolk_test_<hash> database (pnpm test:pg).`
         })
       )
 }
@@ -81,6 +101,17 @@ export const templateName = (baseUrl: string) => testDatabaseName(baseUrl, 'temp
 export const workerDatabaseName = (baseUrl: string, poolId: number) =>
   testDatabaseName(baseUrl, `w${poolId}`)
 
+/**
+ * The run's copies among the `names` read back from `pg_database`, each checked before its `DROP`:
+ * a name SQL would have to quote, or one that is not `<prefix><n>`, fails the run instead.
+ */
+export const copiesToDrop = (prefix: string, names: ReadonlyArray<string>) =>
+  Effect.forEach(names, name =>
+    databaseNamePattern.test(name) && new RegExp(`^${prefix}[0-9]+$`).test(name)
+      ? Effect.succeed(name)
+      : Effect.fail(new TestDatabaseError({ message: `Not a test database copy: ${name}` }))
+  )
+
 const decodeDatabaseNames = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ datname: Schema.String }))
 )
@@ -109,6 +140,15 @@ const briefly = { schedule: Schedule.spaced(Duration.millis(100)), times: 30 }
 
 const exampleRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 
+/** The last non-empty line of a tool's output, every URL in it replaced by `<url>`. */
+export const redactedLastLine = (text: string) =>
+  (
+    text
+      .split('\n')
+      .map(line => line.trim())
+      .findLast(line => line !== '') ?? 'no output'
+  ).replaceAll(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
+
 /**
  * The app's schema as SQL statements: `drizzle-kit export` of `lib/services/db/schema.ts`, the DDL
  * `drizzle-kit push` would apply to an empty database, without connecting to one. It ends every
@@ -126,7 +166,7 @@ const exportSchema = (databaseUrl: string) =>
         maxBuffer: 16 << 20,
         env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: databaseUrl }
       },
-      (error, stdout) =>
+      (error, stdout, stderr) =>
         resume(
           error === null
             ? Effect.succeed(
@@ -135,7 +175,11 @@ const exportSchema = (databaseUrl: string) =>
                   .map(statement => statement.trim())
                   .filter(statement => statement !== '')
               )
-            : Effect.fail(new TestDatabaseError({ message: 'drizzle-kit export failed' }))
+            : Effect.fail(
+                new TestDatabaseError({
+                  message: `drizzle-kit export failed (${redactedLastLine(stderr)})`
+                })
+              )
         )
     )
 
@@ -148,7 +192,7 @@ const exportSchema = (databaseUrl: string) =>
  * The start of a run: drops the last run's worker copies and the template, creates the template
  * with the `vector` extension and the app's schema. Resolves to the template's name.
  */
-export const startTestDatabaseRun = (baseUrl: string) =>
+export const startTestDatabaseRun = (baseUrl: TestPgUrl) =>
   Effect.gen(function* () {
     const template = yield* templateName(baseUrl)
     const copyPrefix = yield* testDatabaseName(baseUrl, 'w')
@@ -157,12 +201,16 @@ export const startTestDatabaseRun = (baseUrl: string) =>
       `SELECT datname FROM pg_database WHERE starts_with(datname, '${copyPrefix}')`
     ])
 
-    const copies = (yield* decodeDatabaseNames(rows).pipe(Effect.orDie)).map(row => row.datname)
+    const copies = yield* copiesToDrop(
+      copyPrefix,
+      (yield* decodeDatabaseNames(rows).pipe(Effect.orDie)).map(row => row.datname)
+    )
 
     yield* executeOn(baseUrl, [
       ...[...copies, template].map(name => `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`),
       `CREATE DATABASE "${template}"`
     ])
+
     const templateUrl = testDatabaseUrl(baseUrl, template)
     const schema = yield* exportSchema(templateUrl)
 
@@ -175,7 +223,7 @@ export const startTestDatabaseRun = (baseUrl: string) =>
  * Worker `poolId`'s copy of the run's template, cloned on the worker's first suite: its URL.
  * Later suites on the same worker reuse it (each test seeds and removes its own rows).
  */
-export const workerDatabase = (baseUrl: string, poolId: number) =>
+export const workerDatabase = (baseUrl: TestPgUrl, poolId: number) =>
   Effect.gen(function* () {
     const template = yield* templateName(baseUrl)
     const name = yield* workerDatabaseName(baseUrl, poolId)

@@ -16,10 +16,11 @@ permissions:
   contents: read
 
 jobs:
-  # The pinned everystate binary runs here, never in the job that holds the npm OIDC token
-  # (ADR 0015's note).
-  models:
-    name: Check formal models
+  # Read-only checks `publish` needs, kept out of the job that holds the npm OIDC token: the pinned
+  # everystate binary (ADR 0015's note) and the DB suites' Docker container, a pinned
+  # `pgvector/pgvector` image (`scripts/test-pg.ts`, ADR 0018).
+  checks:
+    name: Check models and DB suites
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -46,9 +47,12 @@ jobs:
           pnpm models:check
           pnpm test:checker
 
+      - name: DB suites
+        run: pnpm test:db
+
   publish:
     name: Publish packages
-    needs: models
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,8 +87,9 @@ jobs:
           # Property and model-based suites read it (`test/property/options.ts` and each
           # package's `property-options.ts`); locally they default to 50 runs.
           PROPERTY_RUNS: 500
-          # The tests that run everystate (`*.checker.test.ts`) ran in the `models` job; here
-          # Vitest leaves them out, and `dumpStateGraph` throws rather than run the checker.
+          # The tests that run everystate (`*.checker.test.ts`) ran in the `checks` job; here
+          # Vitest leaves them out, and `dumpStateGraph` throws rather than run the checker. The
+          # DB suites ran there too (`pnpm test:db`): no container starts beside the token.
           EVERYSTATE_TESTS: skip
         run: |
           pnpm packages:build
@@ -96,7 +101,7 @@ jobs:
           pnpm lint
           pnpm format:check
           pnpm findings:check
-          pnpm test:run
+          pnpm test:unit
           pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 
       - name: Verify release version

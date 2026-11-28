@@ -1,5 +1,5 @@
 /**
- * `pnpm test:pg`: the checkout's own disposable PostgreSQL for the DB suites and e2e
+ * `pnpm test:pg`: the checkout's own disposable PostgreSQL for the DB suites
  * (`docs/adr/0018-local-test-database.md`).
  *
  * One container per checkout, named and labelled by the checkout's path, so worktrees side by side
@@ -18,7 +18,8 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { dirname, join, resolve } from 'node:path'
+import { constants } from 'node:os'
+import { dirname, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import {
@@ -37,8 +38,13 @@ import {
 // Container identity
 // ---------------------------------------------------------------------------------------------
 
-/** pgvector on the PostgreSQL major the example app's Neon database runs. */
-export const testPgImage = 'pgvector/pgvector:pg17'
+/**
+ * pgvector on the PostgreSQL major the example app's Neon database runs, pinned by its multi-arch
+ * index digest so a re-pushed tag cannot change what runs (in CI, beside the publish job). Bump the
+ * digest with `docker buildx imagetools inspect pgvector/pgvector:pg17`.
+ */
+export const testPgImage =
+  'pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd'
 
 /** The label that marks a container as a checkout's test-pg; its value is the checkout's path. */
 export const testPgLabel = 'yolk.test-pg'
@@ -441,6 +447,10 @@ const dockerLive = (args: ReadonlyArray<string>) =>
     })
   })
 
+/** 128 plus the signal's number (`SIGINT` → 130), or 1 for no signal. */
+export const exitCodeOfSignal = (signal: NodeJS.Signals | null) =>
+  signal === null ? 1 : 128 + (constants.signals[signal] ?? 0)
+
 const inheritLive = (input: {
   readonly command: string
   readonly args: ReadonlyArray<string>
@@ -460,7 +470,8 @@ const inheritLive = (input: {
         Effect.fail(new TestPgError({ message: 'test:pg: could not start the command to run' }))
       )
     )
-    child.on('exit', (code, signal) => resume(Effect.succeed(code ?? (signal === null ? 1 : 128))))
+    // A command a signal ended exits as a shell reports it: 128 plus the signal's number.
+    child.on('exit', (code, signal) => resume(Effect.succeed(code ?? exitCodeOfSignal(signal))))
 
     return Effect.sync(() => {
       child.kill()
@@ -483,7 +494,7 @@ const invokedAsCli = (): boolean => {
 if (invokedAsCli()) {
   // Every typed failure is handled above; this catches only a defect (a bug in this script).
   Effect.runPromise(
-    testPgCli(join(repositoryRoot), process.argv.slice(2)).pipe(Effect.provide(TestPgProcessesLive))
+    testPgCli(repositoryRoot, process.argv.slice(2)).pipe(Effect.provide(TestPgProcessesLive))
   ).catch(error => {
     console.error('test:pg failed unexpectedly:', error)
     process.exitCode = 1

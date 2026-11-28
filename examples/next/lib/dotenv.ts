@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path'
 
 const appEnv = (fileName: string) => join(dirname(fileURLToPath(import.meta.url)), '..', fileName)
 
+// A copy of `isLoopbackUrl` in `lib/services/db/testing/test-databases.ts`: this module loads the
+// env for Playwright, drizzle-kit and every Vitest setup file, so it imports nothing of the app's.
 const isLoopback = (value: string | undefined) =>
   value !== undefined && URL.canParse(value) && new URL(value).hostname === '127.0.0.1'
 

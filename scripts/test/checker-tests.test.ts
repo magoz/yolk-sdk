@@ -16,6 +16,9 @@ import { describe, expect, it } from '@effect/vitest'
  * - Under `EVERYSTATE_TESTS=skip` (the publish job that holds the npm OIDC token) the package's
  *   Vitest leaves it out when files are collected (`checkerTestExclude` in its `vitest.config.ts`),
  *   so the TLA+ charts it imports never draw there; the other tests still run.
+ * - The root config's projects (`pnpm test:unit` and `pnpm test:run` from the root) collect each
+ *   one and, under `EVERYSTATE_TESTS=skip`, leave out exactly them: a project defined at the root
+ *   instead of by its package's config would otherwise bring them back.
  * - At least one exists: a rename that leaves none would make `pnpm test:checker` pass on nothing.
  *
  * Vitest itself lists the files (`vitest list --filesOnly`, which imports no test file), so the
@@ -69,6 +72,22 @@ const collected = (
     .filter(line => line.endsWith('.ts'))
     .sort()
 
+/**
+ * The test files the root config's projects collect (`vitest list --filesOnly` from the root, what
+ * `pnpm test:unit` and `pnpm test:run` run), as `[project] repository/path`.
+ */
+const collectedFromRoot = (environment: typeof process.env) =>
+  execFileSync(process.execPath, [vitest, 'list', '--filesOnly'], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+    env: { ...environment, NODE_ENV: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => /^\[[^\]]+\] \S+\.tsx?$/u.test(line))
+    .sort()
+
 // The environment of a run that is not the publish job (Node leaves an undefined variable out).
 const unflagged = { ...process.env, EVERYSTATE_TESTS: undefined }
 
@@ -112,4 +131,23 @@ describe('*.checker.test.ts', () => {
       )
     }
   }, 60_000)
+
+  it('the root config collects them, and leaves out exactly them under EVERYSTATE_TESTS=skip', async () => {
+    const files = await checkerTests()
+    const unflaggedRoot = collectedFromRoot(unflagged)
+    const flaggedRoot = collectedFromRoot({ ...unflagged, EVERYSTATE_TESTS: 'skip' })
+
+    const isChecker = (line: string) => line.endsWith('.checker.test.ts')
+
+    // Each checker test, under its package's project, by its repository path.
+    expect(unflaggedRoot.filter(isChecker).map(line => line.replace(/^\[[^\]]+\] /u, ''))).toEqual(
+      files
+    )
+    expect(
+      flaggedRoot.filter(isChecker),
+      'the root config collects checker tests under EVERYSTATE_TESTS=skip, beside the npm token'
+    ).toEqual([])
+    // Only the checker tests are left out.
+    expect(flaggedRoot).toEqual(unflaggedRoot.filter(line => !isChecker(line)))
+  }, 180_000)
 })

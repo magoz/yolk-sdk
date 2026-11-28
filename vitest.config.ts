@@ -15,8 +15,9 @@ process.env.NODE_COMPILE_CACHE ??= join(workspaceRoot, 'node_modules/.cache/node
 enableCompileCache(process.env.NODE_COMPILE_CACHE)
 
 // Each package's own suite, by its own `vitest.config.ts` (or Vitest's defaults): Node. Named by
-// its `package.json`, so `--project '@yolk-sdk/*'` selects them. Listed by hand rather than by a
-// `packages/*` glob, which Vitest reads as config files too (`packages/AGENTS.md`).
+// its `package.json`, so `--project '@yolk-sdk/*'` selects them. Every directory under `packages/`
+// with a `package.json`, read here rather than given as a `packages/*` glob: Vitest takes each file
+// a glob matches as a config file too, and `packages/AGENTS.md` is not one.
 const packageProjects = readdirSync(join(workspaceRoot, 'packages'), { withFileTypes: true })
   .filter(entry => entry.isDirectory())
   .map(entry => join('packages', entry.name))
@@ -29,7 +30,7 @@ const domGlobs = ['**/*.dom.test.{ts,tsx}']
 
 // Tests that need PostgreSQL: the `db` project, on `pnpm test:pg`'s container
 // (`docs/adr/0018-local-test-database.md`).
-const dbGlobs = ['**/*.db.test.ts']
+const dbGlobs = ['{examples,cloudflare,apps}/**/*.db.test.ts']
 
 const sharedExclude = [
   '**/e2e/**',

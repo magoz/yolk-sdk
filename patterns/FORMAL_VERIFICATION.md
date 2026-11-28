@@ -196,7 +196,7 @@ package's own platform adapter (for example the harness's Durable Object driver,
 | `pnpm exec everystate -json Spec.tla` | Runs one spec ad hoc (`-config X.cfg`)                       |
 
 `pnpm models:check` (`scripts/check-formal-models.ts`) runs in `pnpm check` and in the publish
-workflow's read-only `models` job, which the `publish` job needs (it never runs beside the npm
+workflow's read-only `checks` job, which the `publish` job needs (it never runs beside the npm
 OIDC token). It skips hidden directories (`.git`, `.repos`, `.next`, ...), `node_modules`, `dist`
 and test output. With no manifest it passes and says so.
 
