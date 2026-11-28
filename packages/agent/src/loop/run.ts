@@ -739,19 +739,29 @@ const approvalResponseFor = (
       : []
   )[0]
 
-/** Resume only: a denial for this call under another approval id of the same call (its tool's
- * execution mode changed since the request) still denies. Approvals need the exact id.
+/** Resume only: the first denial of this call under another of its approval ids than the
+ * current exact one (`approval:<id>` or `approval:<id>:…`, its tool's execution mode changed since
+ * the request). It denies, and wins over an exact-match approval (#471). Approvals need the exact
+ * id.
  */
-const callDenialFor = (responses: ReadonlyArray<HitlResponse>, call: ToolCall) =>
-  responses.flatMap(response =>
+const callDenialFor = (
+  responses: ReadonlyArray<HitlResponse>,
+  call: ToolCall,
+  tools: ReadonlyArray<ToolDef>
+) => {
+  const exactId = approvalRequestId(call, tools)
+
+  return responses.flatMap(response =>
     Predicate.isTagged(response, 'ToolApprovalResponse') &&
     response.decision === 'denied' &&
     response.toolCallId === call.id &&
+    response.requestId !== exactId &&
     (response.requestId === `approval:${call.id}` ||
       response.requestId.startsWith(`approval:${call.id}:`))
       ? [response]
       : []
   )[0]
+}
 
 const outstandingApprovalFor = (awaiting: ReadonlyArray<HitlRequest>, call: ToolCall) =>
   awaiting.flatMap(request =>
@@ -902,11 +912,11 @@ const prepareQuestionCall = (
  * instead, because hosts re-read tool policy at execution and the policy can change between the
  * request and the answer:
  *
- * 1. A recorded answer wins: the first exact-match response settles the call (`denied`: the
- *    denied result, never executed; `approved`: executed). A denial for the same call under
- *    another approval id of that call (`approval:<id>` or `approval:<id>:…`) also denies, and wins
- *    over an exact-match approval (#471): a person who denied the call under either id did not
- *    consent to it running.
+ * 1. A recorded answer wins: between exact-match responses, the first settles the call
+ *    (`denied`: the denied result, never executed; `approved`: executed). A denial for the same
+ *    call under another approval id of that call (`approval:<id>` or `approval:<id>:…`) also
+ *    denies, and wins over an exact-match approval (#471): a person who denied it under another
+ *    approval id did not consent to it running.
  * 2. Else an outstanding request from the resumed pause (`awaitingRequests`) stays pending: the
  *    same request while it still describes the call (name, canonical params, request id), else a
  *    fresh one.
@@ -942,21 +952,10 @@ const prepareApprovalCall = (input: {
   }
 
   const exact = input.resume ? approvalResponseFor(responses, call, tools) : undefined
+  const otherIdDenial = input.resume ? callDenialFor(responses, call, tools) : undefined
 
-  // A denial under another approval id of the call wins over an exact approval (#471); between
-  // exact answers, the first one settles the call.
-  const otherIdDenial = input.resume
-    ? callDenialFor(
-        responses.filter(
-          response =>
-            !Predicate.isTagged(response, 'ToolApprovalResponse') ||
-            response.requestId !== approvalRequestId(call, tools)
-        ),
-        call
-      )
-    : undefined
-
-  const response = otherIdDenial ?? exact
+  // An exact denial reports its own reason; else a denial under another id beats an approval.
+  const response = exact?.decision === 'denied' ? exact : (otherIdDenial ?? exact)
 
   if (response?.decision === 'denied') {
     return PreparedToolCall.Result({

@@ -434,7 +434,8 @@ describe('approval binds the call across a policy change', () => {
     })
   )
 
-  // #471: a person who denied the call under either approval id did not consent to it running.
+  // #471: a person who denied it under another approval id did not consent to it running; between
+  // exact answers, the first wins.
   it.effect('a denial under another approval id wins over an exact approval', () =>
     Effect.gen(function* () {
       const otherIdDenial = ToolApprovalResponse.make({
@@ -475,6 +476,43 @@ describe('approval binds the call across a policy change', () => {
       })
 
       expect(started(firstApproved)).toEqual(['call_1'])
+    })
+  )
+
+  it.effect('an exact denial reports its own reason over a denial under another approval id', () =>
+    Effect.gen(function* () {
+      const otherIdDenial = ToolApprovalResponse.make({
+        requestId: 'approval:call_1:background-v1:{}',
+        toolCallId: 'call_1',
+        decision: 'denied',
+        source: 'policy',
+        reason: 'not in the background'
+      })
+
+      const awaitingRequests = yield* requestApproval
+
+      for (const hitlResponses of [
+        [otherIdDenial, denied()],
+        [denied(), otherIdDenial]
+      ]) {
+        const events = yield* batch({ tools: [gated], hitlResponses, awaitingRequests })
+
+        expect(started(events)).toEqual([])
+        expect(events.find(event => Predicate.isTagged(event, 'ToolApprovalDenied'))).toMatchObject(
+          {
+            reason: 'keep it',
+            response: { requestId: 'approval:call_1', source: 'user' }
+          }
+        )
+        expect(
+          events.find(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))
+        ).toMatchObject({
+          result: {
+            content: 'Tool call denied: keep it',
+            structuredContent: { reason: 'keep it', source: 'user' }
+          }
+        })
+      }
     })
   )
 
