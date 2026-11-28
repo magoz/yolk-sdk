@@ -26,7 +26,8 @@ import { propertyRuns } from './property-options'
  *
  * The model is the timing the tools README states ("Durable tool ledger": one clock per store,
  * "Renewal margin", "Store latency"), not the code: a claim leases `leaseMs` from its start; each
- * heartbeat starts one interval after the previous one ends, leases `leaseMs` from its own start
+ * heartbeat starts one interval after the previous one renewed the lease (one timeout after one
+ * that failed or timed out), leases `leaseMs` from its own start
  * when it lands, and is cut at `min(5 s, leaseMs / 6)`; the interval (a third of the lease by
  * default) is clamped to half the lease minus that timeout; an entry without an outcome whose
  * lease has ended reads as abandoned.
@@ -37,11 +38,11 @@ import { propertyRuns } from './property-options'
  * is after such a fault, before a fast heartbeat lands again (`recovering`): the coverage gate
  * requires runs that reach it and a duplicate claiming in it.
  *
- * The margin is exactly zero, by the README's `2 × interval + 2 × timeout ≤ lease`, for every lease
- * of 30 s or less at the default interval and for any clamped interval (the defaults included:
- * 2 × 10 s + 2 × 5 s = 30 s). A separate test runs that schedule: the renewal lands 1 ms before the
- * lease ends (the heartbeat stays 1 ms under its timeout), and a claim 2 ms slower lets it lapse.
- * #473 proposes a margin.
+ * The margin: a heartbeat that failed or timed out is retried one timeout later (#473), so after
+ * one late heartbeat the retry lands within `interval + 3 × timeout` of the last renewal, at most
+ * a sixth of the lease before its end (5 s at the defaults). A separate test runs the schedule
+ * that left 1 ms before #473: the retry lands 5_001 ms before the lease ends, and a claim 2 ms
+ * slower no longer lets it lapse.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -222,7 +223,13 @@ const advanceTo = (state: State, target: number): State => {
       current = {
         ...current,
         expiresAt: Math.max(current.expiresAt, heartbeat.renewsTo ?? current.expiresAt),
-        heartbeat: { phase: 'sleeping', startsAt: heartbeat.endsAt + current.timing.interval }
+        // One interval after a renewal; one timeout after a heartbeat that failed or timed out.
+        heartbeat: {
+          phase: 'sleeping',
+          startsAt:
+            heartbeat.endsAt +
+            (heartbeat.renewsTo === undefined ? current.timing.timeout : current.timing.interval)
+        }
       }
       continue
     }
@@ -456,11 +463,10 @@ const configs: ReadonlyArray<Config> = [
 const leaseRuns = Math.max(500, propertyRuns)
 
 /**
- * The README's zero margin at the defaults: the heartbeat at 10 s hangs until its 5 s timeout, the
- * next starts at 25 s and takes its timeout less 1 ms. A duplicate claims at 29_998 and, after the
- * renewal lands, at 29_999.
+ * A hung heartbeat, then one just under its timeout: the schedule that left the defaults a 1 ms
+ * margin before #473 (the retry at 25 s landing at 29_999). Duplicates claim at 29_998 and 29_999.
  */
-const zeroMarginFixture =
+const lateRenewalFixture =
   '[{"_tag":"Fault","fault":"hang"},{"_tag":"Fault","fault":"slow"},{"_tag":"Advance","by":"interval"},{"_tag":"Advance","by":"interval"},{"_tag":"Advance","by":"nearlyTimeout"},{"_tag":"Advance","by":"nearlyTimeout"},{"_tag":"Duplicate"},{"_tag":"Advance","by":"tick"},{"_tag":"Duplicate"}]'
 
 /**
@@ -473,7 +479,7 @@ const hungHeartbeatFixture =
   '[{"_tag":"Fault","fault":"hang"},{"_tag":"Advance","by":"interval"},{"_tag":"Advance","by":"interval"},{"_tag":"Advance","by":"interval"},{"_tag":"Duplicate"}]'
 
 const fixtures = Effect.all([
-  fixtureCommands(LeaseCommand, zeroMarginFixture),
+  fixtureCommands(LeaseCommand, lateRenewalFixture),
   fixtureCommands(LeaseCommand, hungHeartbeatFixture)
 ])
 
@@ -500,9 +506,11 @@ describe('the tool ledger lease (model-based testing)', () => {
 
         yield* assertCoverage(coverage, {
           commands: ['Advance', 'Fault', 'Duplicate', 'Finish'],
+          // A claim 2 ms slow rarely lapses since #473 (two late heartbeats in a row): the other
+          // configurations reach `Abandoned`.
           responses: [
             'Duplicate->InFlight',
-            'Duplicate->Abandoned',
+            ...(config.claimLatencyMs > 0 ? [] : ['Duplicate->Abandoned']),
             'Duplicate->Completed',
             'Fault->Armed'
           ],
@@ -522,32 +530,44 @@ describe('the tool ledger lease (model-based testing)', () => {
     )
   }
 
-  it.effect(
-    "has a 1 ms margin at the defaults (zero by the README's ≤ arithmetic): a claim 2 ms slow lets the lease lapse",
-    () =>
-      Effect.gen(function* () {
-        const [zeroMargin] = yield* fixtures
-        const [defaults, slowClaim] = [configs[0], configs[4]]
+  it.effect('keeps a timeout of margin after a late heartbeat at the defaults (#473)', () =>
+    Effect.gen(function* () {
+      const [lateRenewal] = yield* fixtures
+      const [defaults, slowClaim] = [configs[0], configs[4]]
 
-        if (zeroMargin === undefined || defaults === undefined || slowClaim === undefined)
-          return expect.fail('missing fixture or configuration')
+      if (lateRenewal === undefined || defaults === undefined || slowClaim === undefined)
+        return expect.fail('missing fixture or configuration')
 
-        // The claim leases to 30_000; the renewal lands at 29_999, 1 ms before: the margin is the
-        // 1 ms the heartbeat stayed under its timeout.
-        expect(duplicateReads(defaults, zeroMargin)).toEqual(['29998: InFlight', '29999: InFlight'])
+      // The heartbeat at 10 s hangs until 15 s; its retry starts at 20 s and lands at 24_999, just
+      // under its timeout: 5_001 ms before the claim's lease ends at 30_000.
+      const retried = [
+        Fault.make({ fault: 'hang' }),
+        Fault.make({ fault: 'slow' }),
+        Advance.make({ by: 'interval' }),
+        Advance.make({ by: 'timeout' }),
+        Advance.make({ by: 'timeout' }),
+        Advance.make({ by: 'nearlyTimeout' })
+      ]
 
-        // 2 ms later, the renewal lands at 30_001, after the claim's lease ended at 30_000.
-        expect(duplicateReads(slowClaim, zeroMargin)).toEqual([
-          '30000: Abandoned',
-          '30001: InFlight'
-        ])
+      const observed = modelTrace(leaseModel(defaults), retried).steps.map(step => step.observation)
 
-        // The code reads the same at every step.
-        for (const config of [defaults, slowClaim]) {
-          yield* runModel(leaseModel(config), leaseDriver(config), zeroMargin, {
+      expect(observed.slice(4)).toEqual([
+        { now: 20_000, expiresAt: 30_000, completed: false },
+        { now: 24_999, expiresAt: 50_000, completed: false }
+      ])
+
+      // The schedule that left 1 ms, and a claim 2 ms slow, which let the lease lapse before #473.
+      expect(duplicateReads(defaults, lateRenewal)).toEqual(['29998: InFlight', '29999: InFlight'])
+      expect(duplicateReads(slowClaim, lateRenewal)).toEqual(['30000: InFlight', '30001: InFlight'])
+
+      // The code reads the same at every step.
+      for (const config of [defaults, slowClaim]) {
+        for (const fixture of [retried, lateRenewal]) {
+          yield* runModel(leaseModel(config), leaseDriver(config), fixture, {
             properties: [noAbandonedWithinBound]
           })
         }
-      })
+      }
+    })
   )
 })

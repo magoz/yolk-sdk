@@ -542,13 +542,14 @@ describe('tool ledger', () => {
 
       expect(result.content).toBe('appended hot lead (1)')
       expect(entry?.outcome?._tag).toBe('Succeeded')
-      // Default 30 s lease: first heartbeat at 10 s, timed out at 15 s; the next one starts 10 s
-      // later and is still pending when the call returns at 30 s.
-      expect(messages).toEqual([
-        [
-          `Tool ledger heartbeat failed for call_1: timed out after ${toolLedgerCompleteTimeoutMs} ms`
-        ]
-      ])
+
+      // Default 30 s lease: first heartbeat at 10 s, timed out at 15 s; a late heartbeat is retried
+      // one timeout later (#473), at 20 s, timed out at 25 s; the next starts as the call returns.
+      const timedOut = [
+        `Tool ledger heartbeat failed for call_1: timed out after ${toolLedgerCompleteTimeoutMs} ms`
+      ]
+
+      expect(messages).toEqual([timedOut, timedOut])
     })
   )
 
@@ -570,10 +571,11 @@ describe('tool ledger', () => {
       yield* TestClock.adjust('10 seconds')
       yield* Fiber.join(running)
 
-      // Interval 2 s, timeout 1 s: heartbeats at 2, 5 and 8 s each time out a second later.
+      // Interval 2 s, timeout 1 s: the heartbeat at 2 s times out at 3 s, and each retry one
+      // timeout later (#473) times out a second after it starts: at 5, 7 and 9 s.
       const timedOut = ['Tool ledger heartbeat failed for call_1: timed out after 1000 ms']
 
-      expect(messages).toEqual([timedOut, timedOut, timedOut])
+      expect(messages).toEqual([timedOut, timedOut, timedOut, timedOut])
     })
   )
 

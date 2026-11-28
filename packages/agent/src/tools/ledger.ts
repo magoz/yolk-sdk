@@ -864,13 +864,12 @@ const positive = (value: number | undefined, fallback: number) =>
 export const resolveToolLedgerOptions = (options: ToolLedgerOptions): ResolvedToolLedgerOptions => {
   const leaseMs = positive(options.leaseMs, defaultToolLedgerLeaseMs)
 
-  // Renewal margin so a single late heartbeat does not let the lease lapse: heartbeats run one
-  // interval after the previous one ends, so a heartbeat that fails at its timeout and the next
-  // one, which may take up to its timeout to land, must fit in the lease
-  // (2 * interval + 2 * timeout <= leaseMs). A sixth of the lease bounds the timeout, keeping the
-  // default third-of-lease interval within that at every lease (at the default 30 s lease: 5 s and
-  // 10 s, unchanged); a longer interval is clamped. Not a guarantee: a stalled process, a slow
-  // claim, or slow heartbeats that still succeed can let the lease expire.
+  // Renewal margin so a single late heartbeat does not let the lease lapse: a heartbeat that fails
+  // at its timeout is retried one timeout later (`heartbeats` in `executeLedgered`, #473), so the
+  // retry lands within `interval + 3 * timeout` of the last renewal. A sixth of the lease bounds
+  // the timeout and the interval is clamped to half the lease minus it, which leaves about a sixth
+  // of the lease of margin or more (5 s at the default 30 s lease, 10 s interval and 5 s timeout).
+  // Not a guarantee: a stalled process or two late heartbeats in a row can let the lease expire.
   const heartbeatTimeoutMs = Math.min(
     toolLedgerCompleteTimeoutMs,
     Math.max(1, Math.floor(leaseMs / 6))
@@ -1181,6 +1180,7 @@ export const executeLedgered = (input: {
       if (final && stillInFlight(current)) return yield* waitTimedOut
     }
 
+    // Whether the heartbeat renewed the lease: a failed or timed-out one is only logged.
     const heartbeat = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
 
@@ -1192,11 +1192,29 @@ export const executeLedgered = (input: {
         }),
         options.heartbeatTimeoutMs
       )
+
+      return true
     }).pipe(
       Effect.catch(error =>
-        Effect.logWarning(`Tool ledger heartbeat failed for ${key}: ${error.message}`)
+        Effect.logWarning(`Tool ledger heartbeat failed for ${key}: ${error.message}`).pipe(
+          Effect.as(false)
+        )
       )
     )
+
+    // A heartbeat runs one interval after the previous one renewed the lease, and one heartbeat
+    // timeout after one that failed or timed out (#473): the retry lands within
+    // `interval + 3 × timeout` of the last renewal, inside the lease with a margin (5 s at the
+    // defaults), at no cost while heartbeats succeed.
+    const heartbeats = Effect.gen(function* () {
+      let delayMs = options.heartbeatIntervalMs
+
+      for (;;) {
+        yield* Effect.sleep(Duration.millis(delayMs))
+
+        delayMs = (yield* heartbeat) ? options.heartbeatIntervalMs : options.heartbeatTimeoutMs
+      }
+    })
 
     // Each attempt is bounded, so a hung (interruptible) store never holds the call or its
     // interruption for long; an outcome that cannot be recorded leaves the entry claimed (it reads
@@ -1250,11 +1268,7 @@ export const executeLedgered = (input: {
     // an interruption takes effect.
     const runFresh = Effect.scoped(
       Effect.gen(function* () {
-        yield* Effect.sleep(Duration.millis(options.heartbeatIntervalMs)).pipe(
-          Effect.andThen(heartbeat),
-          Effect.forever,
-          Effect.forkScoped
-        )
+        yield* Effect.forkScoped(heartbeats)
 
         return yield* Effect.uninterruptibleMask(restore =>
           restore(input.execute).pipe(
