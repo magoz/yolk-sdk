@@ -8,7 +8,7 @@
     },
     {
       "path": "packages/vercel-workflows/src/cloudflare/durable-object.ts",
-      "sha256": "425fd6e2bbec31e28a3eb213daef2e879629c3ee988e84db71ef87ce8bd0f308"
+      "sha256": "546b54208a06ef32ae6437fc04d6172ed4810a505e4143a5736779dc34d23ce5"
     },
     {
       "path": "packages/vercel-workflows/src/cloudflare/execution.ts",

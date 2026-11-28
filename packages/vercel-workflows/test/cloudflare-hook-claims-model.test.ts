@@ -450,12 +450,11 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     expect(bodies).toBe(1)
   })
 
-  // TODO(#469): `armAlarm` reads the alarm, awaits, then sets it, so two wake-ups asked in one
-  // turn both read no alarm and the later one is set last: the step's 30 s guard is lost under an
-  // hour's sleep, and a run evicted during the step replays an hour later. This is
-  // `RunObjectTwoWakes.cfg`'s counterexample (`AlarmRead`, `AlarmRead`, `AlarmSet`, `AlarmSet`) on
-  // the code as it is, so the test asserts the bug; the fix flips the assertion.
-  it('#469: a step guard and a sleep asked in one turn keep the sleep (known)', async () => {
+  // `RunObjectAlarmUnchained.cfg`'s counterexample (`AlarmRead`, `AlarmRead`, `AlarmSet`,
+  // `AlarmSet`), the code before #469: `armAlarm` read the alarm, awaited, then set it, so two
+  // wake-ups asked in one turn both read no alarm, the later one was set last, and the step's 30 s
+  // guard was lost under an hour's sleep. Each call now reads the alarm the one before set.
+  it('#469: a step guard and a sleep asked in one turn keep the guard', async () => {
     let release: () => void = () => undefined
 
     const held = new Promise<void>(resolve => {
@@ -488,7 +487,89 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
 
     release()
 
-    // The sleep's wake-up, an hour out, replaced the guard's.
-    expect(alarm - startedAt).toBeGreaterThan(stepGuardIntervalMs + 1000)
+    // The guard's wake-up, not the sleep's an hour out.
+    expect(alarm - startedAt).toBeLessThanOrEqual(stepGuardIntervalMs + 1000)
+  })
+
+  // The same race in the alarm handler (`alarm`): it re-arms the step guard (`wake` -> `wakeAt`,
+  // through `waitUntil`) and then the earliest pending sleep in one turn. The wake-ups are
+  // `RunObject.tla`'s `Wakes`, whatever calls `armAlarm`.
+  it('#469: the alarm handler re-arms the step guard, not the pending sleep', async () => {
+    let release: () => void = () => undefined
+
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+
+    async function slowStep() {
+      return workflowStep(slowStep, 'model#slow-step', async () => {
+        await held
+
+        return 1
+      })
+    }
+
+    async function sleeping() {
+      await Promise.all([slowStep(), sleep('1h')])
+
+      return 'done'
+    }
+
+    workflowEntry(sleeping, 'model#sleeping')
+
+    const run = await start(sleeping)
+
+    await waitFor(() => runs.alarmOf(run.runId) !== null)
+    await runs.settleBackground()
+
+    // The guard fires while the step still runs: the handler arms the next guard and the sleep.
+    const firedAt = Date.now()
+
+    await runs.fireAlarm(run.runId)
+    await runs.settleBackground()
+
+    const alarm = runs.alarmOf(run.runId) ?? Number.POSITIVE_INFINITY
+
+    release()
+
+    expect(alarm - firedAt).toBeLessThanOrEqual(stepGuardIntervalMs + 1000)
+  })
+
+  // The alarm handler awaits its re-arms, so a failed one fails the handler and Cloudflare retries
+  // it ("retried automatically when the `alarm()` handler throws", the Durable Objects alarms
+  // docs) instead of the run going without a guard.
+  it('#469: a re-arm that fails rejects the alarm handler', async () => {
+    let release: () => void = () => undefined
+
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+
+    async function stuckStep() {
+      return workflowStep(stuckStep, 'model#stuck-step', async () => {
+        await held
+
+        return 1
+      })
+    }
+
+    async function guardedStep() {
+      return await stuckStep()
+    }
+
+    workflowEntry(guardedStep, 'model#guarded-step')
+
+    const run = await start(guardedStep)
+
+    await waitFor(() => runs.alarmOf(run.runId) !== null)
+    await runs.settleBackground()
+
+    runs.failAlarms(run.runId, true)
+
+    await expect(runs.fireAlarm(run.runId)).rejects.toThrow('setAlarm failed')
+
+    runs.failAlarms(run.runId, false)
+    release()
+    expect(await run.returnValue).toBe(1)
   })
 })

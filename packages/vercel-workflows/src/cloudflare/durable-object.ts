@@ -49,6 +49,10 @@ export class WorkflowRun extends DurableObject {
   private readonly settledWaiters = new Set<() => void>()
   /** On a hook index: the claim decided last, which the next one waits for. */
   private hookClaims: Promise<unknown> = Promise.resolve()
+  /** The alarm armed last, which the next `armAlarm` waits for. */
+  private alarms: Promise<unknown> = Promise.resolve()
+  /** While the alarm handler runs: the alarms it arms, which it awaits. */
+  private handlerArms: Array<Promise<void>> | undefined
 
   private get store(): RunStore {
     this.storeInstance ??= makeSqliteRunStore(this.ctx.storage.sql)
@@ -62,7 +66,10 @@ export class WorkflowRun extends DurableObject {
     const host: ExecutionHost = {
       store: this.store,
       wakeAt: time => {
-        this.ctx.waitUntil(this.armAlarm(time))
+        const armed = this.armAlarm(time)
+
+        this.handlerArms?.push(armed)
+        this.ctx.waitUntil(armed)
       },
       claimHook: async token => {
         const runId = this.store.readRun()?.runId
@@ -94,10 +101,19 @@ export class WorkflowRun extends DurableObject {
     return this.executionInstance
   }
 
-  private async armAlarm(time: number) {
-    const current = await this.ctx.storage.getAlarm()
+  // Arms the alarm no later than `time`. Calls run one at a time: each reads the alarm the one
+  // before set, so two wake-ups asked in one turn (a step's guard and a sleep) keep the earlier
+  // instead of whichever is set last (#469).
+  private armAlarm(time: number): Promise<void> {
+    const armed = this.alarms.then(async () => {
+      const current = await this.ctx.storage.getAlarm()
 
-    if (current === null || current > time) await this.ctx.storage.setAlarm(time)
+      if (current === null || current > time) await this.ctx.storage.setAlarm(time)
+    })
+
+    this.alarms = armed.catch(() => undefined)
+
+    return armed
   }
 
   private createRun(input: StartRunInput) {
@@ -267,12 +283,24 @@ export class WorkflowRun extends DurableObject {
 
     if (run === undefined) return
 
-    this.execution.wake()
+    // `wake` may re-arm the step guard (`wakeAt`); the sleep's `armAlarm` waits for it. The handler
+    // awaits both, so a re-arm that fails fails the handler, and Cloudflare retries it.
+    const arms: Array<Promise<void>> = []
+
+    this.handlerArms = arms
+
+    try {
+      this.execution.wake()
+    } finally {
+      this.handlerArms = undefined
+    }
 
     const sleep = this.store.earliestPendingSleep()
 
     if (sleep !== undefined && (run.status === 'running' || run.status === 'pending')) {
-      await this.armAlarm(sleep)
+      arms.push(this.armAlarm(sleep))
     }
+
+    await Promise.all(arms)
   }
 }

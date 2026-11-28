@@ -351,7 +351,7 @@ describe('WorkflowRun and the workflow/api module', () => {
     )
     await resumeHook('runtime-cut', 'after restart')
     expect(await run.returnValue).toBe('after restart')
-    // The claim armed the guard alarm that replayed the run.
+    // The replayed run's claim armed the guard alarm again.
     expect(runs.alarmOf(run.runId)).toBeTypeOf('number')
   })
 

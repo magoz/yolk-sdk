@@ -83,6 +83,8 @@ type Instance = {
   readonly database: DatabaseSync
   object: WorkflowRun | undefined
   alarm: number | null
+  /** `setAlarm` rejects (a storage failure) while set. */
+  alarmFails: boolean
 }
 
 export const makeFakeWorkflowRuns = () => {
@@ -97,7 +99,8 @@ export const makeFakeWorkflowRuns = () => {
     const created: Instance = {
       database: new DatabaseSync(':memory:'),
       object: undefined,
-      alarm: null
+      alarm: null,
+      alarmFails: false
     }
 
     instances.set(name, created)
@@ -115,6 +118,8 @@ export const makeFakeWorkflowRuns = () => {
       storage: {
         sql: makeSqliteSql(instance.database),
         setAlarm: async time => {
+          if (instance.alarmFails) throw new Error('setAlarm failed')
+
           instance.alarm = time
         },
         getAlarm: async () => instance.alarm
@@ -168,9 +173,24 @@ export const makeFakeWorkflowRuns = () => {
 
       if (instance !== undefined) instance.object = undefined
     },
-    /** Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). */
-    fireAlarm: (name: string) => objectOf(name).alarm(),
+    /**
+     * Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). A firing
+     * alarm is no longer set: "If `getAlarm` is called while an `alarm` is already running, it
+     * returns `null` unless `setAlarm` has also been called since the alarm handler started
+     * running" (https://developers.cloudflare.com/durable-objects/api/alarms/, `getAlarm`), and the
+     * handler may set the next one. The promise rejects when the handler throws, which Cloudflare
+     * retries.
+     */
+    fireAlarm: (name: string) => {
+      instanceNamed(name).alarm = null
+
+      return objectOf(name).alarm()
+    },
     alarmOf: (name: string) => instances.get(name)?.alarm ?? null,
+    /** Makes the instance's `setAlarm` reject (a storage failure), or succeed again. */
+    failAlarms: (name: string, fails: boolean) => {
+      instanceNamed(name).alarmFails = fails
+    },
     /** The tables an instance's storage holds (none until something wrote to it). */
     tablesOf: (name: string) =>
       instances

@@ -213,10 +213,10 @@ List each committed model here with its promise.
     `hookHeld` counting an undecided claim, the row only after the grant, the journal read first,
     an ended run freeing its token) has a configuration that breaks the promise without it.
   - `run-object.model.json` (`RunObject.tla`): `startNew` creates a run once and answers every
-    caller; `armAlarm` arms the alarm no later than each wake-up asked. The alarm part is a
-    **known bug, [#469](https://github.com/magoz/yolk-sdk/issues/469)**: on the code as it is,
-    two wake-ups asked in one turn keep the later, so `RunObjectTwoWakes.cfg` must fail until the
-    fix lands.
+    caller; `armAlarm` arms the alarm no later than each wake-up asked, also two asked in one turn
+    (`RunObjectTwoWakes.cfg`). Without its chain of calls it keeps the later
+    (`RunObjectAlarmUnchained.cfg`; the bug fixed in
+    [#469](https://github.com/magoz/yolk-sdk/issues/469)).
   - Each counterexample is replayed on the code in
     `packages/vercel-workflows/test/cloudflare-hook-claims-model.test.ts`, and each replay fails
-    with its guard removed from the code; the alarm one is pinned as a known failure.
+    with its guard removed from the code.
