@@ -41,7 +41,7 @@ files never enter script text). Yolk goes further: scripts need file handles (AD
 | Encoding           | `Schema.toCodecJson(output)`, plain JSON only; a value that does not encode is a value-free `execution` `ToolError`                               |
 | Result boundary    | `resolveTools` checks every typed result with the registration's `decodeOutput`; a mismatch drops the value                                       |
 | Model content      | `render(value, files)`, default: compact JSON of the encoding with file fields lowered to labels (a string output as it is)                       |
-| File fields        | `ToolFile` in output schemas; tools return `FileBytes`; the encoding holds `FileRef` or `FileUnavailable`                                         |
+| File fields        | `ToolFile` in output schemas; tools return `FileBytes` or `FileStored`; the encoding holds `FileRef` or `FileUnavailable`                         |
 | `ToolResult.files` | Derived from the value's file fields, never supplied by tools                                                                                     |
 | Capture            | Encoding a `ToolFile` stores through `ToolFileCapture`, which `resolveTools` provides to every registration it runs                               |
 | Labels             | Never plain `TextPart`s: viewable parts get a following `File` part (`Ref`), unstored files a `File` part with an `Omitted { reason }` source     |
@@ -168,10 +168,11 @@ type FileRef = { fileId: string; name: string; mimeType: string; size: number } 
 type FileUnavailable = { unavailable: string; name: string; mimeType: string }
 ```
 
-- `ToolFile` is a field schema: `FileRef | FileUnavailable` on the encoded side, `FileBytes` on the
-  type side. Encoding stores the bytes (`FileUnavailable` with `no file store`, `too large` or
-  `storage unavailable` when it cannot); decoding is forbidden (values never turn back into bytes);
-  anything other than `FileBytes` fails encoding.
+- `ToolFile` is a field schema: `FileRef | FileUnavailable` on the encoded side, `ToolFileOutput`
+  (`FileBytes | FileStored`) on the type side. Encoding stores the bytes (`FileUnavailable` with
+  `no file store`, `too large` or `storage unavailable` when it cannot) or checks a stored file
+  ([Stored files](#stored-files)); decoding is forbidden (values never turn back into bytes);
+  anything other than `FileBytes` or `FileStored` fails encoding.
 - `FileBytes { bytes, name, mimeType, view? }`. With `view: true` the model also sees the file: an
   image (`image/*`), audio (`audio/*`), or otherwise a document. The model content then has the
   media part followed by its `File` part (`Ref`, or `Omitted` when storing failed); without a store
@@ -181,7 +182,7 @@ type FileUnavailable = { unavailable: string; name: string; mimeType: string }
   `Schema.Unknown` into `Schema.Json`, so a `FileBytes` there fails encoding; `Schema.Any` passes
   values through the codec unchanged, so `encodeToolOutput` fails closed when the encoding is not
   plain JSON (a `FileBytes` or `Uint8Array` is not), with the same value-free error.
-- `ToolFile` belongs only in tool output schemas: encoding it has a side effect (a store `put`),
+- `ToolFile` belongs only in tool output schemas: encoding it has a side effect (a store call),
   and it never decodes. `makeTool` throws when its `parameters` hold one (`containsToolFile`; the
   `ToolFile` declaration carries an annotation, so the check also holds across module copies).
 - JSON Schema: `$defs.FileRef` and `$defs.FileUnavailable` exactly as `toolFileJsonSchemaDefinitions`
@@ -189,7 +190,7 @@ type FileUnavailable = { unavailable: string; name: string; mimeType: string }
 
 ### Capture
 
-`ToolFileCapture` is a protocol service (`capture(file: FileBytes) => Effect<FileRef | FileUnavailable>`).
+`ToolFileCapture` is a protocol service (`capture(file: ToolFileOutput) => Effect<FileRef | FileUnavailable>`).
 Encoding reads it with `Effect.serviceOption`, so no schema needs services; absent, every file is
 `FileUnavailable('no file store')`. `resolveTools` provides it around every registration's
 `execute` (built from `files`, a store-less one without `files`), so a nested resolution never
@@ -203,6 +204,30 @@ client cannot reach it: `@yolk-sdk/mcp` only imports `@yolk-sdk/agent/protocol`)
 failed can leave stray captures (stores are idempotent), so only file values present in the final
 encoding count, in order of appearance: each takes the first unused capture with the same value,
 so two files that encode alike both count and a `FileBytes` used twice counts once.
+
+### Stored files
+
+A host can write a file to the store without holding its bytes (o-o streams connector downloads
+straight to R2 so a 128 MB Durable Object isolate never holds a whole file, #444). Returning that
+file as `FileBytes` would read it back into memory, so a `ToolFile` field also takes
+`FileStored { fileId, name, mimeType, size }`:
+
+- `makeToolFileCapture` never stores or reads it. It checks it with `store.head(fileId)` and
+  answers the `FileRef` that `FileBytes` with the same content would get: the store's `fileId` and
+  `size`, the tool's `name` (lone surrogates replaced) and normalized `mimeType`, as `put` answers
+  for bytes. The label, `ToolResult.files` and the ledger follow from that value as for bytes.
+- It never answers a reference the store cannot serve: a malformed `fileId` (checked before any
+  store call), `None` from `head`, a `not_found` failure or a descriptor naming another file answer
+  `FileUnavailable` `not found`; a stored `size` other than the tool's answers `size mismatch` (a
+  cut write, or the wrong file). Over `maxFileBytes` is `too large` (before `head`, as bytes before
+  `put`), any other `head` failure `storage unavailable` (logged), no store `no file store`.
+- Scope is the store's: `FileStoreApi` is bound to one host-derived scope and `head` resolves only
+  that scope's files (`makeObjectStorageFileStore` builds every key from its own scope), so a
+  `FileStored` of another scope answers `not found`, also when its `fileId` came from the model.
+- It cannot be viewed (no `view`): showing the model a file takes its bytes.
+- Implementations of `ToolFileCapture` receive both variants. Rejected: an optional second member
+  for stored files, which a wrapper that forgets it would silently drop, and a marker `FileBytes`
+  (the stopgap o-o considered), which every wrapper must recognize.
 
 ### Labels are structure
 
@@ -349,3 +374,7 @@ registration's `outputSchema`), so a replay never depends on the tool's current 
 - Validating local stdio MCP results for tools past the first page of the session's listing (the
   local client reads one page).
 - An MCP response byte cap (decided against).
+- A streaming `put` on `FileStoreApi`/`ObjectStorageApi`: hosts that stream write the object
+  where `head` finds it themselves and return `FileStored`.
+- Stored files in untyped content: a `FilePart` with a `Ref` source passes capture unchanged and is
+  not listed in `ToolResult.files`.

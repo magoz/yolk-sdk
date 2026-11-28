@@ -18,8 +18,9 @@ description: Core transcript and event terms used across Yolk packages.
 | `AgentStatus`           | one run status: `Idle`, `Working`, `Blocked`, `Done`, or `Failed` (OSC 7501 terms)                           |
 | `FilePart`              | file bytes a tool yields for other tools to move; the model only sees its label                              |
 | `fileId`                | `file_…` handle of a captured file (`ToolResult.files` lists them)                                           |
-| `ToolFile`              | a file field of a typed tool's `output` schema: `FileBytes` in, `FileRef` or `FileUnavailable` out           |
+| `ToolFile`              | a typed tool's `output` file field: `FileBytes` or `FileStored` in, `FileRef` or `FileUnavailable` out       |
 | `FileBytes`             | the bytes, name and MIME type a typed tool returns in a `ToolFile` field (`view: true` also shows the model) |
+| `FileStored`            | a file the host already stored, returned in a `ToolFile` field without its bytes (checked with `head`)       |
 | `FileRef`               | a stored file as scripts see it: `{ fileId, name, mimeType, size }`                                          |
 | `FileUnavailable`       | a file field whose bytes were not stored: `{ unavailable: reason, name, mimeType }`                          |
 | `ToolChangePreview`     | tool-agnostic before → after diff of one call, shown on approvals and plan reviews                           |

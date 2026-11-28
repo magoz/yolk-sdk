@@ -50,7 +50,9 @@ A tool's typed output is its result contract
 - Without `output`, `execute` returns `{ content }` (text, and file parts from
   `filePartFromBytes`); scripts get its text only.
 - File fields are `ToolFile` in the output schema: return `new FileBytes({ bytes, name, mimeType })`
-  (`view: true` also shows the model an image, audio or document). `resolveTools` stores the bytes
+  (`view: true` also shows the model an image, audio or document), or
+  `new FileStored({ fileId, name, mimeType, size })` for a file the host already wrote to the store
+  (checked with `store.head`, never read). `resolveTools` stores the bytes
   through its `files` option, and the encoding holds a `FileRef` `{ fileId, name, mimeType, size }`
   or a `FileUnavailable` `{ unavailable, name, mimeType }`
   ([Move files between tools](../integrations/files)). `ToolFile` belongs only in `output`.

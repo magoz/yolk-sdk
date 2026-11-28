@@ -32,10 +32,26 @@ Available from `0.1.0-canary.114`. The package is runtime-neutral (Web Crypto, n
    `ToolResult.files` lists the descriptors.
 3. The agent passes the `fileId` to a tool that needs the file.
 
-Without `files`, over `maxFileBytes` (default 100 MiB), or when storing fails, a file field becomes
-`FileUnavailable { unavailable: reason, name, mimeType }` and the model sees a
-`[file not captured (reason): …]` label: base64 never falls through to the model. Inline images,
-documents and audio the model views keep their source and also get a stored copy and a label.
+### Files the host already stored
+
+A tool that wrote the file to the store itself (for example a connector download streamed straight
+to object storage, so the host never holds the whole file) returns
+`new FileStored({ fileId, name, mimeType, size })` in the `ToolFile` field instead of the bytes; a
+`FileDescriptor` from its own write constructs it directly. Capture never stores or reads it: it
+checks the file with `store.head(fileId)` and answers the same `FileRef`, label and
+`ToolResult.files` entry as `FileBytes` with the same content would get. A file the store's scope
+does not hold (never written, a malformed id, or a `fileId` of another scope) answers
+`FileUnavailable` `not found`, one stored with another size `size mismatch`, never a reference to a
+missing file. Write the object where the store's `head` finds it: with `makeObjectStorageFileStore`,
+the key `files/<scope>/<fileId>` (`fileId` from `fileIdFor` with the content's sha256) and the
+URI-encoded `name` and the hex `sha256` in its metadata, as `put` writes them. A `FileStored` cannot
+be viewed by the model; return `FileBytes` with `view: true` for that.
+
+Without `files`, over `maxFileBytes` (default 100 MiB, also for a `FileStored`), or when storing
+fails, a file field becomes `FileUnavailable { unavailable: reason, name, mimeType }` and the model
+sees a `[file not captured (reason): …]` label: base64 never falls through to the model. Inline
+images, documents and audio the model views keep their source and also get a stored copy and a
+label.
 
 ## Store
 

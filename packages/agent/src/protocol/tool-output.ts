@@ -59,28 +59,50 @@ export class FileBytes extends Data.TaggedClass('FileBytes')<{
   readonly view?: boolean
 }> {}
 
+/**
+ * A file the host already wrote to the file store of the resolution that runs the tool, returned
+ * in a `ToolFile` field without its bytes (for example a download streamed straight to storage).
+ * Capture never stores or reads it: it checks the file through the store (`head`) and answers the
+ * `FileRef` that `FileBytes` with the same content would get, or a `FileUnavailable` when the
+ * store's scope holds no such file or holds it with another `size`. `name` and `mimeType` are what
+ * the tool names the file, as for `FileBytes`; a `FileDescriptor` from the host's own write
+ * constructs it directly. The model cannot view it (that needs the bytes): return `FileBytes` with
+ * `view: true` for that.
+ */
+export class FileStored extends Data.TaggedClass('FileStored')<{
+  readonly fileId: string
+  readonly name: string
+  readonly mimeType: string
+  readonly size: number
+}> {}
+
+/** What a tool returns in a `ToolFile` field: bytes to store, or a file already stored. */
+export type ToolFileOutput = FileBytes | FileStored
+
 // Marks the `ToolFile` declaration, so `containsToolFile` finds it in any schema, even when two
 // copies of this module are loaded.
 const toolFileAnnotation = '@yolk-sdk/agent/ToolFile'
 
-const FileBytesSchema = Schema.declare(
-  (input: unknown): input is FileBytes => input instanceof FileBytes,
-  { title: 'FileBytes', [toolFileAnnotation]: true }
+const ToolFileOutputSchema = Schema.declare(
+  (input: unknown): input is ToolFileOutput =>
+    input instanceof FileBytes || input instanceof FileStored,
+  { title: 'ToolFileOutput', [toolFileAnnotation]: true }
 )
 
 /**
- * Stores the bytes of file fields while a tool output is encoded. `resolveTools` provides it to
- * every registration it runs (a store-less one when the host passes no `files`), so a nested
- * resolution never inherits another's store. Without it, file fields encode as unavailable.
+ * Turns file fields into their encoded values while a tool output is encoded: stores the bytes of
+ * a `FileBytes`, checks a `FileStored` through the store. `resolveTools` provides it to every
+ * registration it runs (a store-less one when the host passes no `files`), so a nested resolution
+ * never inherits another's store. Without it, file fields encode as unavailable.
  */
 export class ToolFileCapture extends Context.Service<
   ToolFileCapture,
   {
-    readonly capture: (file: FileBytes) => Effect.Effect<ToolFileValue>
+    readonly capture: (file: ToolFileOutput) => Effect.Effect<ToolFileValue>
   }
 >()('@yolk-sdk/agent/protocol/ToolFileCapture') {}
 
-export const fileUnavailable = (file: FileBytes, reason: string): FileUnavailable => ({
+export const fileUnavailable = (file: ToolFileOutput, reason: string): FileUnavailable => ({
   unavailable: reason,
   name: file.name,
   mimeType: normalizeFileMimeType(file.mimeType)
@@ -88,24 +110,25 @@ export const fileUnavailable = (file: FileBytes, reason: string): FileUnavailabl
 
 const captureWith =
   (capture: Option.Option<ToolFileCapture['Service']>) =>
-  (file: FileBytes): Effect.Effect<ToolFileValue> =>
+  (file: ToolFileOutput): Effect.Effect<ToolFileValue> =>
     Option.isNone(capture)
       ? Effect.succeed(fileUnavailable(file, noFileStoreReason))
       : capture.value.capture(file)
 
-/** The value of one file field: stored through the ambient `ToolFileCapture`, never failing. */
-export const captureToolFileValue = (file: FileBytes): Effect.Effect<ToolFileValue> =>
+/** The value of one file field, through the ambient `ToolFileCapture`; never fails. */
+export const captureToolFileValue = (file: ToolFileOutput): Effect.Effect<ToolFileValue> =>
   Effect.flatMap(Effect.serviceOption(ToolFileCapture), capture => captureWith(capture)(file))
 
 /**
- * A file field of an output schema. A tool returns `FileBytes` in it; the encoded value (what the
- * model, scripts and the ledger see) is a `FileRef` or a `FileUnavailable`. Values never decode
- * back to bytes, and anything other than `FileBytes` fails encoding.
+ * A file field of an output schema. A tool returns `FileBytes` (bytes to store) or `FileStored` (a
+ * file the host already stored) in it; the encoded value (what the model, scripts and the ledger
+ * see) is a `FileRef` or a `FileUnavailable`. Values never decode back to files, and anything
+ * other than `FileBytes` or `FileStored` (a look-alike plain object included) fails encoding.
  */
 export const ToolFile = ToolFileValue.pipe(
-  Schema.decodeTo(FileBytesSchema, {
+  Schema.decodeTo(ToolFileOutputSchema, {
     decode: SchemaGetter.forbidden(() => 'A file field does not decode to bytes'),
-    encode: SchemaGetter.transformEffect((file: FileBytes) => captureToolFileValue(file))
+    encode: SchemaGetter.transformEffect((file: ToolFileOutput) => captureToolFileValue(file))
   })
 )
 
@@ -190,6 +213,9 @@ export const toolFileLabel = (value: ToolFileValue) =>
         reason: value.unavailable
       })
 
+// Only bytes can be shown to the model: a `FileStored` is never viewed.
+const isViewed = (file: ToolFileOutput) => file instanceof FileBytes && file.view === true
+
 const viewPart = (file: FileBytes, mimeType: string): ContentPart => {
   const source = inlineBase64AttachmentSource(bytesToBase64(file.bytes))
 
@@ -213,15 +239,16 @@ const valueFilePart = (value: ToolFileValue) =>
     : omittedFilePart({ name: value.name, mimeType: value.mimeType, reason: value.unavailable })
 
 /**
- * Content parts of one captured file. A file the model views is its media part followed by its
- * `File` part (`Ref` or `Omitted`), or the media part alone when no file store exists; any other
- * file is its `File` part. Providers lower the `File` part to its label.
+ * Content parts of one captured file. A file the model views (`FileBytes` with `view: true`) is
+ * its media part followed by its `File` part (`Ref` or `Omitted`), or the media part alone when no
+ * file store exists; any other file is its `File` part. Providers lower the `File` part to its
+ * label.
  */
 export const capturedFileParts = (
-  file: FileBytes,
+  file: ToolFileOutput,
   value: ToolFileValue
 ): ReadonlyArray<ContentPart> => {
-  if (file.view !== true) return [valueFilePart(value)]
+  if (!(file instanceof FileBytes) || file.view !== true) return [valueFilePart(value)]
 
   const media = viewPart(file, normalizeFileMimeType(file.mimeType))
 
@@ -232,7 +259,7 @@ export const capturedFileParts = (
 
 /** One file field captured while encoding a tool output. */
 export type CapturedToolFile = {
-  readonly file: FileBytes
+  readonly file: ToolFileOutput
   readonly value: ToolFileValue
 }
 
@@ -240,7 +267,7 @@ export type CapturedToolFile = {
 export type EncodedToolOutput = {
   /** The JSON encoding; file fields hold their `FileRef` or `FileUnavailable`. */
   readonly value: unknown
-  /** The file fields of `value`, in order of appearance, each file once. */
+  /** The file fields of `value`, in order of appearance, each file value once. */
   readonly captured: ReadonlyArray<CapturedToolFile>
 }
 
@@ -308,7 +335,7 @@ export const encodeToolOutput = <S extends ToolOutputSchema>(
   value: unknown
 ): Effect.Effect<EncodedToolOutput, Schema.SchemaError | ToolOutputEncodingError> =>
   Effect.gen(function* () {
-    const recorded = new Map<FileBytes, ToolFileValue>()
+    const recorded = new Map<ToolFileOutput, ToolFileValue>()
     const capture = captureWith(yield* Effect.serviceOption(ToolFileCapture))
 
     const recording = ToolFileCapture.of({
@@ -428,11 +455,12 @@ export const toolOutputDecoder = (schema: ToolOutputSchema): ToolOutputDecoder =
 
 /**
  * The captured value of each file field, for `render`: `value(file)` is the `FileRef` or
- * `FileUnavailable` that replaced a `FileBytes` of the output, `label(file)` its model-visible label.
+ * `FileUnavailable` that replaced a `FileBytes` or `FileStored` of the output, `label(file)` its
+ * model-visible label.
  */
 export type ToolOutputRenderFiles = {
-  readonly value: (file: FileBytes) => ToolFileValue
-  readonly label: (file: FileBytes) => string
+  readonly value: (file: ToolFileOutput) => ToolFileValue
+  readonly label: (file: ToolFileOutput) => string
 }
 
 /** Renders a typed tool's model content from its output, after capture. */
@@ -441,7 +469,7 @@ export type ToolOutputRender<A> = (value: A, files: ToolOutputRenderFiles) => st
 const renderFiles = (captured: ReadonlyArray<CapturedToolFile>): ToolOutputRenderFiles => {
   const byFile = new Map(captured.map(({ file, value }) => [file, value]))
 
-  const value = (file: FileBytes) => byFile.get(file) ?? fileUnavailable(file, 'not captured')
+  const value = (file: ToolFileOutput) => byFile.get(file) ?? fileUnavailable(file, 'not captured')
 
   return { value, label: file => toolFileLabel(value(file)) }
 }
@@ -481,7 +509,7 @@ export const typedToolResult = <S extends ToolOutputSchema>(input: {
     ),
     Effect.map(({ encoded, text }) => {
       const views = encoded.captured.flatMap(({ file, value }) =>
-        file.view === true ? capturedFileParts(file, value) : []
+        isViewed(file) ? capturedFileParts(file, value) : []
       )
 
       const files = toolOutputFiles(encoded.captured)
