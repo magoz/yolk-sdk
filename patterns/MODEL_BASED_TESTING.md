@@ -57,6 +57,15 @@ Model-based tests are optional. They pay off when a change touches:
   package with a test, not to the test that needs it.
 - Name files `*.property.test.ts` (generated), beside the package's other property tests.
 
+## State charts in the PR
+
+A model with a chart (`*.chart.ts` beside it) is drawn for the reviewer: every PR runs
+`pnpm models:chart`, which prints a before and after chart for each chart whose picture changed, and
+the description carries them under "State charts"
+([ADR 0017](../docs/adr/0017-state-charts-in-pr-descriptions.md)). Give a model a chart when a
+reviewer would ask what can happen next from a state: the steps a change adds or removes are what a
+chart shows and a diff hides. How: the package README, "State charts".
+
 ## Examples
 
 - `packages/model-testing/test/register-fixture.ts`: a toy register with plantable bugs.

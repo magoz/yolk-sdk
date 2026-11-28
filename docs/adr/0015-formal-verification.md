@@ -13,6 +13,13 @@ Status: accepted. Amended by the note below and complemented by
 > the npm OIDC token (`id-token: write`, held by `publish` alone); and a check's `violates` may name
 > a temporal property (`PROPERTY`), which everystate reports as `liveness`.
 
+> **Note (2026-11-28): ADR 0017 widens where everystate runs.** The TLA+ state charts run the
+> native checker too: `tlaStateChart` when a TLA+ chart is drawn (`pnpm models:chart`), and the
+> `*.checker.test.ts` tests under `pnpm test:run` and `pnpm test:checker`. In the publish workflow
+> they run only in the read-only `models` job; the job holding the OIDC token sets
+> `EVERYSTATE_TESTS=skip`, which leaves them out when files are collected and makes the checker
+> refuse to run. See ADR 0017, "Where the checker runs".
+
 Yolk's guarantees about concurrent work live in protocols spread across fibers, host stores and
 platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use
 claim, the pool's pin compare-and-set and cooldown clearing, the harness's run claims and restart

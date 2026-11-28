@@ -42,7 +42,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check models
-        run: pnpm models:check
+        run: |
+          pnpm models:check
+          pnpm test:checker
 
   publish:
     name: Publish packages
@@ -81,6 +83,9 @@ jobs:
           # Property and model-based suites read it (`test/property/options.ts` and each
           # package's `property-options.ts`); locally they default to 50 runs.
           PROPERTY_RUNS: 500
+          # The tests that run everystate (`*.checker.test.ts`) ran in the `models` job; here
+          # Vitest leaves them out, and `dumpStateGraph` throws rather than run the checker.
+          EVERYSTATE_TESTS: skip
         run: |
           pnpm packages:build
           pnpm packages:publint

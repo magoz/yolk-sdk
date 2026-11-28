@@ -121,6 +121,15 @@ Two checks tie it to the code:
   [MODEL_BASED_TESTING.md](./MODEL_BASED_TESTING.md). Reuse the TLA+ model's states and actions;
   its invariants become invariants checked on the model.
 
+## Charts
+
+A committed model can have a chart: a `*.chart.ts` beside it that groups its reachable states into
+what the owner sees and marks the ones its invariants rule out (`tlaStateChart`; how:
+`packages/model-testing/README.md`, "State charts"). `pnpm models:chart` then puts a before and
+after chart in the description of every PR that changes it, with a shortest path into each red
+state, which for a broken invariant is its counterexample
+([ADR 0017](../docs/adr/0017-state-charts-in-pr-descriptions.md)).
+
 ## Platform assumptions
 
 Yolk is an SDK: hosts supply the stores and run it on their platform. A model assumes only what
@@ -181,6 +190,7 @@ package's own platform adapter (for example the harness's Durable Object driver,
 | ------------------------------------- | ------------------------------------------------------------ |
 | `pnpm models:check`                   | Runs every manifest's configurations; checks coverage hashes |
 | `pnpm models:check --sync <manifest>` | Records the covered files as confirmed, if the model holds   |
+| `pnpm models:chart`                   | Before and after charts of the models a branch changed       |
 | `pnpm exec everystate -json Spec.tla` | Runs one spec ad hoc (`-config X.cfg`)                       |
 
 `pnpm models:check` (`scripts/check-formal-models.ts`) runs in `pnpm check` and in the publish

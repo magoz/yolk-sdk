@@ -9,11 +9,13 @@ import { describe, expect, it } from '@effect/vitest'
 import { Effect, Exit, Fiber, Layer, Option } from 'effect'
 import { sha256 } from '../formal-model-manifest.ts'
 import {
-  Everystate,
-  EverystateRunError,
   everystateChecker,
   EverystateChecker,
-  everystateLauncher,
+  everystateLauncher
+} from '@yolk-sdk/model-testing/everystate'
+import {
+  Everystate,
+  EverystateRunError,
   ModelFiles,
   ModelsCheckAt,
   ModelsCheckCommand,

@@ -18,11 +18,12 @@ What the copy changed, so a port in either direction knows what differs:
 
 - Its one app import (`@/lib/canonical-json`) is copied to `src/canonical-json.ts`, where
   `isJsonObject` is no longer exported (nothing outside the file uses it).
-- `chart.ts` and `tla.ts` (and their tests and `tla-fixture/`) are left out here; they come in a later
-  change, with the state charts.
-- `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiles
-  against ES2022's lib, and both sort a fresh array (`Object.entries`, a spread), so nothing else
-  sees the order change.
+- `tla.ts` runs everystate through `src/everystate.ts`: Yolk's checker selection, moved here from
+  `scripts/check-formal-models.ts` (it refuses a bare `EVERYSTATE_BINARY`), in place of o-o's
+  `src/lib/testing/everystate.ts`.
+- `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiled
+  against ES2022's lib when copied (its lib is ES2023 since the charts), and both sort a fresh array
+  (`Object.entries`, a spread), so nothing else sees the order change.
 - Sources sit under `src/`, their tests and the two fixtures under `test/` (o-o keeps them in one
   folder), and relative imports name their `.ts` file (`./model.ts`), as Yolk's packages do.
 - Doc comments name this package and its README instead of o-o's paths.
@@ -64,10 +65,13 @@ David Khourshid (XState, Stately), whose `@xstate/test` this follows:
 | `faults.ts`                | `Fault`, `makeFaults`, `faultyCall` (fakes), `modelCall` (models)                                     |
 | `scheduler.ts`             | `seededScheduler`: Effect fibers interleaved in an order a seed decides                               |
 | `errors.ts`                | `ModelDivergence`, `ModelCheckFailure`, `ModelCoverageError`                                          |
+| `chart.ts`                 | `stateChart`, `ChartView`, `StateChart`, the Mermaid and the paths into red states (State charts)     |
+| `tla.ts`                   | `tlaStateChart`: a TLA+ model's chart, from everystate's state graph dump                             |
+| `everystate.ts`            | The checker selection `pnpm models:check` and `tla.ts` share; `checkerTestExclude`                    |
 | `test/register-fixture.ts` | A toy register and a driver with plantable bugs: the runner's own tests and examples                  |
 | `test/queue-fixture.ts`    | A toy outbox whose code delivers or queues each message: the tests of outcomes the code chooses       |
 
-Sources are under `src/`, their tests and the two fixtures under `test/`. Import each name from its
+Sources are under `src/`, their tests and the fixtures under `test/`. Import each name from its
 subpath (`@yolk-sdk/model-testing/run`, `@yolk-sdk/model-testing/model`, ...): there is no barrel.
 
 ## Quick start
@@ -123,7 +127,8 @@ it.effect('the register follows its model', () =>
 ## Writing the model
 
 - **Commands are domain events**, as Schema tagged structs so `Arbitrary.schema` generates them:
-  pause, edit a turn, steer, a provider call that times out. Not UI clicks, not internal function calls.
+  pause, edit a turn, steer, a provider call that times out. Not UI clicks, not internal function
+  calls.
 - **Every command is valid in every state.** Shrinking deletes commands from the middle of a
   failing sequence, so a command must still mean something without the ones before it. A write on a
   deleted record answers `NotFound`; an approval with nothing pending changes nothing. This also
@@ -229,6 +234,90 @@ regressions `checkSimulation` replays are not counted; see "A coverage gate"). R
 tests before the code exists or changes: a broken promise here is a bug in the design or the spec
 (in o-o, the schedule writers' model-only test found one in an ADR). `modelTrace(model, commands)`
 returns the steps and transitions of one run for hand-written assertions.
+
+### State charts
+
+A chart draws the model for a reviewer: its reachable states grouped and named in the owner's
+words, and the steps between them. `pnpm models:chart` draws every chart on the branch and at its
+merge base with `origin/main` (a stacked PR passes `--base origin/<its base branch>`), and prints
+a before and after Mermaid block for each one that changed, for the PR description
+([ADR 0017](../../docs/adr/0017-state-charts-in-pr-descriptions.md)). Nothing is committed but the
+chart's definition, a `*.chart.ts` file beside the model that exports `chart`:
+
+```ts
+const view: ChartView<WritersState, WriterCommand> = {
+  title: "The owner's writes of one schedule",
+  states: [
+    { key: 'active', name: 'Active' },
+    { key: 'active/disabled', name: 'Active, Vercel has it paused', broken: true }
+    // ...
+  ],
+  // The key of the chart state a model state is in.
+  stateOf: ({ row, vercel }) => {
+    if (row === null) return vercel === null ? 'deleted' : 'deleted/orphan'
+    // ...
+    return row.status
+  },
+  // The step in the owner's words, or undefined to leave it out.
+  step: (state, command) =>
+    Match.valueTags(command, {
+      Pause: () => 'pause',
+      // ...
+      Rename: () => undefined
+    })
+}
+
+export const chart = stateChart(writersModel, { choices: () => writerChoices, view })
+```
+
+- `stateChart` walks every state the model reaches with `choices` and every outcome of each step,
+  as `edgePaths` does, and throws when `stateOf` names a state the view does not list. List a
+  state the promise rules out with `broken: true` even if it is never reached: if a change makes
+  it reachable, it shows up in red.
+- Split the states as finely as the promise tells them apart. In o-o, grouped as "Vercel
+  disagrees", a fix drew the same chart before and after; split into "Vercel lost it" and "Vercel
+  has it paused", it showed as the one edit that now heals the second.
+- Leave out steps that change nothing the owner sees (`step` returns undefined). Steps that stay
+  in their state are drawn only when the change adds or removes them. Past `focusPast` arrows a
+  side (`src/chart.ts`), only the states the change touches are drawn.
+- Every red state the walk reaches gets a shortest path into it (`chart.paths`), printed under the
+  chart as "Shortest way into each red state", and a red state a change makes unreachable is
+  named. Paths use `step`'s words, or `trace`'s when an arrow's label is too general to follow (a
+  TLA+ path names the writer and its request).
+- Name each state apart: a picture tells its boxes apart by name, so a view that names two states
+  alike throws.
+- A chart counts as changed only when its picture does. A red state the model never reaches is
+  not drawn, so a change that only adds or drops one prints one line instead of the same picture
+  twice ("Now also watches for, never reached"; `watchedChange`).
+- Assert what the chart promises in the model's unit test (`chart.steps`, `chart.paths`): the
+  chart is then checked, not just drawn.
+- The before side is the base's own `--json` output, decoded with this branch's `StateChart`: a
+  field added to `StateChart` must decode the JSON an older base prints (optional with a default,
+  or derived from the fields it had).
+- A chart file imports from `@yolk-sdk/model-testing/chart` (and `/tla`); its package lists the
+  package as a dev dependency.
+
+A TLA+ model's chart is a `*.chart.ts` beside its spec in `formal/`, exporting `chart` from
+`tlaStateChart({ directory, spec, config, schema, view })`. It runs everystate with the
+configuration's comments, invariants, properties and deadlock check dropped, so the dump holds the
+states that break them too, decodes each state's variables with `schema`, and walks the graph with
+`view`, whose steps are the spec's action names. A concurrency model spends most states mid-flight:
+group them into one box and chart the endings the invariants judge, or the chart has dozens of
+arrows. Its test draws it under every configuration of the model's manifest: one that holds reaches
+no red state, and one that breaks an invariant (`violates`) reaches a red ending of that invariant,
+so the view cannot miss an invariant a failing configuration names. `test/tla.checker.test.ts` does
+this for the toy `test/tla-fixture/Counter.tla`.
+
+A package test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's own test)
+is named `*.checker.test.ts`, and its package's `vitest.config.ts` adds
+`checkerTestExclude(process.env)` (`@yolk-sdk/model-testing/everystate`) to `exclude`, as this
+package's does. `pnpm test:checker` runs every such file; the publish workflow runs it in its
+read-only `models` job, and in the job that holds the npm OIDC token (`EVERYSTATE_TESTS=skip`) the
+files are left out when Vitest collects them, so the charts they import never draw there.
+`dumpStateGraph` throws under the flag rather than run the checker, so a chart imported by any
+other file there fails the run. `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks
+that one exists and that each is collected for `pnpm test:checker` and left out under the flag
+(ADR 0017, "Where the checker runs").
 
 ### Properties over a run
 
