@@ -191,18 +191,19 @@ pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 
 The Publish Action validates on the Node version pinned in `.github/workflows/publish.yml`
 (`node-version`). When your local Node differs from that pin, also run the test suites on it after
-`pnpm test:run` (which prepares the test database and environment): stack depth and other runtime
-limits differ between Node versions. Packages use the root Vitest install.
+`pnpm test:run`: stack depth and other runtime limits differ between Node versions. One root Vitest
+run covers every package and app suite (each package is a project of the root `vitest.config.ts`),
+so the packages are not run again one by one; the DB suites run through `pnpm test:pg` on the
+pinned Node.
 
 ```bash
-pin=$(sed -n 's/^ *node-version: *//p' .github/workflows/publish.yml)
-npx -y node@$pin -v
+pin=$(sed -n 's/^ *node-version: *//p' .github/workflows/publish.yml | head -n 1)
+pinned=$(dirname "$(npx -y -p node@$pin -c 'command -v node')")
+"$pinned/node" -v
 status=0
-NODE_ENV=test npx -y node@$pin node_modules/vitest/vitest.mjs run --passWithNoTests || status=1
-for dir in packages/*/; do
-  (cd "$dir" && NODE_ENV=test npx -y node@$pin ../../node_modules/vitest/vitest.mjs run --passWithNoTests) || status=1
-done
-(cd packages/vercel-workflows && NODE_ENV=test npx -y node@$pin ../../node_modules/vitest/vitest.mjs run --config vitest.workflow.config.ts) || status=1
+NODE_ENV=test "$pinned/node" node_modules/vitest/vitest.mjs run --project '!db' || status=1
+PATH="$pinned:$PATH" pnpm test:db || status=1
+(cd packages/vercel-workflows && NODE_ENV=test "$pinned/node" ../../node_modules/vitest/vitest.mjs run --config vitest.workflow.config.ts) || status=1
 test "$status" = 0
 ```
 

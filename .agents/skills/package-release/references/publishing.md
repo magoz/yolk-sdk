@@ -195,7 +195,7 @@ Configure each npm package trusted publisher:
 Current workflow policy:
 
 - Manual `workflow_dispatch` only.
-- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each version to its commit and workflow run). The `models` job it needs runs `pnpm models:check` read-only.
+- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each version to its commit and workflow run). The `checks` job it needs runs `pnpm models:check`, `pnpm test:checker` and `pnpm test:db` read-only.
 - Installs/builds/tests with `pnpm`.
 - Fails before publish if the requested dist-tag does not match the version channel (`canary` for prereleases, `latest` for stable versions).
 - Fails before publish if `v<version>` already exists.
