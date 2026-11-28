@@ -162,8 +162,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     await waitFor(async () => (await holderOf(token)) === holder.runId)
 
     // `Step`, `Apply`, `IndexRead`: the taker claims. Without `hookHeld` the index would grant it
-    // beside the holder; it asks
-    // the holder, which holds the token, and refuses.
+    // beside the holder; it asks the holder, which holds the token, and refuses.
     const taker = await start(taking)
 
     expect(await taker.returnValue).toEqual({
