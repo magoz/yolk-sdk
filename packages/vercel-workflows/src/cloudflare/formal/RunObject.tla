@@ -7,11 +7,18 @@
 (* Object runs one JS turn at a time: the synchronous code between two      *)
 (* awaits is one action, and calls made in one turn interleave at their     *)
 (* awaits. Each action names the function it stands for.                    *)
+(*                                                                         *)
+(* `Wakes` are the `armAlarm` calls of one turn, from either caller: the    *)
+(* host's `wakeAt` (a step's guard, a sleep, a hook claim's guard) and the  *)
+(* alarm handler's re-arm (`alarm`: the guard through `wake`, then the      *)
+(* earliest pending sleep). `Init`'s `alarm = Unset` is also the alarm a    *)
+(* firing handler sees: Cloudflare clears it before `alarm()` runs          *)
+(* (`getAlarm()` reads null there until `setAlarm` is called again).        *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-  Wakes,        \* the wake-up times `wakeAt` asks for in one turn (a step guard, a sleep)
+  Wakes,        \* the wake-up times asked in one turn (`wakeAt`, or the alarm handler's re-arm)
   \* Guards: TRUE in the code. A configuration sets one FALSE to show what it carries.
   OneTurnStart, \* `startNew` reads and creates the run with no await between them
   AlarmChain    \* `armAlarm` calls run one at a time (`this.alarms`)

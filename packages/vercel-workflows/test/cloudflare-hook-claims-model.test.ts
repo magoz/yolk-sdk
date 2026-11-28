@@ -534,4 +534,42 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
 
     expect(alarm - firedAt).toBeLessThanOrEqual(stepGuardIntervalMs + 1000)
   })
+
+  // The alarm handler awaits its re-arms, so a failed one fails the handler and Cloudflare retries
+  // it ("retried automatically when the `alarm()` handler throws", the Durable Objects alarms
+  // docs) instead of the run going without a guard.
+  it('#469: a re-arm that fails rejects the alarm handler', async () => {
+    let release: () => void = () => undefined
+
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+
+    async function stuckStep() {
+      return workflowStep(stuckStep, 'model#stuck-step', async () => {
+        await held
+
+        return 1
+      })
+    }
+
+    async function guardedStep() {
+      return await stuckStep()
+    }
+
+    workflowEntry(guardedStep, 'model#guarded-step')
+
+    const run = await start(guardedStep)
+
+    await waitFor(() => runs.alarmOf(run.runId) !== null)
+    await runs.settleBackground()
+
+    runs.failAlarms(run.runId, true)
+
+    await expect(runs.fireAlarm(run.runId)).rejects.toThrow('setAlarm failed')
+
+    runs.failAlarms(run.runId, false)
+    release()
+    expect(await run.returnValue).toBe(1)
+  })
 })
