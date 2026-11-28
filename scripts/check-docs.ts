@@ -9,9 +9,11 @@
  *
  * - Paths: inline code with a file extension, or starting with a top-level directory or
  *   `node_modules/` (an extensionless `./name` is a package subpath export, not checked). A
- *   `./`-prefixed path or one starting with a top-level directory resolves beside the doc or from
- *   the root, never as a tail; any other path (`chat/chat-core.ts`, a bare
- *   file name) also as the tail of a real path. Module specifiers resolve without their extension.
+ *   `./`-prefixed path resolves beside the doc or from the root. One starting with a top-level
+ *   directory resolves from the root, beside the doc, or in the doc's workspace and its `src/` (a
+ *   package doc writes `tools/plan.ts` for `packages/agent/src/tools/plan.ts`). Neither matches as
+ *   a tail; only any other path (`chat/chat-core.ts`, a bare file name) also resolves as the tail
+ *   of a real path. Module specifiers resolve without their extension.
  * - Identifiers: a camelCase or PascalCase word of six or more letters in inline code resolves when
  *   it appears in the repository's code outside comments, or in a workspace dependency's type
  *   declarations.
@@ -19,7 +21,8 @@
  * - Width: a prose line past 100 columns fails when some break after its list or quote markers
  *   falls within the width (inline code counts as one word); tables, headings, HTML and fenced
  *   blocks are exempt. Oxfmt wraps Markdown prose itself (`proseWrap` in `.oxfmtrc.json`); this
- *   holds the line where it cannot, and in files it leaves alone.
+ *   holds the line where it cannot, and in files it leaves alone, such as `SKILL.md` bodies
+ *   (wrapped by hand; the YAML front matter is not checked).
  *
  * Fenced code blocks are examples, not references. `CHANGELOG.md` files, superseded ADRs and the
  * review findings ledger's references are history and are not checked; nor are vendored docs
@@ -40,9 +43,10 @@ import { Console, Context, Data, Effect, Layer, Schema } from 'effect'
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Where a path reference may resolve. `doc`: written `./…`, beside the doc or from the root, never
- * as a tail. `root`: starts with a top-level directory (or `node_modules`), so the same. `loose`:
- * also as the tail of any real path (docs abbreviate, e.g. `chat/chat-core.ts`).
+ * Where a path reference may resolve. `doc`: written `./…`, beside the doc or from the root.
+ * `root`: starts with a top-level directory (or `node_modules`): from the root, beside the doc, or
+ * in the doc's workspace and its `src/`. Neither matches as a tail. `loose`: any of those, or as
+ * the tail of any real path (docs abbreviate, e.g. `chat/chat-core.ts`).
  */
 export type PathAnchor = 'doc' | 'root' | 'loose'
 
@@ -663,12 +667,6 @@ const allowanceMatches = (allowance: DocsAllowance, missing: MissingReference) =
   allowance.doc === missing.doc && allowance.token === missing.token
 
 /**
- * A skill's `SKILL.md` keeps its lines: loaders read its YAML front matter, which Oxfmt's
- * `proseWrap` would fold, so `.oxfmtrc.json` leaves skills unwrapped and so does the width check.
- */
-const isSkillFile = (path: string) => path === 'SKILL.md' || path.endsWith('/SKILL.md')
-
-/**
  * The review findings ledger's rows name the code each finding was about, as it was: history, which
  * `pnpm findings:check` validates instead (as o-o's `docs:check` skips its Findings rows).
  */
@@ -700,9 +698,10 @@ export const decideDocsCheck = (
   return {
     docCount: snapshot.docs.length,
     referenceCount: perDoc.reduce((total, doc) => total + doc.references.length, 0),
-    wideLines: snapshot.docs
-      .filter(doc => !isSkillFile(doc.path))
-      .flatMap(doc => wideMarkdownLines(doc.path, doc.text)),
+    // `SKILL.md` too: `.oxfmtrc.json` leaves skills unwrapped (Oxfmt's `proseWrap` would fold the
+    // YAML front matter loaders read), so their bodies are wrapped by hand; `wideMarkdownLines`
+    // skips the front matter.
+    wideLines: snapshot.docs.flatMap(doc => wideMarkdownLines(doc.path, doc.text)),
     missing: unresolved.filter(
       missing => !allowances.some(allowance => allowanceMatches(allowance, missing))
     ),

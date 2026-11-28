@@ -61,7 +61,8 @@ Always read relevant owner docs before editing:
 - `patterns/README.md`
 - task-specific root patterns:
   - packages: `patterns/PACKAGE_ARCHITECTURE.md`, `patterns/PACKAGE_DISTRIBUTION.md`
-  - Effect: `patterns/EFFECT_BEST_PRACTICES.md`, `patterns/EFFECT_TESTING.md`, `patterns/SIMULATION_PROPERTY_TESTING.md`
+  - Effect: `patterns/EFFECT_BEST_PRACTICES.md`, `patterns/EFFECT_TESTING.md`,
+    `patterns/SIMULATION_PROPERTY_TESTING.md`
   - AI tools: `patterns/AI_TOOL_SCHEMAS.md`, `patterns/AGENT_HITL.md`, `patterns/MCP_TRANSPORTS.md`
   - telemetry: `patterns/TELEMETRY.md`
   - tests: `patterns/TESTING_STRATEGY.md`
@@ -70,8 +71,10 @@ Always read relevant owner docs before editing:
   - pages: `examples/next/patterns/EFFECT_PAGES.md`
   - actions: `examples/next/patterns/EFFECT_SERVER_ACTIONS.md`
   - API routes: `examples/next/patterns/EFFECT_API_ROUTES.md`
-  - domain/data: `examples/next/patterns/EFFECT_DOMAIN_FUNCTIONS.md`, `examples/next/patterns/DATA_ACCESS_PATTERNS.md`
-  - URL state/UX: `examples/next/patterns/NUQS_URL_STATE.md`, `examples/next/patterns/USABILITY_BEST_PRACTICES.md`
+  - domain/data: `examples/next/patterns/EFFECT_DOMAIN_FUNCTIONS.md`,
+    `examples/next/patterns/DATA_ACCESS_PATTERNS.md`
+  - URL state/UX: `examples/next/patterns/NUQS_URL_STATE.md`,
+    `examples/next/patterns/USABILITY_BEST_PRACTICES.md`
   - E2E: `examples/next/patterns/E2E_TESTING.md`
 
 Use the harness's file discovery, read, and content-search tools. In Pi, prefer `fd`, `read`, and
@@ -113,7 +116,8 @@ Check common violations:
 
 - API routes used for browser CRUD instead of server actions
 - missing `'use server'` in server action files
-- request/UI concerns in domain code: redirect, notFound, revalidate, Response, toast, raw reportError
+- request/UI concerns in domain code: redirect, notFound, revalidate, Response, toast, raw
+  reportError
 - weak action return shapes instead of discriminated unions
 - `tapError(reportError)` after conversion to UI result
 - missing `Effect.withSpan` on domain functions where patterns require it
@@ -180,7 +184,8 @@ pnpm test:run
 
 For e2e-affecting changes, run targeted Playwright when feasible.
 
-If a check fails because of unrelated pre-existing work, report exact blockers and avoid hiding them.
+If a check fails because of unrelated pre-existing work, report exact blockers and avoid hiding
+them.
 
 ### 6. Report
 

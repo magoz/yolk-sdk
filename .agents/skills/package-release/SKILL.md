@@ -41,8 +41,9 @@ Scope → parallel audits → parent fixes → version → validate → approval
   readiness and existing artifacts without versioning, committing, pushing, or publishing.
 - Record `git status --short`, target commit SHA, release channel, and comparison base before work.
   Inspect staged, unstaged, and untracked files separately; exclude unrelated pre-existing changes.
-- Use the latest release tag reachable from the target commit, not the highest tag on another branch.
-  If no tag exists, use the previous release-prep commit or agree an explicit initial-release scope.
+- Use the latest release tag reachable from the target commit, not the highest tag on another
+  branch. If no tag exists, use the previous release-prep commit or agree an explicit
+  initial-release scope.
 - Give every auditor the same base/target SHAs, changed-file list, approved working-tree scope,
   and relevant owner docs. Freeze that scope while audits run.
 
@@ -80,7 +81,8 @@ apply only to docs-update or release-prep requests.
   the sole writer. Never change implementation merely to make documentation true.
 - Escalate unapproved API, scope, or release-channel decisions to the user.
 - Add or repair user-facing changesets before versioning; preserve lockstep release-note coverage.
-- Recheck affected audit findings after fixes. If target/scope changes materially, refresh the audits.
+- Recheck affected audit findings after fixes. If target/scope changes materially, refresh the
+  audits.
 - Documentation/code/changeset fixes belong in feature/docs PRs and must land on `main` before a
   separate generated-only release-prep PR. Stop for explicit commit/push/merge approval as needed;
   do not mix readiness fixes into release bookkeeping or create a worktree without a request.
@@ -113,7 +115,8 @@ runs the following steps; do not delegate mutation or approval gates to audit ch
    - Private workspace: `cloudflare/agent` (`@yolk-sdk/cloudflare-agent`), ignored by Changesets.
    - All public packages share one version.
 
-5. Version locally; publish only in GitHub Actions. This step is mandatory before any publish action.
+5. Version locally; publish only in GitHub Actions. This step is mandatory before any publish
+   action.
 
 ```bash
 pnpm changeset:version
@@ -122,7 +125,8 @@ pnpm changeset:version
 `pnpm changeset:version` already runs `pnpm install --lockfile-only` in this repo.
 
 - If no files change, stop: there is no new version to publish.
-- Never tell user to run the GitHub Action until bumped versions/changelogs are committed and pushed.
+- Never tell user to run the GitHub Action until bumped versions/changelogs are committed and
+  pushed.
 
 6. Inspect generated release files.
    - Package `package.json` versions.
@@ -132,7 +136,8 @@ pnpm changeset:version
    - No feature code, env files, `dist`, `.next`, `.turbo`, coverage.
    - Changesets' formatter can rewrite older changelog entries (for example code-block quotes);
      run `pnpm exec oxfmt packages/*/CHANGELOG.md` before validating so `pnpm format:check` passes.
-   - Confirm normal releases have unpublished package versions; already-published versions are partial retry/tag repair only.
+   - Confirm normal releases have unpublished package versions; already-published versions are
+     partial retry/tag repair only.
    - Confirm `v<version>` tag does not already exist.
 
 ```bash
@@ -223,27 +228,32 @@ Cloudflare fallback, and run `pnpm cloudflare:check`.
    - Do not commit or push without explicit user approval.
 
 10. Publish by GitHub Actions only.
-    - Manual UI default; approved agent can run `gh workflow run publish.yml --ref main -f tag=canary`.
+    - Manual UI default; approved agent can run
+      `gh workflow run publish.yml --ref main -f tag=canary`.
     - Use `canary` unless stable was explicitly approved.
     - Never publish locally for normal releases.
-    - Exception: first publish of a new npm package name may be a local packed-tarball publish after explicit approval; see `references/publishing.md`.
+    - Exception: first publish of a new npm package name may be a local packed-tarball publish after
+      explicit approval; see `references/publishing.md`.
     - Before UI/`gh` trigger, confirm current `main` contains the version bump commit.
     - After action completes, verify every public package dist-tag and new `v<version>` git tag.
       A 404 for a new version may be npm's validation scan: check its status before moving
       `latest` (`references/troubleshooting.md` → Version published but not visible).
     - Until the first stable release, ask the owner to approve moving `latest` to the new canary on
       every public package (`npm dist-tag add`, owner OTP); see `patterns/PACKAGE_DISTRIBUTION.md`
-      → Move `latest` to the new canary. Verify every package then reports the same `latest` and `canary`.
+      → Move `latest` to the new canary. Verify every package then reports the same `latest` and
+      `canary`.
 
 ## PR Workflow
 
 - Feature PRs contain code changes and pending `.changeset/*.md` notes when public packages change.
 - Changeset notes are release memory; add them when the user-facing package change happens.
-- Release PRs contain only generated release files: package versions, changelogs, lockfile, and prerelease state.
+- Release PRs contain only generated release files: package versions, changelogs, lockfile, and
+  prerelease state.
 - Do not mix feature code into release PRs.
 - Publish only with `.github/workflows/publish.yml` after release prep lands on `main`.
 - After release prep passes, propose commit/push but wait for explicit approval.
-- A pending changeset alone is not release prep; consumed changesets plus bumped package versions/changelogs are release prep.
+- A pending changeset alone is not release prep; consumed changesets plus bumped package
+  versions/changelogs are release prep.
 
 Typical flow:
 
@@ -272,7 +282,8 @@ pnpm changeset:version
 Publish from GitHub:
 
 - Push release PR to `main`.
-- Run Actions → `Publish packages`, or approved `gh workflow run publish.yml --ref main -f tag=canary`.
+- Run Actions → `Publish packages`, or approved
+  `gh workflow run publish.yml --ref main -f tag=canary`.
 - Choose `canary` unless stable was explicitly approved.
 
 Exit canary prerelease mode:
@@ -287,11 +298,13 @@ Yolk should mirror Effect + MCP SDK:
 
 - Agent prepares and validates release files locally.
 - Human or explicitly approved agent triggers GitHub Actions publish from `main`.
-- GitHub Actions builds, validates version/tag state, packs, publishes missing tarballs, then tags `v<version>`.
+- GitHub Actions builds, validates version/tag state, packs, publishes missing tarballs, then tags
+  `v<version>`.
 
 ## Guardrails
 
-- Use `pnpm` for repo/package scripts; use `npm` only for registry publish/view/trust flows documented in `patterns/PACKAGE_DISTRIBUTION.md`.
+- Use `pnpm` for repo/package scripts; use `npm` only for registry publish/view/trust flows
+  documented in `patterns/PACKAGE_DISTRIBUTION.md`.
 - Keep `@yolk-sdk/*` lockstep until a deliberate versioning change.
 - Keep `dist/` generated and ignored.
 - Keep local source exports; `publishConfig.exports` points to `dist`.
@@ -316,5 +329,6 @@ Yolk should mirror Effect + MCP SDK:
 - Comparison base/target and mode.
 - Audit findings resolved, remaining blockers, and audit artifact paths when used.
 - Files changed and validation commands/results.
-- Version/channel and next approval needed; after publishing, workflow URL and package/tag verification.
+- Version/channel and next approval needed; after publishing, workflow URL and package/tag
+  verification.
 - Do not describe preparation or an approved dispatch as a successful publish.

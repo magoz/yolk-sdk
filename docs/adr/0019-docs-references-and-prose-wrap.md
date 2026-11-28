@@ -51,6 +51,11 @@ Yolk's own `pnpm docs:check` is the docs site's type check, so the port is `pnpm
 - **The review findings ledger's references are skipped.** Its rows name the code each finding was
   about, as it was then; `pnpm findings:check` validates the file instead, as o-o's `docs:check`
   skips its Findings rows.
+- **An uninstalled direct dependency is skipped, not an error.** o-o fails the run when a
+  workspace's direct dependency is missing from its `node_modules`. The port skips it: its type
+  declarations then add no identifiers, so a name only they define is reported missing. That fails
+  safe (a doc never passes because of a package that is not there), and a partial install still
+  checks everything else.
 - **`examples/` is covered.** o-o leaves its `examples/` out because they describe an adopting app;
   Yolk's `examples/next` is real code whose docs agents follow.
 
@@ -58,4 +63,5 @@ Yolk's own `pnpm docs:check` is the docs site's type check, so the port is `pnpm
 
 - The first run found doc drift (stale names and paths), now fixed or allowed with a reason.
 - A doc edit that changes a paragraph's line breaks reflows it; reviewers read the rendered diff.
-- `.oxlintrc.json` comments, the script's allowance list and this ADR are where the exceptions live.
+- `.oxfmtrc.json` `excludeFiles`, the script's allowance list and this ADR are where the exceptions
+  live.

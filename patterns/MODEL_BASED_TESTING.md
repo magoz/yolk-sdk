@@ -77,17 +77,17 @@ chart shows and a diff hides. How: the package README, "State charts".
   ids, results, pause, resume, end, stop, a stop in the middle of a model turn, replay, delete,
   edit, regenerate), with a coverage gate and the counterexamples it found on the code before #448
   replayed first. Its known failures are pinned as tests, each under its issue's `TODO`, and kept
-  out of the generator until fixed: a terminal right after a promoted steer no turn answered
-  (#455), and a terminal-only run after a stopped one keeping the old notice (#457). A fix turns
-  its pinned test into a regression and lets the generator reach the case, as #456 did for a stop
-  in the middle of a model turn (#449).
+  out of the generator until fixed: a terminal right after a promoted steer no turn answered (#455),
+  and a terminal-only run after a stopped one keeping the old notice (#457). A fix turns its pinned
+  test into a regression and lets the generator reach the case, as #456 did for a stop in the middle
+  of a model turn (#449).
 - `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
   ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
   failing heartbeats; a duplicate claiming at any moment), with a property that a running call
   inside the README's bound never reads `Abandoned` (a duplicate claiming in the window after a
   fault required by its coverage gate), the margin a late heartbeat's retry leaves checked at the
-  defaults (5 s; #473, which raised it from 1 ms), and the
-  counterexample it found on the code before #311 replayed first.
+  defaults (5 s; #473, which raised it from 1 ms), and the counterexample it found on the code
+  before #311 replayed first.
 - `packages/agent/test/property/ledger-bounds.property.test.ts`: a property of the ledger's result
   bounding (input-required markers, staged plans, pauses and their notices kept over
   `maxResultBytes`, and named by a replay), with a coverage gate over each kind and how it was cut,
@@ -96,5 +96,5 @@ chart shows and a diff hides. How: the package README, "State charts".
   loop's approvals and re-execution (`run`) against a model derived from `AGENT_HITL.md` and the
   CHANGELOG: turns from a pool of reused call ids, answers (exact, under another approval id, under
   the wrong call, stale), policy flips, resumes, redelivered steps on a ledger scoped per turn, and
-  stops, with a coverage gate and the consent bypasses it found on the code before #200,
-  `7188fdcd` and #472 replayed first.
+  stops, with a coverage gate and the consent bypasses it found on the code before #200, `7188fdcd`
+  and #472 replayed first.

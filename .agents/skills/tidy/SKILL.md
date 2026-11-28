@@ -102,11 +102,15 @@ Ignore:
 
 Move or rewrite content by boundary:
 
-- Next/App Router rules in root → `examples/next/AGENTS.md`, `examples/next/app/AGENTS.md`, or `examples/next/patterns/*`
-- Cross-package release/build/export policy → `patterns/PACKAGE_DISTRIBUTION.md` or `patterns/PACKAGE_ARCHITECTURE.md`
-- Package-specific rules → `packages/<name>/AGENTS.md`; keep `packages/AGENTS.md` to the map and high-level boundaries
+- Next/App Router rules in root → `examples/next/AGENTS.md`, `examples/next/app/AGENTS.md`, or
+  `examples/next/patterns/*`
+- Cross-package release/build/export policy → `patterns/PACKAGE_DISTRIBUTION.md` or
+  `patterns/PACKAGE_ARCHITECTURE.md`
+- Package-specific rules → `packages/<name>/AGENTS.md`; keep `packages/AGENTS.md` to the map and
+  high-level boundaries
 - Domain-free package architecture → `patterns/PACKAGE_ARCHITECTURE.md`
-- App-owned service/domain rules → `examples/next/lib/services/AGENTS.md`, `examples/next/lib/core/AGENTS.md`, or local child docs
+- App-owned service/domain rules → `examples/next/lib/services/AGENTS.md`,
+  `examples/next/lib/core/AGENTS.md`, or local child docs
 - Cloudflare Worker/DO rules → `cloudflare/agent/AGENTS.md`
 - Reference repo notes → root `REFERENCE REPOS`, never `.repos/**` docs
 
@@ -136,7 +140,8 @@ Child `AGENTS.md`:
 - sections: Role/Structure/Rules/Anti-patterns/Commands only as needed
 - prefer links to patterns over copying pattern text
 
-Large trims are allowed only after checking that unique terms still exist elsewhere. Grep representative removed phrases before finalizing.
+Large trims are allowed only after checking that unique terms still exist elsewhere. Grep
+representative removed phrases before finalizing.
 
 ### 5. Pattern placement rules
 
@@ -162,10 +167,13 @@ When moving a pattern, update every link. Do not leave compatibility pointer fil
 Always grep for moved/stale refs relevant to the run:
 
 - `app/` → should usually be `examples/next/app/`
-- stale old Next pattern paths: `patterns/EFFECT_PAGES`, `patterns/EFFECT_API_ROUTES`, `patterns/EFFECT_SERVER_ACTIONS`
-- stale old Next pattern paths: `patterns/DATA_ACCESS_PATTERNS`, `patterns/NUQS_URL_STATE`, `patterns/USABILITY_BEST_PRACTICES`
+- stale old Next pattern paths: `patterns/EFFECT_PAGES`, `patterns/EFFECT_API_ROUTES`,
+  `patterns/EFFECT_SERVER_ACTIONS`
+- stale old Next pattern paths: `patterns/DATA_ACCESS_PATTERNS`, `patterns/NUQS_URL_STATE`,
+  `patterns/USABILITY_BEST_PRACTICES`
 - current Next pattern paths: `examples/next/patterns/*.md`
-- recently removed integrations, providers, and environment keys identified from the requested change
+- recently removed integrations, providers, and environment keys identified from the requested
+  change
 - generated dirs: `.next`, `.turbo`, `dist`
 
 For broad docs cleanup, also grep for preservation of important package terms when touched:
@@ -175,7 +183,8 @@ For broad docs cleanup, also grep for preservation of important package terms wh
 - `VoiceToolCallRequest`, `AgentTranscript`, `runVercelAgentWorkflow`
 - `publishConfig.exports`, `workspace:^`, `tsdown`
 
-Keep references to literal app route paths (`/app`, `/api/...`) when they are URLs/routes, not filesystem paths.
+Keep references to literal app route paths (`/app`, `/api/...`) when they are URLs/routes, not
+filesystem paths.
 
 ### 7. Edit style
 

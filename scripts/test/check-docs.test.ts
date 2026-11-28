@@ -277,6 +277,27 @@ describe('decideDocsCheck', () => {
     expect(outcome.missing).toEqual([])
   })
 
+  it("checks a SKILL.md body's width, which Oxfmt leaves unwrapped, but not its front matter", () => {
+    const wide = `${'word '.repeat(24)}overflowing`
+
+    const outcome = decideDocsCheck(
+      {
+        ...snapshot(''),
+        docs: [
+          {
+            path: '.agents/skills/tidy/SKILL.md',
+            text: `---\ndescription: ${wide}\n---\n\n${wide}\n`
+          }
+        ]
+      },
+      []
+    )
+
+    expect(outcome.wideLines.map(line => [line.doc, line.line])).toEqual([
+      ['.agents/skills/tidy/SKILL.md', 5]
+    ])
+  })
+
   it.effect('reads its snapshot from the RepositoryDocs service', () =>
     runDocsCheck.pipe(
       Effect.provide(
