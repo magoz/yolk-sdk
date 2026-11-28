@@ -369,9 +369,6 @@ importers:
       drizzle-kit:
         specifier: 1.0.0-rc.5-ab785fc
         version: 1.0.0-rc.5-ab785fc
-      drizzle-seed:
-        specifier: 1.0.0-rc.1
-        version: 1.0.0-rc.1(drizzle-orm@1.0.0-rc.5-ab785fc(patch_hash=9705f7cb50ff1b270449689e815b8da704772cde55918f664c6f542b771f1be2)(@cloudflare/workers-types@5.20261127.1)(@effect/sql-d1@4.1.7(effect@4.1.7))(@effect/sql-pg@4.1.7(effect@4.1.7))(@neondatabase/serverless@1.0.2)(@opentelemetry/api@1.9.0)(@types/pg@8.16.0)(effect@4.1.7)(sql.js@1.14.1)(zod@4.6.5))
       shadcn:
         specifier: ^3.7.0
         version: 3.7.0(@types/node@25.6.2)(hono@4.11.4)(typescript@7.0.2)
@@ -6037,11 +6034,6 @@ packages:
       zod:
         optional: true
 
-  drizzle-seed@1.0.0-rc.1:
-    resolution: {integrity: sha512-8jT8pp6ylBw6O7HlxxstO97UQVx0tMrqpZTCY0gAC81w2QlyTSGvWPSY/hKzvmUWJAapeK7kRMEEp0bMGI16gQ==}
-    peerDependencies:
-      drizzle-orm: '>=1.0.0-beta.2'
-
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
@@ -8562,9 +8554,6 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
-
-  pure-rand@6.1.0:
-    resolution: {integrity: sha512-bVWawvoZoBYpp6yIoQtQXHZjmz35RSVHnUOTefl8Vcjr8snTPY1wnpSPMWekcFwbxI6gtmT7rSYPFvz71ldiOA==}
 
   qs@6.15.1:
     resolution: {integrity: sha512-6YHEFRL9mfgcAvql/XhwTvf5jKcOiiupt2FiJxHkiX1z4j7WL8J/jRHYLluORvc1XxB5rV20KoeK00gVJamspg==}
@@ -15132,11 +15121,6 @@ snapshots:
       sql.js: 1.14.1
       zod: 4.6.5
 
-  drizzle-seed@1.0.0-rc.1(drizzle-orm@1.0.0-rc.5-ab785fc(patch_hash=9705f7cb50ff1b270449689e815b8da704772cde55918f664c6f542b771f1be2)(@cloudflare/workers-types@5.20261127.1)(@effect/sql-d1@4.1.7(effect@4.1.7))(@effect/sql-pg@4.1.7(effect@4.1.7))(@neondatabase/serverless@1.0.2)(@opentelemetry/api@1.9.0)(@types/pg@8.16.0)(effect@4.1.7)(sql.js@1.14.1)(zod@4.6.5)):
-    dependencies:
-      drizzle-orm: 1.0.0-rc.5-ab785fc(patch_hash=9705f7cb50ff1b270449689e815b8da704772cde55918f664c6f542b771f1be2)(@cloudflare/workers-types@5.20261127.1)(@effect/sql-d1@4.1.7(effect@4.1.7))(@effect/sql-pg@4.1.7(effect@4.1.7))(@neondatabase/serverless@1.0.2)(@opentelemetry/api@1.9.0)(@types/pg@8.16.0)(effect@4.1.7)(sql.js@1.14.1)(zod@4.6.5)
-      pure-rand: 6.1.0
-
   dts-resolver@3.0.0(oxc-resolver@11.24.2):
     optionalDependencies:
       oxc-resolver: 11.24.2
@@ -18271,8 +18255,6 @@ snapshots:
     optional: true
 
   punycode@2.3.1: {}
-
-  pure-rand@6.1.0: {}
 
   qs@6.15.1:
     dependencies:
