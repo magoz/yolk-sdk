@@ -434,6 +434,88 @@ describe('approval binds the call across a policy change', () => {
     })
   )
 
+  // #471: a person who denied it under another approval id did not consent to it running; between
+  // exact answers, the first wins.
+  it.effect('a denial under another approval id wins over an exact approval', () =>
+    Effect.gen(function* () {
+      const otherIdDenial = ToolApprovalResponse.make({
+        requestId: 'approval:call_1:background-v1:{}',
+        toolCallId: 'call_1',
+        decision: 'denied',
+        source: 'user',
+        reason: 'not in the background'
+      })
+
+      const awaitingRequests = yield* requestApproval
+
+      for (const hitlResponses of [
+        [approved(), otherIdDenial],
+        [otherIdDenial, approved()]
+      ]) {
+        for (const config of [
+          { tools: [gated], hitlResponses, awaitingRequests },
+          { tools: [flipped], hitlResponses, awaitingRequests }
+        ]) {
+          const events = yield* batch(config)
+
+          expect(started(events)).toEqual([])
+          expect(tags(events)).toEqual(['ToolApprovalDenied', 'ToolExecutionCompleted'])
+          expect(
+            events.find(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))
+          ).toMatchObject({
+            result: { isError: true, content: 'Tool call denied: not in the background' }
+          })
+        }
+      }
+
+      // Between two exact answers, the first still settles the call.
+      const firstApproved = yield* batch({
+        tools: [gated],
+        hitlResponses: [approved(), denied()],
+        awaitingRequests
+      })
+
+      expect(started(firstApproved)).toEqual(['call_1'])
+    })
+  )
+
+  it.effect('an exact denial reports its own reason over a denial under another approval id', () =>
+    Effect.gen(function* () {
+      const otherIdDenial = ToolApprovalResponse.make({
+        requestId: 'approval:call_1:background-v1:{}',
+        toolCallId: 'call_1',
+        decision: 'denied',
+        source: 'policy',
+        reason: 'not in the background'
+      })
+
+      const awaitingRequests = yield* requestApproval
+
+      for (const hitlResponses of [
+        [otherIdDenial, denied()],
+        [denied(), otherIdDenial]
+      ]) {
+        const events = yield* batch({ tools: [gated], hitlResponses, awaitingRequests })
+
+        expect(started(events)).toEqual([])
+        expect(events.find(event => Predicate.isTagged(event, 'ToolApprovalDenied'))).toMatchObject(
+          {
+            reason: 'keep it',
+            response: { requestId: 'approval:call_1', source: 'user' }
+          }
+        )
+        expect(
+          events.find(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))
+        ).toMatchObject({
+          result: {
+            content: 'Tool call denied: keep it',
+            structuredContent: { reason: 'keep it', source: 'user' }
+          }
+        })
+      }
+    })
+  )
+
   it.effect('run resumes a paused transcript with the same binding', () =>
     Effect.gen(function* () {
       const user = UserMessage.make({ content: 'delete a.txt' })
