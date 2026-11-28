@@ -46,6 +46,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Validate
+        env:
+          # Property and model-based suites read it (`test/property/options.ts` and each
+          # package's `property-options.ts`); locally they default to 50 runs.
+          PROPERTY_RUNS: 500
         run: |
           pnpm packages:build
           pnpm packages:publint
@@ -55,6 +59,8 @@ jobs:
           pnpm tsc
           pnpm lint
           pnpm format:check
+          pnpm models:check
+          pnpm findings:check
           pnpm test:run
           pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 
@@ -131,7 +137,12 @@ jobs:
       - name: Publish tarballs
         run: |
           for tarball in .release/*.tgz; do
-            package_spec="$(tar -xOf "$tarball" package/package.json | node -e "const fs = require('node:fs'); const pkg = JSON.parse(fs.readFileSync(0, 'utf8')); if (typeof pkg.name !== 'string' || typeof pkg.version !== 'string') throw new Error('tarball package.json missing name/version'); process.stdout.write(pkg.name + '@' + pkg.version)")"
+            package_spec="$(tar -xOf "$tarball" package/package.json | node -e "const fs = require('node:fs'); const pkg = JSON.parse(fs.readFileSync(0, 'utf8')); if (typeof pkg.name !== 'string' || typeof pkg.version !== 'string') throw new Error('tarball package.json missing name/version'); process.stdout.write(pkg.private === true ? '' : pkg.name + '@' + pkg.version)")"
+            # Private workspace packages (`@yolk-sdk/model-testing`) are never published.
+            if [ -z "$package_spec" ]; then
+              echo "Skipping private $tarball"
+              continue
+            fi
             if npm view "$package_spec" version --json >/dev/null 2>&1; then
               echo "Skipping already-published $package_spec"
               continue

@@ -1,6 +1,6 @@
 # Packages
 
-Public `@yolk-sdk/*` packages. Domain-free SDK surface; apps own product policy, storage, auth, prompts, provider selection, and UI.
+Public `@yolk-sdk/*` packages. Domain-free SDK surface; apps own product policy, storage, auth, prompts, provider selection, and UI. One exception is private: `@yolk-sdk/model-testing` (`"private": true`), test-only utils that are never published (`packages/model-testing/AGENTS.md`, ADR 0016).
 
 ## Package map
 
@@ -19,6 +19,7 @@ Public `@yolk-sdk/*` packages. Domain-free SDK surface; apps own product policy,
 | `@yolk-sdk/harness`          | Run lifecycle: coordinator, store, inbox, and pluggable drivers (not the agent loop)                                                                                                                                                                                                                                                                                                                                                | `packages/harness/AGENTS.md`          |
 | `@yolk-sdk/conformance`      | Experimental wire and port fixtures, fail-closed replay, wire faults, host-`HttpClient` recording, and conformance case runner                                                                                                                                                                                                                                                                                                      | `packages/conformance/AGENTS.md`      |
 | `@yolk-sdk/emulators`        | Experimental service emulators (Vercel AI Gateway, OpenAI chat, Anthropic Messages, Codex and Grok Responses, OpenCode Go, subscription usage, stateful Fortnox, Microsoft Graph, Dropbox, Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, Kie, plus four MCP endpoints), fixture-driven fake `EmailClient` and R2 (`R2Presigner`, `R2ObjectClient`) backends, `HttpClient` routing to them, and a loopback Node server | `packages/emulators/AGENTS.md`        |
+| `@yolk-sdk/model-testing`    | Private, never published: simulation and model-based testing utils (runners, properties, coverage gate, faults, seeded scheduler, concurrency) that package tests import as a dev dependency (ADR 0016)                                                                                                                                                                                                                             | `packages/model-testing/AGENTS.md`    |
 
 ## Dependency direction
 

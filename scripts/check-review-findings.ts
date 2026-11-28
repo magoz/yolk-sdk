@@ -1,0 +1,144 @@
+/**
+ * Review findings ledger check (`pnpm findings:check`, part of `pnpm check`).
+ *
+ * Validates `docs/review-findings.md` (the rules are in that file): both tables well formed, every
+ * category found in two or more PRs decided, a decision reopened by a finding from a later PR, and
+ * every `promoted` decision citing a `pnpm` script, a lint rule `.oxlintrc.json` sets to error, or
+ * a file that can hold a check. Pending promotions are listed on every run. The decisions are pure
+ * (`review-findings-ledger.ts`); this file reads the repository and prints.
+ */
+import { existsSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { Console, Data, Effect, Schema } from 'effect'
+import {
+  checkFindingsLedger,
+  findingsLedgerPath,
+  type LedgerOutcome
+} from './review-findings-ledger.ts'
+
+class FindingsCheckReadError extends Data.TaggedError('FindingsCheckReadError')<{
+  readonly message: string
+}> {}
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+const readText = (path: string) =>
+  Effect.tryPromise({
+    try: () => readFile(path, 'utf8'),
+    catch: () => new FindingsCheckReadError({ message: `could not read ${path}` })
+  })
+
+const PackageManifest = Schema.Struct({
+  scripts: Schema.optional(Schema.Record(Schema.String, Schema.String))
+})
+
+const RuleSeverity = Schema.Union([Schema.String, Schema.Number])
+
+/** A rule's setting: a severity, or `[severity, ...options]`. */
+const RuleSetting = Schema.Union([
+  RuleSeverity,
+  Schema.TupleWithRest(Schema.Tuple([RuleSeverity]), [Schema.Unknown])
+])
+
+const RuleTable = Schema.Record(Schema.String, RuleSetting)
+
+const OxlintConfig = Schema.Struct({
+  rules: Schema.optional(RuleTable),
+  overrides: Schema.optional(Schema.Array(Schema.Struct({ rules: Schema.optional(RuleTable) })))
+})
+
+// Only error-level rules count as promotion evidence: `pnpm lint` fails on errors only.
+const isError = (setting: typeof RuleSetting.Type) => {
+  const severity = Schema.is(RuleSeverity)(setting) ? setting : setting[0]
+
+  return severity === 'error' || severity === 'deny' || severity === 2
+}
+
+const decoded = <S extends Schema.Codec<unknown, unknown>>(schema: S, path: string) =>
+  readText(join(repositoryRoot, path)).pipe(
+    Effect.flatMap(text => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text)),
+    Effect.mapError(() => new FindingsCheckReadError({ message: `could not decode ${path}` }))
+  )
+
+/** Rule ids `.oxlintrc.json` sets to error somewhere: at the top level or in an override. */
+const errorLintRules = decoded(OxlintConfig, '.oxlintrc.json').pipe(
+  Effect.map(config => {
+    const tables = [config.rules ?? {}, ...(config.overrides ?? []).map(o => o.rules ?? {})]
+
+    return new Set(
+      tables.flatMap(table =>
+        Object.entries(table).flatMap(([rule, setting]) => (isError(setting) ? [rule] : []))
+      )
+    )
+  })
+)
+
+// Repository-relative paths only: a cited path cannot point outside the repository.
+const fileExists = (path: string) =>
+  path !== '' &&
+  !path.startsWith('/') &&
+  path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..') &&
+  existsSync(join(repositoryRoot, path)) &&
+  statSync(join(repositoryRoot, path)).isFile()
+
+export const runFindingsCheck: Effect.Effect<LedgerOutcome, FindingsCheckReadError> = Effect.gen(
+  function* () {
+    const ledgerFile = join(repositoryRoot, findingsLedgerPath)
+    const ledger = existsSync(ledgerFile) ? yield* readText(ledgerFile) : undefined
+    const manifest = yield* decoded(PackageManifest, 'package.json')
+
+    return checkFindingsLedger(ledger, {
+      scripts: new Set(Object.keys(manifest.scripts ?? {})),
+      fileExists,
+      errorLintRules: yield* errorLintRules
+    })
+  }
+)
+
+const render = (outcome: LedgerOutcome) =>
+  [
+    ...(outcome.pending.length === 0
+      ? []
+      : [
+          `Pending promotions (${findingsLedgerPath}):`,
+          ...outcome.pending.map(line => `  ${line}`)
+        ]),
+    ...(outcome.problems.length === 0
+      ? [`findings:check: ${findingsLedgerPath} is valid.`]
+      : [
+          `findings:check: ${findingsLedgerPath} has problems:`,
+          ...outcome.problems.map(problem => `  ${problem}`)
+        ])
+  ].join('\n')
+
+const exitFailed = Effect.sync(() => {
+  process.exitCode = 1
+})
+
+export const findingsCheckCli: Effect.Effect<void> = runFindingsCheck.pipe(
+  Effect.flatMap(outcome =>
+    outcome.problems.length === 0
+      ? Console.log(render(outcome))
+      : Console.error(render(outcome)).pipe(Effect.andThen(exitFailed))
+  ),
+  Effect.catchTag('FindingsCheckReadError', error =>
+    Console.error(`findings:check: ${error.message}`).pipe(Effect.andThen(exitFailed))
+  )
+)
+
+const invokedAsCli = (): boolean => {
+  const invoked = process.argv[1]
+
+  return invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)
+}
+
+if (invokedAsCli()) {
+  // Every typed failure is handled above; this catches only a defect (a bug in this script).
+  Effect.runPromise(findingsCheckCli).catch(error => {
+    console.error('findings:check failed unexpectedly:', error)
+    process.exitCode = 1
+  })
+}

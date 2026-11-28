@@ -75,6 +75,36 @@ describe('checkVerdict', () => {
     )
   })
 
+  it('matches a declared temporal property that everystate reports as liveness', () => {
+    expect(
+      checkVerdict(
+        { config: 'ClaimNoRelease.cfg', violates: 'EventuallyFree' },
+        { status: 'liveness', name: 'EventuallyFree', distinct: 4 }
+      )
+    ).toEqual(
+      CheckVerdict.Matched({ config: 'ClaimNoRelease.cfg', violates: 'EventuallyFree', states: 4 })
+    )
+    expect(
+      checkVerdict(
+        { config: 'ClaimNoRelease.cfg', violates: 'EventuallyFree' },
+        { status: 'liveness', name: 'Progress' }
+      )
+    ).toEqual(
+      CheckVerdict.Unexpected({
+        config: 'ClaimNoRelease.cfg',
+        message: 'must violate EventuallyFree, got liveness: Progress'
+      })
+    )
+    expect(
+      checkVerdict({ config: 'Claim.cfg' }, { status: 'liveness', name: 'EventuallyFree' })
+    ).toEqual(
+      CheckVerdict.Unexpected({
+        config: 'Claim.cfg',
+        message: 'must pass, got liveness: EventuallyFree'
+      })
+    )
+  })
+
   it('reports a violation where a pass is declared, another violation, or a broken model', () => {
     expect(
       checkVerdict({ config: 'Claim.cfg' }, { status: 'invariant', name: 'AtMostOnce' })

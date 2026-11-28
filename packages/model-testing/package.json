@@ -1,0 +1,55 @@
+{
+  "name": "@yolk-sdk/model-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Private test utilities: simulation and model-based tests on effect/Arbitrary (runners, properties, coverage, faults, a seeded scheduler, concurrency). Never published.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    "./concurrent": {
+      "types": "./src/concurrent.ts",
+      "default": "./src/concurrent.ts"
+    },
+    "./coverage": {
+      "types": "./src/coverage.ts",
+      "default": "./src/coverage.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "default": "./src/errors.ts"
+    },
+    "./faults": {
+      "types": "./src/faults.ts",
+      "default": "./src/faults.ts"
+    },
+    "./model": {
+      "types": "./src/model.ts",
+      "default": "./src/model.ts"
+    },
+    "./properties": {
+      "types": "./src/properties.ts",
+      "default": "./src/properties.ts"
+    },
+    "./run": {
+      "types": "./src/run.ts",
+      "default": "./src/run.ts"
+    },
+    "./scheduler": {
+      "types": "./src/scheduler.ts",
+      "default": "./src/scheduler.ts"
+    }
+  },
+  "scripts": {
+    "check": "effect-tsgo tsrs -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:run": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

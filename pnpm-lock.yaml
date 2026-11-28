@@ -536,6 +536,12 @@ importers:
         specifier: ^3.0.8
         version: 3.0.8
 
+  packages/model-testing:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   packages/pool:
     dependencies:
       '@yolk-sdk/agent':

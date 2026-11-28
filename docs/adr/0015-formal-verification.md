@@ -1,6 +1,15 @@
 # Formal verification of concurrency protocols
 
-Status: accepted.
+Status: accepted. Amended by the note below and complemented by
+[ADR 0016](./0016-model-based-tests.md) (model-based tests).
+
+> **Note (2026-11-28): the commit trigger has fired.** "A protocol that keeps drawing race findings
+> is the signal to commit one" (Consequences): the harness (#313, #314), the Cloudflare Workflow
+> hooks (#341) and the pool cooldowns (#301, #316) each needed race fixes after review. Committed
+> models and model-based suites for those areas follow, on the tooling of ADR 0016. Two rules below
+> change with it: `pnpm models:check` now also runs in the publish workflow's Validate step, so a
+> release cannot ship with a model that no longer holds or covers changed code; and a check's
+> `violates` may name a temporal property (`PROPERTY`), which everystate reports as `liveness`.
 
 Yolk's guarantees about concurrent work live in protocols spread across fibers, host stores and
 platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use

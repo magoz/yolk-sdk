@@ -188,6 +188,8 @@ Publish all public packages together:
 
 Rationale: lockstep versions are simpler when every public `packages/*` package is published together. Private app workspaces stay private; unstable public packages document instability in README.
 
+`@yolk-sdk/model-testing` (`packages/model-testing`) is the one private package under `packages/*` (ADR 0016): `"private": true`, version `0.0.0`, outside the fixed group, never given a changeset. `pnpm packages:publint` skips it, the publish workflow packs it with the rest and skips its tarball, and the release version check counts only public packages.
+
 ## Package Metadata Decisions
 
 - License: `MIT`.
