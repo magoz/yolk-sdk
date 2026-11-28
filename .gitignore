@@ -72,3 +72,6 @@ next-env.d.ts
 
 # SWC plugin cache (vitest/next)
 /.swc/
+
+# pnpm models:chart base worktrees (removed after each run)
+/.models-chart/

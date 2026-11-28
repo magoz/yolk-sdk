@@ -11,6 +11,7 @@ import type { StateChart } from '@yolk-sdk/model-testing/chart'
 import {
   ChartCheckouts,
   chartsReport,
+  defaultTemporaryRoot,
   ModelsChartAt,
   ModelsChartBaseError,
   ModelsChartCommand,
@@ -293,6 +294,7 @@ const repository = (root: string, main: string) =>
       '.gitignore': 'node_modules/\n',
       'node_modules/.keep': '',
       'scripts/models-chart.ts': 'export {}\n',
+      'lamp.chart.ts': 'export {}\n',
       'stand-in.mjs': main
     })
     yield* git('add', '.')
@@ -356,9 +358,10 @@ describe('ModelsChartAt', () => {
 
           yield* writeTree(root, {
             'scripts/models-chart.ts': 'export {}\n',
+            'lamp.chart.ts': 'export {}\n',
             'stand-in.mjs': `console.log(${JSON.stringify(JSON.stringify([named('lamp.chart.ts', working)]))})\n`
           })
-          yield* git('add', 'scripts', 'stand-in.mjs')
+          yield* git('add', 'scripts', 'lamp.chart.ts', 'stand-in.mjs')
           yield* git('commit', '-q', '-m', 'charts')
 
           const branchedAt = yield* git('rev-parse', 'HEAD')
@@ -435,6 +438,35 @@ describe('ModelsChartAt', () => {
       ),
     60_000
   )
+
+  it.live(
+    'installs nothing at a base with no chart',
+    () =>
+      withFolder(root =>
+        Effect.gen(function* () {
+          const git = yield* repository(root, 'console.log("[]")\n')
+
+          yield* git('checkout', '-q', 'main')
+          yield* git('rm', '-q', 'lamp.chart.ts')
+          yield* writeTree(root, {
+            'install.mjs': 'console.error("installed")\nprocess.exit(1)\n',
+            'node_modules/hidden.chart.ts': 'export {}\n'
+          })
+          yield* git('add', 'install.mjs')
+          yield* git('commit', '-q', '-m', 'no chart yet')
+
+          const base = yield* (yield* charts(root)).atBase('main')
+
+          expect(base.charts).toEqual([])
+          expect(yield* leftovers(root, git)).toEqual({ worktrees: 0, folders: [] })
+        })
+      ),
+    60_000
+  )
+
+  it('puts the base worktree in a hidden folder of the checkout', () => {
+    expect(defaultTemporaryRoot('/repo')).toBe('/repo/.models-chart')
+  })
 
   // A failing post-checkout hook makes `git worktree add` fail after it registered the worktree.
   it.live(

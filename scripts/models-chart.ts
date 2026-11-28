@@ -4,7 +4,8 @@
  *
  * Imports every `*.chart.ts` in the checkout (each exports `chart`, a `StateChart` from
  * `@yolk-sdk/model-testing/chart` or `/tla`), runs its own `--json` mode at the merge base of
- * `<ref>` (default `origin/main`) and `HEAD` in a temporary worktree with its own offline install,
+ * `<ref>` (default `origin/main`) and `HEAD` in a temporary worktree with its own offline install
+ * (under the gitignored `.models-chart/`, on the store's filesystem; skipped when it has no chart),
  * and prints Markdown for the PR description: a before and after Mermaid chart per changed chart,
  * with a shortest path into each red state. Prints "No state chart changed." otherwise. The worktree
  * is removed whatever happens, its creation included. It writes nothing in the working tree and
@@ -13,8 +14,7 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { glob, mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { glob, mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -327,17 +327,21 @@ const toRepositoryPath = (path: string) => path.split(/[\\/]/).join('/')
 
 const ChartModule = Schema.Struct({ chart: StateChart })
 
+/** Every `*.chart.ts` under `root`, repository-relative and sorted. */
+const chartPathsAt = (root: string) =>
+  Effect.tryPromise({
+    try: () => Array.fromAsync(glob('**/*.chart.ts', { cwd: root, exclude: isSkippedDirectory })),
+    catch: () => new ModelsChartReadError({ message: 'could not search for *.chart.ts files' })
+  }).pipe(Effect.map(paths => paths.map(toRepositoryPath).sort()))
+
 /** Imports every `*.chart.ts` under `root`: each draws its chart when imported. */
 const chartsAt = (root: string) =>
   Effect.gen(function* () {
-    const paths = yield* Effect.tryPromise({
-      try: () => Array.fromAsync(glob('**/*.chart.ts', { cwd: root, exclude: isSkippedDirectory })),
-      catch: () => new ModelsChartReadError({ message: 'could not search for *.chart.ts files' })
-    })
+    const paths = yield* chartPathsAt(root)
 
-    return yield* Effect.forEach(paths.map(toRepositoryPath).sort(), path =>
+    return yield* Effect.forEach(paths, path =>
       Effect.tryPromise({
-        try: () => import(pathToFileURL(join(root, path)).href),
+        try: (): Promise<unknown> => import(pathToFileURL(join(root, path)).href),
         catch: error =>
           new ModelsChartReadError({
             message: `could not draw ${path}: ${error instanceof Error ? error.message : 'it threw'}`
@@ -454,16 +458,27 @@ const chartsAtBase = (
 
     const charts = yield* Effect.acquireUseRelease(
       Effect.tryPromise({
-        try: () => mkdtemp(join(temporaryRoot, 'models-chart-')),
+        try: async () => {
+          await mkdir(temporaryRoot, { recursive: true })
+
+          return await mkdtemp(join(temporaryRoot, 'models-chart-'))
+        },
         catch: () => new ModelsChartBaseError({ message: 'could not make a temporary folder' })
       }),
       folder =>
         Effect.gen(function* () {
           yield* git(root, ['worktree', 'add', '--detach', folder, commit])
 
-          // A base from before `pnpm models:chart` has no charts.
+          // A base from before `pnpm models:chart`, or with no chart yet, has no charts: no
+          // install.
           if (!existsSync(join(folder, 'scripts', 'models-chart.ts')))
             return [] satisfies ReadonlyArray<NamedChart>
+
+          const basePaths = yield* chartPathsAt(folder).pipe(
+            Effect.mapError(error => new ModelsChartBaseError({ message: error.message }))
+          )
+
+          if (basePaths.length === 0) return [] satisfies ReadonlyArray<NamedChart>
 
           yield* run(
             limits,
@@ -508,8 +523,16 @@ const chartsAtBase = (
   })
 
 /**
+ * Where the base's worktree goes by default: a hidden, gitignored folder in the checkout. Chart
+ * discovery and `pnpm models:check` skip hidden folders, and it sits on the checkout's filesystem,
+ * where pnpm's store usually is, so the offline install links from the store instead of
+ * downloading (a system temporary folder is often a tmpfs, with a store of its own).
+ */
+export const defaultTemporaryRoot = (root: string) => join(root, '.models-chart')
+
+/**
  * Charts drawn in the checkout at `root` and, for the base, in a worktree in a folder made under
- * `temporaryRoot` (the system's temporary folder by default). `timeoutMs` (five minutes) and
+ * `temporaryRoot` (`defaultTemporaryRoot` by default). `timeoutMs` (five minutes) and
  * `maxOutputBytes` (64 MiB) bound each child; `commands` replaces the base's install and `--json`
  * run (tests).
  */
@@ -529,13 +552,20 @@ export const ModelsChartAt = (
       atBase: base =>
         chartsAtBase(
           root,
-          options.temporaryRoot ?? tmpdir(),
+          options.temporaryRoot ?? defaultTemporaryRoot(root),
           {
             timeoutMs: options.timeoutMs ?? childLimits.timeoutMs,
             maxOutputBytes: options.maxOutputBytes ?? childLimits.maxOutputBytes
           },
           options.commands ?? defaultBaseCommands(root),
           base
+        ).pipe(
+          // The default folder goes once empty; another run's worktree in it keeps it.
+          Effect.ensuring(
+            options.temporaryRoot === undefined
+              ? bestEffort(Effect.tryPromise(() => rmdir(defaultTemporaryRoot(root))))
+              : Effect.void
+          )
         )
     })
   )
