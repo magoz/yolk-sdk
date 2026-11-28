@@ -310,8 +310,8 @@ const replayRegressions = <Command, E, R>(
 /**
  * Replays `options.regressions` (not counted by `options.coverage`), then generates command
  * sequences, runs each with `runModel`, and shrinks a failing one to a shorter sequence that still
- * fails. The failure names the commands
- * as a JSON fixture (decode it with `fixtureCommands`) and a replay token for `options.replay`.
+ * fails. The failure names the commands as a JSON fixture (decode it with `fixtureCommands`) and a
+ * replay token for `options.replay`.
  */
 export const checkModel = <
   State,
@@ -379,10 +379,9 @@ export const simulate = <State, Command extends Tagged, Response extends Tagged,
 
 /**
  * A simulation test: replays `options.regressions` (not counted by `options.coverage`), then runs
- * generated sequences on the model
- * alone, its invariant and properties checked after every step, a failing sequence shrunk. For
- * code that is its own model (a pure transform whose `step` calls the real functions), and for
- * checking a model's promises before running it against the code.
+ * generated sequences on the model alone, its invariant and properties checked after every step, a
+ * failing sequence shrunk. For code that is its own model (a pure transform whose `step` calls the
+ * real functions), and for checking a model's promises before running it against the code.
  */
 export const checkSimulation = <
   State,

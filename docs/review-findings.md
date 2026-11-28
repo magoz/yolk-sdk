@@ -28,12 +28,12 @@ note cites as its commit trigger.
 
 ## Categories
 
-| Category     | Meaning                                                               | Decision                                                                                                          |
-| ------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| race         | Concurrent work can interleave into a wrong state                     | pending (#451): commit models and model-based suites for the harness, the Cloudflare hooks and the pool cooldowns |
-| missing-test | A behavior change has no test that fails without it                   | —                                                                                                                 |
-| stale-doc    | A doc names a path or identifier that no longer exists                | —                                                                                                                 |
-| doc-accuracy | A doc or comment says something untrue about current code or behavior | —                                                                                                                 |
+| Category     | Meaning                                                               | Decision                                                                                                                                                                                                                                                                |
+| ------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| race         | Concurrent work can interleave into a wrong state                     | pending (#451): commit models and model-based suites for the harness, the Cloudflare hooks and the pool cooldowns; searched in #451: `pnpm models:check` (no committed models) and the hand-rolled property suites, none of which drives these protocols' interleavings |
+| missing-test | A behavior change has no test that fails without it                   | —                                                                                                                                                                                                                                                                       |
+| stale-doc    | A doc names a path or identifier that no longer exists                | —                                                                                                                                                                                                                                                                       |
+| doc-accuracy | A doc or comment says something untrue about current code or behavior | —                                                                                                                                                                                                                                                                       |
 
 ## Findings
 

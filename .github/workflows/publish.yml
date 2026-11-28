@@ -166,6 +166,17 @@ jobs:
           # recursive pack includes them otherwise.
           pnpm -r --filter './packages/*' --filter '!@yolk-sdk/model-testing' pack --pack-destination "$PWD/.release"
 
+      - name: Check tarballs
+        run: |
+          # The Pack step leaves private packages out; one here is a bug in that filter. Checked
+          # before anything publishes, so a broken filter publishes nothing.
+          for tarball in .release/*.tgz; do
+            if tar -xOf "$tarball" package/package.json | node -e "const pkg = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); process.exit(pkg.private === true ? 0 : 1)"; then
+              echo "Private package packed: $tarball" >&2
+              exit 1
+            fi
+          done
+
       - name: Publish tarballs
         run: |
           for tarball in .release/*.tgz; do

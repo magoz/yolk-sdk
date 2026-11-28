@@ -18,8 +18,8 @@ What the copy changed, so a port in either direction knows what differs:
 
 - Its one app import (`@/lib/canonical-json`) is copied to `src/canonical-json.ts`, where
   `isJsonObject` is no longer exported (nothing outside the file uses it).
-- `chart.ts` and `tla.ts` (and their tests and `tla-fixture/`) are left out here; they come with
-  the state charts (ADR 0017).
+- `chart.ts` and `tla.ts` (and their tests and `tla-fixture/`) are left out here; they come in a later
+  change, with the state charts.
 - `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiles
   against ES2022's lib, and both sort a fresh array (`Object.entries`, a spread), so nothing else
   sees the order change.
