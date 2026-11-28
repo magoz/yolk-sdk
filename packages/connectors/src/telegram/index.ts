@@ -131,4 +131,10 @@ export const TelegramConnector = defineConnector({
   actions: telegramActions
 })
 
-export { downloadTelegramFile, telegramHostedDownloadMaxBytes } from './download.ts'
+export {
+  downloadTelegramFile,
+  streamTelegramFile,
+  telegramHostedDownloadMaxBytes
+} from './download.ts'
+
+export type { TelegramFileStream } from './download.ts'

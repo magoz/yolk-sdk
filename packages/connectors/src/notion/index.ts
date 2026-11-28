@@ -1100,6 +1100,6 @@ export const NotionConnector = defineConnector({
   actions: notionActions
 })
 
-export { downloadNotionFile } from './download.ts'
+export { downloadNotionFile, streamNotionFile } from './download.ts'
 
 export type { NotionDownloadFile, NotionFileDownloadPolicy } from './download.ts'

@@ -1,15 +1,22 @@
 import { Chunk, Effect } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { CredentialSlot } from '../credential.ts'
 import type { ConnectorIntegration } from '../integration.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorBinaryHttpClient } from '../binary-http.ts'
+import type { CredentialResolver } from '../credential.ts'
+import type {
+  ConnectorFileStream,
+  ConnectorFileTransferBudget,
+  ConnectorFileTransferError
+} from '../file-transfer.ts'
 import { OpaqueId, SafeText, decodeInput, fileBytes } from '../transfer-internal.ts'
 import { NullableString } from './fields.ts'
 import { FortnoxInvoiceOAuthCredentialSlot, fortnoxOAuthSlotId } from './oauth.ts'
 import { FortnoxDocumentNumber, FortnoxGivenNumber, FortnoxPagination } from './schemas.ts'
 import { FortnoxMetaInformation, paginationFromApi, readFortnox } from './shared.ts'
-import { downloadFortnoxBytes, uploadFortnoxMultipart } from './transfer.ts'
+import { downloadFortnoxBytes, streamFortnoxBytes, uploadFortnoxMultipart } from './transfer.ts'
 import { WireNullableNumber } from './wire.ts'
 
 export const fortnoxArchiveScope = 'archive'
@@ -120,6 +127,52 @@ export const downloadFortnoxInvoicePreview = (
 
     return yield* download(integration, target.documentNumber, budget, true)
   })
+
+/** Host-only streamed Fortnox file. Readable only inside the scope that opened it. */
+export interface FortnoxFileStream extends ConnectorFileStream<ConnectorFileTransferError> {
+  readonly source: { readonly id: string; readonly generatedPreview: boolean }
+}
+
+const streamed = (
+  integration: ConnectorIntegration,
+  id: string,
+  budget: ConnectorFileTransferBudget,
+  preview: boolean
+): Effect.Effect<
+  FortnoxFileStream,
+  ConnectorFileTransferError,
+  ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
+> =>
+  streamFortnoxBytes(
+    integration,
+    preview ? FortnoxInvoiceOAuthCredentialSlot : FortnoxArchiveOAuthCredentialSlot,
+    preview ? `invoices/${encodeURIComponent(id)}/preview` : `archive/${encodeURIComponent(id)}`,
+    budget,
+    preview ? 'pdf' : 'binary'
+  ).pipe(Effect.map(opened => ({ ...opened, source: { id, generatedPreview: preview } })))
+
+/**
+ * `downloadFortnoxInvoicePreview` without holding the PDF (`streamFortnoxBytes`: its magic bytes
+ * checked as it streams). Closing the scope closes the connection.
+ */
+export const streamFortnoxInvoicePreview = (
+  integration: ConnectorIntegration,
+  input: { readonly documentNumber: FortnoxDocumentNumber },
+  budget: ConnectorFileTransferBudget
+) =>
+  decodeInput(FortnoxPreviewDownloadInput, input).pipe(
+    Effect.flatMap(target => streamed(integration, target.documentNumber, budget, true))
+  )
+
+/** `downloadFortnoxArchiveFile` without holding the file. Closing the scope closes the connection. */
+export const streamFortnoxArchiveFile = (
+  integration: ConnectorIntegration,
+  input: { readonly fileId: string },
+  budget: ConnectorFileTransferBudget
+) =>
+  decodeInput(FortnoxArchiveDownloadInput, input).pipe(
+    Effect.flatMap(target => streamed(integration, target.fileId, budget, false))
+  )
 
 /** Archive ID from discovery, not an external supplier-invoice URL connection. */
 export const downloadFortnoxArchiveFile = (

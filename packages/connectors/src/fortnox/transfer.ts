@@ -1,10 +1,14 @@
 // Internal host-only Fortnox byte transfer core shared by the archive, preview, and inbox helpers.
 // Not re-exported from the `@yolk-sdk/connectors/fortnox` barrel.
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Stream } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import type { CredentialSlot } from '../credential.ts'
 import { resolveCredential } from '../credential.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorBinaryHttpClient } from '../binary-http.ts'
+import type { CredentialResolver } from '../credential.ts'
+import { ConnectorFileTransferError } from '../file-transfer.ts'
+import type { ConnectorFileStream, ConnectorFileTransferBudget } from '../file-transfer.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import {
   OpaqueId,
@@ -16,6 +20,7 @@ import {
   isBytes,
   readBytes,
   safeToken,
+  streamBytes,
   validateTransfer,
   validateUpload,
   writeBytes
@@ -73,6 +78,73 @@ export const downloadFortnoxBytes = (
     if (kind === 'pdf' && !isPdf(response.bytes)) return yield* failTransfer('invalid_metadata')
 
     return response
+  })
+
+const pdfMagic = [0x25, 0x50, 0x44, 0x46, 0x2d]
+
+/**
+ * `body` checked to start with the PDF magic bytes, chunk by chunk as it streams: a body that does
+ * not, or ends before five bytes, fails with `invalid_metadata` (`downloadFortnoxBytes`' check).
+ */
+const pdfChecked = <E>(
+  body: Stream.Stream<Uint8Array, E>
+): Stream.Stream<Uint8Array, E | ConnectorFileTransferError> =>
+  Stream.suspend(() => {
+    let checked = 0
+
+    const invalid = () => new ConnectorFileTransferError({ code: 'invalid_metadata' })
+
+    return body.pipe(
+      Stream.mapEffect(chunk =>
+        Effect.suspend(() => {
+          for (let index = 0; checked < pdfMagic.length && index < chunk.byteLength; index++) {
+            if (chunk[index] !== pdfMagic[checked]) return Effect.fail(invalid())
+
+            checked++
+          }
+
+          return Effect.succeed(chunk)
+        })
+      ),
+      Stream.concat(
+        Stream.fromEffect(
+          Effect.suspend(() => (checked === pdfMagic.length ? Effect.void : Effect.fail(invalid())))
+        ).pipe(Stream.drain)
+      )
+    )
+  })
+
+/**
+ * `downloadFortnoxBytes` without holding the file: the same request and checks (a `pdf` body must
+ * start with the PDF magic bytes, checked as it streams), the body streamed through
+ * `ConnectorBinaryHttpClient.stream` (or one `request` chunk when the host has none). Only a
+ * declared length binds the body. Closing the scope closes the connection.
+ */
+export const streamFortnoxBytes = (
+  integration: ConnectorIntegration,
+  slot: CredentialSlot,
+  path: string,
+  budget: ConnectorFileTransferBudget,
+  kind: 'pdf' | 'binary'
+): Effect.Effect<
+  ConnectorFileStream<ConnectorFileTransferError>,
+  ConnectorFileTransferError,
+  ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const limits = yield* validateTransfer(integration, 'fortnox', budget)
+    const token = yield* resolveFortnoxTransferToken(integration, slot)
+
+    const opened = yield* streamBytes(
+      `${fortnoxApiBaseUrl}/${path}`,
+      kind === 'pdf'
+        ? { authorization: `Bearer ${token}` }
+        : { authorization: `Bearer ${token}`, accept: 'application/octet-stream' },
+      limits,
+      undefined
+    )
+
+    return kind === 'pdf' ? { ...opened, body: pdfChecked(opened.body) } : opened
   })
 
 // The name is sent as raw UTF-8 inside a quoted Content-Disposition parameter (as the official
