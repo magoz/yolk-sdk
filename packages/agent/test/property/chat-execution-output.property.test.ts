@@ -297,6 +297,8 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
     const answers: Array<{
       readonly first: AssistantAgentMessage
       readonly last: AssistantAgentMessage
+      /** The turn's tool result, when its batch ran: terminal messages carry it (`run.ts`). */
+      readonly result: ToolResultMessage | undefined
     }> = []
 
     let lastCall: ToolCall | undefined
@@ -308,13 +310,23 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
       for (const event of result.events) push(event)
 
-      answers.push({ first: result.answers[0], last: result.answers.at(-1) ?? result.answers[0] })
+      answers.push({
+        first: result.answers[0],
+        last: result.answers.at(-1) ?? result.answers[0],
+        result:
+          result.call === undefined || turnPlan.batch === 'none'
+            ? undefined
+            : ToolResultMessage.make({ toolCallId: result.call.id, content: `result ${turn}` })
+      })
       lastCall = result.call
     }
 
-    const committed = answers.map(answer =>
-      step.committed === 'first' ? answer.first : answer.last
-    )
+    // A run's committed messages: each turn's answer, then its tool result (as the loop's
+    // `createdMessages` are), so appended run messages pair results with their calls.
+    const committed = answers.flatMap(answer => [
+      step.committed === 'first' ? answer.first : answer.last,
+      ...(answer.result === undefined ? [] : [answer.result])
+    ])
 
     Match.value(step.closing).pipe(
       Match.when('end', () =>
@@ -526,6 +538,42 @@ const foldBoth = (script: Script): Folded => {
           expect(execution.calls).toEqual([])
           expect(execution.status).not.toBe('Live')
         }
+      }
+    }
+
+    // Ids never repeat, and a call shows only its own result (#447).
+    const ids = production.chatMessages.map(message => message.id)
+
+    expect(new Set(ids).size).toBe(ids.length)
+
+    for (const message of production.chatMessages) {
+      for (const part of message.parts) {
+        if (Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'Completed')) {
+          expect(part.state.result.toolCallId).toBe(part.call.id)
+        }
+      }
+    }
+
+    // A result shows on its own only when no call of its turn is waiting for it.
+    for (const [index, message] of production.chatMessages.entries()) {
+      if (message.role !== 'system') continue
+
+      for (const part of message.parts) {
+        if (!Predicate.isTagged(part, 'ToolResult')) continue
+
+        const waiting = production.chatMessages
+          .slice(0, index)
+          .filter(prior => prior.turnId === message.turnId)
+          .some(prior =>
+            prior.parts.some(
+              candidate =>
+                Predicate.isTagged(candidate, 'ToolCall') &&
+                candidate.call.id === part.toolCallId &&
+                Predicate.isTagged(candidate.state, 'Called')
+            )
+          )
+
+        expect(waiting).toBe(false)
       }
     }
 

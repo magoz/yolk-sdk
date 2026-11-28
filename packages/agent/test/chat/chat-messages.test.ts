@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
+  AgentError,
   AssistantMessageEvent,
   AssistantAgentMessage,
   AssistantReasoningPart,
@@ -30,7 +31,8 @@ import {
   UserMessage,
   UserMessageEvent,
   inlineBase64Source,
-  zeroAgentUsage
+  zeroAgentUsage,
+  type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import { AgentToolRun } from '../../src/client/state.ts'
 import {
@@ -706,6 +708,159 @@ describe('agent chat messages', () => {
     // An anchor is the chat's last message when recorded: the latest with the id wins.
     expect(turnStartIndex(repeated, Option.some('a'))).toBe(3)
     expect(turnStartIndex(repeated, Option.some('b'))).toBe(2)
+  })
+
+  describe("a terminal's appended run messages (#447)", () => {
+    const ask = (messages: ReadonlyArray<AgentChatMessage>, content: string) =>
+      applyAgentEventToChatMessages(
+        messages,
+        UserMessageEvent.make({ message: UserMessage.make({ content }) })
+      )
+
+    const answered = (content: string, ...calls: ReadonlyArray<ToolCall>) =>
+      AssistantAgentMessage.make({
+        parts: [
+          AssistantTextPart.make({ content }),
+          ...calls.map(call => HostToolCallPart.make({ call }))
+        ]
+      })
+
+    const call = (id: string) => ToolCall.make({ id, name: 'search', params: { id } })
+
+    const result = (id: string) =>
+      ToolResultMessage.make({ toolCallId: id, content: `found ${id}` })
+
+    // A chat that already holds a turn with an answer, then a question with none.
+    const chat = () =>
+      ask(
+        applyAgentEventToChatMessages(
+          ask([], 'earlier'),
+          AssistantMessageEvent.make({ message: answered('old') })
+        ),
+        'second'
+      )
+
+    const toolStates = (messages: ReadonlyArray<AgentChatMessage>) =>
+      messages.flatMap(message =>
+        message.parts.flatMap(part =>
+          Predicate.isTagged(part, 'ToolCall')
+            ? [
+                {
+                  callId: part.call.id,
+                  state: part.state._tag,
+                  result: Predicate.isTagged(part.state, 'Completed')
+                    ? part.state.result.content
+                    : undefined
+                }
+              ]
+            : []
+        )
+      )
+
+    const request = QuestionRequest.make({
+      requestId: 'question:q',
+      toolCallId: 'q',
+      call: call('q'),
+      questions: [QuestionPrompt.make({ id: 'choice', prompt: 'Go on?' })]
+    })
+
+    for (const [name, last, terminal, states] of [
+      [
+        'AgentEnd',
+        answered('done'),
+        (messages: ReadonlyArray<AgentMessage>) =>
+          AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage }),
+        [{ callId: 'c', state: 'Completed', result: 'found c' }]
+      ],
+      [
+        'AgentAwaitingInput',
+        answered('asking', call('q')),
+        (messages: ReadonlyArray<AgentMessage>) =>
+          AgentAwaitingInput.make({
+            requests: [request],
+            messages,
+            turns: 2,
+            usage: zeroAgentUsage
+          }),
+        [
+          { callId: 'c', state: 'Completed', result: 'found c' },
+          { callId: 'q', state: 'QuestionRequested', result: undefined }
+        ]
+      ]
+    ] as const) {
+      it(`pairs a tool result with its call (${name})`, () => {
+        const runMessages = [answered('looking', call('c')), result('c'), last]
+        const before = chat()
+        const ended = applyAgentEventToChatMessages(before, terminal(runMessages))
+        const appended = ended.slice(before.length)
+
+        expect(toolStates(appended)).toEqual(states)
+        expect(appended.map(message => message.role)).toEqual(['assistant', 'assistant'])
+        expect(toAgentMessages(appended)).toEqual(runMessages)
+      })
+    }
+
+    it("never pairs a call with another call's result at a start that aliases its slot", () => {
+      // Two questions: the appended messages start at sequence 2, the second call's input index.
+      const before = ask(ask([], 'first'), 'second')
+
+      expect(before.map(message => message.sequence)).toEqual([0, 1])
+
+      const messages = [
+        answered('a', call('a')),
+        result('a'),
+        answered('b', call('b')),
+        result('b')
+      ]
+
+      const ended = applyAgentEventToChatMessages(
+        before,
+        AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage })
+      )
+
+      const appended = ended.slice(before.length)
+
+      expect(toolStates(appended)).toEqual([
+        { callId: 'a', state: 'Completed', result: 'found a' },
+        { callId: 'b', state: 'Completed', result: 'found b' }
+      ])
+      expect(appended.every(message => message.role === 'assistant')).toBe(true)
+      expect(toAgentMessages(appended)).toEqual(messages)
+    })
+
+    it('joins the question’s turn, never a trailing error message', () => {
+      const failed = applyAgentEventToChatMessages(
+        ask([], 'question'),
+        AgentError.make({ code: 'provider_error', message: 'boom', retryable: true })
+      )
+
+      expect(failed.at(-1)?.turnId).toBe('error-turn')
+
+      const ended = applyAgentEventToChatMessages(
+        failed,
+        AgentEnd.make({ messages: [answered('answer')], turns: 1, usage: zeroAgentUsage })
+      )
+
+      expect(ended.at(-1)?.turnId).toBe(failed[0]?.turnId)
+    })
+
+    it('keeps a leading instruction message with the chat’s last message', () => {
+      const instruction = UserMessage.make({ content: 'be brief', instruction: { key: 'tone' } })
+      const before = chat()
+
+      const ended = applyAgentEventToChatMessages(
+        before,
+        AgentEnd.make({
+          messages: [instruction, answered('answer')],
+          turns: 1,
+          usage: zeroAgentUsage
+        })
+      )
+
+      expect(ended.length).toBe(before.length + 1)
+      expect(ended[before.length - 1]?.instructionsAfter).toEqual([instruction])
+      expect(toAgentMessages(ended).slice(-2)).toEqual([instruction, answered('answer')])
+    })
   })
 
   it("appends a terminal's run messages after the chat, in the current turn (#447)", () => {
