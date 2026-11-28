@@ -1,22 +1,24 @@
-import { Effect, Predicate, Result } from 'effect'
-import type { Option } from 'effect'
+import { Effect, Option, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   base64ToBytes,
   FilePart,
   fileUnavailable,
+  isFileId,
   noFileStoreReason,
   normalizeFileMimeType,
   omittedFilePart,
   refAttachmentSource,
+  replaceLoneSurrogates,
   ToolFileCapture,
   ToolResult,
   type AudioPart,
   type ContentPart,
   type DocumentPart,
-  type FileBytes,
   type FileDescriptor,
+  type FileStored,
   type ImagePart,
+  type ToolFileOutput,
   type ToolFileValue
 } from '@yolk-sdk/agent/protocol'
 
@@ -32,7 +34,9 @@ export class FileStoreError extends Schema.TaggedError<FileStoreError>()('FileSt
 /**
  * Host-owned file storage bound to one scope (for example a workspace and session), ADR 0009.
  * The host derives the scope; the model never supplies it, so a `fileId` from another scope does
- * not resolve. `put` is idempotent for the same bytes.
+ * not resolve: `head` answers `None` for it, as for any file the scope does not hold, and that is
+ * what keeps a `FileStored` of another scope from becoming a `FileRef`. `put` is idempotent for
+ * the same bytes.
  */
 export type FileStoreApi = {
   readonly put: (input: {
@@ -122,31 +126,79 @@ const storeInline = (
   )
 }
 
+const notFound = 'not found'
+
+// A `FileStored` is checked, never stored or read: the store's scope must hold the file under its
+// `fileId` with its `size`. The `FileRef` names it as the tool did, as `put` answers for bytes.
+const verifyStored = (
+  file: FileStored,
+  options: ToolFileCaptureOptions
+): Effect.Effect<ToolFileValue> => {
+  if (!isFileId(file.fileId)) return Effect.succeed(fileUnavailable(file, notFound))
+
+  if (file.size > (options.maxFileBytes ?? defaultMaxCapturedFileBytes)) {
+    return Effect.succeed(fileUnavailable(file, 'too large'))
+  }
+
+  return options.store.head(file.fileId).pipe(
+    Effect.map(
+      Option.match({
+        onNone: (): ToolFileValue => fileUnavailable(file, notFound),
+        onSome: (stored): ToolFileValue =>
+          stored.fileId !== file.fileId
+            ? fileUnavailable(file, notFound)
+            : stored.size !== file.size
+              ? fileUnavailable(file, 'size mismatch')
+              : {
+                  fileId: stored.fileId,
+                  name: replaceLoneSurrogates(file.name),
+                  mimeType: normalizeFileMimeType(file.mimeType),
+                  size: stored.size
+                }
+      })
+    ),
+    Effect.catchTag('FileStoreError', error =>
+      error.reason === 'not_found'
+        ? Effect.succeed(fileUnavailable(file, notFound))
+        : Effect.logWarning('Tool result file was not verified', { reason: error.reason }).pipe(
+            Effect.as(fileUnavailable(file, 'storage unavailable'))
+          )
+    )
+  )
+}
+
 /**
  * The `ToolFileCapture` that `resolveTools` provides to every registration it runs (ADR 0013): it
- * stores the `FileBytes` of typed tool outputs in `options.store` (bounded by `maxFileBytes`), and
- * without `options` answers every file as unavailable (`no file store`). Never fails.
+ * stores the `FileBytes` of typed tool outputs in `options.store` (bounded by `maxFileBytes`) and
+ * checks each `FileStored` through `options.store.head` (same bound; `not found` when the store's
+ * scope does not hold it, `size mismatch` when it holds another size), and without `options`
+ * answers every file as unavailable (`no file store`). Never fails.
  */
 export const makeToolFileCapture = (
   options: ToolFileCaptureOptions | undefined
 ): ToolFileCapture['Service'] =>
   ToolFileCapture.of({
-    capture: (file: FileBytes): Effect.Effect<ToolFileValue> =>
-      options === undefined
-        ? Effect.succeed(fileUnavailable(file, noFileStoreReason))
-        : storeBytes(file.bytes, file.name, file.mimeType, options).pipe(
-            Effect.map(
-              Result.match({
-                onFailure: (reason): ToolFileValue => fileUnavailable(file, reason),
-                onSuccess: (stored): ToolFileValue => ({
-                  fileId: stored.fileId,
-                  name: stored.name,
-                  mimeType: stored.mimeType,
-                  size: stored.size
-                })
-              })
-            )
-          )
+    capture: (file: ToolFileOutput): Effect.Effect<ToolFileValue> => {
+      if (options === undefined) return Effect.succeed(fileUnavailable(file, noFileStoreReason))
+
+      // The tag, not the class: a `FileStored` of another installed copy of this package is still
+      // a stored file, never bytes.
+      if (Predicate.isTagged(file, 'FileStored')) return verifyStored(file, options)
+
+      return storeBytes(file.bytes, file.name, file.mimeType, options).pipe(
+        Effect.map(
+          Result.match({
+            onFailure: (reason): ToolFileValue => fileUnavailable(file, reason),
+            onSuccess: (stored): ToolFileValue => ({
+              fileId: stored.fileId,
+              name: stored.name,
+              mimeType: stored.mimeType,
+              size: stored.size
+            })
+          })
+        )
+      )
+    }
   })
 
 type Captured = {

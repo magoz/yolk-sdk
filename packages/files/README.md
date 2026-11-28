@@ -21,6 +21,15 @@ stores both kinds of file a tool can return:
 Inline images, documents and audio the model views keep their inline source; capture stores a copy
 and adds its label. This package provides the default store and the tools.
 
+A tool that wrote the bytes to storage itself (a streamed download) returns
+`new FileStored({ fileId, name, mimeType, size })` in the `ToolFile` field instead: capture checks
+it with `store.head` and answers the same `FileRef`, or `FileUnavailable` (`not found`,
+`size mismatch`). With `makeObjectStorageFileStore`, write the object under
+`<prefix>/<scope>/<fileId>` (`prefix` defaults to `files`; `fileIdFor({ scope, sha256Hex })` of the
+content) with the URI-encoded `name` and the hex `sha256` in its metadata, as `put` writes them; a
+store of another scope never finds it. The `fileId` depends on the sha256 of the whole content, so a
+streaming host writes to a temporary key while hashing, then copies the object to its final key.
+
 ## Install
 
 ```bash

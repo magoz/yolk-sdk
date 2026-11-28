@@ -651,6 +651,10 @@ every executed result (direct, code mode nested, staged and interaction calls) t
 - Typed tools return `FileBytes` in a `ToolFile` output field; its encoding (what scripts and the
   ledger read) is a `FileRef` `{ fileId, name, mimeType, size }`, or a `FileUnavailable`
   `{ unavailable, name, mimeType }` (`no file store`, `too large`, `storage unavailable`).
+- A file the host already wrote to the store (a streamed download) is returned as
+  `FileStored { fileId, name, mimeType, size }` in the same field: capture checks it with
+  `store.head` (never `put` or `read`) and answers the `FileRef` its bytes would get, or
+  `FileUnavailable` `not found` (missing, malformed, or another scope's) or `size mismatch`.
 - Untyped tools return `FilePart`s (`filePartFromBytes`); each becomes a `File` part with the
   `fileId` (rendered `[file file_…: name, mime, size]`), or one with an `Omitted { reason }` source
   (rendered "file not captured") without `files`, over `maxFileBytes` (default 100 MiB) or when

@@ -1,9 +1,13 @@
-import { Effect, Exit, Option, Schema } from 'effect'
+import { Data, Effect, Exit, Option, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
+  capturedFileParts,
   contentText,
+  encodeToolOutput,
   FileBytes,
   FileDescriptor,
+  FileStored,
+  fileUnavailable,
   FilePart,
   filePartFromBytes,
   ImagePart,
@@ -14,10 +18,12 @@ import {
   containsToolFile,
   FileRef,
   ToolFile,
+  ToolFileCapture,
   toolFileJsonSchemaDefinitions,
   toolOutputDecoder,
   ToolDef,
-  ToolResult
+  ToolResult,
+  type ToolFileOutput
 } from '@yolk-sdk/agent/protocol'
 import {
   captureToolResultFiles,
@@ -25,6 +31,7 @@ import {
   FileStoreError,
   makeInMemoryToolLedgerStore,
   makeTool,
+  makeToolFileCapture,
   modelVisibleToolError,
   resolveTools,
   toolJsonSchemaFromSchema,
@@ -902,4 +909,383 @@ describe('ledger replay of typed results', () => {
       expect(replayed.structuredContent).toBeUndefined()
     })
   )
+})
+
+// A store over one scope of shared storage, as `makeObjectStorageFileStore` keys it: `head` only
+// resolves the files of its own scope. It records every call, so tests can tell a verification
+// (`head`) from a write (`put`) or a read.
+type ScopedStore = FileStoreApi & {
+  readonly calls: Array<string>
+}
+
+const scopedStore = (
+  objects: Map<string, FileDescriptor>,
+  scope: string,
+  overrides: Partial<FileStoreApi> = {}
+): ScopedStore => {
+  const calls: Array<string> = []
+  const base = memoryStore()
+
+  return {
+    calls,
+    put: input => {
+      calls.push(`put:${input.name}`)
+
+      return base.put(input).pipe(
+        Effect.tap(file =>
+          Effect.sync(() => {
+            objects.set(`${scope}/${file.fileId}`, file)
+          })
+        )
+      )
+    },
+    head: fileId => {
+      calls.push(`head:${fileId}`)
+
+      return Effect.succeed(Option.fromNullishOr(objects.get(`${scope}/${fileId}`)))
+    },
+    read: input => {
+      calls.push(`read:${input.fileId}`)
+
+      return base.read(input)
+    },
+    signRead: input => {
+      calls.push(`signRead:${input.fileId}`)
+
+      return base.signRead(input)
+    },
+    ...overrides
+  }
+}
+
+// What the host's own streamed write left in the store: the descriptor `head` answers.
+const hostWritten = (scope: string, file: FileDescriptor = FileDescriptor.make(invoiceRef)) =>
+  new Map([[`${scope}/${file.fileId}`, file]])
+
+const fetchStored = (file: ToolFileOutput) =>
+  makeTool({
+    name: 'download',
+    description: 'Downloads one file',
+    parameters: EmptyToolParams,
+    output: Download,
+    access: 'read',
+    execute: () => Effect.succeed({ output: { path: '/a/invoice.pdf', file } })
+  })
+
+const storedInvoice = new FileStored(invoiceRef)
+
+describe('stored file fields (FileStored)', () => {
+  it.effect('answers what a captured FileBytes with the same content answers', () =>
+    Effect.gen(function* () {
+      const captured = yield* run(download(invoice), { store: memoryStore() })
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+      const stored = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(stored.structuredContent).toEqual(captured.structuredContent)
+      expect(stored.content).toEqual(captured.content)
+      expect(stored.files).toEqual(captured.files)
+      expect(stored.files).toEqual([FileDescriptor.make(invoiceRef)])
+    })
+  )
+
+  it.effect('verifies through head and never writes or reads the bytes', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      yield* run(fetchStored(storedInvoice), { store })
+
+      expect(store.calls).toEqual(['head:file_PDFinvoice'])
+    })
+  )
+
+  it.effect('takes the descriptor a host write returned', () =>
+    Effect.gen(function* () {
+      const written = FileDescriptor.make(invoiceRef)
+      const store = scopedStore(hostWritten('ws_1', written), 'ws_1')
+      const result = yield* run(fetchStored(new FileStored(written)), { store })
+
+      expect(result.structuredContent).toEqual({ path: '/a/invoice.pdf', file: invoiceRef })
+    })
+  )
+
+  it.effect('answers a missing file as unavailable, never a dangling reference', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(new Map(), 'ws_1')
+      const result = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(result.structuredContent).toEqual({
+        path: '/a/invoice.pdf',
+        file: { unavailable: 'not found', name: 'invoice.pdf', mimeType: 'application/pdf' }
+      })
+      expect(result.files).toBeUndefined()
+      expect(contentText(result.content)).toBe(
+        '{"path":"/a/invoice.pdf","file":"[file not captured (not found): invoice.pdf, application/pdf]"}'
+      )
+    })
+  )
+
+  it.effect("answers another scope's file as not found", () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_other'), 'ws_1')
+      const result = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+      expect(result.files).toBeUndefined()
+    })
+  )
+
+  it.effect('answers a malformed fileId as not found without asking the store', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      for (const fileId of ['../ws_other/file_PDFinvoice', 'file_a%2F..', 'file_a\n']) {
+        const result = yield* run(fetchStored(new FileStored({ ...invoiceRef, fileId })), {
+          store
+        })
+
+        expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+      }
+
+      expect(store.calls).toEqual([])
+    })
+  )
+
+  it.effect('answers a store that names another file as not found', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(new Map(), 'ws_1', {
+        head: () =>
+          Effect.succeed(Option.some(FileDescriptor.make({ ...invoiceRef, fileId: 'file_other' })))
+      })
+
+      const result = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
+    })
+  )
+
+  it.effect('answers a head failing with not_found as not found', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(new Map(), 'ws_1', {
+        head: () => Effect.fail(new FileStoreError({ reason: 'not_found', message: 'gone' }))
+      })
+
+      const result = yield* run(fetchStored(storedInvoice), { store })
+
+      expect(result.structuredContent).toEqual({
+        path: '/a/invoice.pdf',
+        file: { unavailable: 'not found', name: 'invoice.pdf', mimeType: 'application/pdf' }
+      })
+      expect(result.files).toBeUndefined()
+    })
+  )
+
+  it.effect('answers a size that differs from the stored one as a mismatch', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const result = yield* run(
+        fetchStored(new FileStored({ ...invoiceRef, size: invoiceRef.size + 1 })),
+        { store }
+      )
+
+      expect(result.structuredContent).toEqual({
+        path: '/a/invoice.pdf',
+        file: { unavailable: 'size mismatch', name: 'invoice.pdf', mimeType: 'application/pdf' }
+      })
+      expect(result.files).toBeUndefined()
+    })
+  )
+
+  it.effect('answers no store, over the bound and a failing store as for bytes', () =>
+    Effect.gen(function* () {
+      const none = yield* run(fetchStored(storedInvoice), undefined)
+      const large = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const tooLarge = yield* run(fetchStored(storedInvoice), { store: large, maxFileBytes: 4 })
+
+      const failing = yield* run(fetchStored(storedInvoice), {
+        store: scopedStore(hostWritten('ws_1'), 'ws_1', {
+          head: () => Effect.fail(new FileStoreError({ reason: 'unavailable', message: 'down' }))
+        })
+      })
+
+      const bytes = {
+        none: yield* run(download(invoice), undefined),
+        tooLarge: yield* run(download(invoice), { store: memoryStore(), maxFileBytes: 4 }),
+        failing: yield* run(download(invoice), {
+          store: {
+            ...memoryStore(),
+            put: () => Effect.fail(new FileStoreError({ reason: 'unavailable', message: 'down' }))
+          }
+        })
+      }
+
+      expect(none.structuredContent).toEqual(bytes.none.structuredContent)
+      expect(tooLarge.structuredContent).toEqual(bytes.tooLarge.structuredContent)
+      expect(failing.structuredContent).toEqual(bytes.failing.structuredContent)
+      expect(none.content).toEqual(bytes.none.content)
+      expect(large.calls).toEqual([])
+    })
+  )
+
+  it.effect('normalizes the name and MIME type as a stored FileBytes would', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const result = yield* run(
+        fetchStored(
+          new FileStored({
+            ...invoiceRef,
+            name: 'invoice\uD800.pdf',
+            mimeType: 'Application/PDF; charset=binary'
+          })
+        ),
+        { store }
+      )
+
+      expect(result.structuredContent).toEqual({
+        path: '/a/invoice.pdf',
+        file: { ...invoiceRef, name: 'invoice\uFFFD.pdf', mimeType: 'application/pdf' }
+      })
+    })
+  )
+
+  it.effect('lists a stored file once beside captured bytes', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const tool = makeTool({
+        name: 'mixed',
+        description: 'Stored and captured files',
+        parameters: EmptyToolParams,
+        output: Schema.Array(ToolFile),
+        access: 'read',
+        execute: () =>
+          Effect.succeed({
+            output: [
+              storedInvoice,
+              new FileBytes({ bytes: png, name: 'chart.png', mimeType: 'image/png' }),
+              storedInvoice
+            ]
+          })
+      })
+
+      const result = yield* run(tool, { store })
+
+      expect(result.files?.map(file => file.fileId)).toEqual(['file_PDFinvoice', 'file_png1'])
+      expect(store.calls.filter(call => call.startsWith('put:'))).toEqual(['put:chart.png'])
+    })
+  )
+
+  it.effect('renders a stored file through its captured value', () =>
+    Effect.gen(function* () {
+      const tool = makeTool({
+        name: 'render',
+        description: 'Renders',
+        parameters: EmptyToolParams,
+        output: Download,
+        render: (value, files) => `Saved ${value.path} as ${files.label(value.file)}`,
+        access: 'read',
+        execute: () => Effect.succeed({ output: { path: '/a/invoice.pdf', file: storedInvoice } })
+      })
+
+      const result = yield* run(tool, { store: scopedStore(hostWritten('ws_1'), 'ws_1') })
+
+      expect(result.content).toBe(
+        'Saved /a/invoice.pdf as [file file_PDFinvoice: invoice.pdf, application/pdf, 12 B]'
+      )
+    })
+  )
+
+  it.effect('reaches a host ToolFileCapture as its own variant', () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = []
+
+      const capture = ToolFileCapture.of({
+        capture: file =>
+          Effect.sync(() => {
+            seen.push(file._tag)
+
+            return fileUnavailable(file, 'host')
+          })
+      })
+
+      const encoded = yield* encodeToolOutput(Schema.Struct({ file: ToolFile }), {
+        file: storedInvoice
+      }).pipe(Effect.provideService(ToolFileCapture, capture))
+
+      expect(seen).toEqual(['FileStored'])
+      expect(encoded.value).toEqual({
+        file: { unavailable: 'host', name: 'invoice.pdf', mimeType: 'application/pdf' }
+      })
+    })
+  )
+
+  it.effect('fails look-alike plain objects in a file field without a store call', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      for (const file of [{ ...invoiceRef }, { _tag: 'FileStored', ...invoiceRef }]) {
+        const exit = yield* Effect.exit(
+          encodeToolOutput(Schema.Struct({ file: ToolFile }), { file }).pipe(
+            Effect.provideService(ToolFileCapture, makeToolFileCapture({ store }))
+          )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+      }
+
+      expect(store.calls).toEqual([])
+    })
+  )
+
+  // Another installed copy of the package has its own classes: capture switches on the tag, so
+  // such a file is still verified (or answered unavailable), never treated as bytes.
+  it.effect("verifies a FileStored of another package copy's class", () =>
+    Effect.gen(function* () {
+      class OtherFileStored extends Data.TaggedClass('FileStored')<{
+        readonly fileId: string
+        readonly name: string
+        readonly mimeType: string
+        readonly size: number
+      }> {}
+
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+      const capture = makeToolFileCapture({ store })
+      const found = yield* capture.capture(new OtherFileStored(invoiceRef))
+
+      const missing = yield* capture.capture(
+        new OtherFileStored({ ...invoiceRef, fileId: 'file_missing' })
+      )
+
+      expect(found).toEqual(invoiceRef)
+      expect(missing).toEqual({
+        unavailable: 'not found',
+        name: 'invoice.pdf',
+        mimeType: 'application/pdf'
+      })
+      expect(store.calls).toEqual(['head:file_PDFinvoice', 'head:file_missing'])
+    })
+  )
+
+  it("shows a viewable FileBytes of another package copy's class", () => {
+    class OtherFileBytes extends Data.TaggedClass('FileBytes')<{
+      readonly bytes: Uint8Array
+      readonly name: string
+      readonly mimeType: string
+      readonly view?: boolean
+    }> {}
+
+    const parts = capturedFileParts(
+      new OtherFileBytes({ bytes: png, name: 'chart.png', mimeType: 'image/png', view: true }),
+      { fileId: 'file_png1', name: 'chart.png', mimeType: 'image/png', size: 4 }
+    )
+
+    expect(parts.map(part => part._tag)).toEqual(['Image', 'File'])
+  })
+
+  it('keeps the output JSON Schema and the parameters guard', () => {
+    expect(fetchStored(storedInvoice).def.outputSchema).toEqual(download(invoice).def.outputSchema)
+    expect(containsToolFile(Schema.Struct({ file: ToolFile }))).toBe(true)
+  })
 })
