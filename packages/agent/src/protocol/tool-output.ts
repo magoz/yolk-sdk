@@ -17,8 +17,9 @@ import { ToolResult } from './tool.ts'
 /**
  * Typed tool results (ADR 0013). A tool with an output schema returns a typed value; Yolk encodes
  * it with the schema's JSON codec, and that encoding is the single contract for code mode scripts.
- * Files are typed fields of the value: the tool returns `FileBytes` in a `ToolFile` field, capture
- * stores the bytes, and the encoded value holds a `FileRef` (or a `FileUnavailable`) in its place.
+ * Files are typed fields of the value: the tool returns `FileBytes` (capture stores the bytes) or
+ * `FileStored` (capture checks the stored file) in a `ToolFile` field, and the encoded value holds
+ * a `FileRef` (or a `FileUnavailable`) in its place.
  */
 
 /** A stored file as scripts see it: the `FileDescriptor` fields. */
@@ -213,8 +214,10 @@ export const toolFileLabel = (value: ToolFileValue) =>
         reason: value.unavailable
       })
 
-// Only bytes can be shown to the model: a `FileStored` is never viewed.
-const isViewed = (file: ToolFileOutput) => file instanceof FileBytes && file.view === true
+// Only bytes can be shown to the model: a `FileStored` is never viewed. Past the schema boundary
+// files are told apart by tag, so a file of another installed copy of this package still counts.
+const isViewed = (file: ToolFileOutput) =>
+  Predicate.isTagged(file, 'FileBytes') && file.view === true
 
 const viewPart = (file: FileBytes, mimeType: string): ContentPart => {
   const source = inlineBase64AttachmentSource(bytesToBase64(file.bytes))
@@ -248,7 +251,7 @@ export const capturedFileParts = (
   file: ToolFileOutput,
   value: ToolFileValue
 ): ReadonlyArray<ContentPart> => {
-  if (!(file instanceof FileBytes) || file.view !== true) return [valueFilePart(value)]
+  if (!Predicate.isTagged(file, 'FileBytes') || file.view !== true) return [valueFilePart(value)]
 
   const media = viewPart(file, normalizeFileMimeType(file.mimeType))
 
@@ -322,9 +325,10 @@ export class ToolOutputEncodingError extends Schema.TaggedError<ToolOutputEncodi
 const isJson = Schema.is(Schema.Json)
 
 /**
- * Encodes a tool output with `Schema.toCodecJson(schema)`, storing every `ToolFile` field through
- * the ambient `ToolFileCapture`. The captured files are the file values the encoding holds (a
- * union member that failed after capturing a file does not count), each `FileBytes` once. Fails
+ * Encodes a tool output with `Schema.toCodecJson(schema)`, capturing every `ToolFile` field
+ * through the ambient `ToolFileCapture`. The captured files are the file values the encoding holds
+ * (a union member that failed after capturing a file does not count), each `FileBytes` or
+ * `FileStored` once. Fails
  * closed when the encoding is not plain JSON: `Schema.Any` passes values through unchanged, so a
  * `FileBytes` or `Uint8Array` (or `undefined`, a `Date`, a class instance) there never reaches
  * `structuredContent`. Outputs that encode to `undefined` (`Schema.Void`, `Schema.Undefined`)

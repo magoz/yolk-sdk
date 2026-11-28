@@ -157,9 +157,9 @@ The brief proposed `render(value)` receiving the encoded value. Its static type 
 schemas whose JSON encoding differs from their `Encoded` type (a `Schema.Date` field is a `Date`
 there, a string in the encoding), and building a typed captured value needs an AST rewrite.
 Decision: `render(value, files)` receives the typed output (`Output['Type']`) and
-`files: { value(file), label(file) }`, which map each `FileBytes` of the value to its captured
-`FileRef | FileUnavailable` and its label. It runs after capture, so labels carry `fileId`s, and it
-needs no type assertion.
+`files: { value(file), label(file) }`, which map each `FileBytes` or `FileStored` of the value to
+its captured `FileRef | FileUnavailable` and its label. It runs after capture, so labels carry
+`fileId`s, and it needs no type assertion.
 
 ## File fields
 
@@ -202,8 +202,8 @@ client cannot reach it: `@yolk-sdk/mcp` only imports `@yolk-sdk/agent/protocol`)
 
 `encodeToolOutput` records captures while encoding. A union member that captured files and then
 failed can leave stray captures (stores are idempotent), so only file values present in the final
-encoding count, in order of appearance: each takes the first unused capture with the same value,
-so two files that encode alike both count and a `FileBytes` used twice counts once.
+encoding count, in order of appearance: each takes the first unused capture with the same value, so
+two files that encode alike both count and a `FileBytes` or `FileStored` used twice counts once.
 
 ### Stored files
 
@@ -225,6 +225,9 @@ file as `FileBytes` would read it back into memory, so a `ToolFile` field also t
   that scope's files (`makeObjectStorageFileStore` builds every key from its own scope), so a
   `FileStored` of another scope answers `not found`, also when its `fileId` came from the model.
 - It cannot be viewed (no `view`): showing the model a file takes its bytes.
+- Past the schema boundary (which keeps its class check, so look-alike objects fail encoding),
+  capture and `capturedFileParts` tell the variants apart by `_tag`: a file of another installed
+  copy of the package is still verified, never read as bytes.
 - Implementations of `ToolFileCapture` receive both variants. Rejected: an optional second member
   for stored files, which a wrapper that forgets it would silently drop, and a marker `FileBytes`
   (the stopgap o-o considered), which every wrapper must recognize.
@@ -375,6 +378,8 @@ registration's `outputSchema`), so a replay never depends on the tool's current 
   local client reads one page).
 - An MCP response byte cap (decided against).
 - A streaming `put` on `FileStoreApi`/`ObjectStorageApi`: hosts that stream write the object
-  where `head` finds it themselves and return `FileStored`.
+  where `head` finds it themselves and return `FileStored`. The `fileId` depends on the sha256 of
+  the whole content, so a streaming host writes to a temporary key while hashing, then copies the
+  object to its final key.
 - Stored files in untyped content: a `FilePart` with a `Ref` source passes capture unchanged and is
   not listed in `ToolResult.files`.

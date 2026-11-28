@@ -312,10 +312,10 @@ that case. See [Preview the change](./agent/tools-hitl#preview-the-change).
 
 ### A file shows as "file not captured" or `FileUnavailable`
 
-A tool returned file bytes that were not stored: a `FileBytes` in a typed tool's `ToolFile` field
-(the script value holds `FileUnavailable { unavailable, name, mimeType }`) or an untyped tool's
-`FilePart`. The model sees `[file not captured (reason): name, mime]` instead of a `fileId`. The
-reason says why:
+A tool returned a file that was not stored or could not be verified: a `FileBytes` or `FileStored`
+in a typed tool's `ToolFile` field (the script value holds
+`FileUnavailable { unavailable, name, mimeType }`) or an untyped tool's `FilePart`. The model sees
+`[file not captured (reason): name, mime]` instead of a `fileId`. The reason says why:
 
 - `no file store`: pass `files: { store }` to `resolveTools` on that surface (MCP calls outside
   `resolveTools`: pass `fileCapture: makeToolFileCapture({ store })`).

@@ -3,7 +3,6 @@ import * as Schema from 'effect/Schema'
 import {
   base64ToBytes,
   FilePart,
-  FileStored,
   fileUnavailable,
   isFileId,
   noFileStoreReason,
@@ -17,6 +16,7 @@ import {
   type ContentPart,
   type DocumentPart,
   type FileDescriptor,
+  type FileStored,
   type ImagePart,
   type ToolFileOutput,
   type ToolFileValue
@@ -178,24 +178,27 @@ export const makeToolFileCapture = (
   options: ToolFileCaptureOptions | undefined
 ): ToolFileCapture['Service'] =>
   ToolFileCapture.of({
-    capture: (file: ToolFileOutput): Effect.Effect<ToolFileValue> =>
-      options === undefined
-        ? Effect.succeed(fileUnavailable(file, noFileStoreReason))
-        : file instanceof FileStored
-          ? verifyStored(file, options)
-          : storeBytes(file.bytes, file.name, file.mimeType, options).pipe(
-              Effect.map(
-                Result.match({
-                  onFailure: (reason): ToolFileValue => fileUnavailable(file, reason),
-                  onSuccess: (stored): ToolFileValue => ({
-                    fileId: stored.fileId,
-                    name: stored.name,
-                    mimeType: stored.mimeType,
-                    size: stored.size
-                  })
-                })
-              )
-            )
+    capture: (file: ToolFileOutput): Effect.Effect<ToolFileValue> => {
+      if (options === undefined) return Effect.succeed(fileUnavailable(file, noFileStoreReason))
+
+      // The tag, not the class: a `FileStored` of another installed copy of this package is still
+      // a stored file, never bytes.
+      if (Predicate.isTagged(file, 'FileStored')) return verifyStored(file, options)
+
+      return storeBytes(file.bytes, file.name, file.mimeType, options).pipe(
+        Effect.map(
+          Result.match({
+            onFailure: (reason): ToolFileValue => fileUnavailable(file, reason),
+            onSuccess: (stored): ToolFileValue => ({
+              fileId: stored.fileId,
+              name: stored.name,
+              mimeType: stored.mimeType,
+              size: stored.size
+            })
+          })
+        )
+      )
+    }
   })
 
 type Captured = {

@@ -43,9 +43,11 @@ checks the file with `store.head(fileId)` and answers the same `FileRef`, label 
 does not hold (never written, a malformed id, or a `fileId` of another scope) answers
 `FileUnavailable` `not found`, one stored with another size `size mismatch`, never a reference to a
 missing file. Write the object where the store's `head` finds it: with `makeObjectStorageFileStore`,
-the key `files/<scope>/<fileId>` (`fileId` from `fileIdFor` with the content's sha256) and the
-URI-encoded `name` and the hex `sha256` in its metadata, as `put` writes them. A `FileStored` cannot
-be viewed by the model; return `FileBytes` with `view: true` for that.
+the key `<prefix>/<scope>/<fileId>` (`prefix` defaults to `files`; `fileId` from `fileIdFor` with
+the content's sha256) and the URI-encoded `name` and the hex `sha256` in its metadata, as `put`
+writes them. The `fileId` depends on the sha256 of the whole content, so a streaming host writes to
+a temporary key while hashing, then copies the object to its final key. A `FileStored` cannot be
+viewed by the model; return `FileBytes` with `view: true` for that.
 
 Without `files`, over `maxFileBytes` (default 100 MiB, also for a `FileStored`), or when storing
 fails, a file field becomes `FileUnavailable { unavailable: reason, name, mimeType }` and the model
