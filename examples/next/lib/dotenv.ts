@@ -76,7 +76,11 @@ export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => 
   }
 }
 
-/** The env files on disk, parsed by dotenv. */
+/**
+ * The env files on disk, parsed by `dotenv.parse`. Two differences from the `dotenv.config` it
+ * replaced: a file that exists but cannot be read (permissions, a directory) throws instead of
+ * loading nothing, and there is no `.env.vault` decryption (this app keeps none).
+ */
 export const readEnvFile: EnvFileReader = path =>
   existsSync(path) ? dotenv.parse(readFileSync(path)) : undefined
 

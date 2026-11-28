@@ -19,6 +19,7 @@ import { resolveXlsxHyperlinks } from './xlsx-hyperlinks.ts'
 import { buildSheetJsInput } from './xlsx-sheetjs-input.ts'
 import { extractBoundedXlsxText } from './xlsx-text.ts'
 import { docxRawText } from './docx-text.ts'
+import type { MammothLoader } from './docx-text.ts'
 
 /** Formats whose bytes go through a parser (and, by default, an isolated worker). */
 export type ParsedFileFormat = 'pdf' | OfficeFileFormat
@@ -137,16 +138,12 @@ const validatedArchive = (
     )
   )
 
-const extractDocx = (input: FileInput, limits: FileExtractorLimits) =>
+const extractDocx = (input: FileInput, limits: FileExtractorLimits, loadMammoth: MammothLoader) =>
   Effect.gen(function* () {
     const { parts } = yield* validatedArchive(input, 'docx', limits)
 
     const result = yield* Effect.tryPromise({
-      try: async () => {
-        const { default: mammoth } = await import('mammoth')
-
-        return await docxRawText(mammoth, storedArchive(parts))
-      },
+      try: async () => docxRawText(await loadMammoth(), storedArchive(parts)),
       catch: cause =>
         new FileExtractionError({ message: 'Could not extract DOCX text', format: 'docx', cause })
     })
@@ -249,6 +246,12 @@ const extractPptx = (input: FileInput, limits: FileExtractorLimits) =>
     return yield* makeExtractedFile(text, { format: 'pptx', title: input.filename })
   })
 
+/** How the parsers that load a module do so: SheetJS for XLSX, mammoth for DOCX. */
+export type ParserLoaders = {
+  readonly sheetJs: SheetJsLoader
+  readonly mammoth: MammothLoader
+}
+
 /**
  * Extract a PDF, DOCX, XLSX, or PPTX file in the current thread. The Node layer runs this inside
  * an isolated worker unless `isolation: 'none'` is configured.
@@ -257,13 +260,13 @@ export const extractParsedFile = (
   input: FileInput,
   format: ParsedFileFormat,
   limits: FileExtractorLimits,
-  loader: SheetJsLoader
+  loaders: ParserLoaders
 ): Effect.Effect<ExtractedFile, FileExtractorError> => {
   if (format === 'pdf') return extractPdf(input)
 
-  if (format === 'docx') return extractDocx(input, limits)
+  if (format === 'docx') return extractDocx(input, limits, loaders.mammoth)
 
-  if (format === 'xlsx') return extractXlsx(input, limits, loader)
+  if (format === 'xlsx') return extractXlsx(input, limits, loaders.sheetJs)
 
   return extractPptx(input, limits)
 }

@@ -16,6 +16,8 @@ export type { OfficeArchiveLimits } from './office-archive.ts'
 
 export type { SheetJsLoader } from './sheetjs.ts'
 
+export type { MammothLoader, MammothModule } from './docx-text.ts'
+
 export { FileExtractor } from '../service.ts'
 
 export type { FileExtractorApi } from '../service.ts'

@@ -37,8 +37,9 @@ resolution, indexed lookup), `xlsx-range.ts` (strict ranges), `pptx-text.ts`, `x
   injectable loader in `sheetjs.ts` (default `() => import('xlsx')`); never a static import, never
   in the root. Keep `xlsx` types out of public declarations (the loader is typed `() => Promise<unknown>`).
   The worker always uses the default loader; a `loadSheetJs` function only works with
-  `isolation: 'none'` (anything else is a layer defect). unpdf and mammoth are imported lazily
-  inside `extract-file.ts`.
+  `isolation: 'none'` (anything else is a layer defect). unpdf is imported lazily inside
+  `extract-file.ts`; mammoth through `docx-text.ts`'s loader (default `import('mammoth')`), which
+  `loadMammoth` replaces under `isolation: 'none'` only, as `loadSheetJs` does.
 
 ## Design rules
 
@@ -213,4 +214,5 @@ resolution, indexed lookup), `xlsx-range.ts` (strict ranges), `pptx-text.ts`, `x
 - `test/knowledge.test.ts`: adapter with the real Node extractor and a fake `FileExtractor` layer;
   malformed URL escapes stay encoded and never throw.
 - Fixtures are generated in `test/fixtures.ts`; no binary blobs. No module mocking: SheetJS is
-  swapped through the `loadSheetJs` layer option.
+  swapped through the `loadSheetJs` layer option and mammoth through `loadMammoth`
+  (`test/docx-browser-mammoth.test.ts` runs the extractor on mammoth's browser build).

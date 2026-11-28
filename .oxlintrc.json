@@ -339,9 +339,12 @@
         "oxc/no-barrel-file": "off"
       }
     },
-    // The one module mock left: this test checks the host pattern the package documents,
-    // `vi.mock('workflow', () => testWorkflowModule)` (`packages/vercel-workflows/README.md`).
-    // Every other test fakes services with typed layers or ports (`patterns/TESTING_STRATEGY.md`).
+    // Module mocking has two exceptions. This override: the test of the host pattern the
+    // package documents, `vi.mock('workflow', () => testWorkflowModule)`
+    // (`packages/vercel-workflows/README.md`). The second, pending #474, is a file-level
+    // directive in `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts` until the
+    // example's Workflow steps get a host port. Every other test fakes services with typed layers
+    // or ports.
     {
       "files": ["packages/vercel-workflows/test/testing-workflow-mock.test.ts"],
       "rules": {

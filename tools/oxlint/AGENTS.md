@@ -23,11 +23,14 @@ active production rules to hide application debt.
 `anti-slop-effect/no-manual-tagged-construction` stays an error in runtime source and
 is off only in standard `*.test.*` / `*.spec.*` files. `anti-slop/no-module-mocking`
 (`vi.mock` / `vi.doMock`) is an error in tests too, the owner's decision on #465: tests
-fake services with typed layers or ports. Its one exception is a single-file override,
-with its reason beside it in `.oxlintrc.json` (`.oxlintrc.json` is JSONC: Oxlint reads
-whole-line `//` comments, and so does every script that decodes it):
-`packages/vercel-workflows/test/testing-workflow-mock.test.ts`, which tests the
-`vi.mock('workflow')` host pattern the package's README documents. A `SAFETY:` comment does not authorize assertions banned by
+fake services with typed layers or ports. It has two exceptions, each with its reason:
+`packages/vercel-workflows/test/testing-workflow-mock.test.ts`, a single-file override
+in `.oxlintrc.json` (JSONC: Oxlint reads whole-line `//` comments, and so does every
+script that decodes it), which tests the `vi.mock('workflow')` host pattern the
+package's README documents; and, pending #474,
+`examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`, a file-level
+directive until the example's Workflow steps get a host port its typed fakes can use.
+A `SAFETY:` comment does not authorize assertions banned by
 `typescript/consistent-type-assertions`. Categories stay off.
 Do not enable type-aware Oxlint, unicorn, or a warning budget: `pnpm lint` runs with
 `--max-warnings 0`, so a warning-level rule is fixed when it fires.
@@ -81,12 +84,12 @@ Evaluated and left off, with their hit counts on this repo when ported:
   would each need a reviewed exemption first.
 - `local/effect-native-control-flow` in `emulators`, `sandbox`, `vercel-workflows`, `codemode`,
   `mcp` and `extractors` (400+): Promise boundaries by design.
-- (Adopted after review, #465:) no module mocking in tests. The 7 calls in 4 files were converted
-  to typed seams (`examples/next/lib/dotenv.ts` takes an env-file reader,
-  `packages/extractors/src/node/docx-text.ts` takes the mammoth build), except the documented
-  `vi.mock('workflow')` test above and `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`,
-  which keeps a file-level directive with its reason until the example's Workflow runtime has a
-  host port its steps can be handed.
+- (Adopted after review, #465:) no module mocking in tests. Of the 7 calls in 4 files, 2 were
+  converted to typed seams (`examples/next/lib/dotenv.ts` takes an env-file reader, and the
+  extractor's `loadMammoth` option takes the mammoth build). The documented `vi.mock('workflow')`
+  test above stays; `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts` (4 calls)
+  keeps a file-level directive with its reason until #474 gives the example's Workflow steps a
+  host port.
 - o-o's app rules (`agent-session-row-writes`, `no-http-transport-outside-boundary`,
   `no-untyped-tool-files`, `no-node-deps-in-mcp-tools`): o-o paths and products.
 
@@ -134,5 +137,5 @@ and Vitest discovery only.
 - Effect/compiler upgrades as part of tooling changes
 - Blind vendor overwrites; follow `anti-slop/UPSTREAM.md`
 - Formatting vendored `anti-slop/**` with Oxfmt
-- Rule-off overrides or ignore patterns that hide application debt (the four retired blankets, the test-only tagged-construction override and the one module-mocking file are the documented exceptions)
+- Rule-off overrides or ignore patterns that hide application debt (the four retired blankets, the test-only tagged-construction override and the two module-mocking files, one pending #474, are the documented exceptions)
 - Copying 10x/Speldosa plugin lists that omit `oxc` (drops `oxc/no-accumulating-spread`)

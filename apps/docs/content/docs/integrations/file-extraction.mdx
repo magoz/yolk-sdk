@@ -191,8 +191,8 @@ const FileExtractorLive = makeFileExtractorLayer({
 
 `isolation: 'none'` parses in the calling thread, for runtimes without worker threads. It is
 unsafe for untrusted input: a crafted file can exhaust the process heap or block the event loop.
-It is also the only mode that accepts a `loadSheetJs` function; passing one with worker isolation
-is a defect when the layer is built.
+It is also the only mode that accepts a `loadSheetJs` or `loadMammoth` function (for example
+mammoth's browser build); passing one with worker isolation is a defect when the layer is built.
 
 ## Errors and failure reasons
 

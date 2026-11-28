@@ -24,7 +24,7 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
   model step never reuses an earlier execution's ids. `AgentEnd` and tool-batch events stay plain.
   Tests that run steps inline (no platform step context) fake `getStepMetadata` in their `workflow`
   module mock (`workflow-host.test.ts`, the one example suite still allowed `vi.mock`, by a
-  reasoned directive, until the steps can be handed a host port).
+  reasoned directive, the second of the two exceptions, until #474 gives the steps a host port).
 - Error events use run-scoped stream ids: `workflow:<runId>:error:<turn>:<sequence>`.
 - Carry `eventSequence` through model/tool step results so retries/replay can de-dupe; reset it for
   fresh independent streams.

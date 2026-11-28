@@ -28,9 +28,9 @@
    `anti-slop/no-object-parameters`, `anti-slop-effect/no-service-constructor-imports`.
    `anti-slop-effect/no-manual-tagged-construction` remains an error in runtime
    source and is `"off"` only for standard `*.test.*` / `*.spec.*` globs;
-   `anti-slop/no-module-mocking` is an error in tests too, `"off"` for one documented
-   test file (`tools/oxlint/AGENTS.md`). All 23 upstream RuleTester suites still execute. This does not
-   modify vendored production bytes.
+   `anti-slop/no-module-mocking` is an error in tests too, `"off"` for two documented
+   test files, one pending #474 (`tools/oxlint/AGENTS.md`). All 23 upstream RuleTester
+   suites still execute. This does not modify vendored production bytes.
 
 Yolk does **not** take 10x's production `shared/dictionary-types.ts` `unsafeMembers[0] ?? null`
 adjustment. That existed only for 10x `noUncheckedIndexedAccess`; this tree does not enable

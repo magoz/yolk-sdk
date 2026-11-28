@@ -1,5 +1,6 @@
 // @vitest-environment node
-// Pending (review of #465): this suite still mocks `workflow`, `workflow/api` (the host pattern
+// Pending #474, the second of the two module-mocking exceptions (`tools/oxlint/AGENTS.md`): this
+// suite still mocks `workflow`, `workflow/api` (the host pattern
 // `packages/vercel-workflows/README.md` documents), `@/lib/layers` and `./text-response`. The
 // Workflow steps import those modules directly, so typed fakes need a host port the example's
 // Workflow runtime does not have yet. Remove this once the suite injects them.
