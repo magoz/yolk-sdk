@@ -3,6 +3,7 @@ import {
   AgentAwaitingInput,
   AgentEnd,
   AgentError,
+  AgentStart,
   AssistantMessageEvent,
   AssistantAgentMessage,
   AssistantReasoningPart,
@@ -860,6 +861,79 @@ describe('agent chat messages', () => {
       expect(ended.length).toBe(before.length + 1)
       expect(ended[before.length - 1]?.instructionsAfter).toEqual([instruction])
       expect(toAgentMessages(ended).slice(-2)).toEqual([instruction, answered('answer')])
+    })
+
+    it('keeps a leading instruction off an error message, which the next run drops', () => {
+      const instruction = UserMessage.make({ content: 'be brief', instruction: { key: 'tone' } })
+
+      const failed = applyAgentEventToChatMessages(
+        ask([], 'question'),
+        AgentError.make({ code: 'provider_error', message: 'boom', retryable: true })
+      )
+
+      const ended = applyAgentEventToChatMessages(
+        failed,
+        AgentEnd.make({
+          messages: [instruction, instruction, answered('answer')],
+          turns: 1,
+          usage: zeroAgentUsage
+        })
+      )
+
+      // Several leading instructions all go to the question, never the error message.
+      expect(ended[0]?.instructionsAfter).toEqual([instruction, instruction])
+      expect(ended[1]?.id).toBe('error-message')
+      expect(ended[1]?.instructionsAfter).toBeUndefined()
+
+      // The next run's start clears the error message; the instructions stay.
+      const restarted = applyAgentEventToChatMessages(ended, AgentStart.make({}))
+
+      expect(toAgentMessages(restarted)).toEqual([
+        UserMessage.make({ content: 'question' }),
+        instruction,
+        instruction,
+        answered('answer')
+      ])
+    })
+
+    it('reads a large chat once per terminal, not once per run message', () => {
+      const history = Array.from({ length: 2_000 }, (_, index): AgentChatMessage => ({
+        id: `history-${index}`,
+        turnId: `history-turn-${index}`,
+        sequence: index,
+        role: index % 2 === 0 ? 'user' : 'assistant',
+        parts: [AgentChatPart.Text({ id: `history-text-${index}`, content: 'x', state: 'done' })]
+      }))
+
+      const before = ask(history, 'question')
+      const runMessages = Array.from({ length: 200 }, (_, index) => answered(`answer ${index}`))
+      const iterate = Array.prototype[Symbol.iterator]
+      let passes = 0
+
+      // Counts every iteration (spread, for-of) of an array at least as long as the chat: one per
+      // copy of the chat, whatever copies it. Restored before any assertion.
+      Array.prototype[Symbol.iterator] = function (this: Array<unknown>) {
+        if (this.length >= before.length) passes += 1
+
+        return iterate.call(this)
+      }
+
+      const ended = (() => {
+        try {
+          return applyAgentEventToChatMessages(
+            before,
+            AgentEnd.make({ messages: runMessages, turns: 200, usage: zeroAgentUsage })
+          )
+        } finally {
+          Array.prototype[Symbol.iterator] = iterate
+        }
+      })()
+
+      expect(ended.length).toBe(before.length + 200)
+      expect(new Set(ended.map(message => message.id)).size).toBe(ended.length)
+      expect(ended.slice(before.length).every(m => m.turnId === before.at(-1)?.turnId)).toBe(true)
+      // A few passes over the chat, however many run messages (it was a copy per run message).
+      expect(passes).toBeLessThan(10)
     })
   })
 
