@@ -1,0 +1,58 @@
+# State charts of the models go in the PR description, drawn from the code on both sides
+
+Status: accepted. Builds on [ADR 0015](./0015-formal-verification.md) (TLA+ models) and
+[ADR 0016](./0016-model-based-tests.md) (model-based tests). Ported from o-o's ADRs 0051 and 0052.
+
+A model says which steps the code allows, but a reviewer reads it as code. A change to what can
+happen shows in a diff only as changed lines: a step a fix adds, and above all one it removes, is
+easy to miss. Drawn before and after, a step that now loops on a broken state is a question a
+reviewer asks on sight. A chart shows that a broken state is reachable; a shortest path into it
+shows how.
+
+## Decision
+
+- A model that has a chart has a `*.chart.ts` file beside it, exporting `chart`:
+  - a TypeScript model's chart comes from `stateChart` (`@yolk-sdk/model-testing/chart`), which
+    walks every reachable state and step;
+  - a TLA+ model's comes from `tlaStateChart` (`@yolk-sdk/model-testing/tla`). It runs the pinned
+    `everystate`'s native checker, chosen as `pnpm models:check` chooses it, with the
+    configuration's invariants, properties and deadlock check dropped, and reads the reachable
+    state graph it dumps (`-dump dot,actionlabels`). So the chart shows the states an invariant
+    rules out instead of stopping at the first. No Java and no TLC.
+- A view in the same file groups and names the states in the owner's words and marks the states
+  that break the promise. It separates every state the promise tells apart. A TLA+ view separates
+  the endings by every invariant of the promise, and its test draws it under each configuration of
+  the model's manifest and requires a red ending of the invariant each failing one `violates`.
+- Every chart records a shortest path into each red state it reaches.
+- Charts live only in PR descriptions, like screenshots. `pnpm models:chart`
+  (`scripts/models-chart.ts`) draws every chart on the branch and at its merge base with
+  `origin/main`. The base is drawn by its own code, in a temporary worktree with its own offline
+  install. The command prints a before and after Mermaid block for each chart whose picture
+  changed, with the paths into red states, and names the red states a change makes unreachable.
+  Nothing it draws is committed.
+- Every PR runs it on a clean checkout of its head and puts what it prints in the description
+  under "State charts". No list of files decides, because a model can change through the code it
+  imports. A push reruns it. When it prints "No state chart changed.", the section is left out.
+- A chart changed only when its picture did: the states it reached as named and marked, or its
+  steps. A new title, or a red state the model never reaches being added or dropped, prints one
+  line instead of two identical pictures.
+- The Mermaid is GitHub's own and reads in light and dark themes: boxes without fill, thick
+  arrows for what changed, one red (`#cf222e`) for broken states.
+
+## Consequences
+
+- No chart can go stale in the repository, and no model change needs a second file updated. The
+  cost is that nothing fails when a chart is not drawn: the rule in `AGENTS.md` asks for it, and
+  reviewers check the section against the command's output.
+- The first PR that adds a chart shows it as new. A base from before `pnpm models:chart` has no
+  charts.
+- The base's offline install takes about half a minute; a base whose lockfile needs packages the
+  store lacks downloads them.
+- A change to a view alone redraws states and steps under new names. Before and after then differ
+  in words, not behavior, and the PR says so.
+- The branch decodes the base's charts with its own `StateChart`, so the format only grows in ways
+  older JSON still decodes.
+- A TLA+ chart file runs everystate when imported, so drawing it takes as long as one model check
+  of its configuration. On a platform without a native checker, it fails to draw with that reason.
+- A chart shows the model, not the code. The model-based test, or a counterexample replay, is what
+  ties the two together. A stateful change with no model gets no generated chart.

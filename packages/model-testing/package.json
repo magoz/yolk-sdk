@@ -2,7 +2,7 @@
   "name": "@yolk-sdk/model-testing",
   "version": "0.0.0",
   "private": true,
-  "description": "Private test utilities: simulation and model-based tests on effect/Arbitrary (runners, properties, coverage, faults, a seeded scheduler, concurrency). Never published.",
+  "description": "Private test utilities: simulation and model-based tests on effect/Arbitrary (runners, properties, coverage, faults, a seeded scheduler, concurrency) and state charts of TypeScript and TLA+ models. Never published.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -11,6 +11,10 @@
   },
   "exports": {
     "./package.json": "./package.json",
+    "./chart": {
+      "types": "./src/chart.ts",
+      "default": "./src/chart.ts"
+    },
     "./concurrent": {
       "types": "./src/concurrent.ts",
       "default": "./src/concurrent.ts"
@@ -22,6 +26,10 @@
     "./errors": {
       "types": "./src/errors.ts",
       "default": "./src/errors.ts"
+    },
+    "./everystate": {
+      "types": "./src/everystate.ts",
+      "default": "./src/everystate.ts"
     },
     "./faults": {
       "types": "./src/faults.ts",
@@ -42,6 +50,10 @@
     "./scheduler": {
       "types": "./src/scheduler.ts",
       "default": "./src/scheduler.ts"
+    },
+    "./tla": {
+      "types": "./src/tla.ts",
+      "default": "./src/tla.ts"
     }
   },
   "scripts": {

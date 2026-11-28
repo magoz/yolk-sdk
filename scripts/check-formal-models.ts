@@ -18,13 +18,18 @@
  * code. It writes only that manifest.
  */
 import { execFile } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync } from 'node:fs'
 import { glob, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, posix, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { Console, Context, Data, Effect, Layer, Option, Result, Schema } from 'effect'
+import {
+  everystateChecker,
+  EverystateChecker,
+  everystateLauncher,
+  type EverystateEnvironment
+} from '@yolk-sdk/model-testing/everystate'
 import {
   CheckVerdict,
   checkVerdict,
@@ -478,102 +483,11 @@ const everystateTimeoutMs = 10 * 60_000
 // Node's own buffer for the checker's output: past it, Node kills the checker.
 const everystateMaxOutputBytes = 1 << 26
 
-/** The environment the checker selection reads (only `EVERYSTATE_BINARY`). */
-export type EverystateEnvironment = Readonly<Record<string, string | undefined>>
+// The checker selection (`everystateChecker`) lives in `@yolk-sdk/model-testing/everystate`, shared
+// with the TLA+ state charts; re-exported here for this script's tests.
+export { everystateChecker, EverystateChecker, everystateLauncher }
 
-/**
- * Which everystate program runs a configuration. everystate's launcher
- * (`node_modules/everystate/bin/everystate.mjs`) starts its native checker with `spawnSync` and
- * forwards no signal to it, so killing the launcher at the time limit or on interruption would
- * leave the checker running. The native checker therefore always runs directly; the launcher runs
- * only when there is no native checker, and then runs everystate's WebAssembly build in its own
- * process, so killing it stops the check.
- */
-export type EverystateChecker = Data.TaggedEnum<{
-  /** A native checker, run directly: `EVERYSTATE_BINARY`, or this platform's prebuilt binary. */
-  Native: { readonly file: string }
-  /** No native checker for this platform: the launcher runs the WebAssembly build in-process. */
-  Wasm: { readonly launcher: string }
-  /** A native checker exists but cannot be run. */
-  Unusable: { readonly message: string }
-}>
-
-export const EverystateChecker = Data.taggedEnum<EverystateChecker>()
-
-const isExecutable = (file: string) => {
-  try {
-    accessSync(file, constants.X_OK)
-
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * `EVERYSTATE_BINARY` as the file to run. A relative path is resolved against the working directory
- * (the repository root under `pnpm models:check`) before it is checked, since each configuration runs in its model's folder. A bare name is
- * refused rather than looked up on `PATH`: the variable names a file.
- */
-const everystateOverride = (override: string): EverystateChecker => {
-  if (basename(override) === override) {
-    return EverystateChecker.Unusable({
-      message:
-        `EVERYSTATE_BINARY (${override}) is a bare name, not a path; set it to the checker's ` +
-        'absolute path, or a path relative to where the command runs (the repository root for pnpm)'
-    })
-  }
-
-  const file = resolve(override)
-
-  return isExecutable(file)
-    ? EverystateChecker.Native({ file })
-    : EverystateChecker.Unusable({
-        message: `EVERYSTATE_BINARY (${file}) is not an executable file`
-      })
-}
-
-/**
- * Selects the checker as the launcher would, without running the launcher in front of a native
- * checker: `EVERYSTATE_BINARY` from `environment` when set (the launcher's override; resolved to
- * an absolute path, bare names refused), else the prebuilt binary beside the `launcher` for this
- * platform, made executable when installed without its executable bit (the launcher repairs it the
- * same way), else the WebAssembly build through the launcher.
- */
-export const everystateChecker = (
-  launcher: string,
-  environment: EverystateEnvironment
-): EverystateChecker => {
-  const override = environment['EVERYSTATE_BINARY']
-
-  if (override !== undefined && override !== '') return everystateOverride(override)
-
-  const native = join(
-    dirname(launcher),
-    '..',
-    'native',
-    `${process.platform}-${process.arch}`,
-    process.platform === 'win32' ? 'everystate.exe' : 'everystate'
-  )
-
-  if (!existsSync(native)) return EverystateChecker.Wasm({ launcher })
-
-  if (!isExecutable(native)) {
-    try {
-      chmodSync(native, 0o755)
-    } catch {
-      // Reported below: the checker is still not executable.
-    }
-  }
-
-  return isExecutable(native)
-    ? EverystateChecker.Native({ file: native })
-    : EverystateChecker.Unusable({
-        message:
-          `everystate's native checker (${native}) is not executable ` +
-          'and could not be made executable'
-      })
-}
+export type { EverystateEnvironment }
 
 const runEverystate = (
   root: string,
@@ -681,12 +595,8 @@ export const ModelsCheckAt = (
   )
 
 // This file is `scripts/check-formal-models.ts`: the repository root is one level up, wherever
-// the command runs from. The package `exports` map hides the launcher from module resolution, so
-// it runs by path.
+// the command runs from.
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-
-export const everystateLauncher = (root: string) =>
-  join(root, 'node_modules', 'everystate', 'bin', 'everystate.mjs')
 
 export const ModelsCheckLive = ModelsCheckAt(repositoryRoot, everystateLauncher(repositoryRoot), {
   environment: process.env

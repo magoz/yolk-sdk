@@ -38,6 +38,7 @@ SDK-first pnpm/Turbo monorepo. Public packages live in `packages/*`; private pro
 - Provider-facing tool schema compatibility: `patterns/AI_TOOL_SCHEMAS.md`.
 - Formal models of concurrency protocols (optional; `pnpm models:check`, part of `pnpm check`): `patterns/FORMAL_VERIFICATION.md`.
 - Simulation and model-based tests (generated command sequences; every suite has an `assertCoverage` gate, which committed regressions never satisfy; suites over the agent's own state, the chat projection and the loop, use a fixed `seed` and replay every counterexample they found as a regression): `patterns/MODEL_BASED_TESTING.md`, utils in the private `@yolk-sdk/model-testing` (`packages/model-testing/README.md`).
+- State charts: every PR description carries what `pnpm models:chart` prints under "State charts", unless it prints "No state chart changed.", rerun on the head the PR shows after every push (`docs/adr/0017-state-charts-in-pr-descriptions.md`).
 - Review findings: after a PR review, add each accepted blocker or should-fix (and any repeat of a listed category) to `docs/review-findings.md` in the same PR; a category found in two PRs is promoted to a lint rule, type, test or script, or its decision says why it needs judgment (`pnpm findings:check`, part of `pnpm check`).
 - Next-only patterns: `examples/next/patterns/README.md`.
 - Patterns describe intent; code describes reality. Check code before assuming.
@@ -57,24 +58,25 @@ SDK-first pnpm/Turbo monorepo. Public packages live in `packages/*`; private pro
 
 ## WHERE TO LOOK
 
-| Task                  | Location                           | Notes                                                           |
-| --------------------- | ---------------------------------- | --------------------------------------------------------------- |
-| Package code          | `packages/*`                       | See `packages/AGENTS.md`                                        |
-| Package release       | `patterns/PACKAGE_DISTRIBUTION.md` | Changesets + canary flow                                        |
-| Model-based tests     | `packages/model-testing`           | Private utils; `patterns/MODEL_BASED_TESTING.md`                |
-| Review findings       | `docs/review-findings.md`          | Recurring findings and their promotion decisions                |
-| Docs app/content      | `apps/docs`                        | Fumadocs site; public package docs                              |
-| Next app/page/API     | `examples/next/app`                | See `examples/next/AGENTS.md` + nested docs                     |
-| Next patterns         | `examples/next/patterns`           | Pages, API routes, actions, nuqs, UX                            |
-| Server actions/domain | `examples/next/lib/core/*`         | App-owned; see local docs                                       |
-| Services/adapters     | `examples/next/lib/services/*`     | App-owned; see local docs                                       |
-| App agent wiring      | `examples/next/lib/agents/*`       | Provider selection, tools, MCP, runtime layers                  |
-| UI components         | `examples/next/components/ui`      | App-owned UI; see local docs                                    |
-| E2E                   | `examples/next/e2e`                | Playwright; see local docs                                      |
-| Cloudflare app        | `cloudflare/agent`                 | Worker/DO runtime; see local docs                               |
-| Scripts               | `scripts`                          | Node/process/console/raw JSON exceptions documented locally     |
-| Local lint rules      | `eslint-local-rules`               | Oxlint JS-plugin local rules                                    |
-| Lint / format runtime | `tools/oxlint`                     | Oxlint 1.78.0 is the lint engine; Oxfmt 0.63.0 is the formatter |
+| Task                   | Location                                        | Notes                                                           |
+| ---------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| Package code           | `packages/*`                                    | See `packages/AGENTS.md`                                        |
+| Package release        | `patterns/PACKAGE_DISTRIBUTION.md`              | Changesets + canary flow                                        |
+| Model-based tests      | `packages/model-testing`                        | Private utils; `patterns/MODEL_BASED_TESTING.md`                |
+| Review findings        | `docs/review-findings.md`                       | Recurring findings and their promotion decisions                |
+| State charts (PR body) | `packages/model-testing/src/chart.ts`, `tla.ts` | `*.chart.ts` beside a TS or TLA+ model; `pnpm models:chart`     |
+| Docs app/content       | `apps/docs`                                     | Fumadocs site; public package docs                              |
+| Next app/page/API      | `examples/next/app`                             | See `examples/next/AGENTS.md` + nested docs                     |
+| Next patterns          | `examples/next/patterns`                        | Pages, API routes, actions, nuqs, UX                            |
+| Server actions/domain  | `examples/next/lib/core/*`                      | App-owned; see local docs                                       |
+| Services/adapters      | `examples/next/lib/services/*`                  | App-owned; see local docs                                       |
+| App agent wiring       | `examples/next/lib/agents/*`                    | Provider selection, tools, MCP, runtime layers                  |
+| UI components          | `examples/next/components/ui`                   | App-owned UI; see local docs                                    |
+| E2E                    | `examples/next/e2e`                             | Playwright; see local docs                                      |
+| Cloudflare app         | `cloudflare/agent`                              | Worker/DO runtime; see local docs                               |
+| Scripts                | `scripts`                                       | Node/process/console/raw JSON exceptions documented locally     |
+| Local lint rules       | `eslint-local-rules`                            | Oxlint JS-plugin local rules                                    |
+| Lint / format runtime  | `tools/oxlint`                                  | Oxlint 1.78.0 is the lint engine; Oxfmt 0.63.0 is the formatter |
 
 ## PACKAGE BOUNDARIES
 

@@ -12,7 +12,9 @@ How to use it: `README.md`. When: `patterns/MODEL_BASED_TESTING.md`.
   published package, whose build would then need an unpublished package.
 - Depends only on Effect (and Node builtins). It imports no other `@yolk-sdk/*` package, so any
   package can use it without a cycle.
-- Explicit subpaths, one per module; no barrel.
+- Explicit subpaths, one per module; no barrel. `./tla` and `./everystate` use Node builtins and run
+  the repository's pinned `everystate` (root `node_modules`); `scripts/check-formal-models.ts` and
+  `scripts/models-chart.ts` import the package too (root `devDependencies`).
 
 ## Rules
 
