@@ -504,7 +504,9 @@ fixed `seed` and replay every regression they have found first (ADR 0016).
 
 Take `runs` from the package's `property-options.ts`: the larger of the suite's default (50 unless
 the suite sets more) and `PROPERTY_RUNS`, which is a floor, never a ceiling. The publish
-workflow's Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value.
+workflow's Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value. A
+suite whose coverage gate needs more runs sets its default as `Math.max(1_000, propertyRuns)`,
+never as a multiple of `propertyRuns`, which a release would multiply by 500.
 
 ## Reading a failure
 

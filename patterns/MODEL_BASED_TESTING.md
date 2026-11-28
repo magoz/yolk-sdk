@@ -49,7 +49,9 @@ Model-based tests are optional. They pay off when a change touches:
   `coverage`), so the generated runs alone must reach everything it names.
 - Take run counts from the package's `property-options.ts`: the larger of the suite's default (50
   unless the suite sets more) and `PROPERTY_RUNS`, a floor. The publish workflow's Validate step
-  sets `PROPERTY_RUNS=500`, so a release runs every suite at least 500 times.
+  sets `PROPERTY_RUNS=500`, so a release runs every suite at least 500 times. A suite that needs
+  more runs for its coverage gate writes `Math.max(<its default>, propertyRuns)`, never a multiple
+  of `propertyRuns`: a multiple would run that many times 500 in every release.
 - Suites over the agent's own state (the chat projection, the loop) use a fixed `seed` and replay
   every shrunk counterexample they have found as a regression (`regressions`, `fixtureCommands`),
   so a fixed bug stays fixed whatever the generator draws.
@@ -90,3 +92,9 @@ chart shows and a diff hides. How: the package README, "State charts".
   bounding (input-required markers, staged plans, pauses and their notices kept over
   `maxResultBytes`, and named by a replay), with a coverage gate over each kind and how it was cut,
   and the counterexamples it found on the code before #312 and #327 replayed first.
+- `packages/agent/test/property/agent-loop-hitl.property.test.ts`: a model-based test of the agent
+  loop's approvals and re-execution (`run`) against a model derived from `AGENT_HITL.md` and the
+  CHANGELOG: turns from a pool of reused call ids, answers (exact, under another approval id, under
+  the wrong call, stale), policy flips, resumes, redelivered steps on a ledger scoped per turn, and
+  stops, with a coverage gate and the consent bypasses it found on the code before #200,
+  `7188fdcd` and #472 replayed first.

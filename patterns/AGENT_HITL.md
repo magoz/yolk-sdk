@@ -66,7 +66,7 @@ Repo-wide contract for human-in-the-loop agent pauses. Package owns protocol sem
 
 - Protocol wire round-trips: approval/question/input request + response.
 - Plain serialization helpers: no Schema/Class instances in durable HITL payloads.
-- Loop: pause, approve, deny, question answer/cancel, input call validation/submit/cancel/invalid-repend/first-valid-wins, parallel pending, no duplicate execution, approval binding across a policy change (resume vs fresh turn, outstanding reuse, execution-mode flip), and an other-id denial beating an exact approval.
+- Loop: pause, approve, deny, question answer/cancel, input call validation/submit/cancel/invalid-repend/first-valid-wins, parallel pending, no duplicate execution, approval binding across a policy change (resume vs fresh turn, outstanding reuse, execution-mode flip), and an other-id denial beating an exact approval. A model-based suite (`packages/agent/test/property/agent-loop-hitl.property.test.ts`) drives `run` as a transcript host over a ledgered executor with generated turns, answers, policy flips, resumes, redeliveries and stops, and checks that a denied call never executes, no fresh batch is settled from recorded answers, a call runs at most once per ledger scope, every call has exactly one result in its window, and a run pauses if and only if something is pending.
 - Runtime: append pending state, replay responses, durable resume.
 - React: waiting status, submit helpers, projection/replay.
 - App adapters: route/WS/Workflow resume and toolset inclusion.
