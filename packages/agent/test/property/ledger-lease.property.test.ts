@@ -26,8 +26,8 @@ import { propertyRuns } from './property-options'
  *
  * The model is the timing the tools README states ("Durable tool ledger": one clock per store,
  * "Renewal margin", "Store latency"), not the code: a claim leases `leaseMs` from its start; each
- * heartbeat starts one interval after the previous one renewed the lease (one timeout after one
- * that failed or timed out), leases `leaseMs` from its own start
+ * heartbeat starts one interval after the previous one renewed the lease (one timeout, or one
+ * interval when shorter, after one that failed or timed out), leases `leaseMs` from its own start
  * when it lands, and is cut at `min(5 s, leaseMs / 6)`; the interval (a third of the lease by
  * default) is clamped to half the lease minus that timeout; an entry without an outcome whose
  * lease has ended reads as abandoned.
@@ -38,11 +38,12 @@ import { propertyRuns } from './property-options'
  * is after such a fault, before a fast heartbeat lands again (`recovering`): the coverage gate
  * requires runs that reach it and a duplicate claiming in it.
  *
- * The margin: a heartbeat that failed or timed out is retried one timeout later (#473), so after
- * one late heartbeat the retry lands within `interval + 3 × timeout` of the last renewal, at most
- * a sixth of the lease before its end (5 s at the defaults). A separate test runs the schedule
- * that left 1 ms before #473: the retry lands 5_001 ms before the lease ends, and a claim 2 ms
- * slower no longer lets it lapse.
+ * The margin: a heartbeat that failed or timed out is retried one timeout later, or one interval
+ * when shorter (#473), so after one late heartbeat the retry lands within
+ * `interval + 2 × timeout + min(interval, timeout)` of the last renewal, about a sixth of the lease
+ * or more before its end (5 s at the defaults; 18 s at a 1 s interval). A separate test runs the
+ * schedule that left 1 ms before #473: the retry lands 5_001 ms before the lease ends, and a claim
+ * 2 ms slower no longer lets it lapse.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -99,6 +100,11 @@ type Config = {
   readonly ledger: Omit<ToolLedgerOptions, 'store'>
   /** How long the claim takes (the README's "slow claim"). */
   readonly claimLatencyMs: number
+  /**
+   * What the gate requires a duplicate to read: `Abandoned` too (a lapse), or only `InFlight`
+   * (with three faults queued at most, a lease that never lapses).
+   */
+  readonly lapses: boolean
 }
 
 type Timing = { readonly lease: number; readonly interval: number; readonly timeout: number }
@@ -228,7 +234,9 @@ const advanceTo = (state: State, target: number): State => {
           phase: 'sleeping',
           startsAt:
             heartbeat.endsAt +
-            (heartbeat.renewsTo === undefined ? current.timing.timeout : current.timing.interval)
+            (heartbeat.renewsTo === undefined
+              ? Math.min(current.timing.interval, current.timing.timeout)
+              : current.timing.interval)
         }
       }
       continue
@@ -443,19 +451,33 @@ const commands = Arbitrary.array(Arbitrary.map(Arbitrary.schema(Draw), commandOf
 })
 
 const configs: ReadonlyArray<Config> = [
-  { name: 'the defaults (30 s lease, 10 s interval, 5 s timeout)', ledger: {}, claimLatencyMs: 0 },
+  {
+    name: 'the defaults (30 s lease, 10 s interval, 5 s timeout)',
+    ledger: {},
+    claimLatencyMs: 0,
+    lapses: true
+  },
   {
     name: 'a 6 s lease (2 s interval, 1 s timeout)',
     ledger: { leaseMs: 6_000 },
-    claimLatencyMs: 0
+    claimLatencyMs: 0,
+    lapses: true
   },
-  { name: 'a 14 s lease', ledger: { leaseMs: 14_000 }, claimLatencyMs: 0 },
+  { name: 'a 14 s lease', ledger: { leaseMs: 14_000 }, claimLatencyMs: 0, lapses: true },
   {
     name: 'a 15 s interval, clamped to 10 s',
     ledger: { heartbeatIntervalMs: 15_000 },
-    claimLatencyMs: 0
+    claimLatencyMs: 0,
+    lapses: true
   },
-  { name: 'the defaults with a claim 2 ms slow', ledger: {}, claimLatencyMs: 2 }
+  // Lapses only after two late heartbeats in a row since #473: the gate leaves `Abandoned` out.
+  { name: 'the defaults with a claim 2 ms slow', ledger: {}, claimLatencyMs: 2, lapses: false },
+  {
+    name: 'a 1 s interval (a late heartbeat retried after the interval, not the timeout)',
+    ledger: { heartbeatIntervalMs: 1_000 },
+    claimLatencyMs: 0,
+    lapses: false
+  }
 ]
 
 // A session takes about a millisecond: 500 runs keep the coverage gate met (a lapse is rare), and
@@ -506,25 +528,19 @@ describe('the tool ledger lease (model-based testing)', () => {
 
         yield* assertCoverage(coverage, {
           commands: ['Advance', 'Fault', 'Duplicate', 'Finish'],
-          // A claim 2 ms slow rarely lapses since #473 (two late heartbeats in a row): the other
-          // configurations reach `Abandoned`.
           responses: [
             'Duplicate->InFlight',
-            ...(config.claimLatencyMs > 0 ? [] : ['Duplicate->Abandoned']),
+            ...(config.lapses ? ['Duplicate->Abandoned'] : []),
             'Duplicate->Completed',
             'Fault->Armed'
           ],
-          states:
-            config.claimLatencyMs > 0
-              ? ['beyond/live', 'beyond/lapsed', 'beyond/done']
-              : [
-                  'within/live',
-                  'within/done',
-                  'recovering/live',
-                  'recovering/duplicate',
-                  'beyond/live',
-                  'beyond/lapsed'
-                ]
+          states: [
+            ...(config.claimLatencyMs > 0
+              ? ['beyond/done']
+              : ['within/live', 'within/done', 'recovering/live', 'recovering/duplicate']),
+            'beyond/live',
+            ...(config.lapses || config.claimLatencyMs > 0 ? ['beyond/lapsed'] : [])
+          ]
         })
       })
     )

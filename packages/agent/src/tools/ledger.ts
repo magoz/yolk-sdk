@@ -300,9 +300,11 @@ export type ToolLedgerOptions = {
   /**
    * Heartbeat interval while a call runs. Default a third of `leaseMs`. Longer values are clamped
    * to half the lease minus the heartbeat timeout (the shorter of `toolLedgerCompleteTimeoutMs` and
-   * a sixth of `leaseMs`), so a heartbeat that fails at its timeout and the next one both land
-   * within the lease. A margin for one late heartbeat with a fast claim and fast store (latency
-   * under that timeout; see `leaseMs`), not a guarantee: it is zero at the defaults.
+   * a sixth of `leaseMs`). A heartbeat that failed or timed out is retried one heartbeat timeout
+   * later (or one interval, when that is shorter), so after one late heartbeat the retry still
+   * lands within the lease, with a margin of about a sixth of `leaseMs` or more (5 s at the
+   * defaults). A margin for one late heartbeat at a time with a fast claim and store (latency under
+   * that timeout; see `leaseMs`), not a guarantee.
    */
   readonly heartbeatIntervalMs?: number
   /** Poll interval while waiting for an in-flight call. Default 1000. */
@@ -1203,16 +1205,18 @@ export const executeLedgered = (input: {
     )
 
     // A heartbeat runs one interval after the previous one renewed the lease, and one heartbeat
-    // timeout after one that failed or timed out (#473): the retry lands within
-    // `interval + 3 × timeout` of the last renewal, inside the lease with a margin (5 s at the
-    // defaults), at no cost while heartbeats succeed.
+    // timeout (or one interval, when shorter) after one that failed or timed out (#473): the retry
+    // lands within `interval + 2 × timeout + min(interval, timeout)` of the last renewal, inside
+    // the lease with a margin (5 s at the defaults), at no cost while heartbeats succeed.
     const heartbeats = Effect.gen(function* () {
       let delayMs = options.heartbeatIntervalMs
 
       for (;;) {
         yield* Effect.sleep(Duration.millis(delayMs))
 
-        delayMs = (yield* heartbeat) ? options.heartbeatIntervalMs : options.heartbeatTimeoutMs
+        delayMs = (yield* heartbeat)
+          ? options.heartbeatIntervalMs
+          : Math.min(options.heartbeatIntervalMs, options.heartbeatTimeoutMs)
       }
     })
 

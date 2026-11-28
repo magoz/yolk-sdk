@@ -288,11 +288,14 @@ const resolveStepTools = Effect.gen(function* () {
   the last interval); a failed poll fails closed. Each of up to three `complete` attempts is
   bounded to 5 s; an outcome that cannot be recorded reads as abandoned. Each `heartbeat` is
   bounded to 5 s or a sixth of `leaseMs`, whichever is shorter, and `heartbeatIntervalMs` is
-  clamped to half the lease minus that bound, so one failed or hung heartbeat does not let the
-  lease of a running call lapse, provided the claim and the other heartbeats are fast and `leaseMs`
-  is at least 4 ms. That is a margin for one late heartbeat, not a guarantee: at the defaults
-  (2 × 10 s + 2 × 5 s = 30 s) it is exactly zero, and a stalled process, a slow claim, or several
-  slow heartbeats (one slow but successful, then a hung one) can still let the lease lapse.
+  clamped to half the lease minus that bound. A heartbeat that failed or timed out is retried one
+  heartbeat timeout later (one interval, when that is shorter), so one failed or hung heartbeat
+  does not let the lease of a running call lapse, provided the claim and the heartbeat before it
+  are fast and `leaseMs` is at least 4 ms: the retry lands about a sixth of the lease or more before
+  it ends (5 s at the defaults, 10 s + 3 × 5 s = 25 s of 30 s). While heartbeats land, they run one
+  interval apart. That is a margin for one late heartbeat at a time, not a guarantee: a stalled
+  process, two late heartbeats in a row, or a slow success followed by a hang (still zero margin
+  at the defaults) can still let the lease lapse.
 - Store latency: each `heartbeat`, and the `claim`, must answer in less than
   `min(5 s, leaseMs / 6)`. On a short lease a slower store has every heartbeat cut at that bound
   (a 6 s lease with 1.2 s heartbeats is cut at 1 s each time) and the lease lapses; give a slow

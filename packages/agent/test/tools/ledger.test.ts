@@ -1407,8 +1407,8 @@ describe('tool ledger', () => {
   )
 
   it.effect('keeps the default lease when the heartbeat after a hung one is slow', () =>
-    // Zero margin at the defaults: the heartbeat hung at 10 s ends at 15 s, the next one starts at
-    // 25 s and lands 4999 ms later, 1 ms before the claim lease ends; the duplicate claims at 30 s.
+    // The heartbeat hung at 10 s ends at 15 s; its retry starts at 20 s (#473) and lands 4999 ms
+    // later, 5 s before the claim lease ends; the duplicate claims at 30 s.
     duplicateAfterFaultyHeartbeat({
       ledger: {},
       fault: 'hangs',
