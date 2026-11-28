@@ -856,10 +856,10 @@ const findLastMessageIndex = (
 }
 
 /**
- * The index of the latest message with the id (`-1`: none, or `None`). Ids can repeat: a terminal
- * event whose run messages the chat lacks appends them numbered from 0 (`appendRunMessagesIfEmpty`,
- * a second `message-0-user`). The search runs back from the end, where the turn anchors it looks
- * for are (each recorded as the chat's last message), so the latest message with the id wins.
+ * The index of the latest message with the id (`-1`: none, or `None`). The projection never repeats
+ * an id, but a chat a host built or edited itself may: the search runs back from the end, where
+ * the turn anchors it looks for are (each recorded as the chat's last message), so the latest
+ * message with the id wins.
  */
 const indexOfMessage = (messages: ReadonlyArray<AgentChatMessage>, id: Option.Option<string>) =>
   Option.match(id, {
@@ -2115,16 +2115,21 @@ const appendRunMessagesIfEmpty = (
     return messages
   }
 
+  // After the chat's messages, in its current turn: ids built from 0 would repeat earlier ones,
+  // and a repeated id or turn id makes delete, regenerate and edit act on the wrong message.
   return [
     ...messages,
-    ...buildAgentChatMessages({
-      messages: runMessages,
-      userDraft: '',
-      assistantDraft: '',
-      reasoningDraft: '',
-      toolRuns: [],
-      error: null
-    })
+    ...buildChatMessagesAt(
+      {
+        messages: runMessages,
+        userDraft: '',
+        assistantDraft: '',
+        reasoningDraft: '',
+        toolRuns: [],
+        error: null
+      },
+      { sequence: nextMessageSequence(messages), turnId: lastTurnId(messages) }
+    )
   ]
 }
 
@@ -2676,14 +2681,30 @@ const errorChatMessage = (message: string | null): ReadonlyArray<AgentChatMessag
         }
       ]
 
-export const buildAgentChatMessages = ({
-  messages,
-  userDraft,
-  assistantDraft,
-  reasoningDraft,
-  toolRuns,
-  error
-}: BuildAgentChatMessagesInput): ReadonlyArray<AgentChatMessage> => {
+export const buildAgentChatMessages = (
+  input: BuildAgentChatMessagesInput
+): ReadonlyArray<AgentChatMessage> => buildChatMessagesAt(input, { sequence: 0, turnId: undefined })
+
+/**
+ * Where built messages go in a chat: their first sequence (ids and turn ids follow it, so they
+ * never repeat one the chat holds) and the turn a leading non-user message belongs to.
+ */
+type ChatMessagesStart = {
+  readonly sequence: number
+  readonly turnId: string | undefined
+}
+
+const buildChatMessagesAt = (
+  {
+    messages,
+    userDraft,
+    assistantDraft,
+    reasoningDraft,
+    toolRuns,
+    error
+  }: BuildAgentChatMessagesInput,
+  start: ChatMessagesStart
+): ReadonlyArray<AgentChatMessage> => {
   const toolNames = collectToolNames(messages, toolRuns)
   const slots = collectToolCallSlots(messages)
   const resultPairs = collectToolResultPairs(messages, slots)
@@ -2699,15 +2720,17 @@ export const buildAgentChatMessages = ({
     (current, message, index) => {
       if (isInstructionMessage(message)) return withInstructionAfterLast(current, message)
 
+      const sequence = start.sequence + index
+
       const currentTurnId = Predicate.isTagged(message, 'User')
-        ? turnId(index)
-        : (lastTurnId(current) ?? turnId(index))
+        ? turnId(sequence)
+        : (lastTurnId(current) ?? start.turnId ?? turnId(sequence))
 
       return [
         ...current,
         ...chatMessagesFromProtocolMessage({
           message,
-          sequence: index,
+          sequence,
           currentTurnId,
           toolNames,
           pairedResults,
