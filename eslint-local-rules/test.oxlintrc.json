@@ -17,6 +17,7 @@
     "local/no-schema-from-self": "error",
     "local/no-schema-decode-sync": "error",
     "local/no-node-deps-in-agent-tools": "error",
-    "local/prefer-option-from-nullable": "warn"
+    "local/prefer-option-from-nullable": "warn",
+    "local/no-stacked-jsdoc": "error"
   }
 }

@@ -30,6 +30,7 @@ Small project-local Oxlint JS plugin enforcing Effect/type-safety conventions fr
 | `no-schema-decode-sync`       | Ban synchronous Schema decode/encode                   |
 | `prefer-option-from-nullable` | Prefer Effect nullish helpers                          |
 | `no-node-deps-in-agent-tools` | Ban Node-only deps and raw `fetch()` in Next app tools |
+| `no-stacked-jsdoc`            | Ban a JSDoc block directly followed by another one     |
 
 TypeScript's `no-explicit-any` and `consistent-type-assertions` rules enforce the related bans on
 `any` and `as Type`; see `patterns/TYPESCRIPT_CONVENTIONS.md`.

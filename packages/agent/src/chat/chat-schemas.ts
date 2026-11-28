@@ -142,7 +142,14 @@ export const AgentChatMessageSchema = Schema.Struct({
    * rendered; `toAgentMessages` emits them right after this message, so a transcript rebuilt from
    * chat messages keeps them and the loop does not re-append them.
    */
-  instructionsAfter: Schema.optional(Schema.Array(UserMessage))
+  instructionsAfter: Schema.optional(Schema.Array(UserMessage)),
+  /**
+   * The live projection's mark on an assistant message a tool-batch or request event created (the
+   * model's answer was not there yet) and no `AssistantMessage` has placed into since: a batch
+   * delivered ahead of its answer, which a turn whose start was missed starts before. Never set by
+   * `buildAgentChatMessages`; not rendered.
+   */
+  toolBatch: Schema.optional(Schema.Literal(true))
 })
 
 export type AgentChatMessage = typeof AgentChatMessageSchema.Type

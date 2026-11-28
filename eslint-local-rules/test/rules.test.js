@@ -410,6 +410,35 @@ describe('local rule regression coverage', () => {
     expect(messages(lintLocal([catchAllCause]).diagnostics)[0]).toContain('catchAllCause')
   })
 
+  it('no-stacked-jsdoc bans a doc block directly followed by another, allows separated ones', () => {
+    const directory = makeTempDir('yolk-local-stacked-jsdoc-')
+
+    const valid = writeFile(
+      directory,
+      'valid.js',
+      `/** @fileoverview A file. */\n\n/** One. */\nconst one = 1\n\n/** Two. */\nconst two = 2\n/* plain */\n/** Three. */\nconst three = 3\n`
+    )
+
+    const stacked = writeFile(
+      directory,
+      'stacked.js',
+      `/** Lost its declaration. */\n/** The one. */\nconst one = 1\n`
+    )
+
+    const sameLine = writeFile(
+      directory,
+      'same-line.js',
+      `/** Lost. */ /** The one. */\nconst one = 1\n`
+    )
+
+    expect(lintLocal([valid]).diagnostics).toEqual([])
+    const hits = byCode(lintLocal([stacked]).diagnostics, 'local(no-stacked-jsdoc)')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].severity).toBe('error')
+    expect(hits[0].message).toContain('Move it onto the declaration')
+    expect(byCode(lintLocal([sameLine]).diagnostics, 'local(no-stacked-jsdoc)')).toHaveLength(1)
+  })
+
   it('no-schema-from-self bans FromSelf variants, allows current names', () => {
     const directory = makeTempDir('yolk-local-from-self-')
     const valid = writeFile(directory, 'valid.js', `Schema.Option`)

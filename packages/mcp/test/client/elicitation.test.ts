@@ -231,13 +231,13 @@ type Harness = {
   readonly calls: () => ReadonlyArray<WireMessage>
 }
 
+/** A raw answer to a tools/call, given the call's JSON-RPC id. */
+type CallAnswer = (id: string | number | undefined) => Response
+
 /**
  * `overrideCall` answers a `tools/call` with a hand-written result instead of the server (for
  * malformed payloads the official server would refuse to send).
  */
-/** A raw answer to a tools/call, given the call's JSON-RPC id. */
-type CallAnswer = (id: string | number | undefined) => Response
-
 const makeHarness = (
   overrideCall?: (attempt: number) => unknown,
   answerCall?: CallAnswer

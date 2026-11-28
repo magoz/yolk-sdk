@@ -158,6 +158,7 @@
     "local/no-schema-decode-sync": "error",
     "local/no-node-deps-in-agent-tools": "error",
     "local/prefer-option-from-nullable": "warn",
+    "local/no-stacked-jsdoc": "error",
     "oxc/no-accumulating-spread": "error",
     "anti-slop/no-array-filter-map": "error",
     "anti-slop/no-reduce-accumulator-copy": "error",

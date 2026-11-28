@@ -1,15 +1,15 @@
-import { HashSet, Predicate } from 'effect'
+import { Equal, HashSet, Predicate } from 'effect'
 import { expect } from '@effect/vitest'
-import type { AgentEvent } from '@yolk-sdk/agent/protocol'
-import type { AgentChatMessage, AgentChatPart } from '../src/chat/chat-schemas.ts'
+import type { AgentEvent, ToolCall } from '@yolk-sdk/agent/protocol'
+import type { AgentChatMessage, AgentChatPart, ChatToolState } from '../src/chat/chat-schemas.ts'
 
 /**
  * Whether folding `event` into `before` settles the chat, so no part may still be streaming after
  * it: a run's terminal event (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) the projection
  * applies, never a replay it skips by `eventId` (its state is the one before, which may stream).
  *
- * - `AgentError` counts as settling; the projection does not finalize the draft there yet
- *   (`markChatError`), a gap tracked in #449.
+ * - `AgentError` settles as `AgentEnd` and `AgentAwaitingInput` do: all three end streaming text
+ *   and drop tool input that never ended (`settleUnfinishedStream`, #449).
  * - A terminal with an `executionId` of an execution that is no longer live is ignored by the
  *   projection, so it would not settle anything. It cannot occur under the event contract (host
  *   events carry no `executionId`) and the property generators never produce one, so it is not
@@ -23,6 +23,11 @@ export const settlesChat = (
     Predicate.isTagged(event, 'AgentAwaitingInput') ||
     Predicate.isTagged(event, 'AgentError')) &&
   (event.eventId === undefined || !HashSet.has(before.seenEventIds, event.eventId))
+
+const isFinishedState = (state: ChatToolState) =>
+  Predicate.isTagged(state, 'Completed') ||
+  Predicate.isTagged(state, 'Accepted') ||
+  Predicate.isTagged(state, 'Errored')
 
 const isStreamingPart = (part: AgentChatPart) =>
   ((Predicate.isTagged(part, 'Text') || Predicate.isTagged(part, 'Reasoning')) &&
@@ -42,15 +47,33 @@ const isStreamingPart = (part: AgentChatPart) =>
  *    result, never another call's.
  * 3. **No orphan results:** a tool result shown as its own system message has no call of the same
  *    turn before it still waiting (`Called`) for that result.
- * 4. **Settled:** with `settled: true` (pass `settlesChat(before, event)` for the event just
+ * 4. **One card per call:** no two tool parts of one turn (`turnId`) hold `Equal` calls (input
+ *    still streaming has no call yet and is skipped). A call that arrived late (its tool batch
+ *    first) shares its finished part, never gets a second one (#449).
+ * 5. **Settled:** with `settled: true` (pass `settlesChat(before, event)` for the event just
  *    folded, or `true` for a chat built from stored messages), no text, reasoning or tool input
- *    is still streaming.
+ *    is still streaming, and no call is left `Called` while a finished part holds an `Equal`
+ *    call (a stuck card beside its result, #449).
+ *
+ * A turn here is a user turn (`turnId`), unless `modelTurns` names the model turn of the messages
+ * (message id to a key; a fold that knows which model turn created each message, as the property
+ * generators do): then 4 and the stuck-card check of 5 compare only messages of one model turn,
+ * and skip messages it does not name. A model polling a call with a reused id repeats it in every
+ * model turn, and each poll shows a card of its own, so a fold with polls passes `modelTurns`.
+ *
+ * Pass `distinctCalls: false` to skip 4 and the stuck-card check of 5 for a step a known limit
+ * reaches (`knownLimits` in `chat-execution-output.property.test.ts`): no event tells the
+ * projection where its turn starts.
  *
  * Failures are Vitest assertion errors naming the broken invariant.
  */
 export const chatInvariants = (
   state: { readonly chatMessages: ReadonlyArray<AgentChatMessage> },
-  options: { readonly settled?: boolean } = {}
+  options: {
+    readonly settled?: boolean
+    readonly distinctCalls?: boolean
+    readonly modelTurns?: ReadonlyMap<string, string>
+  } = {}
 ): void => {
   const messages = state.chatMessages
   const ids = messages.map(message => message.id)
@@ -91,11 +114,93 @@ export const chatInvariants = (
     }
   }
 
+  // The turn each message's cards belong to: its model turn when `modelTurns` names it, else none
+  // (skipped); without `modelTurns`, its user turn.
+  const turnOf = (message: AgentChatMessage) =>
+    options.modelTurns === undefined ? message.turnId : options.modelTurns.get(message.id)
+
+  const calls = messages.flatMap(message => {
+    const turn = turnOf(message)
+
+    return turn === undefined
+      ? []
+      : message.parts.flatMap(part =>
+          Predicate.isTagged(part, 'ToolCall') && !Predicate.isTagged(part.state, 'InputStreaming')
+            ? [{ turn, where: `${message.id}/${part.id}`, part }]
+            : []
+        )
+  })
+
+  const twins = calls.flatMap((call, index) =>
+    calls
+      .slice(index + 1)
+      .filter(other => other.turn === call.turn && Equal.equals(other.part.call, call.part.call))
+      .map(other => `${call.where} = ${other.where}`)
+  )
+
+  if (options.distinctCalls !== false) {
+    expect(twins, 'one card per call in a turn').toEqual([])
+  }
+
   if (options.settled === true) {
     const streaming = messages.flatMap(message =>
       message.parts.filter(isStreamingPart).map(part => `${message.id}/${part.id}`)
     )
 
     expect(streaming, 'nothing streaming after a terminal event').toEqual([])
+
+    const stuck = calls.flatMap(call =>
+      Predicate.isTagged(call.part.state, 'Called') &&
+      calls.some(
+        other =>
+          other.turn === call.turn &&
+          isFinishedState(other.part.state) &&
+          Equal.equals(other.part.call, call.part.call)
+      )
+        ? [call.where]
+        : []
+    )
+
+    if (options.distinctCalls !== false) {
+      expect(stuck, 'no call left Called beside its finished twin').toEqual([])
+    }
   }
+}
+
+/**
+ * Each model turn whose answer placed a call (`placed`) still shows a card holding it: as many
+ * cards of each call as live turns placed it, so a poll's turn taking over an earlier turn's card
+ * of the same call fails. A turn an edit removed is not live. A card the model's input streams
+ * again (its call id, `InputStreaming`) still holds its call. The fold keeps `placed` (model turn
+ * to the calls its answer placed), as `chat-execution-output.property.test.ts` and
+ * `chat-fold.property.test.ts` do; it returns the calls short of cards, empty when none is.
+ */
+export const lostCards = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  placed: ReadonlyMap<string, ReadonlyArray<ToolCall>>
+): ReadonlyArray<string> => {
+  const expected = [...placed.values()].flat()
+
+  const parts = messages.flatMap(message =>
+    message.parts.flatMap(part => (Predicate.isTagged(part, 'ToolCall') ? [part] : []))
+  )
+
+  // A card whose call the model streams again (a replayed input reopening it) still holds it.
+  const holds = (part: (typeof parts)[number], call: ToolCall) =>
+    Predicate.isTagged(part.state, 'InputStreaming')
+      ? part.call.id === call.id
+      : Equal.equals(part.call, call)
+
+  return expected.flatMap((call, index) => {
+    const wanted = expected.filter(other => Equal.equals(other, call)).length
+
+    // Report each call once, at its first entry.
+    if (expected.findIndex(other => Equal.equals(other, call)) !== index) return []
+
+    const shown = parts.filter(part => holds(part, call)).length
+
+    return shown < wanted
+      ? [`${call.id} ${JSON.stringify(call.params)}: ${shown} of ${wanted}`]
+      : []
+  })
 }
