@@ -1,6 +1,7 @@
 # Effect Domain Functions
 
-Domain functions are exported functions that return Effect programs. They own business logic and data access, but not request concerns.
+Domain functions are exported functions that return Effect programs. They own business logic and
+data access, but not request concerns.
 
 ## Location
 
@@ -79,10 +80,12 @@ export const createPost = (input: { readonly title: string; readonly userId: str
 - `yield* Db`; Drizzle queries are Effects.
 - Destructure Drizzle arrays and check `undefined`.
 - Empty Drizzle `returning()` results are typed `PersistenceError` failures, never `Effect.die`.
-- User-correctable input failures are typed `ValidationError` failures, never defects or generic errors.
+- User-correctable input failures are typed `ValidationError` failures, never defects or generic
+  errors.
 - End every function with `Effect.withSpan('domain.operation')`.
 - Parse unknown input at boundaries with Schema; domain functions receive typed input.
-- If a domain operation writes multiple related rows, use a DB transaction or model a status lifecycle so partial progress is explicit.
+- If a domain operation writes multiple related rows, use a DB transaction or model a status
+  lifecycle so partial progress is explicit.
 
 ## Error definitions
 

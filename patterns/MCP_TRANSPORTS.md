@@ -4,10 +4,13 @@ Patterns for MCP client/server transport boundaries.
 
 ## Scope
 
-- `@yolk-sdk/mcp/client`: official full-core MCP client plus Effect/Yolk tool adapters; app owns config, credentials, and policy.
+- `@yolk-sdk/mcp/client`: official full-core MCP client plus Effect/Yolk tool adapters; app owns
+  config, credentials, and policy.
 - `@yolk-sdk/mcp/server`: official full-core MCP server plus reusable Yolk tool-server primitives.
 - `@yolk-sdk/mcp/core`: official MCP v2 wire schemas.
-- No app auth implementation, credential storage, product permissions, or provider SDKs in MCP packages. Generic MCP resources, prompts, completions, MRTR, subscriptions, and OAuth protocol helpers are allowed through the official SDK surface.
+- No app auth implementation, credential storage, product permissions, or provider SDKs in MCP
+  packages. Generic MCP resources, prompts, completions, MRTR, subscriptions, and OAuth protocol
+  helpers are allowed through the official SDK surface.
 
 ## JSON Boundaries
 
@@ -31,10 +34,16 @@ Rules:
 ## Protocol eras
 
 - HTTP clients use `versionNegotiation: { mode: 'auto' }` when dual-era behavior is required.
-- MCP `2026-07-28` requests are stateless and carry version, client identity, and capabilities per request.
-- Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` / `Mcp-Param-*` headers.
+- MCP `2026-07-28` requests are stateless and carry version, client identity, and capabilities per
+  request.
+- Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` /
+  `Mcp-Param-*` headers.
 - Dual-era servers use `createMcpHandler`; modern stdio servers use `serveStdio`.
-- An Effect HTTP entrypoint that runs tools with its caller's context lets no tool outlive it: a streamed `Response` filled later would run them after the caller's scope closed. Read such streams to their end before returning, and run tool calls as request-scoped fibers; only a stream that runs no tool and ends only on handler close (`subscriptions/listen`) returns unread (`makeMcpToolServer`, `packages/mcp/AGENTS.md`).
+- An Effect HTTP entrypoint that runs tools with its caller's context lets no tool outlive it: a
+  streamed `Response` filled later would run them after the caller's scope closed. Read such streams
+  to their end before returning, and run tool calls as request-scoped fibers; only a stream that
+  runs no tool and ends only on handler close (`subscriptions/listen`) returns unread
+  (`makeMcpToolServer`, `packages/mcp/AGENTS.md`).
 - Legacy `initialize` support remains available for `2025-11-25` and earlier peers.
 - Modern results use `resultType`; cacheable operations preserve `ttlMs` and `cacheScope`.
 
@@ -60,7 +69,8 @@ export const runStdioMcpServer = (server: McpToolServer) =>
 Rules:
 
 - Use `Stdio.Stdio`, `Stream`, and `@effect/platform-node` layers.
-- Do not use raw `node:readline`, `node:child_process`, or direct `process.stdin/stdout/stderr` in package code.
+- Do not use raw `node:readline`, `node:child_process`, or direct `process.stdin/stdout/stderr` in
+  package code.
 - Node CLI/test boundaries provide `NodeStdio.layer` explicitly.
 - Do not write internal errors to stderr; return JSON-RPC errors when possible.
 - Local stdio child processes receive explicit env only and use `extendEnv: false`.
@@ -90,4 +100,5 @@ Rules:
 - Test transports below UI level.
 - Remote: fake `HttpClient` layers.
 - Local stdio: tiny fixture servers, with `NodeStdio.layer` at fixture boundary.
-- Cover malformed JSON, invalid params, JSON-RPC error responses, non-2xx remote responses, local early exit, unknown methods/tools, and tool failures.
+- Cover malformed JSON, invalid params, JSON-RPC error responses, non-2xx remote responses, local
+  early exit, unknown methods/tools, and tool failures.

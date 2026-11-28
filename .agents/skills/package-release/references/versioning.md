@@ -88,15 +88,15 @@ Expected `.changeset/config.json` traits:
 - Fixed-group lockstep notes: when a release would bump fixed-group packages that have no pending
   changeset, add `.changeset/canary-<n>-lockstep.md` (`<n>` is the upcoming canary number) with a
   `patch` entry for each of them and one note saying they advance in lockstep with no direct
-  changes, naming what did change. Otherwise their changelogs get a version entry with no release note (at most "Updated
-  dependencies").
-  Precedents: `canary-96-lockstep.md`, `canary-98-lockstep.md`. Check coverage with the pending
-  changesets' front matter against the `fixed` group in `.changeset/config.json`.
+  changes, naming what did change. Otherwise their changelogs get a version entry with no release
+  note (at most "Updated dependencies"). Precedents: `canary-96-lockstep.md`,
+  `canary-98-lockstep.md`. Check coverage with the pending changesets' front matter against the
+  `fixed` group in `.changeset/config.json`.
 
 ## Release-note source
 
-Use the parent's shared comparison base/target from [package-release](../SKILL.md).
-For the default release scope, inspect history since the latest reachable release tag:
+Use the parent's shared comparison base/target from [package-release](../SKILL.md). For the default
+release scope, inspect history since the latest reachable release tag:
 
 ```bash
 git fetch --tags
@@ -134,7 +134,8 @@ Consume changesets and bump package manifests/changelogs:
 pnpm changeset:version
 ```
 
-This command must run before GitHub Actions publish. A changeset file alone does not change package versions. `pnpm changeset:version` already runs `pnpm install --lockfile-only` in this repo.
+This command must run before GitHub Actions publish. A changeset file alone does not change package
+versions. `pnpm changeset:version` already runs `pnpm install --lockfile-only` in this repo.
 
 Required generated output:
 

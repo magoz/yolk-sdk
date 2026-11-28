@@ -10,14 +10,17 @@ Private Fumadocs/Next site for public `@yolk-sdk/*` package documentation.
 
 ## Content rules
 
-- Follow `.agents/skills/package-release/references/docs-site.md` for the canonical audit, writing, discovery-page, and validation workflow; documentation-only work does not authorize versioning or publishing.
+- Follow `.agents/skills/package-release/references/docs-site.md` for the canonical audit, writing,
+  discovery-page, and validation workflow; documentation-only work does not authorize versioning or
+  publishing.
 - Lead with the smallest runnable path; keep architecture and reference details secondary.
 - Use real exported symbols and descriptive host-owned placeholders; never invent imports.
 - Keep auth, storage, DB, credentials, UI, deployment, and policy clearly host-owned.
 - Mark fragments; runnable examples include setup, filename, run command, and expected result.
 - Use concise sentence-case headings, stable links, active voice, and task-first procedures.
 - Keep providers, connectors, integrations, subpaths, and action IDs discoverable in catalogs.
-- Never include secrets, real tokens, private IDs, raw provider error bodies, or stability promises during canary.
+- Never include secrets, real tokens, private IDs, raw provider error bodies, or stability promises
+  during canary.
 - Keep contributor-only guidance in owner docs, not public pages.
 
 ## Rules
@@ -28,5 +31,9 @@ Private Fumadocs/Next site for public `@yolk-sdk/*` package documentation.
 - Do not add auth, DB, telemetry, or product policy here unless the docs site itself needs it.
 - Run `pnpm docs:check` after docs changes.
 - Run `pnpm build:docs` after routing/config changes.
-- Run docs checks/builds serially; both regenerate `.source`/`.next` types, and concurrent runs can produce transient TS6053 missing-file failures.
-- Keep the explicit `fumadocs-mdx` command **after** `next typegen` in `typegen`. The Fumadocs Next plugin starts async generation during config loading without awaiting it; Next's typegen process may exit with a truncated `.source/server.ts`. The final awaited MDX CLI regenerates complete modules before TypeScript reads them.
+- Run docs checks/builds serially; both regenerate `.source`/`.next` types, and concurrent runs can
+  produce transient TS6053 missing-file failures.
+- Keep the explicit `fumadocs-mdx` command **after** `next typegen` in `typegen`. The Fumadocs Next
+  plugin starts async generation during config loading without awaiting it; Next's typegen process
+  may exit with a truncated `.source/server.ts`. The final awaited MDX CLI regenerates complete
+  modules before TypeScript reads them.

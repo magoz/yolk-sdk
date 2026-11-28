@@ -11,9 +11,9 @@ Schema, generic, type-guard, `identity`, and database-row alternatives—live in
 [`TYPESCRIPT_CONVENTIONS.md`](./TYPESCRIPT_CONVENTIONS.md#type-safe-alternatives-to-casting).
 
 At Effect boundaries, decode unknown data with `Schema.decodeUnknownEffect`. For nullable values,
-use `Option.fromNullishOr` rather than manually branching into `Option.some`/`Option.none`.
-Keep `unknown` / `object` at decode, JSON-walk, and opaque-reject contracts; do not introduce
-aliases or casts to satisfy retired syntax-only lint.
+use `Option.fromNullishOr` rather than manually branching into `Option.some`/`Option.none`. Keep
+`unknown` / `object` at decode, JSON-walk, and opaque-reject contracts; do not introduce aliases or
+casts to satisfy retired syntax-only lint.
 
 ### 2. NEVER Use `catch` When Error Type Is `never`
 
@@ -28,7 +28,8 @@ infallibleEffect.pipe(Effect.catch(e => Effect.fail(new SomeError({ message: Str
 infallibleEffect
 ```
 
-The `never` error type means the effect cannot fail. Adding `catch` to a `never` error is a code smell - it means either:
+The `never` error type means the effect cannot fail. Adding `catch` to a `never` error is a code
+smell - it means either:
 
 - The effect truly can't fail and catch is dead code
 - The effect can fail but you're hiding errors with improper typing (often from using `any`)
@@ -62,13 +63,14 @@ Using the global `Error` type:
 - Makes error discrimination impossible
 - Prevents the compiler from tracking which errors are handled
 
-Always use tagged errors with a unique `_tag`. Use `Schema.TaggedError` when the error crosses a Schema/wire boundary; use `Data.TaggedError` for simple internal typed failures.
+Always use tagged errors with a unique `_tag`. Use `Schema.TaggedError` when the error crosses a
+Schema/wire boundary; use `Data.TaggedError` for simple internal typed failures.
 
 ### 3.1 `Effect.die` Is for Defects Only
 
-Use `Effect.die` only for impossible programmer defects: invariant violations that mean the
-code is wrong and should crash. Do not use it for persistence anomalies, missing rows,
-validation, auth, provider failures, config failures, or user-correctable input.
+Use `Effect.die` only for impossible programmer defects: invariant violations that mean the code is
+wrong and should crash. Do not use it for persistence anomalies, missing rows, validation, auth,
+provider failures, config failures, or user-correctable input.
 
 ```typescript
 // WRONG - empty returning() is an expected persistence failure shape
@@ -82,8 +84,8 @@ if (row === undefined) {
 }
 ```
 
-Rule of thumb: if a boundary can return a user-safe message or retry/report the failure,
-it belongs in the typed error channel, not the defect channel.
+Rule of thumb: if a boundary can return a user-safe message or retry/report the failure, it belongs
+in the typed error channel, not the defect channel.
 
 ### 4. NEVER Use `{ disableValidation: true }` - It Is Banned
 
@@ -130,7 +132,9 @@ const fetchAccount = (id: AccountId): Effect.Effect<Account, NotFoundError, Acco
   })
 ```
 
-**Key insight**: If an operation can't fail and doesn't need dependencies or async, it's just a function. Don't wrap everything in Effect - use Effect for what it's good at (typed errors, dependency injection, async composition).
+**Key insight**: If an operation can't fail and doesn't need dependencies or async, it's just a
+function. Don't wrap everything in Effect - use Effect for what it's good at (typed errors,
+dependency injection, async composition).
 
 ### 6. NEVER Use `Effect.catchCause` to Wrap Errors - It Catches Defects
 
@@ -167,8 +171,8 @@ This is enforced by ESLint rule `local/no-catch-all-cause`.
 
 ### 7. No `try`, `async`, `await` or `new Promise` in the Core SDK Packages
 
-In `packages/{agent,conformance,connectors,files,harness,knowledge,pool}/src` (tests and
-`testing/` aside), control flow is Effects: `Effect.try`/`Effect.tryPromise` with a tagged error,
+In `packages/{agent,conformance,connectors,files,harness,knowledge,pool}/src` (tests and `testing/`
+aside), control flow is Effects: `Effect.try`/`Effect.tryPromise` with a tagged error,
 `Effect.acquireRelease`/`Effect.ensuring` for cleanup, `Effect.callback` for a callback API, and
 `Result.try` (or a check such as `URL.canParse`) around a throwing built-in. Enforced by
 `local/effect-native-control-flow`; its scope, the packages left out and why are in
@@ -180,7 +184,8 @@ In `packages/{agent,conformance,connectors,files,harness,knowledge,pool}/src` (t
 
 ### Long Pipes - Chain `.pipe()` Calls for Readability
 
-When composing many operations, instead of putting all functions in a single `.pipe()` call, you can chain multiple `.pipe()` calls. This improves readability for long pipelines.
+When composing many operations, instead of putting all functions in a single `.pipe()` call, you can
+chain multiple `.pipe()` calls. This improves readability for long pipelines.
 
 ```typescript
 // Single pipe with many operations - can be hard to read
@@ -216,12 +221,14 @@ const result = effect
 
 **Why chained pipes are necessary:**
 
-- **`.pipe()` has a maximum of 20 arguments** - TypeScript's type inference breaks down beyond this limit, so long pipelines must be split
+- **`.pipe()` has a maximum of 20 arguments** - TypeScript's type inference breaks down beyond this
+  limit, so long pipelines must be split
 - When you want to visually group related operations
 - When debugging - you can easily comment out a single `.pipe()` step
 - When the single-pipe style becomes hard to scan
 
-**Both styles are valid** for shorter pipelines - use whichever is clearer. For pipelines with 20+ operations, chaining is required.
+**Both styles are valid** for shorter pipelines - use whichever is clearer. For pipelines with 20+
+operations, chaining is required.
 
 ---
 
@@ -229,7 +236,8 @@ const result = effect
 
 ### Always Use Schema for Data Classes
 
-**Never manually implement Equal/Hash** - always use Schema.Class or Schema.TaggedClass which provide them automatically.
+**Never manually implement Equal/Hash** - always use Schema.Class or Schema.TaggedClass which
+provide them automatically.
 
 ```typescript
 // WRONG - manual class with Equal/Hash implementation
@@ -278,7 +286,8 @@ Equal.equals(node1, node2) // Works without manual implementation
 
 ### Defining Recursive Schema Classes
 
-For self-referencing (recursive) types, use `Schema.suspend()` to defer the schema reference. Define an interface for the encoded type to properly type the suspend:
+For self-referencing (recursive) types, use `Schema.suspend()` to defer the schema reference. Define
+an interface for the encoded type to properly type the suspend:
 
 ```typescript
 import * as Schema from 'effect/Schema'
@@ -305,7 +314,8 @@ const tree = TreeNode.make({
 
 **Key points:**
 
-- Declare `export interface MyClassEncoded extends Schema.Schema.Encoded<typeof MyClass> {}` before the class
+- Declare `export interface MyClassEncoded extends Schema.Schema.Encoded<typeof MyClass> {}` before
+  the class
 - Export both the class and the encoded interface together
 - Use `Schema.Schema<MyClass, MyClassEncoded>` in the suspend thunk
 - This pattern ensures proper typing for both the decoded and encoded types
@@ -313,7 +323,8 @@ const tree = TreeNode.make({
 
 ### Prefer Schema.Class Over Schema.Struct
 
-**Always prefer `Schema.Class`** - it gives you a proper class with constructor, type guard support, and Equal/Hash.
+**Always prefer `Schema.Class`** - it gives you a proper class with constructor, type guard support,
+and Equal/Hash.
 
 ```typescript
 // WRONG - Schema.Struct creates plain objects
@@ -337,16 +348,16 @@ export class Account extends Schema.Class<Account>('Account')({
 
 ### Branded types at domain boundaries
 
-Use `Schema.brand` for identities that are plausibly confused (scope/document, run/owner,
-drain token/park generation) or to preserve a completed validation step. Do not brand every
-string, count, timestamp, or vendor value merely because it has a name. Keep each brand in its
-owning package/app and export it through an existing public subpath—not a shared all-IDs package.
+Use `Schema.brand` for identities that are plausibly confused (scope/document, run/owner, drain
+token/park generation) or to preserve a completed validation step. Do not brand every string, count,
+timestamp, or vendor value merely because it has a name. Keep each brand in its owning package/app
+and export it through an existing public subpath—not a shared all-IDs package.
 
 A brand prevents accidental TypeScript interchange; it does not add runtime checks. Put required
 checks on the underlying schema. Nominal-only brands are appropriate when format is deliberately
-opaque: harness tokens accept strings and retain the inbox's stale/foreign-token decisions.
-Neither a brand nor a successful decode proves authorization, ownership, existence, freshness,
-network safety, or filesystem confinement.
+opaque: harness tokens accept strings and retain the inbox's stale/foreign-token decisions. Neither
+a brand nor a successful decode proves authorization, ownership, existence, freshness, network
+safety, or filesystem confinement.
 
 Use `Schema.brand` to create type-safe IDs:
 
@@ -369,14 +380,14 @@ const id = AccountId.make('acc_123')
 const decodedId = yield * Schema.decodeUnknownEffect(AccountId)(rawId)
 ```
 
-- `.make` validates synchronously and throws. Use it for trusted constants/minted values;
-  use Effect decoding and owner error mapping for external or persisted input. ORM `$type`
-  annotations are not validation, and a prior write does not prove all stored rows are valid.
+- `.make` validates synchronously and throws. Use it for trusted constants/minted values; use Effect
+  decoding and owner error mapping for external or persisted input. ORM `$type` annotations are not
+  validation, and a prior write does not prove all stored rows are valid.
 - Preserve brands through schemas **and** handwritten service/store contracts. Widening back to
-  `string` (or accepting `string | BrandedId`) forfeits input-side interchange protection.
-  Dynamic wire dispatch can intentionally accept `unknown` and decode it.
-- Typed entrypoints accept decoded `Schema.Type`; validate those with `Schema.toType(schema)`
-  rather than replaying wire transformations. Encoded JSON remains plain strings.
+  `string` (or accepting `string | BrandedId`) forfeits input-side interchange protection. Dynamic
+  wire dispatch can intentionally accept `unknown` and decode it.
+- Typed entrypoints accept decoded `Schema.Type`; validate those with `Schema.toType(schema)` rather
+  than replaying wire transformations. Encoded JSON remains plain strings.
 - Adding brands to public inputs is a TypeScript API migration even when wire formats are unchanged.
   Separate nominal typing changes from stricter validation/normalization changes.
 - Include nominal incompatibility assertions in a real TypeScript check (root `pnpm tsc` includes
@@ -386,7 +397,9 @@ const decodedId = yield * Schema.decodeUnknownEffect(AccountId)(rawId)
 
 ### Never Use \*FromSelf Schemas
 
-**All `*FromSelf` schemas were removed in Effect v4.** In v3, variants like `Schema.OptionFromSelf`, `Schema.EitherFromSelf`, `Schema.ChunkFromSelf` expected runtime representations and didn't serialize to JSON properly. In v4, only the standard variants exist.
+**All `*FromSelf` schemas were removed in Effect v4.** In v3, variants like `Schema.OptionFromSelf`,
+`Schema.EitherFromSelf`, `Schema.ChunkFromSelf` expected runtime representations and didn't
+serialize to JSON properly. In v4, only the standard variants exist.
 
 ```typescript
 // v3 (removed in v4) - these no longer exist
@@ -401,11 +414,13 @@ export class Account extends Schema.Class<Account>('Account')({
 }) {}
 ```
 
-The ESLint rule `local/no-schema-from-self` catches any accidental use of stale v3 `*FromSelf` patterns.
+The ESLint rule `local/no-schema-from-self` catches any accidental use of stale v3 `*FromSelf`
+patterns.
 
 ### Schema.TaggedError for Wire-Boundary Errors
 
-Use `Schema.TaggedError` when an error crosses a Schema/wire boundary or needs schema-derived guards/serialization. Use `Data.TaggedError` for simple internal typed failures.
+Use `Schema.TaggedError` when an error crosses a Schema/wire boundary or needs schema-derived
+guards/serialization. Use `Data.TaggedError` for simple internal typed failures.
 
 ```typescript
 import * as Schema from 'effect/Schema'
@@ -514,17 +529,37 @@ export class JournalEntry extends Schema.Class<JournalEntry>('JournalEntry')({
 const entry = JournalEntry.make({ id, description: '...' })
 ```
 
-**Constructor vs encoded key order:** The rc.115 migration explicitly adopts schema-order construction (including `_tag` first), replacing beta.80's input-order merge. Raw JSON golden fixtures record that changed byte order; field values, optional presence, array order and snapshot identity must remain intact. Effect does not guarantee input key-order preservation during decoding/encoding. Future changes to protected raw/wire order still need an explicit contract decision; do not silently remove ordering assertions.
+**Constructor vs encoded key order:** The rc.115 migration explicitly adopts schema-order
+construction (including `_tag` first), replacing beta.80's input-order merge. Raw JSON golden
+fixtures record that changed byte order; field values, optional presence, array order and snapshot
+identity must remain intact. Effect does not guarantee input key-order preservation during
+decoding/encoding. Future changes to protected raw/wire order still need an explicit contract
+decision; do not silently remove ordering assertions.
 
-**Nested constructor identity:** In Effect beta.80 (the original reason for these snapshots), a Class field in a struct maker can reconstruct a nested Class instance. `Schema.toType(Class)` does not prevent this: the maker restores Class constructor links after extracting the type-side AST. Check reference identity, getter reads, and raw key order—not just encoded equality—before wrapping existing values. `Schema.instanceOf(Class)` or a Class union is not an interchangeable fix: these can preserve real instances while rejecting structurally assignable plain objects/getter stand-ins. Keep compatibility-sensitive migrations held rather than disabling validation or using permissive schemas.
+**Nested constructor identity:** In Effect beta.80 (the original reason for these snapshots), a
+Class field in a struct maker can reconstruct a nested Class instance. `Schema.toType(Class)` does
+not prevent this: the maker restores Class constructor links after extracting the type-side AST.
+Check reference identity, getter reads, and raw key order—not just encoded equality—before wrapping
+existing values. `Schema.instanceOf(Class)` or a Class union is not an interchangeable fix: these
+can preserve real instances while rejecting structurally assignable plain objects/getter stand-ins.
+Keep compatibility-sensitive migrations held rather than disabling validation or using permissive
+schemas.
 
 ### Schema Decoding/Encoding - Use Effect Variants
 
-`Schema.SchemaError` is a native `Error` (since rc.115); `makeEffect` fails with `SchemaIssue.Issue`, while synchronous makers throw a native `Error` whose `cause` is that issue. Format a retained issue with `new Schema.SchemaError(issue).message`; do not rely on `issue.toString()`. Input values are omitted from diagnostics by default—do not enable input reporting just to restore old error strings.
+`Schema.SchemaError` is a native `Error` (since rc.115); `makeEffect` fails with
+`SchemaIssue.Issue`, while synchronous makers throw a native `Error` whose `cause` is that issue.
+Format a retained issue with `new Schema.SchemaError(issue).message`; do not rely on
+`issue.toString()`. Input values are omitted from diagnostics by default—do not enable input
+reporting just to restore old error strings.
 
-`parseOptions` annotations no longer enforce strictness. Use decoder options; strict union members such as Calendar boundaries must enforce excess-property rejection inside each member. Struct decoding alone is not an own-data-property guard: reject inherited/accessor claims before decoding when the boundary promises getter safety.
+`parseOptions` annotations no longer enforce strictness. Use decoder options; strict union members
+such as Calendar boundaries must enforce excess-property rejection inside each member. Struct
+decoding alone is not an own-data-property guard: reject inherited/accessor claims before decoding
+when the boundary promises getter safety.
 
-**NEVER** use `decodeUnknownSync` or `encodeUnknownSync` - they throw exceptions. Always use the Effect variants that return `Effect<A, ParseError>`:
+**NEVER** use `decodeUnknownSync` or `encodeUnknownSync` - they throw exceptions. Always use the
+Effect variants that return `Effect<A, ParseError>`:
 
 ```typescript
 import * as Schema from 'effect/Schema'
@@ -551,7 +586,8 @@ const encoded = yield * Schema.encodeEffect(Account)(account) // Effect<AccountE
 
 ## Value-Based Equality in Effect
 
-Effect provides **value-based equality** through the `Equal` and `Hash` modules. This means two separate objects with the same field values are considered equal.
+Effect provides **value-based equality** through the `Equal` and `Hash` modules. This means two
+separate objects with the same field values are considered equal.
 
 **Why this matters for domain entities:**
 
@@ -617,7 +653,8 @@ if (Equal.equals(account1, account2)) {
 
 ### Use Chunk Instead of Array for Structural Equality
 
-**Plain JavaScript arrays do NOT implement Equal/Hash** - this means `Equal.equals` doesn't work correctly with nested arrays, even inside Schema classes.
+**Plain JavaScript arrays do NOT implement Equal/Hash** - this means `Equal.equals` doesn't work
+correctly with nested arrays, even inside Schema classes.
 
 ```typescript
 import { Equal } from 'effect'
@@ -638,7 +675,8 @@ const h2 = AccountHierarchy.make({ root, children: [child1, child2] })
 Equal.equals(h1, h2) // false! Even though all fields are equal
 ```
 
-**Always use `Chunk` instead of `Array`** in domain models - Chunk implements Equal and Hash properly:
+**Always use `Chunk` instead of `Array`** in domain models - Chunk implements Equal and Hash
+properly:
 
 ```typescript
 import { Chunk, Equal } from 'effect'
@@ -697,9 +735,13 @@ const handleError = Match.type<AccountError>().pipe(
 
 **Do not blindly replace `_tag` switches with `Match.tagsExhaustive`.**
 
-- In Effect beta.80 (the original reason for discriminator snapshots), `Match.tagsExhaustive` / `Match.discriminators` read the discriminator twice: predicate (`arg[field] in fields`) then dispatch (`fields[data[field]]`).
-- That extra read can change valid structural SDK getter input. Review before/after property-read sequences (including copies of `_tag` into returned fields).
-- Not every Match API double-reads object fields. Two-case `when`/`orElse` or matching a scalar (`Match.value(state._tag)`) can differ from `tagsExhaustive` on the object.
+- In Effect beta.80 (the original reason for discriminator snapshots), `Match.tagsExhaustive` /
+  `Match.discriminators` read the discriminator twice: predicate (`arg[field] in fields`) then
+  dispatch (`fields[data[field]]`).
+- That extra read can change valid structural SDK getter input. Review before/after property-read
+  sequences (including copies of `_tag` into returned fields).
+- Not every Match API double-reads object fields. Two-case `when`/`orElse` or matching a scalar
+  (`Match.value(state._tag)`) can differ from `tagsExhaustive` on the object.
 
 ---
 

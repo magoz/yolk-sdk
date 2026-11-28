@@ -18,8 +18,8 @@ How to use it: `README.md`. When: `patterns/MODEL_BASED_TESTING.md`.
 
 ## Rules
 
-- A case a test needs that these utils lack is added here, with a test in `test/` that fails
-  without it, in the same change; never hand-rolled inside the test that needs it (ADR 0016).
+- A case a test needs that these utils lack is added here, with a test in `test/` that fails without
+  it, in the same change; never hand-rolled inside the test that needs it (ADR 0016).
 - It is a copy of o-o's `src/lib/testing/model-based-testing/` (source commit in `README.md`). A fix
   ported from o-o, or one o-o should take, names the other repository's commit or PR.
 - `effect/Arbitrary` is unstable (`allowedUnstableApis`); keep its use inside the runners and the

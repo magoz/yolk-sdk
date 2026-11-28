@@ -12,21 +12,23 @@ Framework-agnostic client transport and state helpers for Yolk agents.
 - HITL response submission helpers for approvals and questions.
 - Existing-run HITL resume helpers that POST only `hitlResponses`.
 - Typed transport errors; `BlobTextReadError` from the text file/blob helpers.
-- Terminal events (`AgentEnd`, `AgentError`, `AgentAwaitingInput`) end consumers while HTTP bodies drain to EOF.
+- Terminal events (`AgentEnd`, `AgentError`, `AgentAwaitingInput`) end consumers while HTTP bodies
+  drain to EOF.
 - Durable continuation helpers fail with `AgentTransportError` if a terminal event is not reached.
 - HITL resume tail headers describe the stream tail before the returned body.
 - `continuationLimit: 0` makes non-terminal responses fail without follow-up requests.
-- Durable helpers do not own route auth, run ownership, Workflow hook tokens, or HITL request matching.
+- Durable helpers do not own route auth, run ownership, Workflow hook tokens, or HITL request
+  matching.
 - A request id alone does not say which pause an answer is for: pass the pause as `pause` to the
-  HITL resume helpers (the `eventId` of the latest `AgentAwaitingInput` that asked). They send it
-  as `?pause=<eventId>` on the POST only; continuation reads use `endpoint` as given. Track it with
+  HITL resume helpers (the `eventId` of the latest `AgentAwaitingInput` that asked). They send it as
+  `?pause=<eventId>` on the POST only; continuation reads use `endpoint` as given. Track it with
   `rememberHitlPause` (fold every event of every stream that reads the run: start, HITL resume,
   replay) and read it with `hitlPauseFor` (below). A blank `pause` fails before the POST.
 - Endpoints the client rewrites (`startIndex` reads, the `pause` POST, the run id path) keep how
-  they were written: absolute (`https://host/path`), network-path (`//host/path`; it keeps the
-  host but not an explicit `:80` or userinfo) or `/path`. A
-  path-relative endpoint resolves against the root (`../run` becomes `run`), and the query is
-  re-serialized (`%20` becomes `+`), so put only values the route decodes as form data there.
+  they were written: absolute (`https://host/path`), network-path (`//host/path`; it keeps the host
+  but not an explicit `:80` or userinfo) or `/path`. A path-relative endpoint resolves against the
+  root (`../run` becomes `run`), and the query is re-serialized (`%20` becomes `+`), so put only
+  values the route decodes as form data there.
 
 ## Name the pause an answer is for
 
@@ -60,11 +62,11 @@ const answer = (runId: string, response: HitlResponse) =>
 ```
 
 The latest pause wins per request: a request that pends again (after an invalid answer, or a
-provider reusing a call id in a later turn) moves to its new pause. Fold pauses you already saw
-too (never skip them by `eventId`): a replay from an earlier index re-applies the later pauses after
-the earlier ones, so it ends at the latest. A pause without an `eventId` names
-nothing: its requests forget the earlier pause, and their answers name none (the route refuses
-them rather than taking them for a stale pause). Start from `emptyHitlPauses` for each new run.
+provider reusing a call id in a later turn) moves to its new pause. Fold pauses you already saw too
+(never skip them by `eventId`): a replay from an earlier index re-applies the later pauses after the
+earlier ones, so it ends at the latest. A pause without an `eventId` names nothing: its requests
+forget the earlier pause, and their answers name none (the route refuses them rather than taking
+them for a stale pause). Start from `emptyHitlPauses` for each new run.
 
 ## Use it when
 

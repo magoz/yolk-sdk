@@ -23,11 +23,14 @@ import * as TestClock from 'effect/testing/TestClock'
 | `it.effect` | TestClock    | Yes   | Most tests - deterministic time |
 | `it.live`   | Real clock   | Yes   | Tests needing real time/IO      |
 
-> **v4 change:** `it.scoped` and `it.scopedLive` were removed. `it.effect` and `it.live` now provide Scope automatically, so `acquireRelease` resources are cleaned up without needing a separate variant.
+> **v4 change:** `it.scoped` and `it.scopedLive` were removed. `it.effect` and `it.live` now provide
+> Scope automatically, so `acquireRelease` resources are cleaned up without needing a separate
+> variant.
 
 ### it.effect - Use for Most Tests (with TestClock + Scope)
 
-`it.effect` provides a `TestClock` that you control. Time doesn't pass unless you advance it. Scope is provided automatically.
+`it.effect` provides a `TestClock` that you control. Time doesn't pass unless you advance it. Scope
+is provided automatically.
 
 ```typescript
 import { it, expect } from '@effect/vitest'
@@ -89,7 +92,8 @@ it.effect('manages resources correctly', () =>
 
 ### Always Fork Effects That Sleep
 
-TestClock affects all effects using its service. Fork sleepers when the test body must advance the clock; otherwise that same body blocks before reaching `TestClock.adjust`.
+TestClock affects all effects using its service. Fork sleepers when the test body must advance the
+clock; otherwise that same body blocks before reaching `TestClock.adjust`.
 
 ```typescript
 // WRONG - blocks forever
@@ -234,7 +238,10 @@ layer(MyService.layer, { timeout: '30 seconds' })('live tests', it => {
 
 ## Property-Based Testing
 
-Effect 4 uses the native `Arbitrary` module (`import { Arbitrary } from 'effect'`). Use `Arbitrary.schema(schema)`; `@effect/vitest` accepts schemas or native arbitraries in `it.prop` and `it.effect.prop`. It requires Vitest 5. Assert inside callbacks rather than returning an unchecked boolean.
+Effect 4 uses the native `Arbitrary` module (`import { Arbitrary } from 'effect'`). Use
+`Arbitrary.schema(schema)`; `@effect/vitest` accepts schemas or native arbitraries in `it.prop` and
+`it.effect.prop`. It requires Vitest 5. Assert inside callbacks rather than returning an unchecked
+boolean.
 
 ```typescript
 import { it, expect } from '@effect/vitest'
@@ -404,18 +411,23 @@ it.effect('sends welcome email on signup', () =>
 
 ## Database and IO Integration Tests
 
-The root Vitest config resolves `workflow` and `workflow/api` from the Next example for both app and SDK imports. pnpm peer contexts can create multiple physical copies; without one module identity, a mock can leave SDK calls using the real platform. Preserve this aliasing in isolated test configurations too.
+The root Vitest config resolves `workflow` and `workflow/api` from the Next example for both app and
+SDK imports. pnpm peer contexts can create multiple physical copies; without one module identity, a
+mock can leave SDK calls using the real platform. Preserve this aliasing in isolated test
+configurations too.
 
 Use repo-owned test setup, not undocumented dependencies. Current DB pattern:
 
 - App tests load test env through the app-owned dotenv boundary.
 - DB suites are `*.db.test.ts` files in the root `db` Vitest project. `pnpm test:db` runs them on
-  the checkout's own disposable PostgreSQL (`pnpm test:pg`), each Vitest worker on its own copy of
-  a template with the app's schema (`docs/adr/0018-local-test-database.md`). They never skip:
-  without that database they fail and say how to run them.
-- Package tests prefer explicit fakes/fixtures; add and document any real-service dependency before using it.
+  the checkout's own disposable PostgreSQL (`pnpm test:pg`), each Vitest worker on its own copy of a
+  template with the app's schema (`docs/adr/0018-local-test-database.md`). They never skip: without
+  that database they fail and say how to run them.
+- Package tests prefer explicit fakes/fixtures; add and document any real-service dependency before
+  using it.
 
-For a real service layer, keep acquisition scoped and share it with `layer()` only when tests are independent under shared state.
+For a real service layer, keep acquisition scoped and share it with `layer()` only when tests are
+independent under shared state.
 
 ---
 
@@ -458,13 +470,12 @@ it.effect('exits with expected error', () =>
 )
 ```
 
-Vitest `toEqual` does **not** compare `Error` values by message alone. It checks prototype,
-`name`, `message`, `cause` (when the expected value supplies it), `AggregateError.errors`, then
-own enumerable fields. `toMatchObject` subset equality excludes `Error`s. Replacing a plain
-partial expectation with an `Error` constructor can change matcher semantics — require a
-positive match **and** wrong-tag / payload / missing / extra negatives; do not assume generic
-object equality. Non-Error domain constructors are a separate `toEqual` / `toMatchObject`
-contract.
+Vitest `toEqual` does **not** compare `Error` values by message alone. It checks prototype, `name`,
+`message`, `cause` (when the expected value supplies it), `AggregateError.errors`, then own
+enumerable fields. `toMatchObject` subset equality excludes `Error`s. Replacing a plain partial
+expectation with an `Error` constructor can change matcher semantics — require a positive match
+**and** wrong-tag / payload / missing / extra negatives; do not assume generic object equality.
+Non-Error domain constructors are a separate `toEqual` / `toMatchObject` contract.
 
 ### Testing Error Recovery
 

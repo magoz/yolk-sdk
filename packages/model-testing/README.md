@@ -2,10 +2,10 @@
 
 Private workspace package (`"private": true`, never published): utils that test stateful code by
 sending it generated command sequences and checking every step. Any Yolk package, app or script
-imports it as a dev dependency (`"@yolk-sdk/model-testing": "workspace:*"`), from tests only.
-When to use it and where it sits beside the other checks: `patterns/MODEL_BASED_TESTING.md`. Why
-it is built this way: [ADR 0016](../../docs/adr/0016-model-based-tests.md) (a test that needs
-something these utils lack adds it here, with a test). This file is how.
+imports it as a dev dependency (`"@yolk-sdk/model-testing": "workspace:*"`), from tests only. When
+to use it and where it sits beside the other checks: `patterns/MODEL_BASED_TESTING.md`. Why it is
+built this way: [ADR 0016](../../docs/adr/0016-model-based-tests.md) (a test that needs something
+these utils lack adds it here, with a test). This file is how.
 
 ## Provenance
 
@@ -21,8 +21,8 @@ What the copy changed, so a port in either direction knows what differs:
 - `tla.ts` runs everystate through `src/everystate.ts`: Yolk's checker selection, moved here from
   `scripts/check-formal-models.ts` (it refuses a bare `EVERYSTATE_BINARY`), in place of o-o's
   `src/lib/testing/everystate.ts`.
-- `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiled
-  against ES2022's lib when copied (its lib is ES2023 since the charts), and both sort a fresh array
+- `.toSorted` became `.sort` in `canonical-json.ts` and `coverage.ts`: the package compiled against
+  ES2022's lib when copied (its lib is ES2023 since the charts), and both sort a fresh array
   (`Object.entries`, a spread), so nothing else sees the order change.
 - Sources sit under `src/`, their tests and the two fixtures under `test/` (o-o keeps them in one
   folder), and relative imports name their `.ts` file (`./model.ts`), as Yolk's packages do.
@@ -41,15 +41,15 @@ David Khourshid (XState, Stately), whose `@xstate/test` this follows:
   one to the model and to the real code, and compares them after every step. Change the model and
   the tests change with it.
 - **Formal verification proves the design matches the spec; a model-based test checks the code
-  follows it.** A TLA+ model (`patterns/FORMAL_VERIFICATION.md`) explores every order of the
-  design under assumptions about the world; a model-based test runs the real code under the
-  failures the TLA+ model assumes away, made into commands.
+  follows it.** A TLA+ model (`patterns/FORMAL_VERIFICATION.md`) explores every order of the design
+  under assumptions about the world; a model-based test runs the real code under the failures the
+  TLA+ model assumes away, made into commands.
 - **Property-based testing is random with a seed; model-based testing is deliberate coverage.** Use
-  both: random sequences find what nobody listed, a walk of every state and command makes sure
-  each one ran at least once.
-- **A failure means the model or the code is wrong.** Deciding which is the work. A model written
-  by reading only the code copies its bugs: derive it from the promise (an ADR, a spec, a TLA+
-  model) and check the promise on the model alone first.
+  both: random sequences find what nobody listed, a walk of every state and command makes sure each
+  one ran at least once.
+- **A failure means the model or the code is wrong.** Deciding which is the work. A model written by
+  reading only the code copies its bugs: derive it from the promise (an ADR, a spec, a TLA+ model)
+  and check the promise on the model alone first.
 - **Coverage is not correctness.** It shows which commands, responses and states ran, never a rule
   the model is missing.
 
@@ -129,19 +129,19 @@ it.effect('the register follows its model', () =>
 - **Commands are domain events**, as Schema tagged structs so `Arbitrary.schema` generates them:
   pause, edit a turn, steer, a provider call that times out. Not UI clicks, not internal function
   calls.
-- **Every command is valid in every state.** Shrinking deletes commands from the middle of a
-  failing sequence, so a command must still mean something without the ones before it. A write on a
-  deleted record answers `NotFound`; an approval with nothing pending changes nothing. This also
-  checks that the code ignores what it should ignore (what `@xstate/test` calls checkUnhandled).
+- **Every command is valid in every state.** Shrinking deletes commands from the middle of a failing
+  sequence, so a command must still mean something without the ones before it. A write on a deleted
+  record answers `NotFound`; an approval with nothing pending changes nothing. This also checks that
+  the code ignores what it should ignore (what `@xstate/test` calls checkUnhandled).
 - **Intents, not ids.** A command that refers to something in the state carries an index and picks
-  with `pickFrom(candidates, index)`: "approve the n-th pending request". No candidates: the
-  command does nothing, in the model and in the code.
+  with `pickFrom(candidates, index)`: "approve the n-th pending request". No candidates: the command
+  does nothing, in the model and in the code.
 - **Responses cover every outcome**, failures included. The driver maps an error the model has no
   response for to an `Unexpected` response, so it diverges and shrinks.
 - **The environment is commands too**: a provider call that will fail (`ArmFault`), a step the
   platform delivers again (`Redeliver`), time passing (`Advance`). Failures are where the bugs are.
-- **Keep the state small.** A few literal values, not every possible string; bounded collections.
-  A model whose states cannot be enumerated is too detailed for `edgePaths` (or needs `stopWhen`).
+- **Keep the state small.** A few literal values, not every possible string; bounded collections. A
+  model whose states cannot be enumerated is too detailed for `edgePaths` (or needs `stopWhen`).
 - **Name invariants** (`'transcript.starts-with-user'`): failures print the name.
 - **Model the outside, not the call order.** A model that mirrors the order of the code's external
   calls fails on a refactor that keeps behavior; keep it at what the world sees, and accept the
@@ -151,12 +151,11 @@ it.effect('the register follows its model', () =>
 
 ## Writing the driver
 
-- `send(command)` runs the real Effect and returns the response in the model's terms; `read`
-  returns the observation in the model's terms.
-- Fake only external ports, with typed layers (`patterns/EFFECT_TESTING.md`), never `vi.mock`.
-  A host store runs as its memory implementation or the package's store contract.
-- Give each run its own records (a fresh id), so runs can go side by side and need no cleanup
-  order.
+- `send(command)` runs the real Effect and returns the response in the model's terms; `read` returns
+  the observation in the model's terms.
+- Fake only external ports, with typed layers (`patterns/EFFECT_TESTING.md`), never `vi.mock`. A
+  host store runs as its memory implementation or the package's store contract.
+- Give each run its own records (a fresh id), so runs can go side by side and need no cleanup order.
 - `settle` (optional) waits for work the code started in the background before each `read`.
 - Map failures with one function over the error's tag; return `Unexpected` for the rest.
 - `Effect.orDie` in a driver turns a failure into a defect, which does not shrink: keep typed
@@ -237,10 +236,10 @@ returns the steps and transitions of one run for hand-written assertions.
 
 ### State charts
 
-A chart draws the model for a reviewer: its reachable states grouped and named in the owner's
-words, and the steps between them. `pnpm models:chart` draws every chart on the branch and at its
-merge base with `origin/main` (a stacked PR passes `--base origin/<its base branch>`), and prints
-a before and after Mermaid block for each one that changed, for the PR description
+A chart draws the model for a reviewer: its reachable states grouped and named in the owner's words,
+and the steps between them. `pnpm models:chart` draws every chart on the branch and at its merge
+base with `origin/main` (a stacked PR passes `--base origin/<its base branch>`), and prints a before
+and after Mermaid block for each one that changed, for the PR description
 ([ADR 0017](../../docs/adr/0017-state-charts-in-pr-descriptions.md)). Nothing is committed but the
 chart's definition, a `*.chart.ts` file beside the model that exports `chart`:
 
@@ -270,30 +269,30 @@ const view: ChartView<WritersState, WriterCommand> = {
 export const chart = stateChart(writersModel, { choices: () => writerChoices, view })
 ```
 
-- `stateChart` walks every state the model reaches with `choices` and every outcome of each step,
-  as `edgePaths` does, and throws when `stateOf` names a state the view does not list. List a
-  state the promise rules out with `broken: true` even if it is never reached: if a change makes
-  it reachable, it shows up in red.
-- Split the states as finely as the promise tells them apart. In o-o, grouped as "Vercel
-  disagrees", a fix drew the same chart before and after; split into "Vercel lost it" and "Vercel
-  has it paused", it showed as the one edit that now heals the second.
-- Leave out steps that change nothing the owner sees (`step` returns undefined). Steps that stay
-  in their state are drawn only when the change adds or removes them. Past `focusPast` arrows a
-  side (`src/chart.ts`), only the states the change touches are drawn.
+- `stateChart` walks every state the model reaches with `choices` and every outcome of each step, as
+  `edgePaths` does, and throws when `stateOf` names a state the view does not list. List a state the
+  promise rules out with `broken: true` even if it is never reached: if a change makes it reachable,
+  it shows up in red.
+- Split the states as finely as the promise tells them apart. In o-o, grouped as "Vercel disagrees",
+  a fix drew the same chart before and after; split into "Vercel lost it" and "Vercel has it
+  paused", it showed as the one edit that now heals the second.
+- Leave out steps that change nothing the owner sees (`step` returns undefined). Steps that stay in
+  their state are drawn only when the change adds or removes them. Past `focusPast` arrows a side
+  (`src/chart.ts`), only the states the change touches are drawn.
 - Every red state the walk reaches gets a shortest path into it (`chart.paths`), printed under the
-  chart as "Shortest way into each red state", and a red state a change makes unreachable is
-  named. Paths use `step`'s words, or `trace`'s when an arrow's label is too general to follow (a
-  TLA+ path names the writer and its request).
+  chart as "Shortest way into each red state", and a red state a change makes unreachable is named.
+  Paths use `step`'s words, or `trace`'s when an arrow's label is too general to follow (a TLA+ path
+  names the writer and its request).
 - Name each state apart: a picture tells its boxes apart by name, so a view that names two states
   alike throws.
-- A chart counts as changed only when its picture does. A red state the model never reaches is
-  not drawn, so a change that only adds or drops one prints one line instead of the same picture
-  twice ("Now also watches for, never reached"; `watchedChange`).
-- Assert what the chart promises in the model's unit test (`chart.steps`, `chart.paths`): the
-  chart is then checked, not just drawn.
+- A chart counts as changed only when its picture does. A red state the model never reaches is not
+  drawn, so a change that only adds or drops one prints one line instead of the same picture twice
+  ("Now also watches for, never reached"; `watchedChange`).
+- Assert what the chart promises in the model's unit test (`chart.steps`, `chart.paths`): the chart
+  is then checked, not just drawn.
 - The before side is the base's own `--json` output, decoded with this branch's `StateChart`: a
-  field added to `StateChart` must decode the JSON an older base prints (optional with a default,
-  or derived from the fields it had).
+  field added to `StateChart` must decode the JSON an older base prints (optional with a default, or
+  derived from the fields it had).
 - A chart file imports from `@yolk-sdk/model-testing/chart` (and `/tla`); its package lists the
   package as a dev dependency.
 
@@ -308,16 +307,16 @@ no red state, and one that breaks an invariant (`violates`) reaches a red ending
 so the view cannot miss an invariant a failing configuration names. `test/tla.checker.test.ts` does
 this for the toy `test/tla-fixture/Counter.tla`.
 
-A package test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's own test)
-is named `*.checker.test.ts`, and its package's `vitest.config.ts` adds
+A package test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's own test) is
+named `*.checker.test.ts`, and its package's `vitest.config.ts` adds
 `checkerTestExclude(process.env)` (`@yolk-sdk/model-testing/everystate`) to `exclude`, as this
 package's does. `pnpm test:checker` runs every such file; the publish workflow runs it in its
 read-only `checks` job, and in the job that holds the npm OIDC token (`EVERYSTATE_TESTS=skip`) the
 files are left out when Vitest collects them, so the charts they import never draw there.
-`dumpStateGraph` throws under the flag rather than run the checker, so a chart imported by any
-other file there fails the run. `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks
-that one exists and that each is collected for `pnpm test:checker` and left out under the flag
-(ADR 0017, "Where the checker runs").
+`dumpStateGraph` throws under the flag rather than run the checker, so a chart imported by any other
+file there fails the run. `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks that one
+exists and that each is collected for `pnpm test:checker` and left out under the flag (ADR 0017,
+"Where the checker runs").
 
 ### Properties over a run
 
@@ -415,11 +414,11 @@ step: (state, command) =>
 Give `oneOf` its type arguments: it infers them from the first outcome only. The run fails when the
 code's response and observation match no outcome, listing the allowed ones.
 
-Outcomes must look different to the code: two that give the same response and observation but
-leave different states fail the run as `ambiguity`, because nothing tells the runner which one the
-code took. Put what differs into the response or the observation. Model-only runs (`modelTrace`,
-`simulate`) follow the first outcome; `edgePaths` plans every outcome (see "Every state and
-command" for what runs) and `runConcurrent` searches them all.
+Outcomes must look different to the code: two that give the same response and observation but leave
+different states fail the run as `ambiguity`, because nothing tells the runner which one the code
+took. Put what differs into the response or the observation. Model-only runs (`modelTrace`,
+`simulate`) follow the first outcome; `edgePaths` plans every outcome (see "Every state and command"
+for what runs) and `runConcurrent` searches them all.
 
 ### Time
 
@@ -433,9 +432,9 @@ Advance: ({ millis }) => ({ state: { ...state, now: state.now + millis }, respon
 Advance: ({ millis }) => TestClock.adjust(millis).pipe(Effect.as(ok))
 ```
 
-Run it under `it.effect`, whose `TestClock` the code reads through `Clock`. A few distinct
-durations (just under and over a deadline) beat a free number. The lease test in
-`run.test.ts` is the full example.
+Run it under `it.effect`, whose `TestClock` the code reads through `Clock`. A few distinct durations
+(just under and over a deadline) beat a free number. The lease test in `run.test.ts` is the full
+example.
 
 ### Code that finishes in the background
 
@@ -461,20 +460,20 @@ checkConcurrent(
 
 The prefix runs in order with every check; the branches run at once on the same driver. The run
 passes when some order of the branch commands explains every response and the final observation,
-keeps the invariant, and keeps real time (a command that ended before another started comes
-first): the history is linearizable.
+keeps the invariant, and keeps real time (a command that ended before another started comes first):
+the history is linearizable.
 
-- Against a store with real locks, a fake whose calls take a few milliseconds makes branches
-  overlap on them.
+- Against a store with real locks, a fake whose calls take a few milliseconds makes branches overlap
+  on them.
 - `schedule: true` also generates a scheduler seed: `seededScheduler(seed)` yields Effect fibers at
   random points and runs their queued work in a random order, so races inside Effect code show up
   without sleeps. The failure prints the seed. The same seed replays the same order of Effect work
-  while the branches do nothing outside Effect; a database reply or a timer arrives on its own
-  time and shifts the order after it.
+  while the branches do nothing outside Effect; a database reply or a timer arrives on its own time
+  and shifts the order after it.
 - Run `schedule: true` under `it.live`, without `TestClock` commands in the branches: the seeded
   scheduler replaces the one `TestClock` tracks sleeps with.
-- Keep branches short (two or three commands each): the number of orders grows combinatorially
-  (two branches of three commands have 20).
+- Keep branches short (two or three commands each): the number of orders grows combinatorially (two
+  branches of three commands have 20).
 - Properties are checked by the sequential runners only.
 
 ### Regressions and fixtures
@@ -503,10 +502,10 @@ fixed `seed` and replay every regression they have found first (ADR 0016).
 ### Run counts
 
 Take `runs` from the package's `property-options.ts`: the larger of the suite's default (50 unless
-the suite sets more) and `PROPERTY_RUNS`, which is a floor, never a ceiling. The publish
-workflow's Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value. A
-suite whose coverage gate needs more runs sets its default as `Math.max(1_000, propertyRuns)`,
-never as a multiple of `propertyRuns`, which a release would multiply by 500.
+the suite sets more) and `PROPERTY_RUNS`, which is a floor, never a ceiling. The publish workflow's
+Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value. A suite whose
+coverage gate needs more runs sets its default as `Math.max(1_000, propertyRuns)`, never as a
+multiple of `propertyRuns`, which a release would multiply by 500.
 
 ## Reading a failure
 
@@ -537,8 +536,8 @@ Replay token: [0,"-4805138972541225",3,1,[],"PropertyError"]
 - `seededScheduler` runs work of equal priority in random order, where Effect's own scheduler keeps
   it first in, first out; no Effect behavior these tests rely on is known to depend on that order.
 - A defect (an `orDie`, a thrown error) ends the check unshrunk.
-- `effect/Arbitrary` is unstable (`allowedUnstableApis` in `tsconfig.json`); keep its use inside
-  the runner and the generators.
+- `effect/Arbitrary` is unstable (`allowedUnstableApis` in `tsconfig.json`); keep its use inside the
+  runner and the generators.
 - `seededScheduler` orders Effect work only: it finds races between fibers, not between host store
   transactions or Workflow step deliveries, which real overlap and TLA+ cover.
 

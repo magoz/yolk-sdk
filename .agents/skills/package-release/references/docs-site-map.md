@@ -72,9 +72,9 @@ Map changed code to docs that must be inspected or updated.
 limits, worker isolation, errors, knowledge ingestion, Next.js, host responsibilities); it links to
 the README for the full XLSX and Office archive security model. The docs site also lists
 `@yolk-sdk/extractors` in `index.mdx`, `installation.mdx`, `integrations/index.mdx`,
-`reference/packages.mdx`, and the canary.98 section of `migration.mdx`,
-and its `extractors/knowledge -> knowledge` edge in `reference/architecture.mdx`; update those
-with the package list or dependency direction.
+`reference/packages.mdx`, and the canary.98 section of `migration.mdx`, and its
+`extractors/knowledge -> knowledge` edge in `reference/architecture.mdx`; update those with the
+package list or dependency direction.
 
 ## Files package
 

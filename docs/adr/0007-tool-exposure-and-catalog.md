@@ -4,18 +4,18 @@ Status: accepted.
 
 Every tool a model can call directly is declared to the provider on every request. Hosts with many
 tools (owner-added MCP servers list 40 to 100+ each) pay that context on every step, so they cap
-tool counts and lose tools. Code mode ([ADR 0002](0002-code-mode.md)) moves tools into scripts,
-but three gaps remain:
+tool counts and lose tools. Code mode ([ADR 0002](0002-code-mode.md)) moves tools into scripts, but
+three gaps remain:
 
 1. **Approval-gated tools must stay declared.** They are fail-closed in scripts and staging
    ([ADR 0005](0005-staged-tool-plans.md)) needs them `all`, so every gated tool costs context.
 2. **No middle ground between always declared and script-only.** A tool is either in every request
    or only reachable from scripts; a one-off direct call (with its one-click approval) of a rarely
    used tool means declaring it forever.
-3. **The catalog lives in the `codemode` tool description.** Tool definitions are the start of
-   every request, so any listed change (a server connects, a listing changes) rewrites the cached
-   prefix. Search-only tools avoid that by never being listed, which also hides which namespaces
-   exist: hosts add their own prompt sections to say what to search for.
+3. **The catalog lives in the `codemode` tool description.** Tool definitions are the start of every
+   request, so any listed change (a server connects, a listing changes) rewrites the cached prefix.
+   Search-only tools avoid that by never being listed, which also hides which namespaces exist:
+   hosts add their own prompt sections to say what to search for.
 
 This ADR separates **who may call a tool** from **when the model sees it**, lets scripts find and
 stage gated tools, and moves the catalog into append-only instructions. State of the art it follows:
@@ -68,12 +68,12 @@ Hosts map their own settings onto the axes, for example Pi-style `direct` = `all
 
 ## 2. Deferred loading
 
-**`tool_search`** is a package tool (`makeToolSearchTool`, `access: 'read'`, `callableBy:
-'model'`) that `resolveTools` adds when at least one model-callable tool is deferred, unless the
-host passes `toolSearch: false` or registers its own `tool_search`. Input `{ query, limit? }`; it
-ranks deferred tools (name, description, module description) with the same BM25 as code mode
-search (`rankToolSearchDocuments` in `@yolk-sdk/agent/tools`, shared by both packages) and returns
-names, descriptions and `structuredContent.toolSearch: { activated: string[] }`.
+**`tool_search`** is a package tool (`makeToolSearchTool`, `access: 'read'`, `callableBy: 'model'`)
+that `resolveTools` adds when at least one model-callable tool is deferred, unless the host passes
+`toolSearch: false` or registers its own `tool_search`. Input `{ query, limit? }`; it ranks deferred
+tools (name, description, module description) with the same BM25 as code mode search
+(`rankToolSearchDocuments` in `@yolk-sdk/agent/tools`, shared by both packages) and returns names,
+descriptions and `structuredContent.toolSearch: { activated: string[] }`.
 
 **Activation is derived, never stored.** Before each model request the loop computes the declared
 set from `config.tools` and the request messages:
@@ -92,21 +92,21 @@ allowed tool, so a call to it by name runs like any call (the durable tool-batch
 transcript to check activation against). Approval-gated deferred tools prompt as always.
 
 **Activation source.** A tool result counts only when it answers a `tool_search` call of the
-assistant message it follows (providers may reuse call ids across turns, so ids are matched
-against the latest assistant message only). Activation is read from the host's full transcript
-(`input.currentMessages`, before any `ContextTransformer`), so compacting a request never unloads
-a tool. A host that rewrites its persisted history loses activations; the model searches again
+assistant message it follows (providers may reuse call ids across turns, so ids are matched against
+the latest assistant message only). Activation is read from the host's full transcript
+(`input.currentMessages`, before any `ContextTransformer`), so compacting a request never unloads a
+tool. A host that rewrites its persisted history loses activations; the model searches again
 (fail-safe).
 
-**Code mode.** A deferred `all` tool's declaration is not in model context until activated, so
-code mode treats it like a `search` tool: never listed, found with `searchTools`.
+**Code mode.** A deferred `all` tool's declaration is not in model context until activated, so code
+mode treats it like a `search` tool: never listed, found with `searchTools`.
 
 **Cache.** Tool definitions start every request, so an activation invalidates the cached prefix
 once: with prompt caching ([ADR 0008](0008-prompt-caching.md)) the whole conversation is re-read at
 full price on that request, then cached again. Script calls never touch definitions, so bulk and
 exploratory work belongs in scripts; direct activation pays off for tools the model calls
-repeatedly. Anthropic's native tool search (section 5) inserts definitions in place and removes
-the miss.
+repeatedly. Anthropic's native tool search (section 5) inserts definitions in place and removes the
+miss.
 
 ## 3. Stage-only approval tools
 
@@ -116,12 +116,12 @@ the miss.
   `isCodeModeFailClosed` is unchanged, so they are never in `nestedRegistrations` and
   `tools.<name>()` stays fail-closed.
 - Code mode adds every stageable tool to its catalog marked `stage` (stageable tools are
-  approval-gated, so scripts can only stage them whatever their `callableBy`; `all` ones,
-  deferred or not, are found the same way): `searchTools` hits carry `stageOnly: true` and the
-  `stage("<name>", args)` signature, and
-  `describeTool` renders `stage("<name>", args: …)`. They have no callable `tools` binding: the
-  executor gets them as `unbound` keys (identifier and raw name), so `tools.<id>(args)` rejects with
-  "`<name>` is approval-gated: record it with `stage("<name>", args)` instead of calling it".
+  approval-gated, so scripts can only stage them whatever their `callableBy`; `all` ones, deferred
+  or not, are found the same way): `searchTools` hits carry `stageOnly: true` and the
+  `stage("<name>", args)` signature, and `describeTool` renders `stage("<name>", args: …)`. They
+  have no callable `tools` binding: the executor gets them as `unbound` keys (identifier and raw
+  name), so `tools.<id>(args)` rejects with "`<name>` is approval-gated: record it with
+  `stage("<name>", args)` instead of calling it".
 - `stage()` accepts the catalog identifier or the raw name. `not_stageable` names close matches and
   points to `searchTools`, not every stageable tool.
 - `ALL_TOOLS` lists callable tools only, so it excludes stageable tools; `searchTools` and
@@ -132,8 +132,8 @@ the miss.
 - Plan apply is unchanged: the plan executor uses `executeRegistration` over the stageable
   registrations, not the model-facing `execute` that drops codemode-only tools. Ledger keys, fences
   and previews are as in ADR 0005.
-- Without staging (no plans, host or review tool) a stage-only tool is unreachable; resolution warns,
-  as for codemode-only tools without code mode.
+- Without staging (no plans, host or review tool) a stage-only tool is unreachable; resolution
+  warns, as for codemode-only tools without code mode.
 
 ## 4. Catalog instructions
 
@@ -143,46 +143,46 @@ resolves), and a pointer to the catalog. Nothing in it depends on tools.
 
 **Catalog summary** (`summarizeCodeModeCatalog`, pure):
 
-- every namespace with nested tools: ``- `<namespace>` (<n> tools[, <k> listed | none listed]): <description>``;
+- every namespace with nested tools:
+  ``- `<namespace>` (<n> tools[, <k> listed | none listed]): <description>``;
 - full signatures of `listed` and `pinned` tools, filled round-robin across namespaces, cheapest
-  first, within the inline budget (`defaultCodeModeInlineBudget`, host-configurable); `pinned`
-  tools are always shown, outside the budget; `search` tools never are;
+  first, within the inline budget (`defaultCodeModeInlineBudget`, host-configurable); `pinned` tools
+  are always shown, outside the budget; `search` tools never are;
 - stageable tools counted in their namespace and named in the Stageable section unless `search` or
   deferred (as above).
 
 `ToolDiscovery` gains `pinned` (`listed` = shown when the budget allows, `search` = never shown,
 `pinned` = always shown), valid only with `callableBy: 'codemode'` like the others.
 
-**Instruction messages.** A user-role `UserMessage` with an `instruction: { key, state? }`
-envelope field (`MessageInstruction`): `state` is the JSON state it rendered (any JSON, `null`
-included) and is never model-visible (only `content` is); a message without `state` records a
-removal. No new message kind, so providers, persistence and host decoders need no change.
-`isInstructionMessage` identifies them, `latestInstructionState` reads the last state of a key, and
+**Instruction messages.** A user-role `UserMessage` with an `instruction: { key, state? }` envelope
+field (`MessageInstruction`): `state` is the JSON state it rendered (any JSON, `null` included) and
+is never model-visible (only `content` is); a message without `state` records a removal. No new
+message kind, so providers, persistence and host decoders need no change. `isInstructionMessage`
+identifies them, `latestInstructionState` reads the last state of a key, and
 `latestInstructionMessages` the last message of each key still holding a state.
 
-**UIs.** The React chat projection never shows instruction messages as user messages; it keeps
-them on the previous chat message (`instructionsAfter`), and `toAgentMessages` emits them back in
-place, so a transcript rebuilt from chat messages keeps them.
+**UIs.** The React chat projection never shows instruction messages as user messages; it keeps them
+on the previous chat message (`instructionsAfter`), and `toAgentMessages` emits them back in place,
+so a transcript rebuilt from chat messages keeps them.
 
 **Compaction.** The loop compares with the uncompacted transcript, so a summary that folded an
 instruction away would leave the model without it and never re-append it. Window compaction
-(`applyCompactionPlan`) keeps the latest instruction message of each key verbatim after its
-summary. Hosts with their own compaction must do the same (`latestInstructionMessages`). Because
-only the latest message of a key survives, every instruction message must be self-contained: a
-delta would leave the model with the change but without the rest. `render` therefore never sees
-the previous state, which makes a delta unrepresentable rather than a rule to remember; a changed
-catalog costs one full render (bounded by the inline budget), still appended after the cached
-prefix.
+(`applyCompactionPlan`) keeps the latest instruction message of each key verbatim after its summary.
+Hosts with their own compaction must do the same (`latestInstructionMessages`). Because only the
+latest message of a key survives, every instruction message must be self-contained: a delta would
+leave the model with the change but without the rest. `render` therefore never sees the previous
+state, which makes a delta unrepresentable rather than a rule to remember; a changed catalog costs
+one full render (bounded by the inline budget), still appended after the cached prefix.
 
 **Delivery.** `RunInstruction` is `{ key, state, render(current) }`. Before each model request the
 loop compares `state` with the latest recorded state of the key (canonical JSON): equal appends
 nothing; different appends one instruction message (the full render, or a removal notice once).
-States compare as JSON values independent of object key order (`interactionJsonEquals`). `run()` does it for `RunConfig.instructions` and returns
-the messages with its created messages; it never emits a `UserMessage` event (not user input).
-Durable hosts driving `runModelTurn` own their transcript: they append
-`instructionMessages(transcript, instructions)` themselves and persist them before the model step.
-`runModelTurn` does not accept `instructions` (`ModelTurnConfig`): a single step cannot report
-messages it appended, so they would be re-appended, unpersisted, on every step.
+States compare as JSON values independent of object key order (`interactionJsonEquals`). `run()`
+does it for `RunConfig.instructions` and returns the messages with its created messages; it never
+emits a `UserMessage` event (not user input). Durable hosts driving `runModelTurn` own their
+transcript: they append `instructionMessages(transcript, instructions)` themselves and persist them
+before the model step. `runModelTurn` does not accept `instructions` (`ModelTurnConfig`): a single
+step cannot report messages it appended, so they would be re-appended, unpersisted, on every step.
 
 **Registry.** A nested-access registration may declare `instruct` (like `describe`);
 `ResolvedToolSet.instructions` collects them for `RunConfig.instructions`. `instruct` without
@@ -194,10 +194,11 @@ A host that cannot append messages to its persisted conversation may put the ins
 system prompt instead: the catalog then invalidates the cache from the system prompt on when it
 changes (rarely), never the tool definitions before it.
 
-Code mode ships the catalog as one such instruction with `makeCodeModeTool({ catalog:
-'instructions' })` (`codeModeCatalogInstruction`, key `yolk.codemode.catalog`); the default
-`catalog: 'description'` keeps the previous behavior for existing hosts. Hosts drop their own
-"which servers exist" prompt sections: the namespace inventory replaces them.
+Code mode ships the catalog as one such instruction with
+`makeCodeModeTool({ catalog: 'instructions' })` (`codeModeCatalogInstruction`, key
+`yolk.codemode.catalog`); the default `catalog: 'description'` keeps the previous behavior for
+existing hosts. Hosts drop their own "which servers exist" prompt sections: the namespace inventory
+replaces them.
 
 Realtime voice sessions declare tools once per session (`providerToolDefs`), so they declare
 deferred tools eagerly and have no use for `tool_search`; deferral applies to the text loop.
@@ -213,18 +214,18 @@ deferred tools eagerly and have no use for `tool_search`; deferral applies to th
 
 ## Security
 
-No tool gains authority. `tool_search` activates only tools the resolution already allows the
-model to call; hidden (unresolved) tools are never searchable. Activated gated tools keep their
-approval; stage-only tools only reach `review_plan`. Activation from transcript content is safe:
-only results answering a `tool_search` call of the assistant message they follow count (the
-package tool, or a host tool of that name, which takes over its contract), and activated names
-only declare tools that are resolved and still deferred. Deferral is not an authority boundary
-anyway: an allowed deferred tool called by name runs.
+No tool gains authority. `tool_search` activates only tools the resolution already allows the model
+to call; hidden (unresolved) tools are never searchable. Activated gated tools keep their approval;
+stage-only tools only reach `review_plan`. Activation from transcript content is safe: only results
+answering a `tool_search` call of the assistant message they follow count (the package tool, or a
+host tool of that name, which takes over its contract), and activated names only declare tools that
+are resolved and still deferred. Deferral is not an authority boundary anyway: an allowed deferred
+tool called by name runs.
 
 ## Rejected alternatives
 
-- **OpenCode's binary `codemode: true | false`**: no "callable by both" level (also rejected in
-  ADR 0002).
+- **OpenCode's binary `codemode: true | false`**: no "callable by both" level (also rejected in ADR
+  0002).
 - **Catalog in the `codemode` description** (status quo): any listed change rewrites the prefix.
 - **Host-only deferral** (hosts recompute tool lists per step): every host reimplements activation,
   compaction and replay rules, and gets them subtly different.
@@ -240,12 +241,12 @@ anyway: an allowed deferred tool called by name runs.
   `tool_search` added, opted out, or host-owned; `declaredToolDefs` from transcripts (activation,
   look-alike results of other tools, reused call ids); activation read through a compacting
   transform; activated gated tool keeps its approval; a run declares a tool after its search.
-- Agent: stage-only resolution, no provider declaration, nested direct call rejected, stage →
-  review → apply unchanged.
-- Codemode: invariant description across catalog changes and when the first stageable tool
-  connects; summary namespace lines, counts, budget, pinned (pinned stage-only names past the
-  cap); stage-only search marker and declaration; `stage` by identifier; the pi executor rejects a
-  direct call with the stage hint and keeps it out of `ALL_TOOLS`.
+- Agent: stage-only resolution, no provider declaration, nested direct call rejected, stage → review
+  → apply unchanged.
+- Codemode: invariant description across catalog changes and when the first stageable tool connects;
+  summary namespace lines, counts, budget, pinned (pinned stage-only names past the cap); stage-only
+  search marker and declaration; `stage` by identifier; the pi executor rejects a direct call with
+  the stage hint and keeps it out of `ALL_TOOLS`.
 - Instructions: initial, change (whole render), removal, `null` state; idempotent per transcript
   (key order independent); `run()` keeps them for later turns, never as user message events; kept
   through window compaction, the kept code mode catalog complete after a change; hidden in and

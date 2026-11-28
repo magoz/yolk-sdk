@@ -7,8 +7,9 @@ OpenCode Go over an API key) often hold several accounts of the same provider. W
 `LLMProvider` per account, an exhausted weekly quota stops every run until the host switches
 accounts by hand, and quota on the other accounts resets unused.
 
-Outside Yolk this is solved by a gateway: [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
-pools accounts, cools an account down after a quota `429`, and retries on the next one. The
+Outside Yolk this is solved by a gateway:
+[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) pools accounts, cools an account down
+after a quota `429`, and retries on the next one. The
 [`expiring-first`](https://github.com/magoz/cpa-expiring-first) scheduler plugin orders accounts by
 quota: each request goes to the account whose longest usage window resets soonest and still has
 quota, so quota that would reset unused is spent first. Yolk hosts deploy on serverless platforms,
@@ -68,10 +69,10 @@ Every request:
 
 A fresh reading with `fetchedAt` later than a quota cooldown's `startedAt` that shows quota left on
 every account-wide window (none started and fully used; model-scoped windows block only their
-models, through ranking) clears that cooldown (a limit reset was spent, or the
-provider reset early). A reading from before the lockout never clears it, and readings never clear
-an auth cooldown, nor a quota cooldown before an auth failure it absorbed has ended. A quota
-cooldown counts from the newest failure it absorbed (see State).
+models, through ranking) clears that cooldown (a limit reset was spent, or the provider reset
+early). A reading from before the lockout never clears it, and readings never clear an auth
+cooldown, nor a quota cooldown before an auth failure it absorbed has ended. A quota cooldown counts
+from the newest failure it absorbed (see State).
 
 Windows without a length (OpenCode Go's billing month) still make a used-up account unusable but
 never rank it; an account whose applicable windows all lack a length ranks as not started.
@@ -80,9 +81,9 @@ never rank it; an account whose applicable windows all lack a length ranks as no
 
 The loop already retries a provider stream that failed before its first event when the error is
 `retryable` (`withProviderRetries`), and each retry calls the provider again, so the pool picks
-again. Retrying transient errors inside the pool as well would multiply attempts. The pool
-therefore switches accounts within one call only for account-scoped failures, and only when no
-`LLMEvent` was emitted:
+again. Retrying transient errors inside the pool as well would multiply attempts. The pool therefore
+switches accounts within one call only for account-scoped failures, and only when no `LLMEvent` was
+emitted:
 
 | Failure                                            | Pool                                                                                            |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -108,31 +109,30 @@ its database:
   the expected account, so concurrent instances converge;
 - cooldowns: one per account, a tagged union `PoolQuotaCooldown` or `PoolAuthCooldown` with
   `startedAtMs` and `untilMs`. Writing one over another:
-  - a cooldown that ended before the other began gives way to it, so an ended cooldown (an old
-    auth blip) never shapes a later one;
+  - a cooldown that ended before the other began gives way to it, so an ended cooldown (an old auth
+    blip) never shapes a later one;
   - two that overlap merge: the later end and that cooldown's kind (of two that end together, the
     later-started one's; of two that also start together, quota), with the later `startedAtMs` of
     the two;
   - the kept cooldown thus carries the newest failure's time: a reading taken before that failure
     never clears it, even when a longer cooldown absorbed a shorter, newer failure;
-  - a kept quota cooldown records the end of an auth failure it absorbed as `authUntilMs`
-    (dropped once that ended by the kept start), and no reading clears it before then. A reading
-    cannot vouch for the rejected credential: the host records any snapshot it likes, possibly
-    fetched with another grant of the account (separate logins are separate grants, see
-    Ownership), and the pool never learns which credential fetched it. The kind stays quota, so
-    an exhausted pool still reports the quota reset, and auth exhaustion still means rejected
-    credentials only;
-  - concurrent writes for one account are normal (two requests failing on the same account), so
-    host stores merge atomically, never a read followed by a write: one upsert that sets the
-    greatest start, picks the end and kind with a `CASE` on which ends later (then which started
-    later, then quota), and sets `authUntilMs` to the greatest auth end of the two (an auth
-    cooldown's end, a quota cooldown's `authUntilMs`) when the kept one is quota and that end is
-    after the merged start, else null.
+  - a kept quota cooldown records the end of an auth failure it absorbed as `authUntilMs` (dropped
+    once that ended by the kept start), and no reading clears it before then. A reading cannot vouch
+    for the rejected credential: the host records any snapshot it likes, possibly fetched with
+    another grant of the account (separate logins are separate grants, see Ownership), and the pool
+    never learns which credential fetched it. The kind stays quota, so an exhausted pool still
+    reports the quota reset, and auth exhaustion still means rejected credentials only;
+  - concurrent writes for one account are normal (two requests failing on the same account), so host
+    stores merge atomically, never a read followed by a write: one upsert that sets the greatest
+    start, picks the end and kind with a `CASE` on which ends later (then which started later, then
+    quota), and sets `authUntilMs` to the greatest auth end of the two (an auth cooldown's end, a
+    quota cooldown's `authUntilMs`) when the kept one is quota and that end is after the merged
+    start, else null.
 
   Clearing removes only a quota cooldown, and only the observed one (same `startedAtMs` and
   `authUntilMs`). Two failures in the same millisecond share a start; absorbing an auth failure
-  either makes the cooldown an auth one or sets `authUntilMs`, so a clear observed before that
-  merge fails.
+  either makes the cooldown an auth one or sets `authUntilMs`, so a clear observed before that merge
+  fails.
 
   Model-scoped exhaustion is handled through readings (model-scoped windows), not cooldowns:
   Claude's model-only rejections carry no quota reset, and a Codex quota error does not say whether
@@ -141,21 +141,21 @@ its database:
 - readings: the latest `ProviderSubscriptionUsageSnapshot` per account.
 
 The in-memory store serves tests and single-process hosts. `poolStoreContract` pins the semantics
-every store must meet; hosts run its cases against their implementation. Store failures never fail
-a request: reads fall back to stateless fill-first and writes are logged.
+every store must meet; hosts run its cases against their implementation. Store failures never fail a
+request: reads fall back to stateless fill-first and writes are logged.
 
 ## Reset hints
 
 `ProviderErrorInfo` gains an optional `quotaResetsAtMs`, in epoch milliseconds like the protocol's
-other times (`createdAtMs`, `retryAfterMs`). A new failure kind was rejected: every
-exhaustive switch over `ProviderFailureKind` and the `AgentErrorCode` mapping would change for every
-consumer. Sources:
+other times (`createdAtMs`, `retryAfterMs`). A new failure kind was rejected: every exhaustive
+switch over `ProviderFailureKind` and the `AgentErrorCode` mapping would change for every consumer.
+Sources:
 
 - Claude: the unified rate-limit headers of a `429`, the latest reset among the rejected
-  account-wide windows (`5h`, `7d`), else the unified reset when the account itself is rejected.
-  A model-scoped weekly rejection (`7d_oi`) and an overage-only rejection carry none, so a model
-  limit never locks the account's other models (derived from CLIProxyAPI's
-  `ParseClaudeRateLimitReset`, which also counts `7d_oi`);
+  account-wide windows (`5h`, `7d`), else the unified reset when the account itself is rejected. A
+  model-scoped weekly rejection (`7d_oi`) and an overage-only rejection carry none, so a model limit
+  never locks the account's other models (derived from CLIProxyAPI's `ParseClaudeRateLimitReset`,
+  which also counts `7d_oi`);
 - Codex: a `429` whose error type is `usage_limit_reached`, `resets_at` or else `resets_in_seconds`.
 
 Claude usage now reports window durations (300 and 10080 minutes) and the model-scoped weekly limits

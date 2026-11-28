@@ -13,4 +13,5 @@ Patterns specific to the private Next.js dogfood/reference app.
 | [NUQS_URL_STATE.md](./NUQS_URL_STATE.md)                     | nuqs import rules, search-params.ts pattern, pagination                 |
 | [USABILITY_BEST_PRACTICES.md](./USABILITY_BEST_PRACTICES.md) | Navigation, auth pages, empty states, loading states                    |
 
-Keep root `patterns/` for repo-wide SDK/package patterns. Keep app-only routing, rendering, auth, and URL-state rules here.
+Keep root `patterns/` for repo-wide SDK/package patterns. Keep app-only routing, rendering, auth,
+and URL-state rules here.

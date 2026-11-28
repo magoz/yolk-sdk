@@ -679,19 +679,19 @@ describe('latitude', () => {
 
 describe('the request-shape latitude bullet', () => {
   const bulletIn = (relative: string) => {
+    // Whitespace collapsed first: each copy wraps the bullet at its own line breaks (Oxfmt wraps
+    // the Markdown copies at 100 columns).
     const text = readFileSync(new URL(relative, import.meta.url), 'utf8')
+      .replace(/^\s*\*\s?/gm, '')
+      .replace(/\*\*/g, '')
+      .replace(/\s+/g, ' ')
+
     const start = text.indexOf('Request-shape latitude (`/mcp`')
     const end = text.indexOf('is not emulated.', start)
 
     expect(start, relative).toBeGreaterThan(-1)
 
-    return text
-      .slice(start, end)
-      .replace(/^\s*\*\s?/gm, '')
-      .replace(/\*\*/g, '')
-      .replace(/\s+/g, ' ')
-      .replace('deviations). Any', 'deviations): any')
-      .trim()
+    return text.slice(start, end).replace('deviations). Any', 'deviations): any').trim()
   }
 
   it('has four copies that agree word for word', () => {

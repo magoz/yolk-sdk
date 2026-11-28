@@ -47,35 +47,34 @@ text, never the review text itself:
 - A code mode result keeps `{ codemode: { ok, inputRequired } }` and its notice
   (`inputRequiredNotice`), only when its text ends with that notice. Any tool can return that shape,
   so the ledger never writes this notice itself: another tool's result with the shape and no notice
-  has its refs dropped like any other `structuredContent`. Its staged plan (`codemode.plan`) is
-  kept the same way, with its notice just before this one
-  ([ADR 0005](0005-staged-tool-plans.md)).
+  has its refs dropped like any other `structuredContent`. Its staged plan (`codemode.plan`) is kept
+  the same way, with its notice just before this one ([ADR 0005](0005-staged-tool-plans.md)).
 
 Other results' pause refs are not kept. A plan apply's stored outcome (its fence entry) is reduced
 like any result; over the bound its replay lists the applied calls' own ledger entries instead,
-which keep their markers (a call the ledger policy skips has no entry and is listed `unknown`).
-The kept refs and review text are never cut, so a result naming many pauses can be stored over
+which keep their markers (a call the ledger policy skips has no entry and is listed `unknown`). The
+kept refs and review text are never cut, so a result naming many pauses can be stored over
 `maxResultBytes`.
 
 Because the marker is plain JSON, a remote system must not be able to forge it: Yolk's MCP client
 keeps a remote error result's structured content that decodes as the marker under
-`remoteStructuredContent` (`toolCallResultToToolResult`), so a server's own failure never reads as
-a paused call (which plan apply would not stop on). Hosts adapting other remote error results do
-the same.
+`remoteStructuredContent` (`toolCallResultToToolResult`), so a server's own failure never reads as a
+paused call (which plan apply would not stop on). Hosts adapting other remote error results do the
+same.
 
 ## Input review
 
-`makeInputReviewTool` is an interaction registration (renderer `input_review`, one action
-`submit`, params `{ pauseIds }` (at most `maxInputReviewPauses`, no repeats), response
+`makeInputReviewTool` is an interaction registration (renderer `input_review`, one action `submit`,
+params `{ pauseIds }` (at most `maxInputReviewPauses`, no repeats), response
 `{ answers: Record<pauseId, Json> }`):
 
 - **Call validation** loads the pauses through the host: present in its scope (a session), still
-  waiting. The model passes only ids; it can never open a review of a pause it made up, and the
-  host renders forms only from stored pauses. A storage outage is an `InteractionHostError`, never
-  a verdict.
-- **Admission** requires exactly one answer per listed pause and checks each with
-  `validateAnswer` (for MCP, the form's restricted JSON Schema), so an invalid answer is never
-  accepted and consumes nothing.
+  waiting. The model passes only ids; it can never open a review of a pause it made up, and the host
+  renders forms only from stored pauses. A storage outage is an `InteractionHostError`, never a
+  verdict.
+- **Admission** requires exactly one answer per listed pause and checks each with `validateAnswer`
+  (for MCP, the form's restricted JSON Schema), so an invalid answer is never accepted and consumes
+  nothing.
 - **The action** resumes the pauses in review order. `resume` claims the pause for the submission
   before sending and records the resolution: `Completed` (the remote result, even an error result),
   `InputRequired` (asked again: the new pauses), `NotSent` (refused before sending, for example the
@@ -84,18 +83,18 @@ the same.
   The interaction outcome is `unknown` when any pause is unknown, `failed` when none was sent, else
   `completed`.
 - **Interrupted reviews** (a crash after the claim, or a redelivered step finding the receipt
-  started) list what the host recorded (`recorded`); only a replay where every pause has a
-  recorded resolution reports a proven outcome. Nothing is sent again.
+  started) list what the host recorded (`recorded`); only a replay where every pause has a recorded
+  resolution reports a proven outcome. Nothing is sent again.
 - **Cancel** sends nothing; the pauses stay reviewable.
 
-The original call stays input-required in the transcript; the review result is its completion.
-A script that needed the value continues in a new script from the review result, never by calling
-the remote tool again.
+The original call stays input-required in the transcript; the review result is its completion. A
+script that needed the value continues in a new script from the review result, never by calling the
+remote tool again.
 
 ## MCP server forwarding
 
-A tool of `makeMcpToolServer` that proxies a remote tool (`forward: true`, optional `approval`)
-runs one round per request:
+A tool of `makeMcpToolServer` that proxies a remote tool (`forward: true`, optional `approval`) runs
+one round per request:
 
 - `Initial`: call the remote tool. `clientElicitation` is true only on a `2026-07-28` request that
   declares form elicitation, with approvals configured; the host opts the remote call into
@@ -104,24 +103,24 @@ runs one round per request:
 - A remote pause is forwarded as this server's own `InputRequiredResult` (the remote forms under
   their keys) with a `requestState` signed by the approvals key under its own binding (server name,
   principal, method, forward purpose) that holds the tool, the arguments digest, the remote pause's
-  `roundId` and expiry (`ttlSeconds` after it was forwarded), the approval id (when the tool
-  asked its own approval first) and the remote pause. It is bounded (`mcpForwardMaxStateBytes`). It
-  is signed, not encrypted: the client can read the remote forms and the remote `requestState`.
+  `roundId` and expiry (`ttlSeconds` after it was forwarded), the approval id (when the tool asked
+  its own approval first) and the remote pause. It is bounded (`mcpForwardMaxStateBytes`). It is
+  signed, not encrypted: the client can read the remote forms and the remote `requestState`.
 - `Resume`: only a round whose verified, unexpired state matches the call and answers every
   forwarded form (checked against the forms) resumes the remote call. A round that misses an answer
-  is asked the same forms again in the same round (same `roundId` and expiry), so asking again
-  never opens a second resume of one remote pause nor keeps it alive. A state that does not verify
-  answers `forwardStaleMessage`, sending nothing; on a tool with `approval` it is no approval answer
-  either, so the approval is asked again (and an accept starts a new remote call, as a fresh call
-  would). Once-only is the host's: key it on `roundId`.
+  is asked the same forms again in the same round (same `roundId` and expiry), so asking again never
+  opens a second resume of one remote pause nor keeps it alive. A state that does not verify answers
+  `forwardStaleMessage`, sending nothing; on a tool with `approval` it is no approval answer either,
+  so the approval is asked again (and an accept starts a new remote call, as a fresh call would).
+  Once-only is the host's: key it on `roundId`.
 - A remote pause's `roundId` is the digest of where it came from (the approval, or the round it
-  resumed) and the pause, not a random id: a host that answers a retried accept or `Resume` with
-  the outcome it stored (an idempotent ledger) forwards that pause again in the same round, so its
+  resumed) and the pause, not a random id: a host that answers a retried accept or `Resume` with the
+  outcome it stored (an idempotent ledger) forwards that pause again in the same round, so its
   `roundId` key still resumes it once. The pause is hashed as canonical JSON (keys sorted at every
   level), so a store that reorders keys keeps the round. A replay is accepted only while its origin
   (the approval or round state) is still valid, and the replayed pause then gets a fresh expiry. A
-  random `roundId` per forward opened a second resume of one remote pause (issue #297). A first round without
-  approval has no once-only key, so its pause gets a random `roundId`.
+  random `roundId` per forward opened a second resume of one remote pause (issue #297). A first
+  round without approval has no once-only key, so its pause gets a random `roundId`.
 - The header-less JSON path and 2025-era requests run only the first round.
 
 ## Rejected alternatives
@@ -146,5 +145,4 @@ interrupted listing, older outcomes decoding, an apply outcome over the ledger b
 review call), `packages/codemode/test/ledger.test.ts` (a replayed script over the bound keeps its
 pauses and notice), `packages/codemode/test/pi-executor.test.ts` (caught pauses still reported),
 `packages/mcp/test/server/forward.test.ts` (forward and resume through the real resumable client,
-cancel, clients without form elicitation, no approvals, approval first, stale state, the JSON
-path).
+cancel, clients without form elicitation, no approvals, approval first, stale state, the JSON path).

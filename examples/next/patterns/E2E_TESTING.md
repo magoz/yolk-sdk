@@ -1,7 +1,7 @@
 # E2E Testing
 
-Next example Playwright conventions. Tests use `.env.test`, a separate database, and
-Effect-based setup/teardown.
+Next example Playwright conventions. Tests use `.env.test`, a separate database, and Effect-based
+setup/teardown.
 
 ## Locator Priority
 
@@ -15,8 +15,8 @@ Test what users see and do, not implementation details.
 | 4        | `getByText`        | Non-interactive elements only                              |
 | 5        | `getByTestId`      | Last resort                                                |
 
-Never use CSS selectors for user flows. When two controls share a locator, fix the app with a
-unique accessible name instead of using positional selectors.
+Never use CSS selectors for user flows. When two controls share a locator, fix the app with a unique
+accessible name instead of using positional selectors.
 
 ## Web-First Assertions
 
@@ -39,16 +39,18 @@ unique accessible name instead of using positional selectors.
 
 1. `pnpm test:e2e*` delegates to `@yolk-example/next`.
 2. `examples/next/playwright.config.ts` loads only `.env.test` via `examples/next/lib/dotenv`.
-   `provision env --database` writes that file from Vercel's custom `test` environment and overlays a disposable database.
+   `provision env --database` writes that file from Vercel's custom `test` environment and overlays
+   a disposable database.
 3. The app starts on fixed `E2E_PORT`/default `41773`; portless is intentionally not used.
-4. `global-setup.ts` resets DB, creates deterministic test user/session, and sets `TEST_SESSION_TOKEN`.
+4. `global-setup.ts` resets DB, creates deterministic test user/session, and sets
+   `TEST_SESSION_TOKEN`.
 5. `fixtures.ts` creates test-scoped authenticated contexts.
 6. `global-teardown.ts` truncates test DB tables.
 
 Required bootstrap env: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `NEXT_PUBLIC_POSTHOG_KEY`.
 
-better-auth test session cookies use HMAC-SHA256 with standard base64 (not base64url), then
-URL encoding. Cookie name is `better-auth.session_token` for HTTP and
+better-auth test session cookies use HMAC-SHA256 with standard base64 (not base64url), then URL
+encoding. Cookie name is `better-auth.session_token` for HTTP and
 `__Secure-better-auth.session_token` for HTTPS.
 
 ## Effect Boundaries
@@ -62,9 +64,12 @@ URL encoding. Cookie name is `better-auth.session_token` for HTTP and
 ## Streaming + Suspense
 
 - Suspense hydration can briefly duplicate DOM elements.
-- Before interacting with streamed controls, assert a single match: `await expect(locator).toHaveCount(1)`.
-- Redirects inside Suspense may happen after `page.goto()` resolves; race `waitForURL` against expected content.
-- Prefer function predicates for redirects: `page.waitForURL(url => url.toString().includes('/login'))`.
+- Before interacting with streamed controls, assert a single match:
+  `await expect(locator).toHaveCount(1)`.
+- Redirects inside Suspense may happen after `page.goto()` resolves; race `waitForURL` against
+  expected content.
+- Prefer function predicates for redirects:
+  `page.waitForURL(url => url.toString().includes('/login'))`.
 
 ## Accessibility Labels
 
@@ -79,9 +84,9 @@ Preferred label sources:
 
 ## Direct WebSocket Specs
 
-Cloudflare direct-WS specs may use Node-side `WebSocket` with `Effect.callback` helpers.
-Keep protocol encode/decode typed with `@yolk-sdk/agent/protocol` schemas, use fresh UUID
-sessions, and use the unbootstrapped faux-provider path for deterministic persistence/conflict/fallback checks.
+Cloudflare direct-WS specs may use Node-side `WebSocket` with `Effect.callback` helpers. Keep
+protocol encode/decode typed with `@yolk-sdk/agent/protocol` schemas, use fresh UUID sessions, and
+use the unbootstrapped faux-provider path for deterministic persistence/conflict/fallback checks.
 
 ## Adding a Spec
 
@@ -105,6 +110,7 @@ sessions, and use the unbootstrapped faux-provider path for deterministic persis
 - `fullyParallel: true` splits describe blocks across workers; serial mode prevents duplicate setup.
 - `getByRole('heading')` may match multiple levels; pass `{ level }` or `{ name }`.
 - Regex filters like `/saved/i` can match `Unsaved`; prefer exact names.
-- Deterministic IDs must not be substrings of each other because URL/text includes checks can collide.
+- Deterministic IDs must not be substrings of each other because URL/text includes checks can
+  collide.
 - Cold dev server plus parallel workers can cause timeouts; local retries are enabled.
 - `playwright-report/**` and `test-results/**` are generated; never treat them as source/docs.

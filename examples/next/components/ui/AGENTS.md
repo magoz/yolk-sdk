@@ -2,7 +2,8 @@
 
 Components installed from external registries, styled for the Next example app.
 
-**Note:** This project uses **Base UI** (`@base-ui/react`) primitives instead of Radix UI with shadcn.
+**Note:** This project uses **Base UI** (`@base-ui/react`) primitives instead of Radix UI with
+shadcn.
 
 ## INSTALL SOURCES
 

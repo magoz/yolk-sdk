@@ -10,9 +10,11 @@ Node/app adapters for loading project skills and commands into the app agent run
 
 ## Sources
 
-- Project directories: `.yolk`/`.opencode` load skills+commands; `.claude`/`.agents` load skills only.
+- Project directories: `.yolk`/`.opencode` load skills+commands; `.claude`/`.agents` load skills
+  only.
 - Env/config source uses `YOLK_SKILLSET` for app-provided skill/command data.
-- DB source reads enabled `agentSkill` and `agentCommand` rows and converts them to portable `SkillsetManifest` data.
+- DB source reads enabled `agentSkill` and `agentCommand` rows and converts them to portable
+  `SkillsetManifest` data.
 - Filesystem adapters are Node boundaries; keep raw FS here, not in packages.
 
 ## Rules
@@ -20,7 +22,8 @@ Node/app adapters for loading project skills and commands into the app agent run
 - Merge sources deterministically by priority; reject duplicates inside one source.
 - Runtime priority is DB user skills/commands, then config, then project files.
 - Skill tool runtime policy stays in `examples/next/lib/agents/tools/skill-tool.ts`.
-- Slash command UI/transport stays in `examples/next/app/agent` and `examples/next/app/api/agent/commands`.
+- Slash command UI/transport stays in `examples/next/app/agent` and
+  `examples/next/app/api/agent/commands`.
 
 ## Tests
 

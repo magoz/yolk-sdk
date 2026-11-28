@@ -77,8 +77,8 @@ There is no root export or barrel.
 - SSE scanning normalizes CRLF and bare CR line endings before splitting events.
 - `FailAfterChunks` fails the body the way `FetchHttpClient` reports a dropped connection
   (`HttpClientError` with a `DecodeError` reason whose cause is `WireTransportFault`).
-- Recorder allowlists headers and always drops credential headers; the caller must receive the
-  same status, headers, and bytes as the upstream response. `isCredentialHeaderName` (in
+- Recorder allowlists headers and always drops credential headers; the caller must receive the same
+  status, headers, and bytes as the upstream response. `isCredentialHeaderName` (in
   `wire-internal.ts`) is the single list for the scan, recorder drops, and ledger redaction.
 - Recorder entries use monotonic ids: a request pending at `drain` is reported there and later
   completion is dropped, never settling another entry.
@@ -86,9 +86,9 @@ There is no root export or barrel.
 
 ## Cases and runner
 
-- A case is a pure Effect program proving one wire claim; it names only its requirements so the
-  same case runs against replay, in-process/local emulators, or a live practice account. Case
-  metadata (`id`, `safety`, `docs`, `wire`, `observed`, `fixtures`) is plain data.
+- A case is a pure Effect program proving one wire claim; it names only its requirements so the same
+  case runs against replay, in-process/local emulators, or a live practice account. Case metadata
+  (`id`, `safety`, `docs`, `wire`, `observed`, `fixtures`) is plain data.
 - `defineConformanceCase` throws `ConformanceCaseInvalid` for invalid metadata (programmer error at
   module load, like `makeTool`); ids are dotted lower-case.
 - `ConformanceMismatch` is model-free: `message` plus optional JSON `expected` / `actual`.
@@ -101,11 +101,11 @@ There is no root export or barrel.
 - Skipped cases never build their layer. Running cases call `options.layer(case)` inside the
   per-case exit boundary (`Effect.suspend`) and build it with a fresh memo map
   (`Effect.provide(layer, { local: true })`), so state allocated at build time never leaks between
-  cases. Services captured in a shared `Layer.succeed` value or provided by the caller's
-  environment stay shared; document that limit wherever isolation is promised.
-- Each case runs under `Effect.exit`; failures, layer build failures, throwing layer factories,
-  and defects become `failed` results. Interrupt-only causes re-interrupt the run instead of
-  becoming results. Since Effect 4.0.5 a typed failure raised while an interrupt is pending (an
+  cases. Services captured in a shared `Layer.succeed` value or provided by the caller's environment
+  stay shared; document that limit wherever isolation is promised.
+- Each case runs under `Effect.exit`; failures, layer build failures, throwing layer factories, and
+  defects become `failed` results. Interrupt-only causes re-interrupt the run instead of becoming
+  results. Since Effect 4.0.5 a typed failure raised while an interrupt is pending (an
   uninterruptible cleanup) is dropped because the interruption skips the `Effect.exit` handler, so
   it never becomes a result; connector cases report it through `ConformanceCleanupReporter`.
 - Reports carry only an identifier-like, non-credential-shaped error `_tag` and a message.
@@ -119,9 +119,9 @@ There is no root export or barrel.
 - The runner's `fixtures` accept `WireFixture`s and `PortFixture`s (`ConformanceFixture`); both use
   `conformanceFixtureEvidence` for the unverified/stale warnings.
 - Live targets omit all fixture-level warnings (`unverified-fixture`, `stale-fixture`,
-  `missing-fixture`) because fixtures are not used live; elsewhere they need supplied fixtures.
-  Case warnings (`unverified-case`, `stale-observation`) always apply. `formatConformanceReport`
-  output is plain text without ANSI colors.
+  `missing-fixture`) because fixtures are not used live; elsewhere they need supplied fixtures. Case
+  warnings (`unverified-case`, `stale-observation`) always apply. `formatConformanceReport` output
+  is plain text without ANSI colors.
 - `runConformance` has a public overload inferring the case union `C` (layer must provide
   `ConformanceCaseRequirements<C>`) over a single-`<E, R>` implementation signature; keep them in
   sync.
@@ -129,5 +129,5 @@ There is no root export or barrel.
 ## Tests
 
 `test/fixture.test.ts`, `test/port-fixture.test.ts`, `test/replay.test.ts`, `test/record.test.ts`,
-`test/case.test.ts`, `test/runner.test.ts`. Use synthetic hosts such as
-`api.example.test`; never call real services.
+`test/case.test.ts`, `test/runner.test.ts`. Use synthetic hosts such as `api.example.test`; never
+call real services.

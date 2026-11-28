@@ -1,6 +1,7 @@
 # Apps
 
-Private product-facing apps. Docs site lives here because it is a public SDK surface, not a runnable integration example.
+Private product-facing apps. Docs site lives here because it is a public SDK surface, not a runnable
+integration example.
 
 ## Rules
 

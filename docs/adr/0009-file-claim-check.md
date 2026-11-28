@@ -2,13 +2,13 @@
 
 Status: accepted.
 
-Agents cannot move files between tools. Bytes that a tool produces either become model content
-(an image or PDF the model reads, extracted text) or are dropped, so nothing else can consume them:
+Agents cannot move files between tools. Bytes that a tool produces either become model content (an
+image or PDF the model reads, extracted text) or are dropped, so nothing else can consume them:
 
 - connector downloads (`downloadGmailAttachment`, `downloadGoogleDriveFile`, ...) return
   `ConnectorFileBytes` to the host, which turns them into model content and discards the bytes;
-- the MCP client lowers embedded resource blobs to text (`MCP resource: ${uri}\n${blob}`), so a
-  blob reaches the model as base64, and images as inline base64 parts;
+- the MCP client lowers embedded resource blobs to text (`MCP resource: ${uri}\n${blob}`), so a blob
+  reaches the model as base64, and images as inline base64 parts;
 - code mode scripts have no network ([ADR 0002](0002-code-mode.md)) and `SandboxApi` only exposes
   `run`, so neither can hand bytes to a tool that uploads them.
 
@@ -24,15 +24,15 @@ transcript, and swap the id back for bytes (or a signed link) at the edge that c
 
 - **File**: immutable bytes plus `name`, `mimeType`, `size` and `sha256`, stored by the host.
 - **`fileId`**: the agent-facing reference to a file, `file_` followed by an opaque id. The field
-  name follows provider and framework usage (`file_id` in OpenAI, Anthropic, LangChain, Pydantic
-  AI; camelCase like `messageId`); `fileRef`/`fileHandle` have no precedent, `artifact` means a
-  versioned deliverable (ADK, A2A) and `resource` means MCP server content. Some
-  connector inputs are also named `fileId` (Drive, Telegram, Fortnox provider ids); the `file_`
-  prefix and the `FileId` schema tell them apart, and file tools reject anything else.
+  name follows provider and framework usage (`file_id` in OpenAI, Anthropic, LangChain, Pydantic AI;
+  camelCase like `messageId`); `fileRef`/`fileHandle` have no precedent, `artifact` means a
+  versioned deliverable (ADK, A2A) and `resource` means MCP server content. Some connector inputs
+  are also named `fileId` (Drive, Telegram, Fortnox provider ids); the `file_` prefix and the
+  `FileId` schema tell them apart, and file tools reject anything else.
 - **File descriptor**: `{ fileId, name, mimeType, size }`, what the model and scripts see.
 - **Capture**: storing bytes from a tool result and replacing them with a descriptor.
-- **Scope**: the host-derived owner of a file (for example workspace and session). Never supplied
-  by the model.
+- **Scope**: the host-derived owner of a file (for example workspace and session). Never supplied by
+  the model.
 
 ## Decision summary
 
@@ -63,28 +63,28 @@ the files captured from that result. Like `nestedCalls` it is not sent to provid
 carries the labels.
 
 Captured `Image`, `Document` and `Audio` parts keep their inline source in this slice, so the model
-still sees them unchanged; capture stores a copy and appends its `File` part (`Ref`). Rewriting their source to
-the same `Ref` (one object for viewing and moving) needs hosts to resolve `file_` refs in their
-`AttachmentSourceResolver` and is a later step.
+still sees them unchanged; capture stores a copy and appends its `File` part (`Ref`). Rewriting
+their source to the same `Ref` (one object for viewing and moving) needs hosts to resolve `file_`
+refs in their `AttachmentSourceResolver` and is a later step.
 
 ## 2. Capture
 
-`resolveTools` takes `files?: { store, maxFileBytes? }` (default 100 MiB). Every registration
-result passes `captureToolResultFiles` in `runRegistration`, the single path of direct calls,
-nested code mode calls and applied staged plans, before the ledger records it. For each inline part:
+`resolveTools` takes `files?: { store, maxFileBytes? }` (default 100 MiB). Every registration result
+passes `captureToolResultFiles` in `runRegistration`, the single path of direct calls, nested code
+mode calls and applied staged plans, before the ledger records it. For each inline part:
 
 1. `File`: stored and rewritten to `Ref`; over the bound or when storing fails, rewritten to
    `Omitted { reason }`, lowered as the "not captured" label (the failure is logged, never fatal);
 2. `Image`, `Document`, `Audio`: stored and followed by a `File` part with that `Ref` (lowered as
    their label); on failure left as they are.
 
-Labels are `File` parts, never plain text parts ([ADR 0013](0013-typed-tool-results.md)), so
-scripts never see them; capturing a captured result again changes nothing.
+Labels are `File` parts, never plain text parts ([ADR 0013](0013-typed-tool-results.md)), so scripts
+never see them; capturing a captured result again changes nothing.
 
 Capture runs before the ledger and durable history, so replays, the transcript and code mode stores
-hold `fileId`s instead of `File` bytes (viewable media keep their inline source in this slice). The ledger keeps `files` through every reduction step and on replay. Results
-without inline bytes pass through unchanged. Capture is eager: MCP blobs and fetched bodies cannot
-be fetched again later.
+hold `fileId`s instead of `File` bytes (viewable media keep their inline source in this slice). The
+ledger keeps `files` through every reduction step and on replay. Results without inline bytes pass
+through unchanged. Capture is eager: MCP blobs and fetched bodies cannot be fetched again later.
 
 Without `files`, inline `File` parts still become `Omitted` ("not captured"), so no base64 reaches a
 provider; image, document and audio parts keep today's behaviour. Hosts pass `files` only on
@@ -100,8 +100,8 @@ placeholders), so replays keep the `fileId` visible and its label never becomes 
 
 Superseded by [Typed tool results](0013-typed-tool-results.md). Files are typed fields of a tool's
 output: scripts read a `FileRef` (or `FileUnavailable`) where the tool declared a `ToolFile`, never
-a merged `files` key or `{ text, files }`, and script values never contain file labels. Scripts
-pass `fileId` strings between tools; bytes never enter QuickJS or `store()`.
+a merged `files` key or `{ text, files }`, and script values never contain file labels. Scripts pass
+`fileId` strings between tools; bytes never enter QuickJS or `store()`.
 
 ```js
 const r = await tools.gmail_get_attachment({ messageId, attachmentId })
@@ -140,13 +140,13 @@ name is the first capture's; descriptors report the current capture's name. `del
 removes a scope's files, for example with its session.
 
 Authority stays with the host: it decides per resolution whether to pass `files` and the file
-module, and keeps re-checking its own run authority inside the transport and store adapters where
-it needs to.
+module, and keeps re-checking its own run authority inside the transport and store adapters where it
+needs to.
 
 ## 5. Tools
 
-`@yolk-sdk/files` exports `makeFileToolModule({ store, transport?, sandbox?, maxTransferBytes?,
-defaultUrlTtlSeconds?, isEnabled? })`:
+`@yolk-sdk/files` exports
+`makeFileToolModule({ store, transport?, sandbox?, maxTransferBytes?, defaultUrlTtlSeconds?, isEnabled? })`:
 
 | Tool                | Input                          | Output                             | Access  |
 | ------------------- | ------------------------------ | ---------------------------------- | ------- |
@@ -157,32 +157,31 @@ defaultUrlTtlSeconds?, isEnabled? })`:
 | `file_from_sandbox` | `{ path, name?, mimeType? }`   | `{ fileId, name, mimeType, size }` | `write` |
 
 - `file_upload` `PUT`s the stored bytes (up to `maxTransferBytes`, default 50 MiB) through the
-  host's `FileUploadTransportApi`, which must be a guarded client: public addresses only (checked
-  on the resolved IP), TLS verified, no redirects, no cookies or ambient credentials, no logging or
+  host's `FileUploadTransportApi`, which must be a guarded client: public addresses only (checked on
+  the resolved IP), TLS verified, no redirects, no cookies or ambient credentials, no logging or
   tracing of the URL. Before reading bytes the tool requires an absolute `https` URL without
   credentials, HTTP-token header names without CR/LF in values, and refuses `host`, `cookie`,
   `content-length`, `expect` and hop-by-hop headers. Results and errors name the destination host,
   never the URL. A non-2xx status is a model-visible error; a transport `network` failure is an
   unknown outcome the model must reconcile, never retried automatically. Without a transport the
   tool is left out.
-- `file_url` signs a read link (default one hour, up to seven days) for destinations that fetch
-  from a URL and for sharing.
-- `file_save` stores text the model or a script produced (JSON, CSV, Markdown, plain text) as
-  UTF-8, so a script hands computed data to a tool that takes `fileIds` without a sandbox or the
-  model retyping it. The name is reduced to one safe path segment and the MIME type inferred from
-  its extension (unknown: `text/plain`) unless given. Content over `maxTransferBytes` (UTF-8 bytes)
-  is `invalid_input`. Like every `put`, the `fileId` follows from the scope and content, so a
-  replayed call stores nothing new.
+- `file_url` signs a read link (default one hour, up to seven days) for destinations that fetch from
+  a URL and for sharing.
+- `file_save` stores text the model or a script produced (JSON, CSV, Markdown, plain text) as UTF-8,
+  so a script hands computed data to a tool that takes `fileIds` without a sandbox or the model
+  retyping it. The name is reduced to one safe path segment and the MIME type inferred from its
+  extension (unknown: `text/plain`) unless given. Content over `maxTransferBytes` (UTF-8 bytes) is
+  `invalid_input`. Like every `put`, the `fileId` follows from the scope and content, so a replayed
+  call stores nothing new.
 - No approval: the sandbox already has open network egress, so gating these tools alone adds
   friction without protection. Hosts claim and ledger them as writes and may add prompt guidance
-  about destinations named only in untrusted content. A future session-level egress policy, if
-  any, covers the sandbox and these tools together.
-- `file_to_sandbox` writes the bytes to a workspace-relative path (default `files/<fileId>/<name>`) and
-  `file_from_sandbox` stores a workspace file (MIME type inferred from the extension unless given).
-  They use the invoking runtime's own sandbox, through the optional binary
+  about destinations named only in untrusted content. A future session-level egress policy, if any,
+  covers the sandbox and these tools together.
+- `file_to_sandbox` writes the bytes to a workspace-relative path (default `files/<fileId>/<name>`)
+  and `file_from_sandbox` stores a workspace file (MIME type inferred from the extension unless
+  given). They use the invoking runtime's own sandbox, through the optional binary
   `SandboxApi.writeFile`/`readFile` (`@yolk-sdk/sandbox`: workspace-relative paths only, streamed
-  reads bounded by `maxTransferBytes`), and exist only when the host passes a sandbox that has
-  them.
+  reads bounded by `maxTransferBytes`), and exist only when the host passes a sandbox that has them.
 
 ## 6. Producers and sinks
 
@@ -195,24 +194,24 @@ defaultUrlTtlSeconds?, isEnabled? })`:
   `connectorActionFile`, which sniffs common MIME types). The agent bridge returns the bytes as
   `FilePart`s after the text; `connector.invoke` keeps the full output for hosts. Since
   [ADR 0013](0013-typed-tool-results.md) the bridge declares `{ value, files }` and returns the
-  files as file fields instead.
-  `gmail.get_attachment`, `outlook.get_attachment` and `email.get_attachment` use it. Host-only
-  downloaders (`downloadGoogleDriveFile`, ...) stay host APIs: hosts wrap their bytes with
-  `filePartFromBytes`.
+  files as file fields instead. `gmail.get_attachment`, `outlook.get_attachment` and
+  `email.get_attachment` use it. Host-only downloaders (`downloadGoogleDriveFile`, ...) stay host
+  APIs: hosts wrap their bytes with `filePartFromBytes`.
 - Sinks take `fileId`, in a tagged union where a parameter accepts several kinds of input (for
   example `content: { kind: 'text', text } | { kind: 'file', fileId }`). The host reads bytes with
   `read` after its own authority and claim checks.
 
 ## Limits
 
-Hosts set `maxFileBytes` (o-o: 100 MiB). Transfers buffer in memory until streaming exists, so
-hosts keep their transfer budget (o-o: 50 MiB) as the upper bound for `file_upload` and sink reads.
-No package quota: hosts add one if they need it.
+Hosts set `maxFileBytes` (o-o: 100 MiB). Transfers buffer in memory until streaming exists, so hosts
+keep their transfer budget (o-o: 50 MiB) as the upper bound for `file_upload` and sink reads. No
+package quota: hosts add one if they need it.
 
 ## Prior art
 
-- Claim Check: [EIP][eip], [Azure](https://learn.microsoft.com/en-us/azure/architecture/patterns/claim-check),
-  AWS SQS Extended Client (S3 pointer messages).
+- Claim Check: [EIP][eip],
+  [Azure](https://learn.microsoft.com/en-us/azure/architecture/patterns/claim-check), AWS SQS
+  Extended Client (S3 pointer messages).
 - Reference fields: OpenAI `input_file.file_id`, Anthropic `source: { type: 'file', file_id }`,
   LangChain `FileContentBlock.file_id`, Pydantic AI `UploadedFile.file_id`, Notion
   `{ type: 'file_upload', file_upload: { id } }`, [AIP-122](https://google.aip.dev/122).

@@ -1,7 +1,7 @@
 # @yolk-sdk/vercel-workflows
 
-Vercel Workflow agent-loop contracts, durable stream helpers, an Effect-native Workflow client/layer,
-and a Workflow-compatible runtime on Cloudflare Durable Objects.
+Vercel Workflow agent-loop contracts, durable stream helpers, an Effect-native Workflow
+client/layer, and a Workflow-compatible runtime on Cloudflare Durable Objects.
 
 ## Install
 
@@ -9,11 +9,10 @@ and a Workflow-compatible runtime on Cloudflare Durable Objects.
 pnpm add @yolk-sdk/vercel-workflows@canary effect@4.1.7 workflow@^5.0.0-beta.42
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
-Use the SDK's matching Effect version (`4.1.7`) in host code.
-Requires Node.js 22+ and a server runtime supported by Vercel Workflow.
-Keep one `ws` version installed (`@effect/platform-node` 4.1.7 needs ^8.23.0): two copies install
-`@workflow/core` twice and the Workflow build fails with duplicate step ids.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
+matching Effect version (`4.1.7`) in host code. Requires Node.js 22+ and a server runtime supported
+by Vercel Workflow. Keep one `ws` version installed (`@effect/platform-node` 4.1.7 needs ^8.23.0):
+two copies install `@workflow/core` twice and the Workflow build fails with duplicate step ids.
 
 Requires `workflow@^5.0.0-beta.42`. The 5.x line region-pins Vercel runs so durable streams are
 served from the deployment's own region; the 4.x backend was `iad1`-only, which made deployed
@@ -72,8 +71,8 @@ const program = Effect.gen(function* () {
 fails the start, so use identifiers, never secrets or content. A run started from inside a workflow
 or step also gets the reserved `$parentRunId` and `$rootRunId` automatically.
 
-The API wrapper keeps Vercel's SDK underneath. It does not reimplement Vercel backend HTTP,
-queues, hooks, or stream storage.
+The API wrapper keeps Vercel's SDK underneath. It does not reimplement Vercel backend HTTP, queues,
+hooks, or stream storage.
 
 ## Test Workflow behavior
 
@@ -82,27 +81,27 @@ tests. It covers run lifecycle, append-only streams (a write after close conflic
 succeeds, as on Vercel), step retries and attempt metadata, hooks/resume, cancellation, and the SDK
 seam used by `VercelWorkflows.layerFromSdk`. Step errors cross the platform boundary as in a
 deployment: each is stored with the installed `workflow` runtime's step-error serializer and the
-workflow body sees only the value read back (error tags, prototypes and custom fields are lost; `cause` survives). A
-FatalError (named `FatalError`, or with `fatal: true`; an `AbortError` is promoted to one) is never
-retried, an exhausted step fails with the platform's FatalError wrapping the last error, and a
-thrown value the platform cannot store (a class instance anywhere in its `cause` chain) is
-redelivered like the platform does until the step exceeds its retries;
+workflow body sees only the value read back (error tags, prototypes and custom fields are lost;
+`cause` survives). A FatalError (named `FatalError`, or with `fatal: true`; an `AbortError` is
+promoted to one) is never retried, an exhausted step fails with the platform's FatalError wrapping
+the last error, and a thrown value the platform cannot store (a class instance anywhere in its
+`cause` chain) is redelivered like the platform does until the step exceeds its retries;
 `world.inspect(runId).unstorableStepErrors` lists those values. `world.sdk.start` checks start
 `attributes` with the installed runtime's validator (an invalid one rejects with a FatalError and
 creates no run) and `world.inspect(runId).attributes` shows them (`{}` without any; the emulator
-adds no `$parentRunId`/`$rootRunId`). Hooks follow the platform too: `resumeHook` succeeds for
-every payload sent to a live hook, `await hook` reads the first, the rest are dropped when the hook
-is disposed, and a token whose hook was disposed (or whose run ended) answers
-`TestWorkflowHookNotFoundError` until a hook of any run takes it again. A token is held by one
-live hook at a time. The platform creates a hook when its run next suspends, after the disposals
-the run made since; the emulator decides once the code that created the hook yields. A hook whose
-token another live hook (of any run, its own included) still holds then is refused: awaiting it
-fails with `TestWorkflowHookConflictError` (the platform's `HookConflictError` and its message,
-without the platform's docs link, with `token` and `conflictingRunId`), and the holder keeps the
-token. Disposing the holder right after creating the next hook, before yielding, frees the token
-for it. The emulator differs from Vercel in two ways: a non-suspending `await` (such as
-`await Promise.resolve()`) between creating the next hook and disposing the previous one refuses
-the next hook here while Vercel accepts it, and a disposed hook frees its token (and answers
+adds no `$parentRunId`/`$rootRunId`). Hooks follow the platform too: `resumeHook` succeeds for every
+payload sent to a live hook, `await hook` reads the first, the rest are dropped when the hook is
+disposed, and a token whose hook was disposed (or whose run ended) answers
+`TestWorkflowHookNotFoundError` until a hook of any run takes it again. A token is held by one live
+hook at a time. The platform creates a hook when its run next suspends, after the disposals the run
+made since; the emulator decides once the code that created the hook yields. A hook whose token
+another live hook (of any run, its own included) still holds then is refused: awaiting it fails with
+`TestWorkflowHookConflictError` (the platform's `HookConflictError` and its message, without the
+platform's docs link, with `token` and `conflictingRunId`), and the holder keeps the token.
+Disposing the holder right after creating the next hook, before yielding, frees the token for it.
+The emulator differs from Vercel in two ways: a non-suspending `await` (such as
+`await Promise.resolve()`) between creating the next hook and disposing the previous one refuses the
+next hook here while Vercel accepts it, and a disposed hook frees its token (and answers
 `TestWorkflowHookNotFoundError`) at once, while Vercel records the disposal at the run's next
 suspension. The emulator does not model reading a hook more than once, nor the platform hook's
 `getConflict()`. Executing a step loads the workflow runtime, so it needs the Node test environment.
@@ -133,8 +132,9 @@ const world = new TestWorkflowWorld()
 ```
 
 Tests whose import graph reaches `workflow` must use Vitest's Node environment, not jsdom, because
-Workflow 5 captures Node `URL` intrinsics at import time. Hosts should test their own `'use workflow'`
-and `'use step'` directive files with `@workflow/vitest` in addition to using the emulator.
+Workflow 5 captures Node `URL` intrinsics at import time. Hosts should test their own
+`'use workflow'` and `'use step'` directive files with `@workflow/vitest` in addition to using the
+emulator.
 
 ## Runtime model
 
@@ -144,18 +144,21 @@ and `'use step'` directive files with `@workflow/vitest` in addition to using th
 - no-tool continuation: when a model step returns `done: false` with no tool calls, continue
   directly to the next model step without invoking the tool-batch callback
 - tool batch step: execute requested tools
-- tool batch result: return one ordered tool-result message per host call, including failed `isError` results
-- partial tool-step failure: return wire-safe `failure`, cumulative `usage`, and `eventSequence` when
-  completed sibling tools must remain observable
-- awaiting-input state: carry pending HITL hook data, wait through `awaitInput`, then rerun the
-  same tool batch with accumulated responses
+- tool batch result: return one ordered tool-result message per host call, including failed
+  `isError` results
+- partial tool-step failure: return wire-safe `failure`, cumulative `usage`, and `eventSequence`
+  when completed sibling tools must remain observable
+- awaiting-input state: carry pending HITL hook data, wait through `awaitInput`, then rerun the same
+  tool batch with accumulated responses
 - close step: flush/close output stream after a successful final model step
-- terminal status: completed, step failure, await-input failure, close failure, or max turns exceeded
+- terminal status: completed, step failure, await-input failure, close failure, or max turns
+  exceeded
 
-`WorkflowStepResult` and `VercelAgentWorkflowRunResult` are `Data.taggedEnum` **values** (plain objects,
-`_tag` last), re-exported from the package root and `./workflow`. `settleWorkflowStep` returns
-`WorkflowStepResult.Success({ value })` / `.Failure({ error })`. Inspect run status with constructors
-or `VercelAgentWorkflowRunResult.$is('Completed')` rather than handwritten `{ _tag }` objects.
+`WorkflowStepResult` and `VercelAgentWorkflowRunResult` are `Data.taggedEnum` **values** (plain
+objects, `_tag` last), re-exported from the package root and `./workflow`. `settleWorkflowStep`
+returns `WorkflowStepResult.Success({ value })` / `.Failure({ error })`. Inspect run status with
+constructors or `VercelAgentWorkflowRunResult.$is('Completed')` rather than handwritten `{ _tag }`
+objects.
 
 Continuation state stays plain serializable data for Workflow persistence.
 
@@ -187,16 +190,17 @@ export async function runAgentWorkflow(input: { request: unknown; context: unkno
 ```
 
 `runModelStep`, `closeStream`, and `writeError` are host-owned `'use step'` functions.
-`runToolBatchStep` may instead be Workflow orchestration calling concrete per-call steps. Keep provider calls, tools, persistence, telemetry, and Effect runtimes in
-those steps, not in the `'use workflow'` orchestration body.
+`runToolBatchStep` may instead be Workflow orchestration calling concrete per-call steps. Keep
+provider calls, tools, persistence, telemetry, and Effect runtimes in those steps, not in the
+`'use workflow'` orchestration body.
 
 ## Tool steps are at-least-once
 
-Vercel's queue delivers steps at least once. A tool-batch step can run again after a crash and,
-in practice, concurrently with a first execution that is still running, even with
-`noWorkflowStepRetry`. Retry policy cannot prevent duplicate writes; a durable tool ledger can.
-This package does not build tool sets or call `runToolBatch` (your step does), so wire the ledger
-where you resolve tools inside the step:
+Vercel's queue delivers steps at least once. A tool-batch step can run again after a crash and, in
+practice, concurrently with a first execution that is still running, even with
+`noWorkflowStepRetry`. Retry policy cannot prevent duplicate writes; a durable tool ledger can. This
+package does not build tool sets or call `runToolBatch` (your step does), so wire the ledger where
+you resolve tools inside the step:
 
 ```ts
 // Inside the host's tool-batch 'use step' function.
@@ -209,56 +213,56 @@ const resolveStepTools = Effect.gen(function* () {
 
 `resolveTools` and `ToolLedgerStore` come from `@yolk-sdk/agent/tools` (install
 `@yolk-sdk/agent@canary` in the host; this package does not depend on it); `makeRunToolLedger` is
-your durable store (for example Postgres) scoped to the Workflow run. Ledgered calls (by default every
-non-`read` tool plus the built-in `subagent` tool, including code mode scripts and their nested
-writes) then return their recorded result, wait for the running execution, or report that an
-abandoned call may already have been applied; they never run twice under the same ledger key.
-Add custom delegation tools with `isLedgered`. Input and interaction tools are never ledgered (they
-rely on the host's `InteractionHost` receipts). Read calls still re-run, and after an in-flight
-timeout the model may retry under a new call id. An in-memory store does not protect steps.
-`deadline` bounds only waiting for a duplicate: recording a call's outcome can take up to about
-15 s after the call returns, so leave that time before the function budget ends, and keep store
-operations interruptible (the ledger's timeouts cannot cut uninterruptible store work).
+your durable store (for example Postgres) scoped to the Workflow run. Ledgered calls (by default
+every non-`read` tool plus the built-in `subagent` tool, including code mode scripts and their
+nested writes) then return their recorded result, wait for the running execution, or report that an
+abandoned call may already have been applied; they never run twice under the same ledger key. Add
+custom delegation tools with `isLedgered`. Input and interaction tools are never ledgered (they rely
+on the host's `InteractionHost` receipts). Read calls still re-run, and after an in-flight timeout
+the model may retry under a new call id. An in-memory store does not protect steps. `deadline`
+bounds only waiting for a duplicate: recording a call's outcome can take up to about 15 s after the
+call returns, so leave that time before the function budget ends, and keep store operations
+interruptible (the ledger's timeouts cannot cut uninterruptible store work).
 
 ## Independent children
 
-`orchestrateWorkflowToolBatch` runs a full-batch `preflight` before any `execute` callback,
-limits local concurrency, and returns results in original call order. Both callbacks are host
-seams: perform IO in steps, not in the orchestration helper. The host commits exactly one tool
-result per call. Return a pause value from preflight when any HITL request is pending.
-If an execution rejects, the helper stops dispatching new calls, settles already-active siblings,
-and returns their ordered progress plus `failures`. Hosts must propagate those failures while
-retaining completed results and usage; do not treat a partial batch as successful.
+`orchestrateWorkflowToolBatch` runs a full-batch `preflight` before any `execute` callback, limits
+local concurrency, and returns results in original call order. Both callbacks are host seams:
+perform IO in steps, not in the orchestration helper. The host commits exactly one tool result per
+call. Return a pause value from preflight when any HITL request is pending. If an execution rejects,
+the helper stops dispatching new calls, settles already-active siblings, and returns their ordered
+progress plus `failures`. Hosts must propagate those failures while retaining completed results and
+usage; do not treat a partial batch as successful.
 
 Start child workflows with Workflow 5 `start(childWorkflow, args)` **from orchestration**, not
 inside the parent tool step. A child wrapper runs its own model/tool steps and returns a typed
-application outcome; platform `completed` alone does not prove application success. Foreground
-hosts await that child outcome; background hosts return an accepted handle and continue.
+application outcome; platform `completed` alone does not prove application success. Foreground hosts
+await that child outcome; background hosts return an accepted handle and continue.
 
 `awaitWorkflowChild({ read, sleep })` polls short durable read steps with a host-provided Workflow
-`sleep` between reads. Both callbacks receive the same zero-based attempt index, so hosts can
-apply capped backoff and end an observation after a bounded number of reads. At that ceiling,
-`read` should return `{ done: true, value: stillRunningObservation }`; this ends polling, not the
-child lifecycle. Preserve an owned handle for eventual result lookup. Existing zero-argument
-callbacks remain supported and the helper has no implicit budget. Hosts must explicitly bound
-long waits to avoid unbounded durable event accumulation. Do not hold a step open awaiting a long
+`sleep` between reads. Both callbacks receive the same zero-based attempt index, so hosts can apply
+capped backoff and end an observation after a bounded number of reads. At that ceiling, `read`
+should return `{ done: true, value: stillRunningObservation }`; this ends polling, not the child
+lifecycle. Preserve an owned handle for eventual result lookup. Existing zero-argument callbacks
+remain supported and the helper has no implicit budget. Hosts must explicitly bound long waits to
+avoid unbounded durable event accumulation. Do not hold a step open awaiting a long
 `run.returnValue` poll.
 
-Hosts own immutable logical reservations, admission/CAS, ownership checks, storage, bounded
-fanout, safe errors, credentials, and cancellation policy. Parent completion/failure must not
-implicitly cancel independent children. Explicit Stop should persist a durable tombstone before
-sweeping admitted child ids, reject late admission, and expose partial sweep failures for retry.
-Give each independent stream and parallel call its own deterministic event-id namespace.
+Hosts own immutable logical reservations, admission/CAS, ownership checks, storage, bounded fanout,
+safe errors, credentials, and cancellation policy. Parent completion/failure must not implicitly
+cancel independent children. Explicit Stop should persist a durable tombstone before sweeping
+admitted child ids, reject late admission, and expose partial sweep failures for retry. Give each
+independent stream and parallel call its own deterministic event-id namespace.
 
 ## Awaiting input
 
-When a tool batch needs HITL input, return `awaitingInput` from `runToolBatchStep`. The package
-loop will:
+When a tool batch needs HITL input, return `awaitingInput` from `runToolBatchStep`. The package loop
+will:
 
 1. pass that payload to `awaitInput`
 2. wait for the hook/webhook response
-3. rerun the same tool batch with the accumulated responses in a fresh `hitlResponses` array and
-   the requests of the pause being resumed as `awaitingRequests` (absent on the first attempt)
+3. rerun the same tool batch with the accumulated responses in a fresh `hitlResponses` array and the
+   requests of the pause being resumed as `awaitingRequests` (absent on the first attempt)
 
 Forward `awaitingRequests` to the agent loop's `prepareToolBatch`/`runToolBatch`: an unanswered
 approval then stays pending even when its tool's policy changed since the pause.
@@ -270,16 +274,16 @@ The host owns `hookToken` construction, auth, resume routes, and response decodi
 and request ids shape them:
 
 - **One token per pause.** A disposed hook's token is free again, and `resumeHook` routes by token
-  alone. A token that several pauses share (one per run or session) delivers a late duplicate of
-  an earlier answer (a client retry, a double submit) to the next pause as its answer. Give every
+  alone. A token that several pauses share (one per run or session) delivers a late duplicate of an
+  earlier answer (a client retry, a double submit) to the next pause as its answer. Give every
   `awaitingInput` a token no earlier pause of the run used, for example
   `hitl:${runId}:${input.turn ?? 0}:${input.hitlResponses?.length ?? 0}` (the turn and how many
-  answers the batch already took; a token built only from pending request ids repeats when a
-  request re-pends after an invalid answer). Store it with the pending state you persist before
+  answers the batch already took; a token built only from pending request ids repeats when a request
+  re-pends after an invalid answer). Store it with the pending state you persist before
   `AgentAwaitingInput`, and resume the stored pause the answer names (next rule). The loop does not
   check tokens. Filtering answers by request id inside `awaitInput` (discard one no pending request
-  matches and wait again) also keeps a late duplicate out of the batch, but answers that reached
-  the hook behind the discarded one are dropped with it, so the rule still applies.
+  matches and wait again) also keeps a late duplicate out of the batch, but answers that reached the
+  hook behind the discarded one are dropped with it, so the rule still applies.
 - **An answer names its pause; a request id alone is ambiguous.** A request pends again under the
   same id after an invalid answer, and approval request ids are `approval:${call.id}`, which repeat
   when a provider reuses a call id in a later turn: matched by request id, a late retry can fill a
@@ -294,32 +298,31 @@ and request ids shape them:
   `pause` option of `streamAgentRunHitlResponseEventStreamUntilTerminal`, sent as `?pause=<eventId>`
   on the POST only; `useAgentChat` hands it to your transport as `request.pause`, and
   `rememberHitlPause` / `hitlPauseFor` track it without React), and the route matches strictly by
-  it.
-  Keep a bounded history of delivered pauses: an identical retry of a delivered pause is reported
-  as delivered, without resuming. An answer naming no pause, an unknown pause, or an evicted one is
-  refused and never recorded for the current pause.
+  it. Keep a bounded history of delivered pauses: an identical retry of a delivered pause is
+  reported as delivered, without resuming. An answer naming no pause, an unknown pause, or an
+  evicted one is refused and never recorded for the current pause.
 - **Mark a pause delivered when the workflow takes its answer.** In `awaitInput`, once the hook
   resolves with an answer you keep, run a step that marks the pause (by its token) delivered; make
   the mark idempotent and let a failed mark fail that step, so the platform retries it. Storing the
   next pause also delivers the previous one, but nothing follows a run's last pause: without the
   mark its answer never settles, and its retries end in errors instead of being reported as
   delivered.
-- **`resumeHook` success does not mean the answer was used.** A hook accepts every payload until
-  the workflow disposes it, and `resumeHook` succeeds for each; the `awaitInput` above reads the
-  first, and the rest are dropped with the hook. So before resuming, admit only an answer to a
-  request the named pause still holds and record it durably for that pause (an identical retry
-  reuses the record; a different answer is refused), then report what was recorded, not what
-  `resumeHook` returned. Give each payload the request id it answers. Store the stream tail index
-  with the first record: an identical retry gets that tail, and the response streams from
-  `tailIndex + 1`, so every retry replays the same continuation.
+- **`resumeHook` success does not mean the answer was used.** A hook accepts every payload until the
+  workflow disposes it, and `resumeHook` succeeds for each; the `awaitInput` above reads the first,
+  and the rest are dropped with the hook. So before resuming, admit only an answer to a request the
+  named pause still holds and record it durably for that pause (an identical retry reuses the
+  record; a different answer is refused), then report what was recorded, not what `resumeHook`
+  returned. Give each payload the request id it answers. Store the stream tail index with the first
+  record: an identical retry gets that tail, and the response streams from `tailIndex + 1`, so every
+  retry replays the same continuation.
 - **`HookNotFoundError` means no hook is resumable under that token now.** The hook may not exist
-  yet (the tool step writes `AgentAwaitingInput` before the workflow replays and calls
-  `createHook`, so a fast client can get there first), the token may be wrong, or the hook was
-  disposed (its answer used, perhaps by an earlier attempt of this same resume) or its run ended.
-  While the stored pause is still pending, retry resuming the recorded answer a bounded number of
-  times; when they run out, answer with a retryable status (for example 503) saying the answer is
-  recorded and a retry is safe, not with the `HookNotFoundError`. Once the pause has moved on,
-  report the recorded answer as delivered, not as an error.
+  yet (the tool step writes `AgentAwaitingInput` before the workflow replays and calls `createHook`,
+  so a fast client can get there first), the token may be wrong, or the hook was disposed (its
+  answer used, perhaps by an earlier attempt of this same resume) or its run ended. While the stored
+  pause is still pending, retry resuming the recorded answer a bounded number of times; when they
+  run out, answer with a retryable status (for example 503) saying the answer is recorded and a
+  retry is safe, not with the `HookNotFoundError`. Once the pause has moved on, report the recorded
+  answer as delivered, not as an error.
 
 ## Retry policy
 
@@ -390,10 +393,10 @@ A step can run more than once: opt-in loop retries (`modelStepRetry`), platform 
 (`fn.maxRetries`), queue redelivery, which can run beside an execution that is still streaming, and
 Workflow 5.8's speculative execution, which starts a step body (of a step with `maxRetries > 0`)
 before its start is recorded and, when that start is refused, discards the outcome and runs the body
-again under the same `attempt`, possibly beside the first.
-Every execution starts from the same `eventSequence`. A model step's second execution calls the
-model again and streams a different answer, so without more the same ids carry different events and
-a client de-duping by `eventId` keeps the first execution's early deltas plus the second's tail.
+again under the same `attempt`, possibly beside the first. Every execution starts from the same
+`eventSequence`. A model step's second execution calls the model again and streams a different
+answer, so without more the same ids carry different events and a client de-duping by `eventId`
+keeps the first execution's early deltas plus the second's tail.
 
 Pass an `executionId` unique per execution of the step body, and pass it on exactly the events the
 model call produces: every event from `LLMStreamStart` through `AssistantMessage`/`UsageUpdate`
@@ -403,8 +406,8 @@ the executions apart. `${stepId}:${attempt}` from `workflow`'s `getStepMetadata(
 speculative re-execution repeats both. Generate the id once at the start of the step body, for
 example `${stepId}:${attempt}:${crypto.randomUUID()}`; step bodies are not replayed, so nothing
 needs to compute it again. `TestWorkflowWorld`'s `discardStepExecution` reproduces speculative
-re-execution in tests ([Test Workflow behavior](#test-workflow-behavior)). The sequencer appends
-it to the id and sets it as the event's `executionId` field (removed without it). Every written event
+re-execution in tests ([Test Workflow behavior](#test-workflow-behavior)). The sequencer appends it
+to the id and sets it as the event's `executionId` field (removed without it). Every written event
 also carries the `streamId` field, so clients keep each run's turns apart and a terminal event
 closes its own run (never parse either from the id: both contain `:`). Both must be non-empty
 without surrounding whitespace when `executionId` is set, or sequencing throws; without it, a blank
@@ -436,23 +439,22 @@ yield * writeDurableAgentEvent({ writer, event, streamId, turn, executionId, sta
   that no host event acted on yet), and its later events are dropped. A call or earlier message it
   overwrote through a provider's reused call id is restored.
 - A later turn's start, another run's start, a terminal event, a user message or `AgentStart`
-  settles executions: their output stays and their later events (a losing concurrent execution)
-  are dropped. Only executions of earlier turns or other runs are settled by a start.
-- Only terminal events close a run: after `AgentEnd` or `AgentError` every start in it is stale,
-  and after `AgentAwaitingInput` a start at or below the paused turn is (the resumed run starts a
-  higher one). A start for a turn older than one its run already started is stale too. A stale
-  start and its later events are dropped. The client records a terminal's run from its `streamId`
-  even when it saw no execution of that run; a terminal without `streamId` closes the runs still
-  streaming. `AgentStart` begins a fresh run, even under a reused `streamId`.
-- At `AgentEnd` and `AgentAwaitingInput`, each turn of the run in which a newer execution
-  superseded an older one, and that shows an answer other than the committed one, shows the
-  committed assistant message from the event's `messages` in its place, keeping the state of its
-  tool calls (a completed call stays completed, a pending question stays pending); the shown
-  execution's calls that no host event acted on are removed. The committed answer is the one among
-  `messages` that an execution of the turn streamed; when none is found, the final turn falls back
-  to the last assistant message and an earlier turn keeps what it shows. The turn's answer stays in
-  its place (a user message after it stays after it), and a later turn's output never changes the
-  messages its executions created.
+  settles executions: their output stays and their later events (a losing concurrent execution) are
+  dropped. Only executions of earlier turns or other runs are settled by a start.
+- Only terminal events close a run: after `AgentEnd` or `AgentError` every start in it is stale, and
+  after `AgentAwaitingInput` a start at or below the paused turn is (the resumed run starts a higher
+  one). A start for a turn older than one its run already started is stale too. A stale start and
+  its later events are dropped. The client records a terminal's run from its `streamId` even when it
+  saw no execution of that run; a terminal without `streamId` closes the runs still streaming.
+  `AgentStart` begins a fresh run, even under a reused `streamId`.
+- At `AgentEnd` and `AgentAwaitingInput`, each turn of the run in which a newer execution superseded
+  an older one, and that shows an answer other than the committed one, shows the committed assistant
+  message from the event's `messages` in its place, keeping the state of its tool calls (a completed
+  call stays completed, a pending question stays pending); the shown execution's calls that no host
+  event acted on are removed. The committed answer is the one among `messages` that an execution of
+  the turn streamed; when none is found, the final turn falls back to the last assistant message and
+  an earlier turn keeps what it shows. The turn's answer stays in its place (a user message after it
+  stays after it), and a later turn's output never changes the messages its executions created.
   Until that event, a non-final turn whose older execution committed while the newer one streamed
   shows the newer answer, beside the calls the tool batch ran; `AgentError` carries no messages and
   reconciles nothing (see the limits under "Open cases").
@@ -484,25 +486,25 @@ Open cases:
   deterministic `eventId` (de-duplicated by the client) are not affected. A client that connects
   mid-turn never saw the executions' starts: each starts its turn from its first event
   (`executionTurn`), the one seen first counting as the older execution. The committed answer is
-  matched by value among the run's messages, not per turn: an uncommitted answer equal to
-  another committed message of the run (same text, same call ids) counts as committed. Providers
-  can reuse call ids across turns: the chat projections match a turn's tool events only after the
-  latest turn start they saw (a replayed or late request or tool-batch event for a call that turn
-  lacks, or holds as another call reusing the id, acts on the earlier part holding the same call,
-  an answer on the part holding its request), and `reduceAgentEvents` scopes its tool runs the
-  same way (one run per turn for a reused id). `AgentStart` and a local submit record a run start,
-  so a resumed run's tool batch before its next model turn stays on the paused call (#352); a host
-  that rebuilds its state from a snapshot and reads the run from a cursor past `AgentStart` marks
-  one itself with `markChatRunStart` / `markAgentRunStart` (#355). A client that joined mid-turn,
-  or rebuilt from a snapshot taken mid-turn, starts that turn from its first tagged event
-  (`executionTurn`), and its host events find calls in the snapshot as the same call. The limit
-  left: model events without `executionId` before the next start still apply as replays, where a
-  reused id can update an earlier turn's call or run. A client that never saw a later turn's start
-  has no bound on where a reconciled turn ends; the committed answer takes the first part of each
-  of its calls after the turn's start.
+  matched by value among the run's messages, not per turn: an uncommitted answer equal to another
+  committed message of the run (same text, same call ids) counts as committed. Providers can reuse
+  call ids across turns: the chat projections match a turn's tool events only after the latest turn
+  start they saw (a replayed or late request or tool-batch event for a call that turn lacks, or
+  holds as another call reusing the id, acts on the earlier part holding the same call, an answer on
+  the part holding its request), and `reduceAgentEvents` scopes its tool runs the same way (one run
+  per turn for a reused id). `AgentStart` and a local submit record a run start, so a resumed run's
+  tool batch before its next model turn stays on the paused call (#352); a host that rebuilds its
+  state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
+  `markChatRunStart` / `markAgentRunStart` (#355). A client that joined mid-turn, or rebuilt from a
+  snapshot taken mid-turn, starts that turn from its first tagged event (`executionTurn`), and its
+  host events find calls in the snapshot as the same call. The limit left: model events without
+  `executionId` before the next start still apply as replays, where a reused id can update an
+  earlier turn's call or run. A client that never saw a later turn's start has no bound on where a
+  reconciled turn ends; the committed answer takes the first part of each of its calls after the
+  turn's start.
 - A terminal written on a namespaced child stream (for example `workflow:<run>:tool:<ns>`) closes
-  only that stream's run, not the main run's turns. A late start from a losing execution of the
-  main run's paused turn is then not fenced by that terminal.
+  only that stream's run, not the main run's turns. A late start from a losing execution of the main
+  run's paused turn is then not fenced by that terminal.
 
 ## Terminal barriers
 
@@ -525,8 +527,8 @@ because `isTerminalAgentEvent` returns true:
 persist pending HITL -> AgentAwaitingInput -> release writer lock (do not close) -> await hook -> continue
 ```
 
-This lets clients stop consuming at a protocol-terminal event and immediately revalidate or reconnect
-from durable state. Hosts that emit terminal events before persistence should not rely on
+This lets clients stop consuming at a protocol-terminal event and immediately revalidate or
+reconnect from durable state. Hosts that emit terminal events before persistence should not rely on
 `streamAgentEventStreamUntilTerminal()` as a durable-settled signal.
 
 Use `commitThenWriteTerminalEvent` when a step must commit host state before writing its terminal
@@ -553,16 +555,16 @@ writers.
 `writeCommitError` receives the existing `CommitError` generic from `commit`
 (`Effect.Effect<void, CommitError>`), via `Effect.matchEffect` `onFailure`. Typed failures—not
 defects or interruptions—are passed to that callback. Result `commitError` and `error` fields stay
-`unknown`.
-Existing `(error: unknown) => …` callbacks remain assignable.
+`unknown`. Existing `(error: unknown) => …` callbacks remain assignable.
 
-`runVercelAgentWorkflow` calls `closeStream` only after `runModelStep` returns `done: true`. On model,
-tool, await-input, or max-turn failure it calls `writeError` best-effort and returns without calling
-`closeStream`; `writeError` must write a safe run-final error and attempt to close that failure path.
-Never close on resumable `AgentAwaitingInput`. `CloseStreamFailed` means every close attempt failed,
-but a close can be applied while its step still fails: the stream may already carry the committed
-`AgentEnd`, so a `writeError` that records a failure must not replace a committed completion. Check
-for the run's committed completion (or compare-and-set against it) before recording the failure.
+`runVercelAgentWorkflow` calls `closeStream` only after `runModelStep` returns `done: true`. On
+model, tool, await-input, or max-turn failure it calls `writeError` best-effort and returns without
+calling `closeStream`; `writeError` must write a safe run-final error and attempt to close that
+failure path. Never close on resumable `AgentAwaitingInput`. `CloseStreamFailed` means every close
+attempt failed, but a close can be applied while its step still fails: the stream may already carry
+the committed `AgentEnd`, so a `writeError` that records a failure must not replace a committed
+completion. Check for the run's committed completion (or compare-and-set against it) before
+recording the failure.
 
 ## Cloudflare runtime
 
@@ -591,19 +593,19 @@ own `WorkflowRun` Durable Object:
   token until then. Without a token, the token is `<runId>:hook#<n>`, the same on every replay.
   `resumeHook` succeeds for every payload sent to a live hook (`await hook` reads the first; later
   ones are dropped) and rejects with `HookNotFoundError` when no live hook holds the token,
-  including a new hook whose claim the index has not answered yet: retry while the pause is
-  pending. A failed call to the index is retried with backoff (an index waits at most 10 s for the
-  holder's answer, then fails the claim undecided), and a run whose object restarted during a
-  claim claims again when it replays. A conflict caught inside the workflow keeps its
-  `token` and `conflictingRunId`; an uncaught one fails the run, and the run's error (devalue)
-  keeps only its name, message, stack and cause.
+  including a new hook whose claim the index has not answered yet: retry while the pause is pending.
+  A failed call to the index is retried with backoff (an index waits at most 10 s for the holder's
+  answer, then fails the claim undecided), and a run whose object restarted during a claim claims
+  again when it replays. A conflict caught inside the workflow keeps its `token` and
+  `conflictingRunId`; an uncaught one fails the run, and the run's error (devalue) keeps only its
+  name, message, stack and cause.
 - Where hooks still differ from Vercel: the decision comes at the next macrotask, not at a durable
   suspension, so a disposal made after an `await` that yields to the event loop without suspending
   the run on Vercel (a timer, non-durable I/O) comes too late for a hook created before it. A hook
-  is read once: awaiting it again gives its first payload again, where Vercel gives the next one
-  (so `for await` over a hook does not work), and `getConflict()` is not provided.
-- `sleep(duration)` is durable: its wake time is stored on first execution and armed as the
-  object's alarm.
+  is read once: awaiting it again gives its first payload again, where Vercel gives the next one (so
+  `for await` over a hook does not work), and `getConflict()` is not provided.
+- `sleep(duration)` is durable: its wake time is stored on first execution and armed as the object's
+  alarm.
 - `getWritable()` inside a step appends to the run's stream, stored in the object;
   `getRun(id).getReadable({ startIndex })` follows it live, and its `getTailIndex()` is the last
   chunk's index. A negative `startIndex` counts from the end.
@@ -616,15 +618,15 @@ own `WorkflowRun` Durable Object:
 
 Supported `workflow` surface: `createHook`, `sleep`, `getWritable`, `getStepMetadata`,
 `getWorkflowMetadata`, `FatalError`, `RetryableError`, plus the Cloudflare-only `getStepSignal`.
-`workflow/api`: `start`, `getRun`, `resumeHook` (`start` accepts and ignores `attributes`), plus
-the Cloudflare-only `startWithRunId`, `prepareRun`, `createRunId` and `isRunId`. Other Vercel
-Workflow APIs (`defineHook`, webhooks, `fetch`) are not provided.
+`workflow/api`: `start`, `getRun`, `resumeHook` (`start` accepts and ignores `attributes`), plus the
+Cloudflare-only `startWithRunId`, `prepareRun`, `createRunId` and `isRunId`. Other Vercel Workflow
+APIs (`defineHook`, webhooks, `fetch`) are not provided.
 
 ### Prepare a run ahead of its start
 
 Every run gets a new `WorkflowRun` object, so a start pays for creating the object and evaluating
-the workflow's module in its fresh isolate (about a second for a large runtime on Cloudflare).
-When you know a run is coming (someone is typing a message), warm its object first. These are
+the workflow's module in its fresh isolate (about a second for a large runtime on Cloudflare). When
+you know a run is coming (someone is typing a message), warm its object first. These are
 Cloudflare-only exports of `@yolk-sdk/vercel-workflows/cloudflare/api` (import them from there:
 `workflow/api`'s types do not declare them):
 
@@ -646,24 +648,24 @@ if (started.status === 'taken') {
 
 - `prepareRun(workflow, runId)` loads the workflow's module and the modules registered with
   `registerRunPreloads({ name: () => import('./runtime') })` (from
-  `@yolk-sdk/vercel-workflows/cloudflare`, called at the Worker entry's module scope; list what a run
-  loads anyway, such as a runtime its steps import lazily, and keep them plain `import()`s: every
-  `prepareRun` calls them again) in the run's object. It stores nothing, so an object prepared and never started
-  costs only its preparation and is evicted after a few idle minutes. Calling it again on a warm
-  object is cheap and keeps it resident.
-- `startWithRunId(workflow, args, { runId })` starts the run only when no run lives under the id
-  and answers `{ status: 'created', run }`. Otherwise it changes nothing: `alreadyStarted` (with
-  `run`) when that run has the same workflow and arguments, most likely your own earlier call whose
-  answer was lost, so treat it as yours and do not start the same input again; `taken` (no handle)
-  when it is another run. Use each id for one start, retries included.
+  `@yolk-sdk/vercel-workflows/cloudflare`, called at the Worker entry's module scope; list what a
+  run loads anyway, such as a runtime its steps import lazily, and keep them plain `import()`s:
+  every `prepareRun` calls them again) in the run's object. It stores nothing, so an object prepared
+  and never started costs only its preparation and is evicted after a few idle minutes. Calling it
+  again on a warm object is cheap and keeps it resident.
+- `startWithRunId(workflow, args, { runId })` starts the run only when no run lives under the id and
+  answers `{ status: 'created', run }`. Otherwise it changes nothing: `alreadyStarted` (with `run`)
+  when that run has the same workflow and arguments, most likely your own earlier call whose answer
+  was lost, so treat it as yours and do not start the same input again; `taken` (no handle) when it
+  is another run. Use each id for one start, retries included.
 - Run ids are `wrun_` and 32 hex digits (`createRunId`, `isRunId`); other ids are refused.
 
 ### Wire a Worker
 
 The Worker needs the `nodejs_compat` compatibility flag (the runtime uses `AsyncLocalStorage`), a
 Durable Object binding named `WORKFLOW_RUNS` (`workflowRunsBinding`) to the `WorkflowRun` class,
-declared as a SQLite class in its migrations (`new_sqlite_classes: ["WorkflowRun"]`), and its
-Worker entry must export the class:
+declared as a SQLite class in its migrations (`new_sqlite_classes: ["WorkflowRun"]`), and its Worker
+entry must export the class:
 
 ```ts
 // worker.ts
@@ -715,8 +717,8 @@ export default defineConfig({
 })
 ```
 
-`workflowDirectives({ root, runtime })` compiles top-level `async function` declarations whose
-body starts with `'use step'` or `'use workflow'` in every environment but `client`, outside
+`workflowDirectives({ root, runtime })` compiles top-level `async function` declarations whose body
+starts with `'use step'` or `'use workflow'` in every environment but `client`, outside
 `node_modules`. A workflow's id is `<module path relative to root>#<name>` (`root` defaults to
 Vite's root): runs store it, so renaming or moving a workflow module strands its in-flight runs.
 `runtime` defaults to `@yolk-sdk/vercel-workflows/cloudflare/directives`.
@@ -726,8 +728,8 @@ each of them once: resolve them to the same package files (do not let a dependen
 one of them).
 
 `WorkflowExecution`, `makeMemoryRunStore`, and `makeSqliteRunStore` are exported for hosts that
-drive a run themselves (tests, another single-writer host): `WorkflowExecution` runs one run over
-a `RunStore` and an `ExecutionHost` (alarms, hook claims, stream fan-out, settlement).
+drive a run themselves (tests, another single-writer host): `WorkflowExecution` runs one run over a
+`RunStore` and an `ExecutionHost` (alarms, hook claims, stream fan-out, settlement).
 
 ## Host responsibilities
 
@@ -736,8 +738,8 @@ a `RunStore` and an `ExecutionHost` (alarms, hook claims, stream fan-out, settle
 - Preserve tool result order and never advance the next model step with dangling host tool calls.
 - Decide cancellation/resume/conflict UX.
 - Own hook tokens and response validation for HITL resume.
-- Emit replay-safe event ids for durable streams; scope stream ids per independent run, give a
-  model step's live events an `executionId` per execution, and de-dupe by `eventId` client-side.
+- Emit replay-safe event ids for durable streams; scope stream ids per independent run, give a model
+  step's live events an `executionId` per execution, and de-dupe by `eventId` client-side.
 - Write durable terminal events only after host persistence has settled.
 - Implement `closeStream` for successful final closure and `writeError` for safe final error write
   plus failure closure. Release, but do not close, the writer after `AgentAwaitingInput`.
@@ -747,7 +749,8 @@ a `RunStore` and an `ExecutionHost` (alarms, hook claims, stream fan-out, settle
 ## Boundaries
 
 - No Next routes, server actions, auth, app tools, DB, UI, or provider SDKs.
-- Effect may run inside host/package step callbacks; workflow orchestration keeps plain data contracts.
+- Effect may run inside host/package step callbacks; workflow orchestration keeps plain data
+  contracts.
 - The `./cloudflare*` runtime never imports the `workflow` packages (hosts alias them to it).
   `./cloudflare` and `./cloudflare/api` import `cloudflare:workers`, so they load only in a Worker;
   `./cloudflare/workflow` and `./cloudflare/directives` need `node:async_hooks` (`nodejs_compat`);

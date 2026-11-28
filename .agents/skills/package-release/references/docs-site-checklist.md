@@ -1,7 +1,7 @@
 # Docs Site Checklist
 
-Use this checklist for the docs-site readiness audit in [package-release](../SKILL.md).
-Auditors report gaps; the parent owns edits and validation.
+Use this checklist for the docs-site readiness audit in [package-release](../SKILL.md). Auditors
+report gaps; the parent owns edits and validation.
 
 ## 1. Scope the change
 
@@ -103,7 +103,8 @@ Harness/lifecycle changes require:
 
 ## 6. Validation matrix
 
-Parent-run only. Run docs checks/builds and root `pnpm tsc` serially; do not repeat in audit children.
+Parent-run only. Run docs checks/builds and root `pnpm tsc` serially; do not repeat in audit
+children.
 
 | Change                  | Commands                                                      |
 | ----------------------- | ------------------------------------------------------------- |
@@ -115,6 +116,7 @@ Parent-run only. Run docs checks/builds and root `pnpm tsc` serially; do not rep
 
 ## 7. Final audit before response
 
-- Confirm no generated `.next`, `.source`, `.turbo`, `dist`, coverage, or env files are staged/mentioned as intended edits.
+- Confirm no generated `.next`, `.source`, `.turbo`, `dist`, coverage, or env files are
+  staged/mentioned as intended edits.
 - Re-run failed checks after fixes.
 - Report only important changed docs and checks.

@@ -1,6 +1,7 @@
 # Effect API Routes
 
-Use API routes only for webhooks, external APIs, streaming endpoints, and non-browser clients. Use server actions for CRUD.
+Use API routes only for webhooks, external APIs, streaming endpoints, and non-browser clients. Use
+server actions for CRUD.
 
 ## Canonical route
 
@@ -87,4 +88,5 @@ const toHttpResponse = (response: Response) =>
 
 ## Better-auth exception
 
-`examples/next/app/api/auth/[...all]/route.ts` may use better-auth's Next handler directly. Keep it isolated.
+`examples/next/app/api/auth/[...all]/route.ts` may use better-auth's Next handler directly. Keep it
+isolated.

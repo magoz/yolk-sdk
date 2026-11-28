@@ -8,13 +8,15 @@ Filesystem boundary for app-owned remote MCP server configuration.
 - Duplicate server names are last-wins; `.opencode/mcp.json` overrides `.yolk/mcp.json` by name.
 - Config shape is an array of remote MCP servers: name, type, url, headers, enabled.
 - `enabled: false` configs are accepted and omitted from discovery.
-- App supports remote MCP only; local stdio stays behind `@yolk-sdk/mcp/client/node` package tests/core.
+- App supports remote MCP only; local stdio stays behind `@yolk-sdk/mcp/client/node` package
+  tests/core.
 
 ## Boundaries
 
 - Next app reads project files and passes parsed configs into tool modules.
 - Cloudflare does not read filesystem/env for MCP; Next passes remote MCP configs in bootstrap.
-- Malformed config currently fails at the file-source boundary; unavailable remote MCP servers warn and omit tools.
+- Malformed config currently fails at the file-source boundary; unavailable remote MCP servers warn
+  and omit tools.
 
 ## Security
 

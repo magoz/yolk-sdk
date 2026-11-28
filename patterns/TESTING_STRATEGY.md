@@ -32,9 +32,9 @@ If the answer is "nothing" or "just the implementation changed", delete the test
 
 ## Test Seams
 
-A seam is where a test enters the system: browser UI, HTTP route, server action, package API,
-Effect service/layer, pure function, or simulation harness. Prefer the fewest stable seams that
-prove behavior.
+A seam is where a test enters the system: browser UI, HTTP route, server action, package API, Effect
+service/layer, pure function, or simulation harness. Prefer the fewest stable seams that prove
+behavior.
 
 | Seam                   | Use for                                         | Coupling risk |
 | ---------------------- | ----------------------------------------------- | ------------- |
@@ -70,8 +70,8 @@ packages/agent/test/loop/run.test.ts
 
 ## Coverage
 
-Do not chase a numeric target. Prioritize behavior, error paths, boundary cases, service composition,
-and invariants; type declarations and framework internals need no runtime coverage.
+Do not chase a numeric target. Prioritize behavior, error paths, boundary cases, service
+composition, and invariants; type declarations and framework internals need no runtime coverage.
 
 ## Test Types
 
@@ -88,14 +88,19 @@ live in `examples/next/patterns/E2E_TESTING.md`.
 
 **When:** Testing client protocols, stream parsing, subprocess/stdio, or HTTP transport adapters.
 
-**Pattern:** Stay below Playwright. Use Effect layers for dependency injection and tiny deterministic fixtures for external processes.
+**Pattern:** Stay below Playwright. Use Effect layers for dependency injection and tiny
+deterministic fixtures for external processes.
 
 - Mock HTTP with `HttpClient` layers, not global fetch or real ports.
 - Use checked-in fixture servers for subprocess protocols when real stdio behavior matters.
-- Keep fixtures minimal and test-only; raw JSON is acceptable inside fixtures that simulate external systems.
+- Keep fixtures minimal and test-only; raw JSON is acceptable inside fixtures that simulate external
+  systems.
 - Use Playwright only when asserting browser-visible UI behavior.
 
-**Example:** MCP client tests use fake `HttpClient` layers for remote JSON/SSE and the reusable `@yolk-sdk/mcp/server` fixture in `packages/mcp/test/server/fixtures/fake-stdio-mcp-server.ts` for local stdio. MCP server tests cover public JSON-RPC/HTTP entrypoints and behavior errors: unknown methods/tools, invalid params, and tool failures.
+**Example:** MCP client tests use fake `HttpClient` layers for remote JSON/SSE and the reusable
+`@yolk-sdk/mcp/server` fixture in `packages/mcp/test/server/fixtures/fake-stdio-mcp-server.ts` for
+local stdio. MCP server tests cover public JSON-RPC/HTTP entrypoints and behavior errors: unknown
+methods/tools, invalid params, and tool failures.
 
 ### Action and Route Tests
 
@@ -107,9 +112,19 @@ rules into pure model/service tests before adding many route/action edge cases.
 
 - Test successful call/revalidation and recoverable failure contracts.
 - Do not duplicate every Schema invalid-input case across every action.
-- Fake only external framework/protocol seams: cookies/cache, workflow runtime, provider IO, webhooks.
-- No `vi.mock` / `vi.doMock` (`anti-slop/no-module-mocking`, an error in tests too): fake services with typed layers or ports the code under test is handed (`patterns/EFFECT_TESTING.md`), such as a reader function or a `Layer`. When code imports what a test must replace, give it a parameter or a service instead. Two exceptions remain (`tools/oxlint/AGENTS.md`): `packages/vercel-workflows/test/testing-workflow-mock.test.ts`, which tests the `vi.mock('workflow')` host pattern that package documents, and, pending #474, `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`, whose Workflow steps need a host port before its mocks can go.
-- Standard `*.test.*` / `*.spec.*` files may use independent raw/negative wire `_tag` fixtures. That is an explicit test-policy boundary, not a claim that every literal is good. Positive typed fixtures still use actual constructors, not success constructors for invalid tags.
+- Fake only external framework/protocol seams: cookies/cache, workflow runtime, provider IO,
+  webhooks.
+- No `vi.mock` / `vi.doMock` (`anti-slop/no-module-mocking`, an error in tests too): fake services
+  with typed layers or ports the code under test is handed (`patterns/EFFECT_TESTING.md`), such as a
+  reader function or a `Layer`. When code imports what a test must replace, give it a parameter or a
+  service instead. Two exceptions remain (`tools/oxlint/AGENTS.md`):
+  `packages/vercel-workflows/test/testing-workflow-mock.test.ts`, which tests the
+  `vi.mock('workflow')` host pattern that package documents, and, pending #474,
+  `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`, whose Workflow steps need a
+  host port before its mocks can go.
+- Standard `*.test.*` / `*.spec.*` files may use independent raw/negative wire `_tag` fixtures. That
+  is an explicit test-policy boundary, not a claim that every literal is good. Positive typed
+  fixtures still use actual constructors, not success constructors for invalid tags.
 
 ### Property and simulation tests
 
@@ -137,16 +152,16 @@ behavior and observable state; share a Layer only when tests remain isolated. Se
 | `pnpm test:e2e:ui`     | Run E2E tests with Playwright UI                                 | Debugging E2E failures |
 
 Projects (root `vitest.config.ts`): each package by its own config (Node), `apps` (`examples/*`,
-`cloudflare/*`, `apps/*` in Node), `apps-dom` (`*.dom.test.ts[x]`, jsdom) and `db`. In the apps,
-a test that needs `window` or `document` is a `*.dom.test.ts[x]` file and one that needs
-PostgreSQL a `*.db.test.ts` file; a package test that needs the DOM declares
-`// @vitest-environment jsdom` in its own Node project. The DB suites need Docker (`newgrp docker`
-for a user outside its group; `docs/adr/0018-local-test-database.md`).
+`cloudflare/*`, `apps/*` in Node), `apps-dom` (`*.dom.test.ts[x]`, jsdom) and `db`. In the apps, a
+test that needs `window` or `document` is a `*.dom.test.ts[x]` file and one that needs PostgreSQL a
+`*.db.test.ts` file; a package test that needs the DOM declares `// @vitest-environment jsdom` in
+its own Node project. The DB suites need Docker (`newgrp docker` for a user outside its group;
+`docs/adr/0018-local-test-database.md`).
 
-`pnpm test:unit:since` follows the modules a test imports, so it misses what a test reads
-another way: Vitest and tsconfig changes, env files, fixtures read from disk (`readFileSync`), and
-code a test reaches through a spawned process (the tooling suites' CLIs). It also never runs the
-DB suites. Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
+`pnpm test:unit:since` follows the modules a test imports, so it misses what a test reads another
+way: Vitest and tsconfig changes, env files, fixtures read from disk (`readFileSync`), and code a
+test reaches through a spawned process (the tooling suites' CLIs). It also never runs the DB suites.
+Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
 
 **Pre-commit checklist:**
 

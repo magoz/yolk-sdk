@@ -5,7 +5,8 @@
 Feature PRs:
 
 - Include code/docs/package changes.
-- Add `.changeset/*.md` when public package behavior, API, runtime deps, exports, or release-facing docs change.
+- Add `.changeset/*.md` when public package behavior, API, runtime deps, exports, or release-facing
+  docs change.
 - Do not run `pnpm changeset:version` in feature PRs.
 - Make changeset notes user-facing, concise, specific.
 
@@ -13,10 +14,12 @@ Release PRs:
 
 - Start from `main` after feature PRs merge.
 - Run `pnpm changeset:version`.
-- Include only generated release files: package versions, changelogs, lockfile, consumed changesets, `.changeset/pre.json`.
+- Include only generated release files: package versions, changelogs, lockfile, consumed changesets,
+  `.changeset/pre.json`.
 - No feature code.
 - Merge/push to `main`, then publish manually or by approved agent `gh` trigger.
-- Do not run the action from a commit that only adds `.changeset/*.md`; it has no release-prep output to publish.
+- Do not run the action from a commit that only adds `.changeset/*.md`; it has no release-prep
+  output to publish.
 
 After successful release prep:
 
@@ -28,9 +31,9 @@ After successful release prep:
 
 ## Agent release-prep flow
 
-Use for canary/stable prep only after the readiness audits in [package-release](../SKILL.md)
-pass and any documentation/code/changeset fixes have landed on `main`. The parent runs this
-from a clean release-prep checkout; audit children never run it. This does not publish.
+Use for canary/stable prep only after the readiness audits in [package-release](../SKILL.md) pass
+and any documentation/code/changeset fixes have landed on `main`. The parent runs this from a clean
+release-prep checkout; audit children never run it. This does not publish.
 
 ```bash
 pnpm changeset:version
@@ -155,7 +158,8 @@ Preconditions:
 - release prep commit is on `main`
 - release prep includes package version bumps and changelog entries, not just changesets
 - explicit user approval was given before any `gh workflow run`
-- normal publishes have at least one unpublished public package version; all-published runs are missing-tag repair only
+- normal publishes have at least one unpublished public package version; all-published runs are
+  missing-tag repair only
 - `v<version>` does not exist
 - publish target tag is `canary` unless stable approved
 - all public versions are lockstep
@@ -176,9 +180,9 @@ Before publish:
 - `publishConfig.exports` points to `dist`
 - all runtime deps declared in package manifests
 
-`pnpm packages:publint` checks package export health.
-`pnpm packages:smoke` packs public packages, installs/extracts them in a temp fixture, and imports every public subpath.
-If either fails, fix package exports/deps before publishing.
+`pnpm packages:publint` checks package export health. `pnpm packages:smoke` packs public packages,
+installs/extracts them in a temp fixture, and imports every public subpath. If either fails, fix
+package exports/deps before publishing.
 
 ## Workflow notes
 
@@ -195,28 +199,37 @@ Configure each npm package trusted publisher:
 Current workflow policy:
 
 - Manual `workflow_dispatch` only.
-- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each version to its commit and workflow run). The `checks` job it needs runs `pnpm models:check`, `pnpm test:checker` and `pnpm test:db` read-only.
+- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git
+  tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each
+  version to its commit and workflow run). The `checks` job it needs runs `pnpm models:check`,
+  `pnpm test:checker` and `pnpm test:db` read-only.
 - Installs/builds/tests with `pnpm`.
-- Fails before publish if the requested dist-tag does not match the version channel (`canary` for prereleases, `latest` for stable versions).
+- Fails before publish if the requested dist-tag does not match the version channel (`canary` for
+  prereleases, `latest` for stable versions).
 - Fails before publish if `v<version>` already exists.
-- Skips package tarballs whose exact `name@version` already exists on npm, so partial retries and missing-tag repair reuse the same version.
+- Skips package tarballs whose exact `name@version` already exists on npm, so partial retries and
+  missing-tag repair reuse the same version.
 - Packs package artifacts with `pnpm pack`.
 - Publishes tarballs with npm CLI, because npm trusted publishing is the supported OIDC path.
 - Tags the published commit as `v<version>` after successful publish.
 
 Do not run local publish in normal flow. Emergency local publish requires explicit user approval,
-packed tarballs, npm CLI, and `--provenance=false` (local runs cannot produce an attestation). Follow
-`patterns/PACKAGE_DISTRIBUTION.md`; do not use `pnpm publish` for registry operations.
+packed tarballs, npm CLI, and `--provenance=false` (local runs cannot produce an attestation).
+Follow `patterns/PACKAGE_DISTRIBUTION.md`; do not use `pnpm publish` for registry operations.
 
 ## Exceptions/failures
 
 New package first publish:
 
 - New npm package names cannot be trusted-publisher preauthorized until they exist on npm.
-- After approval, first publish only the missing package from a packed tarball with interactive npm auth/OTP.
-- Then configure trust: `npm trust github @yolk-sdk/<name> --repo magoz/yolk-sdk --file publish.yml --allow-publish --yes`.
-- Rerun `.github/workflows/publish.yml`; it skips already-published tarballs and creates `v<version>`.
-- First publish of a brand-new package sets `latest` to that canary. npm does not allow deleting `latest`; under the canary-only `latest` policy this is expected.
+- After approval, first publish only the missing package from a packed tarball with interactive npm
+  auth/OTP.
+- Then configure trust:
+  `npm trust github @yolk-sdk/<name> --repo magoz/yolk-sdk --file publish.yml --allow-publish --yes`.
+- Rerun `.github/workflows/publish.yml`; it skips already-published tarballs and creates
+  `v<version>`.
+- First publish of a brand-new package sets `latest` to that canary. npm does not allow deleting
+  `latest`; under the canary-only `latest` policy this is expected.
 
 Partial trusted-publish failure:
 
@@ -229,6 +242,8 @@ npm trust github @yolk-sdk/sandbox \
   --yes
 ```
 
-If no git tag was created, do not bump versions. Rerun the same workflow; already-published tarballs are skipped.
+If no git tag was created, do not bump versions. Rerun the same workflow; already-published tarballs
+are skipped.
 
-Bad publish response: never unpublish unless user explicitly asks and npm policy allows it. Prefer fixed canary, deprecation, or docs/changelog update.
+Bad publish response: never unpublish unless user explicitly asks and npm policy allows it. Prefer
+fixed canary, deprecation, or docs/changelog update.

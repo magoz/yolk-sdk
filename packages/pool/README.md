@@ -9,8 +9,8 @@ Several accounts of one provider (for example two Claude Max subscriptions) serv
   soonest and still has quota, so quota that would reset unused is spent first (expiring-first);
 - without fresh usage readings, a route stays on the account that served it last (sticky
   fill-first);
-- when an account runs out of quota or its credentials are rejected before any output, it cools
-  down and the same request moves to the next account.
+- when an account runs out of quota or its credentials are rejected before any output, it cools down
+  and the same request moves to the next account.
 
 It is the in-process counterpart of a CLIProxyAPI gateway with the
 [`expiring-first`](https://github.com/magoz/cpa-expiring-first) scheduler plugin.
@@ -21,9 +21,9 @@ It is the in-process counterpart of a CLIProxyAPI gateway with the
 pnpm add @yolk-sdk/pool@canary @yolk-sdk/agent@canary effect@4.1.7
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
-Use the SDK's matching Effect version (`4.1.7`) in host code.
-Published package metadata requires Node.js 22+. The package is runtime-neutral.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
+matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+. The
+package is runtime-neutral.
 
 ## Subpaths
 
@@ -67,9 +67,8 @@ const program = Effect.gen(function* () {
 })
 ```
 
-Accounts must be interchangeable for the requests the pool serves (same provider, same models).
-Each account's provider is built by the host with that account's credentials; the pool never
-sees tokens.
+Accounts must be interchangeable for the requests the pool serves (same provider, same models). Each
+account's provider is built by the host with that account's credentials; the pool never sees tokens.
 
 | `makePool` option     | Meaning                                                               |
 | --------------------- | --------------------------------------------------------------------- |
@@ -93,30 +92,30 @@ sees tokens.
 | every account out on rejected credentials only            | `auth` (`provider_error`), `retryable: false`                                                  |
 
 The loop's own retry calls the pool again, which picks again; the pool never retries transient
-errors itself, so attempts never multiply. A hint that is not finite or is more than a year ahead
-is ignored on its own; another trusted hint on the same error (a long `retryAfterMs`) can still
-cool the account down, otherwise the error passes through.
+errors itself, so attempts never multiply. A hint that is not finite or is more than a year ahead is
+ignored on its own; another trusted hint on the same error (a long `retryAfterMs`) can still cool
+the account down, otherwise the error passes through.
 
 When no account is usable by a fresh reading, the pool falls back to the route's pin or fill-first,
 skipping accounts a fresh reading shows used up unless nothing else is left.
 
 ## Store
 
-`PoolStoreApi` holds pins (per pool and route), one cooldown per account, and the latest reading
-per account. Implementations must be atomic per key (`movePin` is a compare-and-set).
+`PoolStoreApi` holds pins (per pool and route), one cooldown per account, and the latest reading per
+account. Implementations must be atomic per key (`movePin` is a compare-and-set).
 
-`putCooldown` over an existing cooldown: one that ended before the other began gives way to it;
-two that overlap merge into the later end and its kind (on a tie, the later start's; on a full tie,
-quota), with the later `startedAtMs` of the two (the newest failure), so a reading taken before
-that failure never clears it. A kept quota
-cooldown records the end of an auth failure it absorbed as `authUntilMs`; readings do not clear it
-before then (a reading cannot vouch for the rejected credential). `clearCooldown` removes only the
-observed `PoolQuotaCooldown` (same `startedAtMs` and `authUntilMs`), never a `PoolAuthCooldown`.
-Two requests failing on one account write concurrently, so merge in one atomic statement, not a
-read followed by a write: for example an upsert that sets the greatest start, picks the end and
-kind with a `CASE` on which ends later (then which started later, then quota), and sets
-`authUntilMs` to the greatest auth end of the two (an auth cooldown's end, a quota cooldown's
-`authUntilMs`) when the kept one is quota and that end is after the merged start, else null.
+`putCooldown` over an existing cooldown: one that ended before the other began gives way to it; two
+that overlap merge into the later end and its kind (on a tie, the later start's; on a full tie,
+quota), with the later `startedAtMs` of the two (the newest failure), so a reading taken before that
+failure never clears it. A kept quota cooldown records the end of an auth failure it absorbed as
+`authUntilMs`; readings do not clear it before then (a reading cannot vouch for the rejected
+credential). `clearCooldown` removes only the observed `PoolQuotaCooldown` (same `startedAtMs` and
+`authUntilMs`), never a `PoolAuthCooldown`. Two requests failing on one account write concurrently,
+so merge in one atomic statement, not a read followed by a write: for example an upsert that sets
+the greatest start, picks the end and kind with a `CASE` on which ends later (then which started
+later, then quota), and sets `authUntilMs` to the greatest auth end of the two (an auth cooldown's
+end, a quota cooldown's `authUntilMs`) when the kept one is quota and that end is after the merged
+start, else null.
 
 Run every case of `poolStoreContract` against a fresh store of your implementation in your tests.
 Store failures never fail a request: the pool routes fill-first without state and logs a warning.
@@ -126,13 +125,13 @@ Store failures never fail a request: the pool routes fill-first without state an
 - Credentials: one refresher per OAuth grant (refresh tokens rotate). Separate logins of the same
   account are separate grants.
 - Readings: poll each account's usage (`anthropic/usage`, `openai/codex-usage`, `xai/usage`,
-  `opencode/usage` under `@yolk-sdk/agent/providers/`) on a schedule and
-  call `recordReading`. Readings older than `maxAgeMs` (default 30 minutes) are ignored.
+  `opencode/usage` under `@yolk-sdk/agent/providers/`) on a schedule and call `recordReading`.
+  Readings older than `maxAgeMs` (default 30 minutes) are ignored.
 - Which accounts form a pool, labels, alerts, and UI.
 
 ## Boundaries
 
-- Depends only on `@yolk-sdk/agent/{loop,protocol,providers/subscription-usage}` and Effect; no
-  Node builtins. `@yolk-sdk/agent` never imports this package.
+- Depends only on `@yolk-sdk/agent/{loop,protocol,providers/subscription-usage}` and Effect; no Node
+  builtins. `@yolk-sdk/agent` never imports this package.
 - The pool never sees tokens and never calls usage endpoints; hosts build each account's provider
   and record its readings.

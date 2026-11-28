@@ -1,6 +1,7 @@
 # Effect Server Actions
 
-Server actions are mutation boundaries. They provide layers, handle auth redirects, report failures, revalidate paths, and return UI-safe results.
+Server actions are mutation boundaries. They provide layers, handle auth redirects, report failures,
+revalidate paths, and return UI-safe results.
 
 ## Location
 
@@ -35,7 +36,8 @@ Order matters:
 2. `provide` is one composed layer, usually `AppLayer`.
 3. `scoped` closes scoped resources.
 4. `tap` / `as Success` happen only on true mutation success.
-5. `catchTag` handles expected control flow and user-correctable errors after success mapping, so handled error ADTs are not remapped to success.
+5. `catchTag` handles expected control flow and user-correctable errors after success mapping, so
+   handled error ADTs are not remapped to success.
 6. `tapError(reportError)` reports remaining unexpected errors.
 7. Catch-all returns a user-safe error.
 
@@ -103,14 +105,19 @@ Client components branch on `_tag`; never parse thrown errors in the client.
 - Annotate current span after auth with `user.id` plus affected entity ids/names.
 - Use `NextEffect.runPromise`, not `Effect.runPromise`, when redirects may happen.
 - `revalidatePath` goes in `Effect.sync` on the success path only.
-- Put `Effect.map` / `Effect.as({ _tag: 'Success' })` before expected `catchTag`s; otherwise handled error results can be remapped to success.
-- Report unexpected errors after expected `catchTag`s when expected failures are user-correctable and should not alert.
+- Put `Effect.map` / `Effect.as({ _tag: 'Success' })` before expected `catchTag`s; otherwise handled
+  error results can be remapped to success.
+- Report unexpected errors after expected `catchTag`s when expected failures are user-correctable
+  and should not alert.
 - Never call `redirect`, `notFound`, `revalidatePath`, or `reportError` in domain functions.
 - Never use API routes for CRUD mutations.
 
 ## Client invocation
 
-Prefer calling server actions directly from client event handlers (`onSubmit`, `onClick`) inside `startTransition(async () => ...)`. Do not pass result-returning server actions to React form `action` / `formAction`; form actions type toward `void | Promise<void>` and hide typed recovery paths.
+Prefer calling server actions directly from client event handlers (`onSubmit`, `onClick`) inside
+`startTransition(async () => ...)`. Do not pass result-returning server actions to React form
+`action` / `formAction`; form actions type toward `void | Promise<void>` and hide typed recovery
+paths.
 
 ```tsx
 'use client'
@@ -144,4 +151,6 @@ export function RenamePostButton({ postId }: { readonly postId: string }) {
 }
 ```
 
-For removal/toggle UI, use local optimistic state or `useOptimistic` so the UI updates immediately; `revalidatePath` in the action reconciles server truth. Apply the optimistic update before `startTransition`; only the async server action belongs inside the transition.
+For removal/toggle UI, use local optimistic state or `useOptimistic` so the UI updates immediately;
+`revalidatePath` in the action reconciles server truth. Apply the optimistic update before
+`startTransition`; only the async server action belongs inside the transition.

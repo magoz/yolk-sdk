@@ -17,5 +17,14 @@
     "**/.source/",
     "tools/oxlint/anti-slop/",
     "eslint-local-rules/test/fixtures/"
+  ],
+  "overrides": [
+    {
+      "files": ["**/*.md"],
+      "excludeFiles": ["**/CHANGELOG.md", ".changeset/**", "**/SKILL.md"],
+      "options": {
+        "proseWrap": "always"
+      }
+    }
   ]
 }

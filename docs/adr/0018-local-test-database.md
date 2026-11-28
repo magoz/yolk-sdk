@@ -4,10 +4,9 @@ Status: accepted.
 
 `pnpm test:run` pushed the Next example's schema into `.env.test`'s Neon database (dropping its
 `public` schema), ran the root suite in jsdom, then each package's suite in its own Vitest process
-through `pnpm --filter`. A checkout without `.env.test` skipped the DB suites
-(`describe.skip` when `DATABASE_URL` is absent), so most runs, `publish.yml`'s included, never ran
-them, and a run that did reset a remote database. Ported from o-o (its ADR 0061, parallel test
-databases, magoz/o-o#335).
+through `pnpm --filter`. A checkout without `.env.test` skipped the DB suites (`describe.skip` when
+`DATABASE_URL` is absent), so most runs, `publish.yml`'s included, never ran them, and a run that
+did reset a remote database. Ported from o-o (its ADR 0061, parallel test databases, magoz/o-o#335).
 
 ## Decision
 
@@ -26,15 +25,15 @@ databases, magoz/o-o#335).
 - **One source for the URL and the permission to reset it.** `test:pg run` hands the command its
   container's URL as `YOLK_TEST_PG_URL` and `DATABASE_URL` (and unsets `DATABASE_URL_UNPOOLED`),
   after checking the container is this checkout's. `examples/next/lib/dotenv.ts` then keeps that
-  `DATABASE_URL` over `.env.test`'s, and refuses one that is not on the same loopback server. The
-  DB setup drops and creates databases only through a `TestPgUrl`, a branded URL only `testPgUrl`
+  `DATABASE_URL` over `.env.test`'s, and refuses one that is not on the same loopback server. The DB
+  setup drops and creates databases only through a `TestPgUrl`, a branded URL only `testPgUrl`
   builds: on `127.0.0.1` and naming the container's `yolk_test_<hash>` database, so a developer's
   own local Postgres is never one. Every name read back from `pg_database` is checked before its
   `DROP`.
-- **Each worker gets its own copy, cloned from a template.** The `db` project's global setup
-  creates `<database>_template` with the `vector` extension and the schema `drizzle-kit export`
-  prints for `examples/next/lib/services/db/schema.ts` (what `drizzle-kit push` would apply to an
-  empty database); each Vitest worker clones it on its first suite (`<database>_w<pool id>`,
+- **Each worker gets its own copy, cloned from a template.** The `db` project's global setup creates
+  `<database>_template` with the `vector` extension and the schema `drizzle-kit export` prints for
+  `examples/next/lib/services/db/schema.ts` (what `drizzle-kit push` would apply to an empty
+  database); each Vitest worker clones it on its first suite (`<database>_w<pool id>`,
   `CREATE DATABASE … TEMPLATE … STRATEGY FILE_COPY`) and runs on it
   (`examples/next/lib/services/db/testing/`). The next run drops them.
 - **Docker is a test prerequisite.** A user outside the `docker` group runs the suites under
@@ -42,12 +41,12 @@ databases, magoz/o-o#335).
 
 ## Consequences
 
-- Package suites share one pool and one start-up. On the owner's 32-core host, before and after
-  back to back: `pnpm test:run` 42–51 s before (DB suites skipped) and 21–32 s after (DB suites
-  run); `pnpm check` 277–304 s before and 153–162 s after, mostly from the tooling and anti-slop
-  suites running their files in parallel (206 s to 72 s, 41 s to 24 s). Vitest 5.1's file module
-  cache and Node's compile cache (`NODE_COMPILE_CACHE`, set in `vitest.config.ts`) make warm runs
-  faster; a `test:unit:since` run with nothing changed takes about a second.
+- Package suites share one pool and one start-up. On the owner's 32-core host, before and after back
+  to back: `pnpm test:run` 42–51 s before (DB suites skipped) and 21–32 s after (DB suites run);
+  `pnpm check` 277–304 s before and 153–162 s after, mostly from the tooling and anti-slop suites
+  running their files in parallel (206 s to 72 s, 41 s to 24 s). Vitest 5.1's file module cache and
+  Node's compile cache (`NODE_COMPILE_CACHE`, set in `vitest.config.ts`) make warm runs faster; a
+  `test:unit:since` run with nothing changed takes about a second.
 - `pnpm test:run` no longer touches `.env.test`'s database; `pnpm test:db:push` remains for e2e.
 - `publish.yml` runs the DB suites (`pnpm test:db`) in its read-only `checks` job, which `publish`
   needs, so no container starts in the job holding the npm OIDC token; `publish` runs

@@ -36,25 +36,25 @@ Model-based tests are optional. They pay off when a change touches:
   about the outside world (calls that fail after their effect, steps delivered twice);
 - a call to something outside that can fail partway: a provider, an MCP server, a connector API, a
   write across a host store and an external call;
-- behavior where the order of events matters: pause, resume, steer, stop, approve, edit,
-  regenerate, delete.
+- behavior where the order of events matters: pause, resume, steer, stop, approve, edit, regenerate,
+  delete.
 
 ## Rules
 
 - Derive the model and the invariants from the promise (`patterns/AGENT_HITL.md`, an ADR, the
   CHANGELOG, a TLA+ model), not from the code: a model read off the code copies its bugs.
 - Every suite has a coverage gate (`assertCoverage`) naming the commands, responses and states its
-  promise depends on: a generator that stops reaching them must fail, not pass silently.
-  Regressions never count toward it (`checkModel` and `checkSimulation` replay them without
-  `coverage`), so the generated runs alone must reach everything it names.
+  promise depends on: a generator that stops reaching them must fail, not pass silently. Regressions
+  never count toward it (`checkModel` and `checkSimulation` replay them without `coverage`), so the
+  generated runs alone must reach everything it names.
 - Take run counts from the package's `property-options.ts`: the larger of the suite's default (50
   unless the suite sets more) and `PROPERTY_RUNS`, a floor. The publish workflow's Validate step
   sets `PROPERTY_RUNS=500`, so a release runs every suite at least 500 times. A suite that needs
   more runs for its coverage gate writes `Math.max(<its default>, propertyRuns)`, never a multiple
   of `propertyRuns`: a multiple would run that many times 500 in every release.
 - Suites over the agent's own state (the chat projection, the loop) use a fixed `seed` and replay
-  every shrunk counterexample they have found as a regression (`regressions`, `fixtureCommands`),
-  so a fixed bug stays fixed whatever the generator draws.
+  every shrunk counterexample they have found as a regression (`regressions`, `fixtureCommands`), so
+  a fixed bug stays fixed whatever the generator draws.
 - Use the utils rather than a hand-rolled loop: if a case needs something they lack, add it to the
   package with a test, not to the test that needs it.
 - Name files `*.property.test.ts` (generated), beside the package's other property tests.

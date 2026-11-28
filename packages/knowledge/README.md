@@ -1,6 +1,7 @@
 # @yolk-sdk/knowledge
 
-Domain-free knowledge document/source/file/context, ingestion, hybrid search, and lookup/manage tool helpers for agents.
+Domain-free knowledge document/source/file/context, ingestion, hybrid search, and lookup/manage tool
+helpers for agents.
 
 ## Install
 
@@ -8,9 +9,8 @@ Domain-free knowledge document/source/file/context, ingestion, hybrid search, an
 pnpm add @yolk-sdk/knowledge@canary @yolk-sdk/agent@canary effect@4.1.7
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
-Use the SDK's matching Effect version (`4.1.7`) in host code.
-Published package metadata requires Node.js 22+.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
+matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+.
 
 ## Model
 
@@ -40,12 +40,14 @@ Optional files and chunks are modeled as `KnowledgeFile` and `KnowledgeChunk`. F
 metadata and host-owned blob keys; `KnowledgeFileBlobStore` stores the bytes separately. Chunks are
 search-index records. Hosts own blob storage, chunk persistence, transactions, and lifecycle.
 
-`KnowledgeSource` is a separate ingestion ADT. Build variants with `Schema.TaggedStruct` constructors
-from `@yolk-sdk/knowledge/documents`:
+`KnowledgeSource` is a separate ingestion ADT. Build variants with `Schema.TaggedStruct`
+constructors from `@yolk-sdk/knowledge/documents`:
 
-- `KnowledgeFileSource.make({ ref, name?, mediaType? })` — host-owned `ref` plus optional name/media type
+- `KnowledgeFileSource.make({ ref, name?, mediaType? })` — host-owned `ref` plus optional name/media
+  type
 - `KnowledgeUrlSource.make({ url })` — host-owned URL string
-- `KnowledgeTextSource.make({ label? })` — optional label; bytes/text arrive through `LoadedKnowledgeSource.content`
+- `KnowledgeTextSource.make({ label? })` — optional label; bytes/text arrive through
+  `LoadedKnowledgeSource.content`
 
 `IndexedKnowledgeDocument` is the search-index record. It carries `source`, indexing `status`, and
 optional title/summary/error/hash/count metadata. It is distinct from the content-oriented
@@ -60,18 +62,18 @@ Status and availability are independent:
 - `searchable`: host may expose through search
 - `archived`: retained but normally omitted from prompt and search
 
-These are contracts, not automatic policy. `buildKnowledgeContext` formats exactly the documents
-you pass; `searchKnowledge` delegates candidate filtering to `SearchIndexStore`. Hosts must select
+These are contracts, not automatic policy. `buildKnowledgeContext` formats exactly the documents you
+pass; `searchKnowledge` delegates candidate filtering to `SearchIndexStore`. Hosts must select
 ready/pinned documents and exclude processing, error, or archived records as appropriate.
 
 `KnowledgeScope` and `KnowledgeSearchScope` are opaque, caller-provided routing metadata. Hosts
 construct and enforce them; the package does not infer identity, tenancy, or permissions from scope
 ids or kinds. The **value** `KnowledgeSearchScope` is the single-id constructor
 (`KnowledgeSearchScope.make({ id })`, tag `KnowledgeScope`). `KnowledgeSearchScopes.make({ ids })`
-is the non-empty-ids variant. The **type** `KnowledgeSearchScope` remains the union of both.
-Scope and document references use the branded `KnowledgeScopeId` and `KnowledgeDocumentId`
-(non-empty trimmed strings, same wire representation). Hosts Effect-decode raw external/persisted
-ids at their boundary and use `.make` for trusted constants and minted values.
+is the non-empty-ids variant. The **type** `KnowledgeSearchScope` remains the union of both. Scope
+and document references use the branded `KnowledgeScopeId` and `KnowledgeDocumentId` (non-empty
+trimmed strings, same wire representation). Hosts Effect-decode raw external/persisted ids at their
+boundary and use `.make` for trusted constants and minted values.
 
 ## Subpaths
 
@@ -151,18 +153,18 @@ hint naming the allowed keys, not stripped.
 ## Ingestion semantics
 
 `ingestKnowledgeDocument` upserts a `processing` index record, extracts, chunks, embeds and
-summarizes concurrently, checks embedding cardinality, calls `replaceDocumentChunks`, then marks
-the index record `ready`.
+summarizes concurrently, checks embedding cardinality, calls `replaceDocumentChunks`, then marks the
+index record `ready`.
 
 `DefaultKnowledgeChunkerLive` uses the bundled `gpt-tokenizer` `o200k_base` encoding for default
-chunk boundaries and token counts. Hosts can provide another `KnowledgeChunker` layer when they
-need model-specific tokenization.
+chunk boundaries and token counts. Hosts can provide another `KnowledgeChunker` layer when they need
+model-specific tokenization.
 
 The tokenizer is about 2 MB of code evaluated at import, so `@yolk-sdk/knowledge/chunking` loads it
 lazily: importing the subpath (including through `./ingestion`) or building
 `DefaultKnowledgeChunkerLive` does not evaluate it. A dynamic `import()` loads it the first time
-text is chunked or counted, once per process or isolate. Bundlers (Vite/Rolldown, esbuild,
-webpack) keep it out of the importer's chunk, so a request that never chunks does not pay for it.
+text is chunked or counted, once per process or isolate. Bundlers (Vite/Rolldown, esbuild, webpack)
+keep it out of the importer's chunk, so a request that never chunks does not pay for it.
 
 ```ts
 import { Effect } from 'effect'
@@ -189,16 +191,17 @@ const tokens = countKnowledgeChunkTokens('hello world') // Effect<number, Knowle
 const chunks = (document: ChunkKnowledgeDocumentInput) => chunkKnowledgeText(document, 256)
 ```
 
-A tokenizer that cannot load fails the Effect with `KnowledgeChunkingError` (`Failed to load the
-default tokenizer`, with the cause), which ingestion reports at its `chunk` stage.
+A tokenizer that cannot load fails the Effect with `KnowledgeChunkingError`
+(`Failed to load the default tokenizer`, with the cause), which ingestion reports at its `chunk`
+stage.
 
 Failures are returned as `KnowledgeIngestionError` with a `store`, `extract`, `chunk`, `embed`, or
 `summarize` stage. The pipeline then best-effort calls `markDocumentError` with the error message;
 failure to mark the error is suppressed so the original failure survives.
 
-The pipeline is not a transaction and does not update `KnowledgeStore`. The host
-`SearchIndexStore` adapter owns atomic chunk replacement, rollback/transaction behavior, ready/error
-filtering, and any coordination with the content document store.
+The pipeline is not a transaction and does not update `KnowledgeStore`. The host `SearchIndexStore`
+adapter owns atomic chunk replacement, rollback/transaction behavior, ready/error filtering, and any
+coordination with the content document store.
 
 ## Host responsibilities
 
@@ -216,5 +219,6 @@ filtering, and any coordination with the content document store.
 ## Boundaries
 
 - No app auth, DB drivers, object storage SDKs, React, Next.js, or provider SDKs.
-- Package owns simple schemas, contracts, context formatting, tool factories, chunking, and search helpers.
+- Package owns simple schemas, contracts, context formatting, tool factories, chunking, and search
+  helpers.
 - Host owns all IO and policy.

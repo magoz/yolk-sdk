@@ -14,28 +14,28 @@ Status: accepted. Amended by the note below and complemented by
 > by `publish` alone); and a check's `violates` may name a temporal property (`PROPERTY`), which
 > everystate reports as `liveness`.
 
-> **Note (2026-11-28): ADR 0017 widens where everystate runs.** The TLA+ state charts run the
-> native checker too: `tlaStateChart` when a TLA+ chart is drawn (`pnpm models:chart`), and the
+> **Note (2026-11-28): ADR 0017 widens where everystate runs.** The TLA+ state charts run the native
+> checker too: `tlaStateChart` when a TLA+ chart is drawn (`pnpm models:chart`), and the
 > `*.checker.test.ts` tests under `pnpm test:run` and `pnpm test:checker`. In the publish workflow
-> they run only in the read-only `models` job (`checks` since #464); the job holding the OIDC
-> token sets `EVERYSTATE_TESTS=skip`, which leaves them out when files are collected and makes the
-> checker refuse to run. See ADR 0017, "Where the checker runs".
+> they run only in the read-only `models` job (`checks` since #464); the job holding the OIDC token
+> sets `EVERYSTATE_TESTS=skip`, which leaves them out when files are collected and makes the checker
+> refuse to run. See ADR 0017, "Where the checker runs".
 
 Yolk's guarantees about concurrent work live in protocols spread across fibers, host stores and
-platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use
-claim, the pool's pin compare-and-set and cooldown clearing, the harness's run claims and restart
-sweep, and Workflow steps that the queue delivers at least once and may run twice at the same time.
-An interleaving bug in one of them shows only when someone traces every concurrent actor by hand,
-and tests reach only the orders someone thought to write. A model checker explores every order of
-a protocol's steps at small bounds, and most design races show at two actors and a few steps, so
-the hand tracing becomes a check that also fails on the next change.
+platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use claim,
+the pool's pin compare-and-set and cooldown clearing, the harness's run claims and restart sweep,
+and Workflow steps that the queue delivers at least once and may run twice at the same time. An
+interleaving bug in one of them shows only when someone traces every concurrent actor by hand, and
+tests reach only the orders someone thought to write. A model checker explores every order of a
+protocol's steps at small bounds, and most design races show at two actors and a few steps, so the
+hand tracing becomes a check that also fails on the next change.
 
-Making a model a requirement for every protocol change costs more than it returns: a committed
-model draws review effort to itself (the functions it names, the files it covers, the assumptions
-it states) rather than to the change, and it must be kept in step with the code. Modelling a diff
-in review, from only the diff and the code, finds the same kind of race in minutes and skips
-changes without concurrency at once. The thinking a model forces pays off at review time, without
-a file to maintain.
+Making a model a requirement for every protocol change costs more than it returns: a committed model
+draws review effort to itself (the functions it names, the files it covers, the assumptions it
+states) rather than to the change, and it must be kept in step with the code. Modelling a diff in
+review, from only the diff and the code, finds the same kind of race in minutes and skips changes
+without concurrency at once. The thinking a model forces pays off at review time, without a file to
+maintain.
 
 ## Decision
 
@@ -47,8 +47,8 @@ a file to maintain.
   `formal-verification` skill beside the code reviewers triages the diff, models what it adds or
   changes in scratch, and reports findings as any reviewer does. The skill holds the method (model
   only steps atomic in the real system, show each property failing with its guard removed, replay
-  every counterexample against the code before calling it a bug). The repository holds only its
-  own part: `patterns/FORMAL_VERIFICATION.md` (when to model, where models live, the platform
+  every counterexample against the code before calling it a bug). The repository holds only its own
+  part: `patterns/FORMAL_VERIFICATION.md` (when to model, where models live, the platform
   assumptions every model uses), the committed models, and the check.
 - A model is committed only for a subtle protocol whose code is fairly stable, where a drift check
   on later edits is worth its upkeep. It lives in a `formal/` folder beside its code, with a
@@ -60,21 +60,21 @@ a file to maintain.
   `pnpm check`, the repository's gate, and passes when no model is committed.
 - Drift is detected by content hashes, not a recorded commit: squash merges rewrite commits, and a
   check must not depend on git history.
-- `everystate` is a young, single-maintainer native binary, so it is pinned exactly (`0.3.1`), at
-  a release that was more than a day old when adopted, so it meets pnpm 11's default minimum
-  release age (one day; `pnpm-workspace.yaml` sets no other) without an exception. Move it
-  deliberately, to a release that has aged. It has no install script and runs only in
-  `pnpm models:check` and in its own tests under `pnpm test:tooling` (which run the real checker
-  on temporary models): not in the Vercel builds, and in the package publish workflow only in its
-  read-only `models` job (`checks` since #464; the note above), never in the job that publishes.
+- `everystate` is a young, single-maintainer native binary, so it is pinned exactly (`0.3.1`), at a
+  release that was more than a day old when adopted, so it meets pnpm 11's default minimum release
+  age (one day; `pnpm-workspace.yaml` sets no other) without an exception. Move it deliberately, to
+  a release that has aged. It has no install script and runs only in `pnpm models:check` and in its
+  own tests under `pnpm test:tooling` (which run the real checker on temporary models): not in the
+  Vercel builds, and in the package publish workflow only in its read-only `models` job (`checks`
+  since #464; the note above), never in the job that publishes.
 
 ## Alternatives
 
 - **A model required with every protocol change.** Rejected for the review cost above.
 - **Proving invariants over the source with an SMT solver.** It needs the logic written as pure
-  functions over typed state. Yolk's guarantees rest on fiber interleaving, host store contracts
-  and platform delivery, which no source-level prover sees, and its pure functions are already
-  covered by property tests (`patterns/SIMULATION_PROPERTY_TESTING.md`).
+  functions over typed state. Yolk's guarantees rest on fiber interleaving, host store contracts and
+  platform delivery, which no source-level prover sees, and its pure functions are already covered
+  by property tests (`patterns/SIMULATION_PROPERTY_TESTING.md`).
 - **TLC.** The reference checker, but it needs a Java toolchain on every machine that runs the
   check.
 

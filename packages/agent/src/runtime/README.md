@@ -14,7 +14,8 @@ Generic session orchestration for `@yolk-sdk/agent/loop`.
 
 ### `Transcript`
 
-Use `Transcript` when the caller owns replay state. The caller passes a complete protocol transcript and runtime does not load or persist session state.
+Use `Transcript` when the caller owns replay state. The caller passes a complete protocol transcript
+and runtime does not load or persist session state.
 
 ### `AppendInput`
 
@@ -28,9 +29,12 @@ Use `AppendInput` when the host wants durable runtime persistence. Runtime:
 
 ### `AppendHitlResponse`
 
-Use `AppendHitlResponse` to persist one approval/question response and resume a paused append-backed run.
+Use `AppendHitlResponse` to persist one approval/question response and resume a paused append-backed
+run.
 
-Hosts own physical storage, auth/tenancy, reconnect/fanout, and cleanup policy. Use numeric `expectedRevision` to reject stale writes. Use `latestIncompleteRuntimeRun` to decide when a host should append `RunInterrupted`.
+Hosts own physical storage, auth/tenancy, reconnect/fanout, and cleanup policy. Use numeric
+`expectedRevision` to reject stale writes. Use `latestIncompleteRuntimeRun` to decide when a host
+should append `RunInterrupted`.
 
 ## Use it when
 

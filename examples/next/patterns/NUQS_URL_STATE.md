@@ -1,6 +1,8 @@
 # URL State with nuqs
 
-This document defines patterns for lifting component state to the URL using nuqs. Use this for filters, search, pagination, and any user-controlled state that should be shareable and bookmarkable.
+This document defines patterns for lifting component state to the URL using nuqs. Use this for
+filters, search, pagination, and any user-controlled state that should be shareable and
+bookmarkable.
 
 ## Critical Import Rule
 
@@ -462,13 +464,15 @@ export function Pagination({ totalPages }: Props) {
 | Client component read/write | `nuqs`        | `useQueryState()`          |
 | Multiple params at once     | `nuqs`        | `useQueryStates()`         |
 
-**Important:** The `search-params.ts` file must import ALL parsers from `nuqs/server`, even though they're also available from `nuqs`. This is because `createLoader` runs on the server.
+**Important:** The `search-params.ts` file must import ALL parsers from `nuqs/server`, even though
+they're also available from `nuqs`. This is because `createLoader` runs on the server.
 
 ## Key Principles
 
 1. **Define params once** - Share definitions between server and client via `search-params.ts`
 2. **Always use `shallow: false`** - For filters that affect server data
-3. **Choose `history` by interaction** - `replace` for typing/search; `push` for deliberate filter/page changes
+3. **Choose `history` by interaction** - `replace` for typing/search; `push` for deliberate
+   filter/page changes
 4. **Use Suspense keys** - Derived from search params for smooth loading states
 5. **Debounce search inputs** - Use `throttleMs` to avoid excessive requests
 6. **Set `null` to remove** - Setting a param to `null` removes it from the URL

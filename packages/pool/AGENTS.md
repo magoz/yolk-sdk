@@ -15,16 +15,16 @@ windows (`windowDurationMinutes`, `models`) come from `@yolk-sdk/agent`.
 
 ## Boundaries
 
-- Depends only on `@yolk-sdk/agent/{loop,protocol,providers/subscription-usage}` and Effect; no
-  Node builtins (boundary-enforced). `@yolk-sdk/agent` never imports this package.
+- Depends only on `@yolk-sdk/agent/{loop,protocol,providers/subscription-usage}` and Effect; no Node
+  builtins (boundary-enforced). `@yolk-sdk/agent` never imports this package.
 - Hosts own accounts, credentials and refresh, the store implementation, reading schedules, labels,
   and UI. The pool never sees tokens and never calls usage endpoints.
 
 ## Rules
 
-- `src/rank.ts` is pure (no Effect services, no clock): ranking, sticky fallback, and stale
-  cooldown detection take `nowMs` and plain data. Keep behavior changes there and port new plugin
-  tests as table tests (`test/rank.test.ts`); `test/rank.property.test.ts` holds the invariants.
+- `src/rank.ts` is pure (no Effect services, no clock): ranking, sticky fallback, and stale cooldown
+  detection take `nowMs` and plain data. Keep behavior changes there and port new plugin tests as
+  table tests (`test/rank.test.ts`); `test/rank.property.test.ts` holds the invariants.
 - Failover only for account-scoped failures before the first event (`poolFailureCooldown`: quota
   reset, `Retry-After` of at least 30 minutes, `auth`). Never cool down or switch accounts for
   transient failures, failures after an event, or interruptions: the loop's retry re-runs the pick,
@@ -39,10 +39,11 @@ windows (`windowDurationMinutes`, `models`) come from `@yolk-sdk/agent`.
   windows block their models through ranking).
 - Cooldowns are trusted only when finite and at most `poolMaxCooldownMs` ahead.
 - One cooldown per account: one that ended before the next began gives way to it; overlapping ones
-  merge into the later end and its kind, with the newest failure's `startedAtMs` (never let an
-  ended or absorbed auth failure make a quota cooldown auth). An absorbed auth failure's end is the
-  quota cooldown's `authUntilMs`: readings never vouch for a rejected credential, so none clears it
-  before then. Only the observed quota cooldown is cleared.
-- Logs and spans name pools, routes, account ids, and store operations only; never tokens, emails, or host store error messages (they may carry connection details).
+  merge into the later end and its kind, with the newest failure's `startedAtMs` (never let an ended
+  or absorbed auth failure make a quota cooldown auth). An absorbed auth failure's end is the quota
+  cooldown's `authUntilMs`: readings never vouch for a rejected credential, so none clears it before
+  then. Only the observed quota cooldown is cleared.
+- Logs and spans name pools, routes, account ids, and store operations only; never tokens, emails,
+  or host store error messages (they may carry connection details).
 - `poolStoreContract` cases are the store semantics; change them only together with the ADR and
   `makeMemoryPoolStore`.

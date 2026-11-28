@@ -12,8 +12,10 @@ This document describes TypeScript configuration and coding conventions for this
 ## File Naming
 
 - **All files use kebab-case** — `chat-items.ts`, `claude-provider.ts`, `live-layer.ts`
-- **Error definitions** — `errors.ts` colocated with the owning service/domain/package area when shared
-- Owner docs define local service file shapes; Next services use `examples/next/lib/services/AGENTS.md`.
+- **Error definitions** — `errors.ts` colocated with the owning service/domain/package area when
+  shared
+- Owner docs define local service file shapes; Next services use
+  `examples/next/lib/services/AGENTS.md`.
 
 ## Module Structure - Flat Modules, No Barrel Files
 
@@ -72,8 +74,8 @@ import * as Effect from 'effect/Effect.js'
 
 ### Avoid internal index.ts barrel files
 
-Package public entrypoints (`packages/*/src/index.ts`) are allowed. Avoid app/internal
-`index.ts` re-export barrels; they cause:
+Package public entrypoints (`packages/*/src/index.ts`) are allowed. Avoid app/internal `index.ts`
+re-export barrels; they cause:
 
 - Circular dependency issues
 - Slower build times (importing everything when you need one thing)
@@ -103,7 +105,10 @@ entrypoints.
 
 ### Always Require Justification
 
-When you must disable a lint rule, **always include a comment explaining WHY**. Never disable `no-explicit-any` or `consistent-type-assertions`; use `unknown`, Schema, generics, or a typed wrapper. Oxlint honors legacy `eslint-disable` namespaces (`@typescript-eslint/*`, `@next/next/*`, `react-hooks/*`) as well as `oxlint-disable`.
+When you must disable a lint rule, **always include a comment explaining WHY**. Never disable
+`no-explicit-any` or `consistent-type-assertions`; use `unknown`, Schema, generics, or a typed
+wrapper. Oxlint honors legacy `eslint-disable` namespaces (`@typescript-eslint/*`, `@next/next/*`,
+`react-hooks/*`) as well as `oxlint-disable`.
 
 ```typescript
 // WRONG - no explanation, disables banned rule
@@ -115,7 +120,10 @@ const data: unknown = externalLib.getData()
 const parsedEffect = Schema.decodeUnknownEffect(ExternalData)(data)
 ```
 
-`unknown` and `object` at decode, JSON-walk, and opaque-reject contracts are required honesty, not slop. Do not "fix" lint with `type X = unknown` aliases, casts, or tagged constructors on independent/negative wire. Known-value widening, `any`, and chained assertions stay banned, including in tests.
+`unknown` and `object` at decode, JSON-walk, and opaque-reject contracts are required honesty, not
+slop. Do not "fix" lint with `type X = unknown` aliases, casts, or tagged constructors on
+independent/negative wire. Known-value widening, `any`, and chained assertions stay banned,
+including in tests.
 
 ### Valid Reasons for Disabling Rules
 
@@ -151,8 +159,8 @@ const id = AccountId.make('acc_123')
 const decodedId = yield * Schema.decodeUnknownEffect(AccountId)(rawId)
 ```
 
-See [branded boundary guidance](./EFFECT_BEST_PRACTICES.md#branded-types-at-domain-boundaries)
-for brand selection, runtime guarantees, wire compatibility, and nominal type tests.
+See [branded boundary guidance](./EFFECT_BEST_PRACTICES.md#branded-types-at-domain-boundaries) for
+brand selection, runtime guarantees, wire compatibility, and nominal type tests.
 
 ### 2. Schema.decodeUnknownEffect() for Parsing
 
@@ -221,9 +229,9 @@ if (isUser(data)) {
 
 ## Database Row Types
 
-When working with database queries, usually no cast is needed if types are properly defined.
-This does not establish runtime validation: decode persisted strings before admitting them as
-branded domain IDs. Do not use Drizzle `$type<BrandedId>()` to pretend decoding occurred:
+When working with database queries, usually no cast is needed if types are properly defined. This
+does not establish runtime validation: decode persisted strings before admitting them as branded
+domain IDs. Do not use Drizzle `$type<BrandedId>()` to pretend decoding occurred:
 
 ```typescript
 // If your Drizzle schema is properly typed:
@@ -383,11 +391,10 @@ const handleStatus = Match.type<Status>().pipe(
 
 - Every type check (`pnpm tsc`, each workspace's `check`) runs `effect-tsgo tsrs`: the TypeScript 7
   compiler (Rust port) that `@effect/tsgo` bundles. The root `pnpm tsc` is the Effect gate: its
-  `tsconfig.json` carries the Effect plugin and covers every workspace except `apps/docs` (no
-  Effect code). `examples/next` extends it and inherits the plugin; the `packages/*`,
-  `cloudflare/*` and `apps/docs` checks are compile-only. Effect warnings and errors fail the
-  check; suggestions are not printed. See
-  [ADR 0012](../docs/adr/0012-typescript-7-type-check.md).
+  `tsconfig.json` carries the Effect plugin and covers every workspace except `apps/docs` (no Effect
+  code). `examples/next` extends it and inherits the plugin; the `packages/*`, `cloudflare/*` and
+  `apps/docs` checks are compile-only. Effect warnings and errors fail the check; suggestions are
+  not printed. See [ADR 0012](../docs/adr/0012-typescript-7-type-check.md).
 - The installed `typescript` is 7 (Go `tsc`, no classic JS API). Scripts that need the classic
   compiler API import `@typescript/typescript6` (as `scripts/check-package-boundaries.ts` does).
   Scripts type-check with `effect-tsgo tsrs`, never bare `tsc`, which lacks the Effect plugin.
@@ -395,8 +402,8 @@ const handleStatus = Match.type<Status>().pipe(
   entry). Allow a deliberately used `@stability unstable` Effect module in `allowedUnstableApis`
   there; suppress one line with `// @effect-diagnostics-next-line <rule>:off -- <reason>` only when
   the flagged pattern is what the code is about: a test of an untagged or malformed value, or a
-  public contract that deliberately passes a raw third-party error through and has a test pinning
-  it (`packages/sandbox/src/vercel/client.ts`).
+  public contract that deliberately passes a raw third-party error through and has a test pinning it
+  (`packages/sandbox/src/vercel/client.ts`).
 - TypeScript 7 defaults differ from 5.9: `types` no longer includes every `@types/*` package
   (`packages/tsconfig.base.json` lists `node`), and side-effect imports are checked.
 - Editors: use the Effect language server (`effect-tsgo get-exe-path`, then `--lsp --stdio`), not
