@@ -151,10 +151,11 @@ Keep `.repos/**` out of workspace, lint, typecheck, test, and build.
 ## NOTES
 
 - CI: `.github/workflows/verify.yml` runs `pnpm check` and `pnpm test:run` on ready (non-draft) pull
-  requests into `main` and on pushes to `main` (`docs/adr/0019-ci-verify.md`); drafts and pull
-  requests between work branches rely on `pnpm verify` run locally. e2e stays local (it needs
-  `.env.test`'s Neon database and secrets). Vercel auto-deploys the app. Package publish policy
-  lives in `patterns/PACKAGE_DISTRIBUTION.md`.
+  requests into `main` and on pushes to `main` (`docs/adr/0020-ci-verify.md`); drafts and pull
+  requests between work branches rely on `pnpm verify` run locally, and a stacked pull request runs
+  CI once retargeted at `main`. The repository is public, so runs use no metered Actions minutes.
+  e2e stays local (it needs `.env.test`'s Neon database and secrets). Vercel auto-deploys the app.
+  Package publish policy lives in `patterns/PACKAGE_DISTRIBUTION.md`.
 - `pnpm tsc` is TypeScript 7 (Effect-patched tsrs) with Effect diagnostics; editors should run the
   Effect language server (`patterns/TYPESCRIPT_CONVENTIONS.md`), and `pnpm tsc` is the truth.
 - Root `vitest.config.ts` runs every package as its own project (its own `vitest.config.ts`, so a

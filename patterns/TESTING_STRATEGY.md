@@ -163,11 +163,8 @@ way: Vitest and tsconfig changes, env files, fixtures read from disk (`readFileS
 test reaches through a spawned process (the tooling suites' CLIs). It also never runs the DB suites.
 Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
 
-**Pre-commit checklist:**
-
-1. `pnpm test:run` - unit and DB tests pass
-2. `pnpm tsc` - types pass
-3. `pnpm lint` - no lint errors
+**Pre-commit checklist:** `pnpm verify` (`pnpm check`, then `pnpm test:run`: types, lint, docs,
+tooling and every suite, DB included), what CI's `verify.yml` runs.
 
 ## Anti-Patterns
 

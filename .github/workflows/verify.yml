@@ -1,25 +1,27 @@
-# The same gates as local `pnpm verify`: `pnpm check` (types, lint, docs, packages, tooling tests,
-# models, Cloudflare, formatting) and `pnpm test:run` (every suite, then the DB suites on the job's
-# own `pnpm test:pg` container). Ported from o-o's `verify.yml` (docs/adr/0019-ci-verify.md).
+# What local `pnpm verify` runs, on ready pull requests into `main` and on `main` itself. Ported from
+# o-o's `verify.yml`; the decision is `docs/adr/0020-ci-verify.md`.
 name: verify
 
 # Draft pushes do not run it: drafts rely on the same commands run locally. Marking a pull request
-# ready runs it, and so does every later push. Only pull requests into `main` run it: stacked pull
-# requests between work branches run it once retargeted at `main`.
-# `gh workflow run verify --ref <branch>` runs it on demand.
+# ready runs it, and so does every later push. Only pull requests into `main` run it, so a stacked
+# pull request runs it once it is retargeted at `main` (`edited` with a base change). Each push to
+# `main` runs it after merge, and `gh workflow run verify --ref <branch>` runs it on demand.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
 
-# A newer push to a pull request cancels its superseded run; each main commit and each manual run
-# gets its own group, so those always run to completion.
+# A newer push to a pull request cancels its superseded run. Each main commit, each manual run and
+# each `edited` event that changed no base (its jobs are skipped) gets a group of its own, so those
+# never cancel a real run.
 concurrency:
   group: >-
-    verify-${{ github.event_name == 'pull_request' && github.ref ||
+    verify-${{
+    github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) ||
+    github.event_name == 'pull_request' && github.ref ||
     github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) ||
     github.sha }}
   cancel-in-progress: true
@@ -27,17 +29,23 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  CI: 'true'
-
+# No dependency cache, as in `publish.yml`: a store a pull request's run saved would be restored
+# by the runs on `main` and by releases (cache poisoning), and a cold install takes about a minute.
 jobs:
   check:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
+      # Node 24: `pnpm check` runs the vendored anti-slop harness, which pins Node 24 (its upstream
+      # suites run in native Node 24 processes; `tools/oxlint/anti-slop/UPSTREAM.md`). Release
+      # validation does not run that harness; its other gates also pass on Node 22.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -53,15 +61,21 @@ jobs:
       - run: pnpm check
 
   test:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
+      # The Node `publish.yml` validates releases on: runtime limits (stack depth and others) differ
+      # between versions, so a suite that passes on 24 can fail the release there.
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 22
           package-manager-cache: false
 
       - name: Setup pnpm
@@ -71,5 +85,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The runner's Docker hosts `pnpm test:pg`'s container, as a checkout's own does locally.
+      # Every suite, the `*.checker.test.ts` files included (no npm token here), then the DB suites
+      # on the runner's Docker through `pnpm test:pg`.
       - run: pnpm test:run
