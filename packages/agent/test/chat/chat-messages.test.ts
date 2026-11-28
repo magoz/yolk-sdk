@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
+  AssistantMessageEvent,
   AssistantAgentMessage,
   AssistantReasoningPart,
   AssistantTextPart,
@@ -691,33 +692,75 @@ describe('agent chat messages', () => {
   })
 
   it('starts a turn after the latest message holding its anchor id', () => {
-    // A terminal whose run messages the chat lacks appends them numbered from 0, so message ids
-    // can repeat (`message-0-user` here).
-    const asked = applyAgentEventToChatMessages(
-      [],
-      UserMessageEvent.make({ message: UserMessage.make({ content: 'first' }) })
+    // Ids are unique in a chat the projection builds; one rebuilt from elsewhere may repeat one.
+    const message = (id: string, sequence: number): AgentChatMessage => ({
+      id,
+      turnId: 'turn-0',
+      sequence,
+      role: 'assistant',
+      parts: []
+    })
+
+    const repeated = [message('a', 0), message('b', 1), message('a', 2), message('c', 3)]
+
+    // An anchor is the chat's last message when recorded: the latest with the id wins.
+    expect(turnStartIndex(repeated, Option.some('a'))).toBe(3)
+    expect(turnStartIndex(repeated, Option.some('b'))).toBe(2)
+  })
+
+  it("appends a terminal's run messages after the chat, in the current turn (#447)", () => {
+    const history = applyAgentEventToChatMessages(
+      applyAgentEventToChatMessages(
+        [],
+        UserMessageEvent.make({ message: UserMessage.make({ content: 'earlier' }) })
+      ),
+      AssistantMessageEvent.make({
+        message: AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'old' })] })
+      })
     )
 
+    const asked = applyAgentEventToChatMessages(
+      history,
+      UserMessageEvent.make({ message: UserMessage.make({ content: 'second' }) })
+    )
+
+    // The terminal commits answers the chat never showed: the chat appends them.
     const ended = applyAgentEventToChatMessages(
       asked,
       AgentEnd.make({
         messages: [
-          UserMessage.make({ content: 'first' }),
-          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'answer' })] })
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'one' })] }),
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'two' })] })
         ],
-        turns: 1,
+        turns: 2,
         usage: zeroAgentUsage
       })
     )
 
-    expect(ended.map(message => message.id)).toEqual([
-      'message-0-user',
-      'message-0-user',
-      'message-1-assistant'
+    const ids = ended.map(message => message.id)
+
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ended.map(message => message.sequence)).toEqual([0, 1, 2, 3, 4])
+
+    const question = ended[2]
+
+    expect(question?.role).toBe('user')
+    expect(ended.slice(3).map(message => message.turnId)).toEqual([
+      question?.turnId,
+      question?.turnId
     ])
 
-    // An anchor is the chat's last message when recorded: the latest with the id wins.
-    expect(turnStartIndex(ended, Option.some('message-0-user'))).toBe(2)
-    expect(turnStartIndex(ended, Option.some('message-1-assistant'))).toBe(3)
+    // Deleting the question's turn removes its answers; deleting the earlier turn keeps them.
+    const deleted = deleteChatTurn(ended, question?.id ?? '')
+
+    expect(Predicate.isTagged(deleted, 'Deleted') ? deleted.messages.map(m => m.id) : []).toEqual(
+      ids.slice(0, 2)
+    )
+
+    const earlier = deleteChatTurn(ended, ids[0] ?? '')
+
+    expect(Predicate.isTagged(earlier, 'Deleted') ? earlier.messages.map(m => m.id) : []).toEqual(
+      ids.slice(2)
+    )
   })
 })

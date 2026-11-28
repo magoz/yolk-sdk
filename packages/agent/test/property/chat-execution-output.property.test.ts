@@ -557,6 +557,94 @@ describe('turn-scoped execution output', () => {
     propertyOptions
   )
 
+  // Shrunk counterexample the property found (#447): the chat held repeated message ids.
+  it('agrees when a delete edit removes the turn a later run streams into', () => {
+    foldBoth({
+      prefix: 0,
+      steps: [
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'user',
+          turns: [],
+          closing: 'pause',
+          committed: 'last',
+          replay: false
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'resume',
+          turns: [
+            turn({ call: 'call_1', stream: false, batch: 'none' }),
+            turn({ stream: false, batch: 'before' }),
+            turn({ stream: false, batch: 'none' })
+          ],
+          closing: 'none',
+          committed: 'last',
+          replay: false
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'user',
+          turns: [],
+          closing: 'end',
+          committed: 'first',
+          replay: true
+        },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'none',
+          turns: [
+            turn({ call: 'none', attempts: 2, cut: 4, late: true, batch: 'none' }),
+            turn({ call: 'none', cut: 1, missedStart: true, batch: 'before' }),
+            turn({ cut: 6, late: true, missedStart: true, stream: false })
+          ],
+          closing: 'pause',
+          committed: 'first',
+          replay: false
+        },
+        { _tag: 'Edit', edit: 'delete', pick: 316 },
+        {
+          _tag: 'Run',
+          stream: 'same',
+          opening: 'resume',
+          turns: [
+            turn({
+              call: 'none',
+              attempts: 2,
+              cut: 1,
+              untagged: true,
+              stream: false,
+              batch: 'first'
+            }),
+            turn({
+              call: 'none',
+              cut: 7,
+              late: true,
+              missedStart: true,
+              stream: false,
+              batch: 'first'
+            }),
+            turn({
+              call: 'call_1',
+              attempts: 2,
+              cut: 5,
+              missedStart: true,
+              untagged: true,
+              batch: 'none'
+            })
+          ],
+          closing: 'error',
+          committed: 'first',
+          replay: true
+        }
+      ]
+    })
+  })
+
   it('agrees on a fixed session that records every output kind', () => {
     const { tags, production } = foldBoth({
       prefix: 30,
