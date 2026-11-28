@@ -31,8 +31,9 @@ export interface ConnectorBinaryHttpResponse {
 
 /**
  * What `stream` answers. Build answers with the constructors
- * (`ConnectorBinaryHttpStreamResponse.Stream(...)`, `.Bytes(...)`), never literal `_tag` objects;
- * branch with `Predicate.isTagged(response, 'Stream')` (as the SDK does) or the enum's `$is`/`$match`.
+ * (`ConnectorBinaryHttpStreamResponse.Stream(...)`, `.Bytes(...)`), never literal `_tag`
+ * objects; branch with `Predicate.isTagged(response, 'Stream')` (as the SDK does) or the enum's
+ * `$is`/`$match`.
  */
 export type ConnectorBinaryHttpStreamResponse = Data.TaggedEnum<{
   /** An HTTP 200 whose body is still being read. Only valid inside the `stream` call's scope. */

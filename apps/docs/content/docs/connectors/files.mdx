@@ -92,8 +92,8 @@ and error codes match the downloads.
   documented lifetime, minus `connectorLinkExpiryMarginMs` (5 minutes, so a link is not handed on
   just before it ends): `dropboxTemporaryLinkLifetimeMs` (4 hours; then Dropbox answers 410) and
   `oneDriveDownloadUrlLifetimeMs` (about 1 hour, treated as an upper bound; Graph documents it only
-  as short-lived). A link may
-  stop working sooner, and removing a permission may not invalidate a Graph link at once.
+  as short-lived). A link may stop working sooner, and removing a permission may not invalidate a
+  Graph link at once.
 - **Network policy.** The SDK screens a link's syntax (public HTTPS) only. The component that
   fetches it must apply the binary port's policy: public DNS and socket IP on every hop, TLS, no
   cookies or ambient credentials.
@@ -131,8 +131,8 @@ requests (same slots, redirect rules and errors). They answer the same `source` 
 `body` and `contentLength` (`ConnectorFileStream`): the exact length a completed body has, when the
 provider reported a size (Dropbox, Drive blobs) or the response declared a decoded one. OneDrive's
 metadata `size` is no byte snapshot, so, as in the buffered helper, it only bounds the download
-against `maxBytes`. The body is only readable inside the scope
-that opened it; closing the scope closes the connection, read or not.
+against `maxBytes`. The body is only readable inside the scope that opened it; closing the scope
+closes the connection, read or not.
 
 - Every check that does not need the body runs before it opens: metadata, identity,
   `canDownload`, and the provider's size against `maxBytes`.
@@ -403,22 +403,25 @@ on every hop, and `maxBytes` enforced while streaming, so an oversize body fails
 `response_too_large` instead of ending early. It runs in a `Scope` and answers
 `ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })` for HTTP
 200 (`contentLength` is the decoded length; omit it for a `Content-Encoding` other than `identity`,
-whose `Content-Length` `fetch` keeps compressed) or `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })` for any
-other status, bounded by `maxErrorBodyBytes`. Close the connection when the scope closes, whether or
-not the body was read. Existing adapters without `stream` keep compiling. Write requests carry raw bytes, `maxUploadBytes`, successful metadata
+whose `Content-Length` `fetch` keeps compressed) or
+`ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })` for any other
+status, bounded by `maxErrorBodyBytes`. Close the connection when the scope closes, whether or not the body was read. Existing adapters without
+`stream` keep compiling. Write requests carry raw bytes, `maxUploadBytes`, successful metadata
 `maxBytes`, `maxErrorBodyBytes`, `successStatuses: [200, 201]`, manual redirects and omitted ambient
 credentials. Reads accept HTTP 200 only. The optional `uploadSession` method takes a
-`ConnectorBinaryUploadSessionRequest` (`PUT` range or `DELETE` cancellation, success
-`[200, 201]` or `[204]`) for a provider-issued pre-authenticated URL. Implement it only with an
-origin and path allowlist (Outlook: `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)`),
-the URL sent unchanged, no Authorization or ambient credentials, no redirects or retries, no URL
+`ConnectorBinaryUploadSessionRequest` (`PUT` range or `DELETE` cancellation, success `[200, 201]` or
+`[204]`) for a provider-issued pre-authenticated URL. Implement it only with an origin and path
+allowlist (Outlook:
+`https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)`), the URL sent
+unchanged, no Authorization or ambient credentials, no redirects or retries, no URL
 logging/tracing/persistence, and response headers (including `Location`) returned intact. Existing
 adapters without it keep compiling. `addOutlookAttachment` uses this port only for `uploadSession`;
-its authenticated Graph JSON POSTs use `ConnectorHttpClient`. Host adapters must enforce limits while consuming streams,
-including decompression, cap headers independently, close/cancel I/O, verify TLS, implement
-timeouts/cancellation, and enforce public DNS **and socket IP** policy on every request/hop.
-Never use cookie jars, automatic redirects/retries, ambient auth or URL/header/body logging.
-R2 and email adapters have equivalent streaming, authorization and cancellation obligations.
+its authenticated Graph JSON POSTs use `ConnectorHttpClient`. Host adapters must enforce limits
+while consuming streams, including decompression, cap headers independently, close/cancel I/O,
+verify TLS, implement timeouts/cancellation, and enforce public DNS **and socket IP** policy on
+every request/hop. Never use cookie jars, automatic redirects/retries, ambient auth or
+URL/header/body logging. R2 and email adapters have equivalent streaming, authorization and
+cancellation obligations.
 
 SDK URL syntax screens and post-buffer checks are defense in depth, **not proof of network
 isolation or pre-buffer limits**. New transfers reject redirects except the bounded Todoist flow;

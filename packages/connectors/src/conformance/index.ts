@@ -7,9 +7,10 @@
  * an emulator, or a host's live client driven by hand. They enforce NO redirect policy, DNS/IP
  * policy, timeouts, or TLS policy beyond what the wrapped `HttpClient` does, and no streamed byte
  * limits except one: the binary bridge's `stream` counts an HTTP 200 body against `maxBytes`
- * while it streams (and its error bodies are read only up to `maxErrorBodyBytes`). No bridge propagates trace context; upload-session requests and requests without an
- * `Authorization` header (whose URL may be the credential) get no client span, since the span would
- * record the URL and its query string. A host `HttpClient.TracerDisabledWhen` still applies on top.
+ * while it streams (and its error bodies are read only up to `maxErrorBodyBytes`). No bridge
+ * propagates trace context; upload-session requests and requests without an `Authorization`
+ * header (whose URL may be the credential) get no client span, since the span would record the
+ * URL and its query string. A host `HttpClient.TracerDisabledWhen` still applies on top.
  * Production hosts implement `ConnectorHttpClient` / `ConnectorBinaryHttpClient` /
  * `ConnectorBinaryWriteHttpClient` themselves (see the connectors README host integration
  * contract) and own real credential storage.
@@ -308,11 +309,11 @@ const boundedBodyStream = (
  * connection: an HTTP 200 answers its body as a stream that fails with `response_too_large` once
  * more than `maxBytes` arrive (counted after decompression by the wrapped client), with the
  * decoded length it declared (none for an encoded body, whose `Content-Length` is the compressed
- * one); any other status is read, truncated and buffered as `request` does. Beyond that it enforces no redirect, DNS/IP,
- * timeout, or TLS policy beyond the wrapped client. `redirect: 'manual'` and
- * `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit` options. Transport
- * failures become `ConnectorBinaryHttpError` `transport_failed` without URL, headers, or body.
- * Not for production.
+ * one); any other status is read, truncated and buffered as `request` does. Beyond that it
+ * enforces no redirect, DNS/IP, timeout, or TLS policy beyond the wrapped client.
+ * `redirect: 'manual'` and `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit`
+ * options. Transport failures become `ConnectorBinaryHttpError` `transport_failed` without URL,
+ * headers, or body. Not for production.
  */
 export const connectorBinaryHttpClientFromEffectHttpClientLayer: Layer.Layer<
   ConnectorBinaryHttpClient,

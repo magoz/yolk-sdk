@@ -11,5 +11,5 @@ Keep host-only downloads out of the host's memory (#439). All of it is additive:
   - The body fails with `response_too_large` past `maxBytes`, and with `partial_content` when it does not end at the provider's byte size (Dropbox, Drive blobs) or the declared length.
   - Each redirect hop and each answer that fails before the body closes its connection at once.
   - A host without `stream` gets the body from `request` as one chunk.
-- **Revisions:** Drive download and export results now also carry the file's `version` and `headRevisionId` in `source`, beside Dropbox `rev` and OneDrive `eTag`/`cTag`, for host reuse caches.
+- **Revisions:** Drive download and export results gain optional `version` and `headRevisionId` fields in `source`, beside Dropbox `rev` and OneDrive `eTag`/`cTag`, for host reuse caches. They are read leniently: a missing or odd value is omitted and never fails a download, so the existing helpers behave as before.
 - **Conformance bridge:** `connectorBinaryHttpClientFromEffectHttpClientLayer` implements `stream`. Both of its methods now read non-200 bodies only up to `maxErrorBodyBytes`.

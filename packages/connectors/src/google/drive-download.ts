@@ -57,14 +57,42 @@ const Input = Schema.Struct({
   resourceKey: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u)))
 })
 
+const isRevision = Schema.is(SafeText)
+
+/**
+ * A revision marker, or `undefined` when Drive sent none or one this helper cannot use (empty,
+ * not a string, control characters). Revisions only help host reuse caches, so an odd value never
+ * fails a download; Drive sends `version` as an int64 string.
+ */
+const revision = (value: unknown): string | undefined => (isRevision(value) ? value : undefined)
+
+/** Only the revisions Drive sent usable, so an omitted one is absent rather than `undefined`. */
+/** The revision fields of `GoogleDriveFileSource`, built only from usable values. */
+interface DriveRevisions {
+  version?: string
+  headRevisionId?: string
+}
+
+const revisions = (version: unknown, headRevisionId: unknown): DriveRevisions => {
+  const usable: DriveRevisions = {}
+  const v = revision(version)
+  const head = revision(headRevisionId)
+
+  if (v !== undefined) usable.version = v
+
+  if (head !== undefined) usable.headRevisionId = head
+
+  return usable
+}
+
 const Metadata = Schema.Struct({
   id: OpaqueId,
   name: SafeText,
   mimeType: SafeText,
   size: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/u))),
-  // Revision markers for host reuse caches; Drive sends `version` as an int64 string.
-  version: Schema.optional(SafeText),
-  headRevisionId: Schema.optional(SafeText),
+  // Revision markers for host reuse caches, read leniently by `revision`: never a failure.
+  version: Schema.optional(Schema.Unknown),
+  headRevisionId: Schema.optional(Schema.Unknown),
   capabilities: Schema.Struct({ canDownload: Schema.Boolean }),
   downloadRestrictions: Schema.optional(
     Schema.Struct({
@@ -220,8 +248,7 @@ const prepare = (
         mimeType: mimeType ?? metadata.mimeType,
         sourceMimeType: metadata.mimeType,
         exported: mimeType !== undefined,
-        version: metadata.version,
-        headRevisionId: metadata.headRevisionId
+        ...revisions(metadata.version, metadata.headRevisionId)
       }
     }
   })
@@ -322,7 +349,7 @@ export const streamGoogleDriveFile = (
   ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
 > => streamed(integration, input, budget, undefined, original)
 
-/** `exportGoogleDriveFile`, streamed like `streamGoogleDriveFile` (exports stay capped at 10 MB). */
+/** `exportGoogleDriveFile`, streamed like `streamGoogleDriveFile`; exports stay capped at 10 MB. */
 export const streamGoogleDriveExport = (
   integration: ConnectorIntegration,
   input: GoogleDriveExportInput,

@@ -322,8 +322,8 @@ ids, and all scoped slots share `microsoft.oauth`.
 Host-only original-byte download is `downloadOneDriveItem`, with `OneDriveDownloadError`,
 `OneDriveDownloadErrorCode`, `OneDriveDownloadSource`, `OneDriveDownloadBudget`,
 `OneDriveDownloadInput`, and `OneDriveDownloadResult`. It is not an action output. Bytes are
-untouched `Uint8Array`. Errors expose only `code`. `source` metadata is observed before download
-and is not a verified snapshot. Provide `ConnectorBinaryHttpClient` in addition to the existing
+untouched `Uint8Array`. Errors expose only `code`. `source` metadata is observed before download and
+is not a verified snapshot. Provide `ConnectorBinaryHttpClient` in addition to the existing
 `CredentialResolver`; the optional GET-only port is independent of `ConnectorHttpClient` and must
 not auto-follow redirects, attach cookies, or add ambient auth. Hosts enforce streamed limits and
 connection-time public DNS/IP policy. Root types include `ConnectorBinaryHttpRequest`,
@@ -333,20 +333,21 @@ answers `ConnectorBinaryHttpStreamResponse` (`Stream` for HTTP 200, else bounded
 `streamOneDriveItem` answers `OneDriveDownloadStream` (the same `source` plus `body` and
 `contentLength`), and `getOneDriveDownloadUrl` answers `OneDriveDownloadUrl` (Graph's
 `@microsoft.graph.downloadUrl` as a `Redacted` `url`, a conservative `expiresAt` from
-`oneDriveDownloadUrlLifetimeMs` minus the root `connectorLinkExpiryMarginMs`, `source`, `requested`). See
-[Stream, or skip the download](../connectors/files#stream-or-skip-the-download).
+`oneDriveDownloadUrlLifetimeMs` minus the root `connectorLinkExpiryMarginMs`, `source`,
+`requested`). See [Stream, or skip the download](../connectors/files#stream-or-skip-the-download).
 
 The Dropbox equivalent is `downloadDropboxFile`, with `DropboxDownloadError`,
 `DropboxDownloadErrorCode`, `DropboxDownloadSource`, `DropboxDownloadBudget` (`maxBytes`,
-`maxErrorBodyBytes`), `DropboxDownloadInput` (`path`), and `DropboxDownloadResult`. It uses the
-same `ConnectorBinaryHttpClient` port and `CredentialResolver`, requests the
+`maxErrorBodyBytes`), `DropboxDownloadInput` (`path`), and `DropboxDownloadResult`. It uses the same
+`ConnectorBinaryHttpClient` port and `CredentialResolver`, requests the
 `DropboxContentReadOAuthCredentialSlot` (`files.content.read`), issues one `GET`, never follows
 redirects, and returns `source` metadata taken from the `Dropbox-API-Result` header of the served
-response. The content hash is not verified. `streamDropboxFile` answers `DropboxDownloadStream`
-(the same `source` plus `body` and `contentLength`), and `getDropboxTemporaryLink(integration,
-{ path })` answers `DropboxTemporaryLink` (a `Redacted` `url`, a conservative `expiresAt` from
-`dropboxTemporaryLinkLifetimeMs` minus `connectorLinkExpiryMarginMs`, `source`, `requested`) over `ConnectorHttpClient`. Dropbox scope exports now include
-`dropboxFilesContentReadScope`, `dropboxContentReadScopes`, and `dropboxContentApiBaseUrl`.
+response. The content hash is not verified. `streamDropboxFile` answers `DropboxDownloadStream` (the
+same `source` plus `body` and `contentLength`), and `getDropboxTemporaryLink(integration, { path })`
+answers `DropboxTemporaryLink` (a `Redacted` `url`, a conservative `expiresAt` from
+`dropboxTemporaryLinkLifetimeMs` minus `connectorLinkExpiryMarginMs`, `source`, `requested`) over
+`ConnectorHttpClient`. Dropbox scope exports now include `dropboxFilesContentReadScope`,
+`dropboxContentReadScopes`, and `dropboxContentApiBaseUrl`.
 
 `GoogleCalendarEventDateTime` is the exclusive union `{ date, timeZone? } | { dateTime,
 timeZone? }`. Create/update boundaries require exactly one non-empty `date` or `dateTime` and reject

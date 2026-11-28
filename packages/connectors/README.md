@@ -862,10 +862,10 @@ example `ReplayHttpClient.layer` or `FetchHttpClient.layer`), and `staticCredent
 **These are for conformance and tests only, not production adapters:** they enforce no redirect,
 DNS/IP, timeout, or TLS policy, and binary `maxBytes`/`maxErrorBodyBytes` are checked only after
 buffering, except in the binary bridge's `stream`, which counts an HTTP 200 body against `maxBytes`
-while it streams and aborts the connection when the scope closes. They forward `redirect: 'manual'`/`credentials: 'omit'` as
-`FetchHttpClient.RequestInit` options, and map transport failures to code-only errors without URLs,
-headers, or bodies. The static resolver ignores scopes and never refreshes; hosts own real
-credential storage.
+while it streams and aborts the connection when the scope closes. They forward
+`redirect: 'manual'`/`credentials: 'omit'` as `FetchHttpClient.RequestInit` options, and map
+transport failures to code-only errors without URLs, headers, or bodies. The static resolver ignores scopes and never
+refreshes; hosts own real credential storage.
 
 ```ts
 import { Layer } from 'effect'
@@ -1962,10 +1962,12 @@ guarantees as `request`, but an HTTP 200 answers
 `ConnectorBinaryHttpStreamResponse.Stream({ status: 200, headers, contentLength?, body })`, whose
 `body` is a `Stream<Uint8Array, ConnectorBinaryHttpError>` and whose `contentLength` is the
 **decoded** length (omit it when `Content-Encoding` is not `identity`: `fetch` decompresses but
-keeps the compressed `Content-Length`; the SDK ignores it there anyway), and every other status answers the
-bounded `ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })`. It
-runs in a `Scope`; the host closes the connection when the scope closes. Hosts enforce `maxBytes`
-while streaming: more bytes fail the body with `response_too_large`, never a truncated success.
+keeps the compressed `Content-Length`; the SDK ignores it there anyway), and every other status
+answers the bounded
+`ConnectorBinaryHttpStreamResponse.Bytes({ status, headers, bytes, bodyComplete })`. It runs in a
+`Scope`; the host closes the connection when the scope closes. Hosts enforce `maxBytes` while
+streaming: more bytes fail the body with `response_too_large`, never a truncated success.
+
 `streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`, `streamGoogleDriveExport` and
 `streamTodoistAttachment` take their buffered twin's arguments and answer its metadata plus
 `{ body, contentLength }` (`ConnectorFileStream`), with the same requests, redirect rules, checks
@@ -1975,7 +1977,8 @@ before reading, and fails a body that does not end at the provider's `size` (Dro
 or the declared length with `partial_content`. OneDrive's metadata `size`, like the buffered
 helper's, only bounds the download against `maxBytes`. Each request (every redirect hop) opens in
 its own child scope: a redirect, an error answer or a check that fails before the body closes its
-connection at once; only the final body stays open until your scope closes. Read the body inside the same scope:
+connection at once; only the final body stays open until your scope closes. Read the body inside
+the same scope:
 
 ```ts
 import { Effect, Stream } from 'effect'

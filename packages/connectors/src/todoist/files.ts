@@ -209,7 +209,7 @@ const redirectTarget = (headers: Readonly<Record<string, string>>, hop: number) 
 
 const isRedirect = (status: number) => [301, 302, 303, 307, 308].includes(status)
 
-/** One hop's GET: the same bounds, manual redirects and omitted credentials, buffered or streamed. */
+/** One hop's GET, buffered or streamed: the same bounds, manual redirects, no credentials. */
 const hopRequest = (
   url: URL,
   hop: number,
