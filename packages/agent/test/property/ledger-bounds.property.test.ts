@@ -1,4 +1,4 @@
-import { Arbitrary, Data, Effect, Option, Schema } from 'effect'
+import { Arbitrary, Data, Effect, Option, Predicate, Schema } from 'effect'
 import { describe, it } from '@effect/vitest'
 import {
   contentText,
@@ -190,34 +190,46 @@ const flatLiveText = (input: Case) => {
 
 type Outcome = 'Whole' | 'Reduced' | 'Cut' | 'ReviewTextOnly'
 
+const outcomes: ReadonlyArray<Outcome> = ['Whole', 'Reduced', 'Cut', 'ReviewTextOnly']
+
+/** How a copy came out, or the promise it broke. */
+type Classified =
+  | { readonly _tag: 'Kept'; readonly outcome: Outcome }
+  | { readonly _tag: 'Broke'; readonly promise: string }
+
+const kept = (outcome: Outcome): Classified => ({ _tag: 'Kept', outcome })
+
+const broke = (promise: string): Classified => ({ _tag: 'Broke', promise })
+
 /** How a stored or replayed copy came out, or the promise it broke. */
-const outcomeOf = (input: Case, live: ToolResult, stored: ToolResult): Outcome | string => {
+const classify = (input: Case, live: ToolResult, stored: ToolResult): Classified => {
   const text = contentText(stored.content)
   const review = reviewText(input)
   const [ref] = pauseRefs(input.pauses)
 
   if (isInputRequired(input.kind)) {
-    if (!same(Option.getOrUndefined(toolInputRequired(stored)), ref)) return 'broke marker'
+    if (!same(Option.getOrUndefined(toolInputRequired(stored)), ref)) return broke('marker')
   } else {
     const refs = Option.getOrUndefined(codeModeRefs(stored.structuredContent))?.codemode
 
-    if (hasPlan(input.kind) && !same(refs?.plan, plan)) return 'broke plan'
+    if (hasPlan(input.kind) && !same(refs?.plan, plan)) return broke('plan')
 
     if (hasPauses(input.kind) && !same(refs?.inputRequired, pauseRefs(input.pauses)))
-      return 'broke pauses'
+      return broke('pauses')
   }
 
-  if (same(stored, live)) return 'Whole'
+  if (same(stored, live)) return kept('Whole')
 
-  if (!text.endsWith(reducedSuffix) && text !== review) return 'broke reduction-note'
+  // Only the review text alone may exceed the bound.
+  if (bytes(stored) > input.maxBytes && text !== review) return broke('bound')
+
+  if (!text.endsWith(reducedSuffix) && text !== review) return broke('reduction-note')
 
   const ending = text.endsWith(reducedSuffix) ? text.slice(0, -reducedSuffix.length) : text
 
-  if (ending === review) return 'ReviewTextOnly'
+  if (ending === review) return kept('ReviewTextOnly')
 
-  if (bytes(stored) > input.maxBytes) return 'broke bound'
-
-  if (ending === flatLiveText(input)) return 'Reduced'
+  if (ending === flatLiveText(input)) return kept('Reduced')
 
   // The cut: a prefix of the live text before its review text, the marker, the review text.
   const body =
@@ -227,14 +239,10 @@ const outcomeOf = (input: Case, live: ToolResult, stored: ToolResult): Outcome |
 
   const tail = `…${separator(input)}${review}`
 
-  if (!ending.endsWith(tail)) return 'broke review-text'
+  if (!ending.endsWith(tail)) return broke('review-text')
 
-  return body.startsWith(ending.slice(0, -tail.length)) ? 'Cut' : 'broke cut'
+  return body.startsWith(ending.slice(0, -tail.length)) ? kept('Cut') : broke('cut')
 }
-
-const outcomes: ReadonlyArray<Outcome> = ['Whole', 'Reduced', 'Cut', 'ReviewTextOnly']
-
-const isOutcome = (value: string): value is Outcome => outcomes.some(outcome => outcome === value)
 
 /** Stores the live result through the ledger, then replays it (a redelivered call). */
 const storeAndReplay = (input: Case, live: ToolResult) =>
@@ -265,9 +273,10 @@ const checkCase = (input: Case, coverage?: ReturnType<typeof makeCoverage>) =>
     const stored = toolLedgerResult(live, input.maxBytes)
     const { first, replayed } = yield* storeAndReplay(input, live)
 
-    const outcome = outcomeOf(input, live, stored)
+    const classified = classify(input, live, stored)
 
-    if (isOutcome(outcome)) coverage?.record({ _tag: input.kind }, { _tag: outcome }, undefined)
+    if (Predicate.isTagged(classified, 'Kept'))
+      coverage?.record({ _tag: input.kind }, { _tag: classified.outcome }, undefined)
 
     // The live call returns the original; a replay, the stored copy, naming the same.
     const broken =
@@ -275,9 +284,9 @@ const checkCase = (input: Case, coverage?: ReturnType<typeof makeCoverage>) =>
         ? 'the live call did not return its result'
         : !same(replayed, stored)
           ? 'replay differs from the stored copy'
-          : isOutcome(outcome)
-            ? undefined
-            : outcome
+          : Predicate.isTagged(classified, 'Broke')
+            ? `broke ${classified.promise}`
+            : undefined
 
     return broken === undefined
       ? true

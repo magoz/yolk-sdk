@@ -231,11 +231,11 @@ const resolveStepTools = Effect.gen(function* () {
   heartbeat only, when the claim and the other heartbeats are fast, and for `leaseMs` of at least
   4 ms (smaller leases hit the 1 ms floors). It is not a guarantee: the margin is zero, to the
   millisecond's rounding (`2 × interval + 2 × timeout = leaseMs`), for every lease of 30 s or less
-  at the default interval and for any clamped interval, the defaults included (2 × 10 s + 2 × 5 s
-  = 30 s), so a stalled
-  process, a slow claim, a heartbeat after the faulty one that takes its whole timeout, or several
-  slow heartbeats (one slow but successful, then a hung one) can still let the lease lapse, and a
-  duplicate then reports the running call as abandoned (#473).
+  at the default interval and for any clamped interval, the defaults included
+  (2 × 10 s + 2 × 5 s = 30 s), so a stalled process, a slow claim, a heartbeat after the faulty one
+  that takes its whole timeout, or several slow heartbeats (one slow but successful, then a hung
+  one) can still let the lease lapse, and a duplicate then reports the running call as abandoned
+  (#473).
 - Store latency: every `heartbeat`, and the `claim`, must answer in less than that timeout
   (`min(5 s, leaseMs / 6)`). On a short lease a slower store has each heartbeat cut at the timeout
   (for example a 6 s lease with 1.2 s heartbeats: every heartbeat is cut at 1 s), so the lease of a
