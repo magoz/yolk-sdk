@@ -20,6 +20,18 @@
 (* and the backoff are the `IndexFault` step), `resumeHook`'s retries       *)
 (* (every `Route` is a fresh client call), and a cancel before a body's end *)
 (* (a run ends only at its last instruction).                               *)
+(*                                                                         *)
+(* Assumptions beyond the code's guards:                                    *)
+(* - `Apply` waits until every disposal of the instance is released. The    *)
+(*   code has no such check: a batch applies its releases before its claims *)
+(*   (`applyHookChanges`). They agree for these bodies, where every dispose *)
+(*   comes before the next create, so its release is in that create's      *)
+(*   batch or an earlier one; a body disposing an older hook after creating *)
+(*   a newer one would need the batches modelled.                          *)
+(* - `Replay` is one step: the replayed body reaches the point it had      *)
+(*   reached (its hooks created and disposed again, from the journal)       *)
+(*   before any other action of the run. A body whose replay stops earlier *)
+(*   (an unjournaled await before a dispose) is not modelled.               *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets, Sequences
 

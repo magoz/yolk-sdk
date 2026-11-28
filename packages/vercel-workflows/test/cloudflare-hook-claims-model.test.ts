@@ -10,12 +10,13 @@ import { makeFakeWorkflowRuns, makeGate } from './cloudflare-fakes.ts'
 
 /*
  * Replays of the counterexamples of the hook-claim models (`src/cloudflare/formal/HookClaims.tla`
- * and `RunObject.tla`, `patterns/FORMAL_VERIFICATION.md`). Each failing configuration removes one guard and everystate
- * prints the shortest trace breaking a promise; each test drives the real `WorkflowRun` objects
- * (the package's fakes, over SQLite) through the same steps, with every guard in place, and shows
- * the promise holding. A gate on an RPC holds the code at the trace's interleaving. Step numbers
- * are the trace's (`pnpm exec everystate -json -config <cfg> <spec>`). Each test fails on the code
- * with its configuration's guard removed.
+ * and `RunObject.tla`, `patterns/FORMAL_VERIFICATION.md`). Each failing configuration removes one
+ * guard and everystate prints the shortest trace breaking a promise
+ * (`pnpm exec everystate -json -config <cfg> <spec>`); each test drives the real `WorkflowRun`
+ * objects (the package's fakes, over SQLite) through the same actions, with every guard in place,
+ * and shows the promise holding. Comments name the trace's actions (`Apply`, `IndexRead`,
+ * `HeldAnswer`, `IndexDecide`, `Reply`, ...). A gate on an RPC holds the code at the trace's
+ * interleaving. Each test fails on the code with its configuration's guard removed.
  */
 
 const waitFor = async (condition: () => Promise<boolean> | boolean, timeoutMs = 1000) => {
@@ -51,7 +52,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     const gate = makeGate()
     let gated = ''
 
-    // The index's question to the returner (steps 10-11) is answered, then held at the gate.
+    // The index's question to the returner (`HeldAnswer`) is answered, then held at the gate.
     runs.installWith((name, stub) =>
       name === gated
         ? {
@@ -99,7 +100,8 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     workflowEntry(returning, 'model#returning')
     workflowEntry(arriving, 'model#arriving')
 
-    // 1-7: the returner takes the token, disposes its hook, and the release frees its row.
+    // `Step`, `Apply`, `IndexRead`, `Reply`, `Step` (dispose), `Release`: the returner takes the
+    // token, disposes its hook, and the release frees its row.
     const returner = await start(returning)
     const returnerObject = runs.namespace.getByName(returner.runId)
 
@@ -107,13 +109,15 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     await waitFor(async () => !(await returnerObject.hookHeld(token)))
     gated = returner.runId
 
-    // 8-11: the arriver claims; the index asks the returner, which answers that it holds nothing.
+    // `Apply`, `IndexRead`, `HeldAnswer`: the arriver claims; the index asks the returner, which
+    // answers that it holds nothing.
     const arriver = await start(arriving)
 
     await waitFor(() => gate.reached)
 
-    // 12-14: the returner creates its second hook and claims. Without the chain the index would
-    // grant it now and then the arriver too (15-16). With it, the claim waits its turn.
+    // `Step`, `Apply`: the returner creates its second hook and claims. Without the chain the index
+    // would grant it now (`IndexRead`, `Reply`) and then the arriver too (`IndexDecide`, `Reply`).
+    // With it, the claim waits its turn.
     reclaim()
     await waitFor(() => returnerObject.hookHeld(token))
     expect(await holderOf(token)).toBe(returner.runId)
@@ -152,12 +156,13 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     workflowEntry(holding, 'model#holding')
     workflowEntry(taking, 'model#taking')
 
-    // 1-4: the holder takes the token.
+    // `Step`, `Apply`, `IndexRead`, `Reply`: the holder takes the token.
     const holder = await start(holding)
 
     await waitFor(async () => (await holderOf(token)) === holder.runId)
 
-    // 5-8: the taker claims. Without `hookHeld` the index would grant it beside the holder; it asks
+    // `Step`, `Apply`, `IndexRead`: the taker claims. Without `hookHeld` the index would grant it
+    // beside the holder; it asks
     // the holder, which holds the token, and refuses.
     const taker = await start(taking)
 
@@ -175,7 +180,8 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     const gate = makeGate()
     let first = ''
 
-    // The index grants the first run (3), and its answer is held on the way back (until 8).
+    // The index grants the first run (`IndexRead`), and its answer is held on the way back (until
+    // its `Reply`).
     runs.installWith((name, stub) =>
       name === `hook:${token}`
         ? {
@@ -216,8 +222,9 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     await waitFor(() => gate.reached)
     expect(await holderOf(token)).toBe(run.runId)
 
-    // 4-7: the other run claims; the index asks the first run, which has no row yet. Answering from
-    // the row alone, it would say no and the token would go to both (8-10). Its claim counts.
+    // `Apply`, `IndexRead`, `HeldAnswer`: the other run claims; the index asks the first run, which
+    // has no row yet. Answering from the row alone, it would say no and the token would go to both
+    // (`Reply`, `IndexDecide`, `Reply`). Its claim counts.
     const other = await start(asking)
 
     expect(await other.returnValue).toEqual({
@@ -240,7 +247,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     const gate = makeGate()
     let claims = 0
 
-    // The index holds the run's second claim (step 9) until the gate opens.
+    // The index holds the run's second claim (its `Apply`) until the gate opens.
     runs.installWith((name, stub) =>
       name === `hook:${token}`
         ? {
@@ -269,18 +276,20 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
 
     workflowEntry(rerouting, 'model#rerouting')
 
-    // 1-3: the first hook takes the token. 4: a client's `resumeHook` reads the index: this run.
+    // `Step`, `Apply`, `IndexRead`: the first hook takes the token. `Route`: a client's
+    // `resumeHook` reads the index: this run.
     const run = await start(rerouting)
 
     await waitFor(async () => (await holderOf(token)) === run.runId)
 
     const routed = await holderOf(token)
 
-    // 5-9: the first hook is disposed and released; the second hook's claim is undecided.
+    // `Reply`, `Step` (dispose), `Step`, `Release`, `Apply`: the first hook is disposed and
+    // released; the second hook's claim is undecided.
     await waitFor(() => gate.reached)
 
-    // 10: the client's call reaches the run. Writing the row before the grant would journal this
-    // payload for the undecided hook; the run holds nothing, so it refuses the payload.
+    // `Deliver`: the client's call reaches the run. Writing the row before the grant would journal
+    // this payload for the undecided hook; the run holds nothing, so it refuses the payload.
     expect(routed).toBe(run.runId)
     expect(await runs.namespace.getByName(run.runId).resumeHook(token, serialize('early'))).toBe(
       false
@@ -323,18 +332,21 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     workflowEntry(holdingThenDisposing, 'model#holding-then-disposing')
     workflowEntry(refusedThenTaking, 'model#refused-then-taking')
 
-    // 1-10: the holder takes the token; the other run's first hook is refused (journaled: holder).
+    // Up to the arriver's first `Reply`: the holder takes the token; the other run's first hook is
+    // refused (journaled: the holder).
     const holder = await start(holdingThenDisposing)
 
     await waitFor(async () => (await holderOf(token)) === holder.runId)
 
     const refused = await start(refusedThenTaking)
 
-    // 11-16: the holder disposes its hook; the other run's second hook takes the token.
+    // `Apply`, `IndexRead`, `Step` (dispose), `HeldAnswer`, `IndexDecide`, `Reply`: the holder
+    // disposes its hook; the other run's second hook takes the token.
     await waitFor(async () => (await holderOf(token)) === refused.runId, 2000)
 
-    // 17-19: the run's object restarts and replays. Claiming the refused hook again would meet the
-    // run's own second hook (a refusal by another run); its journal entry replays instead.
+    // `Restart`, `Replay`, `Apply`: the run's object restarts and replays. Claiming the refused
+    // hook again would meet the run's own second hook (a refusal by another run); its journal entry
+    // replays instead.
     await runs.settleBackground()
     runs.evict(refused.runId)
     await resumeHook(token, 'next')
@@ -352,7 +364,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     const gate = makeGate()
     let waiting = ''
 
-    // The claiming run's call reaches the index only once the gate opens (steps 8-16).
+    // The claiming run's call reaches the index (`IndexRead`) only once the gate opens.
     runs.installWith((name, stub) =>
       name === `hook:${token}`
         ? {
@@ -382,7 +394,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     workflowEntry(answered, 'model#answered')
     workflowEntry(claiming, 'model#claiming')
 
-    // 9-12: the holder takes the token and its payload.
+    // `IndexRead`, `Route`, `Reply`, `Deliver`: the holder takes the token and its payload.
     const holder = await start(answered)
 
     await waitFor(async () => (await holderOf(token)) === holder.runId)
@@ -394,11 +406,12 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     await runs.settleBackground()
 
     await resumeHook(token, 'first')
-    // 13: the holder ends.
+    // `Step` (end): the holder ends.
     expect(await holder.returnValue).toBe('first')
 
-    // 14-17: the index asks the holder, which has ended: if it still answered that it holds the
-    // token, the claim would be refused and the token never taken again. It is granted.
+    // `IndexRead`, `HeldAnswer`, `IndexDecide`, `Reply`: the index asks the holder, which has
+    // ended: if it still answered that it holds the token, the claim would be refused and the token
+    // never taken again. It is granted.
     gate.open()
     await waitFor(async () => (await holderOf(token)) === claimer.runId)
     await resumeHook(token, 'second')
@@ -424,8 +437,9 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
       args: serialize(args)
     })
 
-    // 1-4: with an await between its read and its create, the second call would read no run and
-    // fail on the insert. One turn each: the run is created once, every caller answered.
+    // `StartRead`, `StartRead`, `StartCreate`, `StartCreate`: with an await between its read and
+    // its create, the second call would read no run and fail on the insert. One turn each: the run
+    // is created once, every caller answered.
     const answers = await Promise.all([
       stub.startNew(input([1])),
       stub.startNew(input([1])),
@@ -437,12 +451,12 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     expect(bodies).toBe(1)
   })
 
-  // TODO(#469): `armAlarm` reads the alarm, awaits, then sets it, so two wake-ups asked
-  // in one turn both read no alarm and the later one is set last: the step's 30 s guard is lost
-  // under an hour's sleep, and a run evicted during the step replays an hour later. This is
-  // `RunObjectTwoWakes.cfg`'s counterexample (1-4) on the code as it is, so the test is expected to
-  // fail; once `armAlarm` keeps the earliest wake, drop `.fails` and make that configuration pass.
-  it.fails('RunObjectTwoWakes: a step guard and a sleep asked in one turn (known, #469)', async () => {
+  // TODO(#469): `armAlarm` reads the alarm, awaits, then sets it, so two wake-ups asked in one
+  // turn both read no alarm and the later one is set last: the step's 30 s guard is lost under an
+  // hour's sleep, and a run evicted during the step replays an hour later. This is
+  // `RunObjectTwoWakes.cfg`'s counterexample (`AlarmRead`, `AlarmRead`, `AlarmSet`, `AlarmSet`) on
+  // the code as it is, so the test asserts the bug; the fix flips the assertion.
+  it('#469: a step guard and a sleep asked in one turn keep the sleep (known)', async () => {
     let release: () => void = () => undefined
 
     const held = new Promise<void>(resolve => {
@@ -475,7 +489,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
 
     release()
 
-    // The guard's wake-up, not the sleep's.
-    expect(alarm - startedAt).toBeLessThanOrEqual(stepGuardIntervalMs + 1000)
+    // The sleep's wake-up, an hour out, replaced the guard's.
+    expect(alarm - startedAt).toBeGreaterThan(stepGuardIntervalMs + 1000)
   })
 })

@@ -3,6 +3,10 @@
   "promise": "A run object creates its run at most once and answers every startNew; its alarm is armed no later than each wake-up asked of it (KNOWN BUG #469: broken today when two are asked in one turn, so RunObjectTwoWakes.cfg must fail until it is fixed).",
   "covers": [
     {
+      "path": "packages/vercel-workflows/src/cloudflare/sqlite-store.ts",
+      "sha256": "5363886b25c585cab680e6682b7fcde390503d9856c2f2b4dccc13d068a2c26b"
+    },
+    {
       "path": "packages/vercel-workflows/src/cloudflare/durable-object.ts",
       "sha256": "425fd6e2bbec31e28a3eb213daef2e879629c3ee988e84db71ef87ce8bd0f308"
     }

@@ -40,8 +40,8 @@ the change states the same.
 
 A model lives in a `formal/` folder beside the code it covers, for example
 `packages/agent/src/tools/formal/` for the tool ledger (the names below illustrate one; the
-committed models are listed under "Models"). A package publishes only its `.ts` sources and `dist` (`files` in its
-`package.json`), so a model under `src/` never ships.
+committed models are listed under "Models"). A package publishes only its `.ts` sources and
+`dist` (`files` in its `package.json`), so a model under `src/` never ships.
 
 | File                   | Holds                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
@@ -79,6 +79,7 @@ The manifest (`tool-ledger.model.json` in the illustration):
   one configuration must pass and at least one must break: a check never seen failing proves
   nothing. everystate 0.3.1 names a broken property only when the configuration lists one
   `PROPERTY`, and never a quantified leads-to: write `\A x : P ~> Q` as `[](\A x : P => <>Q)`.
+  Re-check these limits when the pinned everystate moves.
 
 Give every invariant the model states a configuration that breaks it, with the guard it rests on
 removed. When removing one guard breaks nothing, keep that as a passing configuration: it records
