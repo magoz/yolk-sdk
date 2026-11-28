@@ -66,8 +66,10 @@ const isRevision = Schema.is(SafeText)
  */
 const revision = (value: unknown): string | undefined => (isRevision(value) ? value : undefined)
 
-/** Only the revisions Drive sent usable, so an omitted one is absent rather than `undefined`. */
-/** The revision fields of `GoogleDriveFileSource`, built only from usable values. */
+/**
+ * The revision fields of `GoogleDriveFileSource`, built only from usable values, so an omitted one
+ * is absent rather than `undefined`.
+ */
 interface DriveRevisions {
   version?: string
   headRevisionId?: string
