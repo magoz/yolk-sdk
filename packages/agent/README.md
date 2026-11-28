@@ -897,9 +897,20 @@ and the next run that resumes it asks again (the card shows), and a later turn r
 on its own part. Tool-batch and request events must therefore carry the call exactly as the model
 emitted it: a host that normalizes arguments between the model's events and its own adds a second
 card for a replayed or late event. A replayed start of the same call leaves a completed, accepted or
-errored part, and the `useAgentChat` reducer's status, alone; a start whose arguments differ is
-another call's and reopens a completed or errored part (an accepted one keeps its fence), as in
-`reduceAgentEvents`. Until a start is seen (a state built before `turnStart` too), and always in
+errored part, and the `useAgentChat` reducer's status, alone. A completed or errored part holds its
+call: a start or request whose arguments differ is another call's and gets a part of its own (an
+accepted part keeps its fence; `reduceAgentEvents` reopens the run instead), and the model's tool
+input never moves it back to its input. `ToolInputStart` then streams on a part of its own (that
+transient card goes at a terminal event if no `ToolInputEnd` comes), and `ToolInputEnd`, which
+carries the call's final arguments, sets it `Called`, unless a part of the model turn already holds
+the same call (`Equal.equals`): that is the call arriving again (after its tool batch, out of order,
+or from an untagged retry of the turn), and its input part goes. The same arguments under a reused
+id count as the same call within a model turn, as for tool-batch events. An `AssistantMessage`
+placing a call its model turn already shows takes that part over with its state, so the chat shows
+one card per call in each model turn, with its result, as `buildAgentChatMessages` builds the
+stored run. A model polling the same call in a later turn gets a card per turn: with no model turn
+start known (`applyAgentEventToChatMessages`, or before a run's first `LLMStreamStart`), the model
+turn's messages start after the chat's last user message or placed answer. Until a start is seen (a state built before `turnStart` too), and always in
 `applyAgentEventToChatMessages`, a tool event matches the last message holding the call, so a reused
 id can still update an earlier turn's call there (in `applyAgentEventToChatMessages`, a later call
 reusing the id whose `AssistantMessage` arrives without `ToolInputStart`/`ToolInputEnd` while the
@@ -991,7 +1002,9 @@ last message (or runs holding them) and find them as the same call. Its model ev
 `executionTurn` with their `executionId` (the vercel-workflows sequencer sets both) start the turn
 they name first, as its missed `LLMStreamStart` would. Model events without it before the next
 `LLMStreamStart` count as replays of an earlier run's, so a reused id among them can still reach an
-earlier turn's call, as without a start; a client that missed a run's `LLMStreamStart` otherwise (it
+earlier turn's call, as without a start; a call that run finished stays as it is, and a new call
+reusing its id shows in the run once its `ToolInputEnd` names other arguments (its streaming input
+does not show: `ToolInputStart` names none to tell it from a replay). A client that missed a run's `LLMStreamStart` otherwise (it
 connected mid-turn after a local submit, or an `AgentStart` replayed without `eventId` after the
 turn's `LLMStreamStart`, whose replay its event id then dedupes) has the same limit for such events.
 The next `AgentStart` or `LLMStreamStart` replaces the run start.
@@ -1023,6 +1036,30 @@ and the `useAgentChat` reducer route by them, per run and turn (`LLMStreamStart.
   execution committed shows the newer answer. A turn retried after a user message and a client
   that connected mid-turn have limits (the vercel-workflows README, "One step, several executions",
   open cases).
+- A turn whose start the chat missed starts before the tool batch delivered ahead of its answer:
+  the trailing messages a tool-batch or request event created that no `AssistantMessage` has placed
+  into since (`AgentChatMessage.toolBatch`), so the answer shows the batch's call with its result;
+  an untagged `LLMStreamStart` that starts a new turn does the same. An answer, a call-only one
+  (no text) too, is never such a message, and a tool-batch event's call the chat has no part for
+  never joins an answer already placed: it gets a message of its own. A rolled-back execution keeps each part a host event set,
+  and goes back to one part per call where it added a second. A message an event removes is
+  forgotten as a deleted one is (below): executions drop output naming it, and an anchor on it
+  moves to the nearest earlier message kept.
+- A delete (`DeleteTurn`) forgets the messages it removed: later messages take their ids, so the
+  turn start anchored on one moves to the last kept message and executions drop output naming one.
+- Some cases show a call wrongly, as no event tells the chat where the turn starts: a tool batch
+  delivered ahead of the answer of a turn whose start the chat missed, when the turn before still
+  has a call that never ran, updates that turn's card (and the answer shows the call again); an
+  untagged retry of a turn whose first execution came before any `LLMStreamStart` shows both
+  answers, each with the call; an untagged turn whose start the chat never saw acts on the last
+  message holding its call id or open for a call (above, "Until a start is seen"); and a run whose
+  `AgentStart` the chat missed after its stream's last run ended is that run's to the projection,
+  whose model events it drops and whose host events act on that run's turns.
+- A turn polling the same call as the turn before it (same id and arguments), whose tool batch
+  comes ahead of its answer, leaves a `Called` card, even with every start seen: host events carry
+  no `executionId`, so its batch falls back to the earlier turn's finished card of that call (its
+  start a replay, its result overwriting that turn's), and its answer adds a card no later event
+  settles (#476).
 
 Carry `executions` and `turnStart` along with `seenEventIds` when you keep projection or client
 state yourself, and reset `executions` to `[]` per run if your events carry no `streamId`. Feed one state one run at a time (two runs

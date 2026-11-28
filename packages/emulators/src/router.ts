@@ -261,9 +261,6 @@ const rewriteToBase = (requestUrl: string, base: URL): string => {
   return target.toString()
 }
 
-/**
- * Merge `RequestInit` values (later wins; `headers` are merged, not replaced).
- */
 /** Name/value pairs of any `HeadersInit` shape (web `Headers`, pair list, or record). */
 const requestInitHeaderPairs = (headers: HeadersInit): ReadonlyArray<readonly [string, string]> => {
   if (headers instanceof Headers) return [...headers.entries()]
@@ -279,6 +276,9 @@ const requestInitHeaderPairs = (headers: HeadersInit): ReadonlyArray<readonly [s
   return Object.entries(headers)
 }
 
+/**
+ * Merge `RequestInit` values (later wins; `headers` are merged, not replaced).
+ */
 const mergeRequestInit = (
   ...inits: ReadonlyArray<globalThis.RequestInit | undefined>
 ): globalThis.RequestInit => {

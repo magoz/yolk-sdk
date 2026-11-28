@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Equal, Match, Option, Predicate } from 'effect'
+import { Array as Arr, Data, Equal, Match, Option, Predicate, Struct } from 'effect'
 import type { AgentToolRun } from '@yolk-sdk/agent/client'
 import { isActiveToolRun, toolRunCall, toolRunId, toolRunRequestId } from '../client/state.ts'
 import {
@@ -813,6 +813,40 @@ export const streamingDraftMessage = (
     : undefined
 }
 
+/**
+ * A tool batch no answer placed: a message a host event created (`toolBatch`), holding only calls
+ * host events set. A call-only answer (no text) is never one, whatever its calls' states.
+ */
+const isBatchOnlyMessage = (message: AgentChatMessage) =>
+  message.toolBatch === true &&
+  message.parts.length > 0 &&
+  message.parts.every(part => Predicate.isTagged(part, 'ToolCall') && isHostToolState(part.state))
+
+/** `message` without the tool-batch mark: an answer placed into it. */
+const placedMessage = (message: AgentChatMessage): AgentChatMessage =>
+  message.toolBatch === undefined ? message : Struct.omit(message, ['toolBatch'])
+
+/**
+ * The chat's trailing tool-batch messages (`isBatchOnlyMessage`), first to last
+ * (package-internal): a batch delivered before the answer of a turn whose start the chat missed
+ * is that turn's output, so the turn starts before it.
+ */
+export const trailingBatchMessages = (
+  messages: ReadonlyArray<AgentChatMessage>
+): ReadonlyArray<AgentChatMessage> => {
+  let index = messages.length
+
+  while (index > 0) {
+    const message = messages[index - 1]
+
+    if (message === undefined || !isBatchOnlyMessage(message)) break
+
+    index -= 1
+  }
+
+  return messages.slice(index)
+}
+
 const hasStreamingTextPart = (message: AgentChatMessage) =>
   message.parts.some(part => Predicate.isTagged(part, 'Text') && part.state === 'streaming')
 
@@ -849,6 +883,12 @@ type ToolPartScope = {
   readonly from: number
   readonly foreign: ForeignMessages
   readonly replays: boolean
+  /**
+   * Where a model event looks for the call it places already shown (`placedTwinIndex`), when that
+   * is not `from`: with no model turn start known, after the last answer placed or user message
+   * (`twinsStart`), so a model turn never takes an earlier turn's card of the same call (a poll).
+   */
+  readonly twinsFrom?: number
 }
 
 /**
@@ -1414,18 +1454,37 @@ const mergeToolState = (existing: ChatToolState, next: ChatToolState): ChatToolS
   return next
 }
 
+/** A part id for `callId` in `message`: `tool-call-<id>`, numbered when the message holds it. */
+const toolCallPartId = (message: AgentChatMessage | undefined, callId: string) => {
+  const base = `tool-call-${callId}`
+  const ids = new Set(message?.parts.map(part => part.id))
+
+  if (!ids.has(base)) return base
+
+  let suffix = 2
+
+  while (ids.has(`${base}-${suffix}`)) suffix += 1
+
+  return `${base}-${suffix}`
+}
+
 const appendToolCallPart = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
   state: ChatToolState,
   scope: ToolPartScope
 ): ReadonlyArray<AgentChatMessage> => {
+  // A host event's call joins a draft still streaming or a tool batch, never an answer placed: a
+  // call the answer did not place is another turn's (its batch delivered ahead of its answer).
   const index = Option.filter(
     lastAssistantIndex(messages, scope.foreign, scope.from),
     assistantIndex => {
       const message = messages[assistantIndex]
 
-      return hasStreamingPart(message) || hasOpenToolCall(message)
+      return (
+        hasStreamingPart(message) ||
+        (hasOpenToolCall(message) && (!isHostToolState(state) || message?.toolBatch === true))
+      )
     }
   )
 
@@ -1434,23 +1493,23 @@ const appendToolCallPart = (
       const sequence = nextMessageSequence(messages)
       const currentTurnId = lastTurnId(messages) ?? turnId(sequence)
 
-      return [
-        ...messages,
-        {
-          id: messageId(sequence, 'assistant'),
-          turnId: currentTurnId,
-          sequence,
-          role: 'assistant',
-          parts: [AgentChatPart.ToolCall({ id: `tool-call-${call.id}`, call, state })]
-        }
-      ]
+      const message: AgentChatMessage = {
+        id: messageId(sequence, 'assistant'),
+        turnId: currentTurnId,
+        sequence,
+        role: 'assistant',
+        parts: [AgentChatPart.ToolCall({ id: `tool-call-${call.id}`, call, state })]
+      }
+
+      // A host event's message is a tool batch until an answer places into it (`toolBatch`).
+      return [...messages, isHostToolState(state) ? { ...message, toolBatch: true } : message]
     },
     onSome: assistantIndex =>
       updateMessageAt(messages, assistantIndex, message => ({
         ...message,
         parts: [
           ...message.parts,
-          AgentChatPart.ToolCall({ id: `tool-call-${call.id}`, call, state })
+          AgentChatPart.ToolCall({ id: toolCallPartId(message, call.id), call, state })
         ]
       }))
   })
@@ -1497,7 +1556,10 @@ const isPastRequestToolState = (state: ChatToolState): boolean =>
     Match.exhaustive
   )
 
-/** A finished call the tool batch ran: a replayed start of it must not reopen it. */
+/**
+ * A call the tool batch ran (completed, accepted, errored): a replayed start of it must not reopen
+ * it, and the model's tool input never moves it back to its input (#449).
+ */
 const isFinishedToolState = (state: ChatToolState) =>
   Predicate.isTagged(state, 'Completed') ||
   Predicate.isTagged(state, 'Accepted') ||
@@ -1512,9 +1574,10 @@ const isFinishedToolState = (state: ChatToolState) =>
  * server emits `InputSubmitted` only for a valid payload, and the chat reducer never applies an
  * input or interaction answer locally), and a later turn reusing the id asks on its own part. So
  * such a request, with or without event id, is a replay; a request or start naming another call
- * with the id is that call's and applies. Hosts never re-ask a call whose answer or denial the chat
- * applied locally (`patterns/AGENT_HITL.md`). `reduceAgentEvents` keeps the same fences
- * (`keepsToolRun`).
+ * with the id is that call's and applies, on this part unless the tool batch ran this part's call
+ * to its end: then it goes to a part of its own (`upsertToolCallPart`). Hosts never re-ask a call
+ * whose answer or denial the chat applied locally (`patterns/AGENT_HITL.md`). `reduceAgentEvents`
+ * keeps the same fences (`keepsToolRun`).
  */
 const keepsToolState = (part: ToolCallPart, call: ToolCall, state: ChatToolState) =>
   (Predicate.isTagged(part.state, 'Accepted') && isOpenToolState(state)) ||
@@ -1555,7 +1618,28 @@ export const isPastRequestToolCall = (
       isPastRequestToolState(part.state)
   ) === true
 
-/** Sets a call's state in its turn (`scope`), or adds the call there when the turn has none. */
+/** A state only the model's stream sets: its tool input streaming, or the call it placed. */
+const isModelInputState = (state: ChatToolState) =>
+  Predicate.isTagged(state, 'InputStreaming') || Predicate.isTagged(state, 'Called')
+
+/**
+ * Whether a part keeps its finished state (`isFinishedToolState`) against the model's tool input
+ * (`isModelInputState`): a call the tool batch ran never goes back to its input (#449). The model
+ * event reaching it is a replay or a late delivery of that call, or a new call reusing the id,
+ * which `upsertToolCallPart` puts on a part of its own.
+ */
+const keepsFinishedAgainstModel = (part: ToolCallPart, state: ChatToolState) =>
+  isModelInputState(state) && isFinishedToolState(part.state)
+
+/**
+ * Sets a call's state in its turn (`scope`), or adds the call there when the turn has none. A part
+ * the tool batch ran to its end (completed, errored) holds its call: the model's tool input never
+ * reopens it (`keepsFinishedAgainstModel`), and a host event naming another call with the id never
+ * overwrites it (#449 review). When every part of the id in the matched message holds such a call,
+ * the event goes to a part of its own (`appendToolCallPart`), so a provider reusing a call id
+ * within a turn still shows its new call. An accepted part still waits for its result and keeps
+ * `keepsToolState`'s rule instead: it ignores open states, a replay of its start adding no part.
+ */
 const upsertToolCallPart = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
@@ -1563,13 +1647,30 @@ const upsertToolCallPart = (
   scope: ToolPartScope
 ): ReadonlyArray<AgentChatMessage> => {
   const existingIndex = matchedToolCallIndex(messages, call.id, scope, sameCall(call))
+  const existing = messages[existingIndex]
 
-  if (existingIndex !== -1) {
+  // A part the event must not change: one the tool batch ran to its end, against the model's
+  // input or another call with the id.
+  const holdsRanCall = (part: ToolCallPart) =>
+    isFinishedToolState(part.state) &&
+    !Predicate.isTagged(part.state, 'Accepted') &&
+    (isModelInputState(state) || !Equal.equals(part.call, call))
+
+  const ranOnly =
+    existing !== undefined &&
+    existing.parts.every(
+      part =>
+        !Predicate.isTagged(part, 'ToolCall') || part.call.id !== call.id || holdsRanCall(part)
+    )
+
+  if (existingIndex !== -1 && !ranOnly) {
     return updateMessageAt(messages, existingIndex, message =>
       updateMessageParts(message, part =>
         Predicate.isTagged(part, 'ToolCall') &&
         part.call.id === call.id &&
-        !keepsToolState(part, call, state)
+        !keepsToolState(part, call, state) &&
+        !keepsFinishedAgainstModel(part, state) &&
+        !holdsRanCall(part)
           ? { ...part, call, state: mergeToolState(part.state, state) }
           : part
       )
@@ -1578,6 +1679,83 @@ const upsertToolCallPart = (
 
   return appendToolCallPart(messages, call, state, scope)
 }
+
+/**
+ * A part holding `call` exactly (`Equal`) past its input: the call already shown in the turn, which
+ * a model event placing it again (a late delivery after its tool batch, an untagged retry) shares.
+ * Within a model turn an equal call is the same call; a model polling a call in a later turn
+ * places it in that turn.
+ */
+const isPlacedTwin = (part: AgentChatPart, call: ToolCall) =>
+  Predicate.isTagged(part, 'ToolCall') &&
+  !isInputStreamingPart(part) &&
+  Equal.equals(part.call, call)
+
+/** The last message in `scope` holding `call` past its input (`isPlacedTwin`; `-1`: none). */
+const placedTwinIndex = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  call: ToolCall,
+  scope: ToolPartScope
+) =>
+  findLastMessageIndex(
+    messages,
+    message =>
+      !scope.foreign.has(message.id) && message.parts.some(part => isPlacedTwin(part, call)),
+    Math.max(scope.from, scope.twinsFrom ?? scope.from)
+  )
+
+/**
+ * Where the current model turn's messages start when no start says so: after the chat's last user
+ * message or answer an `AssistantMessage` placed (an assistant message that is no tool batch,
+ * `toolBatch`, and streams nothing). The current turn's tool batch and draft come after it
+ * (package-internal). Scans back from the chat's end: it costs the current turn's messages.
+ */
+export const twinsStart = (messages: ReadonlyArray<AgentChatMessage>) =>
+  findLastMessageIndex(
+    messages,
+    message =>
+      message.role === 'user' ||
+      (message.role === 'assistant' &&
+        message.toolBatch !== true &&
+        !hasStreamingPart(message) &&
+        !message.parts.some(isInputStreamingPart))
+  ) + 1
+
+/** `messages` without `callId`'s input still streaming in `scope`, or a message it alone held. */
+const withoutToolInput = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  callId: string,
+  scope: ToolPartScope
+): ReadonlyArray<AgentChatMessage> =>
+  messages.flatMap((message, index) => {
+    const input = (part: AgentChatPart) =>
+      Predicate.isTagged(part, 'ToolCall') && part.call.id === callId && isInputStreamingPart(part)
+
+    if (index < scope.from || scope.foreign.has(message.id) || !message.parts.some(input)) {
+      return [message]
+    }
+
+    const parts = message.parts.filter(part => !input(part))
+
+    return parts.length === 0 ? [] : [{ ...message, parts }]
+  })
+
+/**
+ * `ToolInputEnd`: the model placed `call`, its final params known. A part in `scope` already
+ * holding the same call (`isPlacedTwin`) is that call arriving again, as after its tool batch (out
+ * of order): its input part goes and the placed part stays, as the stored run builds it. Hosts
+ * send calls exactly as the model emitted them (`keepsToolState`), so a provider reusing an id with
+ * the same params is a replay too. Other params are a new call reusing the id:
+ * `upsertToolCallPart`.
+ */
+const endToolInput = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  call: ToolCall,
+  scope: ToolPartScope
+): ReadonlyArray<AgentChatMessage> =>
+  placedTwinIndex(messages, call, scope) === -1
+    ? upsertToolCallPart(messages, call, ChatToolState.Called(), scope)
+    : withoutToolInput(messages, call.id, scope)
 
 /**
  * Updates the state of a call a host event acts on (`matchedToolCallIndex`); never adds one. When
@@ -1774,28 +1952,128 @@ const appendOrReplaceAssistantMessage = (
           )
         })
 
-  return Option.match(index, {
+  const calls = message.parts.flatMap(part =>
+    Predicate.isTagged(part, 'HostToolCall') || Predicate.isTagged(part, 'ProviderToolCall')
+      ? [part.call]
+      : []
+  )
+
+  const gathered = gatherPlacedTwins(messages, calls, scope, index)
+
+  return Option.match(gathered.index, {
     onNone: () => {
       const parts = message.parts.filter(part => !isAcceptedCallReplay(part))
 
-      if (parts.length === 0) return messages
-      const sequence = nextMessageSequence(messages)
+      if (parts.length === 0) return gathered.messages
+      const sequence = nextMessageSequence(gathered.messages)
 
       return [
-        ...messages,
+        ...gathered.messages,
         assistantChatMessage(
           AssistantAgentMessage.make({ ...message, parts }),
           sequence,
-          lastTurnId(messages) ?? turnId(sequence)
+          lastTurnId(gathered.messages) ?? turnId(sequence)
         )
       ]
     },
     onSome: assistantIndex =>
-      updateMessageAt(messages, assistantIndex, current => ({
-        ...current,
+      updateMessageAt(gathered.messages, assistantIndex, current => ({
+        ...placedMessage(current),
         parts: partsFromAssistantMessage(message, current.sequence, current.parts, acceptedCallIds)
       }))
   })
+}
+
+/** The chat as `gatherPlacedTwins` leaves it, with the index of the answer's message, if any. */
+type GatheredTwins = {
+  readonly messages: ReadonlyArray<AgentChatMessage>
+  readonly index: Option.Option<number>
+}
+
+/**
+ * The calls an answer places that its turn already shows (#449): a part in `scope` holding the same
+ * call (`isPlacedTwin`: its tool batch ran first, or an untagged retry placed it) outside the
+ * answer's message moves into it with its state, so the answer shows the call (with its result) as
+ * `buildAgentChatMessages` builds the stored run, and a message the part alone held goes. With no
+ * message for the answer, the answer goes to the part's message. A message that already holds the
+ * call keeps its own part. A part a host event set stays when the answer's execution is rolled
+ * back (`discardChatExecutionOutput`).
+ */
+const gatherPlacedTwins = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  calls: ReadonlyArray<ToolCall>,
+  scope: ToolPartScope,
+  index: Option.Option<number>
+): GatheredTwins => {
+  let gathered: GatheredTwins = { messages, index }
+
+  for (const call of calls) gathered = gatherPlacedTwin(gathered, call, scope)
+
+  return gathered
+}
+
+/** `gatherPlacedTwins` for one call. */
+const gatherPlacedTwin = (
+  current: GatheredTwins,
+  call: ToolCall,
+  scope: ToolPartScope
+): GatheredTwins => {
+  const twinIndex = placedTwinIndex(current.messages, call, scope)
+
+  if (twinIndex === -1) return current
+
+  if (Option.isNone(current.index)) return { ...current, index: Option.some(twinIndex) }
+
+  const target = current.messages[current.index.value]
+  const twin = current.messages[twinIndex]
+  const part = twin?.parts.find(candidate => isPlacedTwin(candidate, call))
+
+  if (
+    target === undefined ||
+    twin === undefined ||
+    part === undefined ||
+    twinIndex === current.index.value ||
+    target.parts.some(
+      candidate =>
+        Predicate.isTagged(candidate, 'ToolCall') &&
+        candidate.call.id === call.id &&
+        !isInputStreamingPart(candidate)
+    )
+  ) {
+    return current
+  }
+
+  const remaining = twin.parts.filter(candidate => candidate !== part)
+
+  const moved = current.messages.flatMap((message, at) => {
+    if (at === twinIndex) {
+      return remaining.length === 0 ? [] : [{ ...message, parts: remaining }]
+    }
+
+    if (message !== target) return [message]
+
+    return [
+      {
+        ...message,
+        parts: [
+          ...message.parts.filter(
+            candidate =>
+              !(
+                Predicate.isTagged(candidate, 'ToolCall') &&
+                candidate.call.id === call.id &&
+                isInputStreamingPart(candidate)
+              )
+          ),
+          part
+        ]
+      }
+    ]
+  })
+
+  return {
+    messages: moved,
+    index: Option.some(moved.findIndex(candidate => candidate.id === target.id))
+  }
 }
 
 const appendOrphanToolResult = (
@@ -1838,6 +2116,10 @@ const clearTransientParts = (
         return parts.length > 0 ? [{ ...message, parts }] : []
       })
     : messages
+
+/** Tool input the model has not ended: no call placed yet. */
+const isInputStreamingPart = (part: AgentChatPart) =>
+  Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'InputStreaming')
 
 const isUnfinishedStreamPart = (part: AgentChatPart) =>
   ((Predicate.isTagged(part, 'Text') || Predicate.isTagged(part, 'Reasoning')) &&
@@ -1980,11 +2262,35 @@ export const discardChatExecutionOutput = (
     const message = restoredMessage(current, replaced.get(current.id), unacknowledged)
     const owned = created.has(message.id)
 
+    // A part a host event set stays (the host's state outlives the execution): the tool batch ran
+    // the call before the execution's answer placed it again, or the answer took the part over
+    // from the batch's message (`gatherPlacedTwins`). Any other part of a touched call goes back
+    // to the one it replaced, once per message: a part the execution appended beside one of its
+    // id (`toolCallPartId`) goes.
+    const held = new Set(
+      message.parts.flatMap(part =>
+        Predicate.isTagged(part, 'ToolCall') && isHostToolState(part.state)
+          ? [toolPartKey(message.id, part.call.id)]
+          : []
+      )
+    )
+
+    const restored = new Set<string>()
+
     const parts = message.parts.flatMap((part): ReadonlyArray<AgentChatPart> => {
       if (Predicate.isTagged(part, 'ToolCall')) {
-        const prior = touched.get(toolPartKey(message.id, part.call.id))
+        if (isHostToolState(part.state)) return [part]
 
-        if (prior !== undefined) return Option.toArray(prior)
+        const key = toolPartKey(message.id, part.call.id)
+        const prior = touched.get(key)
+
+        if (prior !== undefined) {
+          if (held.has(key) || restored.has(key)) return []
+
+          restored.add(key)
+
+          return Option.toArray(prior)
+        }
 
         return owned && unacknowledged.has(part.call.id) ? [] : [part]
       }
@@ -2114,6 +2420,27 @@ const finalizeUnfinishedStream = (
           : message
       )
     : messages
+
+/**
+ * A run's terminal (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) settles its stream (#449):
+ * streaming text and reasoning end (`finalizeUnfinishedStream`), and tool input that never ended
+ * is dropped (the model never placed that call), with a message nothing else remains in.
+ */
+const settleUnfinishedStream = (
+  messages: ReadonlyArray<AgentChatMessage>
+): ReadonlyArray<AgentChatMessage> => {
+  const finalized = finalizeUnfinishedStream(messages)
+
+  if (!finalized.some(message => message.parts.some(isInputStreamingPart))) return finalized
+
+  return finalized.flatMap(message => {
+    if (!message.parts.some(isInputStreamingPart)) return [message]
+
+    const parts = message.parts.filter(part => !isInputStreamingPart(part))
+
+    return parts.length === 0 ? [] : [{ ...message, parts }]
+  })
+}
 
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -2287,11 +2614,16 @@ export const applyExecutionEventToChatMessages = (
   // Scopes are built only by the events that place tool calls (text deltas need none).
 
   // The model's stream never changes another execution's output; a host step acts on any call.
-  const model = (): ToolPartScope => ({
-    from: turnStartIndex(messages, scope.modelTurn),
-    foreign,
-    replays: false
-  })
+  // With no model turn start known, a call is placed again only within the current turn's messages.
+  const model = (): ToolPartScope =>
+    scope.modelTurn === undefined
+      ? {
+          from: turnStartIndex(messages, scope.modelTurn),
+          foreign,
+          replays: false,
+          twinsFrom: twinsStart(messages)
+        }
+      : { from: turnStartIndex(messages, scope.modelTurn), foreign, replays: false }
 
   // Requests, the tool batch and answers act on a call the model placed, maybe a replay of one.
   const hostScope = (): ToolPartScope => ({
@@ -2302,20 +2634,48 @@ export const applyExecutionEventToChatMessages = (
 
   // Before a run's first model turn, a model tool event replays an earlier run's: a call before the
   // run's messages comes first, never the resumed batch's call reusing its id.
-  const modelScope = (callId: string): ToolPartScope => {
-    if (scope.runOutput === undefined) return model()
+  const replayScope = (
+    callId: string
+  ): { readonly scope: ToolPartScope; readonly index: number } | undefined => {
+    if (scope.runOutput === undefined) return undefined
 
     const replayed: ToolPartScope = {
       from: 0,
       foreign: new Set([...foreign, ...scope.runOutput]),
-      replays: false
+      replays: false,
+      twinsFrom: twinsStart(messages)
     }
 
-    return toolCallMessageIndex(messages, callId, replayed) !== -1 ? replayed : model()
+    const index = toolCallMessageIndex(messages, callId, replayed)
+
+    return index === -1 ? undefined : { scope: replayed, index }
   }
 
-  const upsertModelToolCallPart = (call: ToolCall, state: ChatToolState) =>
-    upsertToolCallPart(messages, call, state, modelScope(call.id))
+  const modelScope = (callId: string): ToolPartScope => replayScope(callId)?.scope ?? model()
+
+  const upsertModelToolCallPart = (call: ToolCall, state: ChatToolState) => {
+    const replayed = replayScope(call.id)
+    const placed = Predicate.isTagged(state, 'Called')
+
+    if (replayed !== undefined && isModelInputState(state)) {
+      const part = lastToolCallPart(messages[replayed.index], call.id)
+
+      // A replay of an earlier run's call it finished changes nothing (#449). A new call reusing
+      // the id shows in the model's turn once its input ends with other params; its input before
+      // then is not shown, as `ToolInputStart` names no params to tell it from a replay.
+      if (part !== undefined && isFinishedToolState(part.state)) {
+        return placed && !Equal.equals(part.call, call)
+          ? endToolInput(messages, call, model())
+          : messages
+      }
+    }
+
+    const target = replayed?.scope ?? model()
+
+    return placed
+      ? endToolInput(messages, call, target)
+      : upsertToolCallPart(messages, call, state, target)
+  }
 
   return Match.value(event)
     .pipe(
@@ -2503,32 +2863,38 @@ export const applyExecutionEventToChatMessages = (
           ChatToolState.ProviderCompleted({ result: current.result })
         )
       ),
-      Match.tag('AgentError', current => markChatError(messages, current.message)),
-      Match.tag('AgentEnd', current =>
-        appendRunMessagesIfEmpty(finalizeUnfinishedStream(messages), current.messages)
+      Match.tag('AgentError', current =>
+        markChatError(settleUnfinishedStream(messages), current.message)
       ),
+      Match.tag('AgentEnd', current =>
+        appendRunMessagesIfEmpty(settleUnfinishedStream(messages), current.messages)
+      ),
+      // Requests first, so a call whose input still streams shows its request where it streamed;
+      // the stream settles after (`settleUnfinishedStream`).
       Match.tag('AgentAwaitingInput', current =>
-        current.requests.reduce(
-          (pending, request) =>
-            upsertToolCallPart(
-              pending,
-              request.call,
-              Match.value(request).pipe(
-                Match.tag('ToolApprovalRequest', request =>
-                  ChatToolState.ApprovalRequested({ request })
+        settleUnfinishedStream(
+          current.requests.reduce(
+            (pending, request) =>
+              upsertToolCallPart(
+                pending,
+                request.call,
+                Match.value(request).pipe(
+                  Match.tag('ToolApprovalRequest', request =>
+                    ChatToolState.ApprovalRequested({ request })
+                  ),
+                  Match.tag('QuestionRequest', request =>
+                    ChatToolState.QuestionRequested({ request })
+                  ),
+                  Match.tag('InputRequest', request => ChatToolState.InputRequested({ request })),
+                  Match.tag('InteractionRequest', request =>
+                    ChatToolState.InteractionRequested({ request })
+                  ),
+                  Match.exhaustive
                 ),
-                Match.tag('QuestionRequest', request =>
-                  ChatToolState.QuestionRequested({ request })
-                ),
-                Match.tag('InputRequest', request => ChatToolState.InputRequested({ request })),
-                Match.tag('InteractionRequest', request =>
-                  ChatToolState.InteractionRequested({ request })
-                ),
-                Match.exhaustive
+                hostScope()
               ),
-              hostScope()
-            ),
-          appendRunMessagesIfEmpty(finalizeUnfinishedStream(messages), current.messages)
+            appendRunMessagesIfEmpty(finalizeUnfinishedStream(messages), current.messages)
+          )
         )
       ),
       // A tagged start's predecessor output is handled by execution routing (chat-core); a draft

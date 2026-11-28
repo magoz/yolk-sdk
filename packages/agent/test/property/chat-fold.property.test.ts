@@ -1,4 +1,4 @@
-import { Arbitrary, Effect, Match, Predicate, Result, Schema } from 'effect'
+import { Arbitrary, Effect, Equal, Match, Predicate, Result, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
@@ -45,16 +45,17 @@ import {
 } from '../../src/chat/chat-core.ts'
 import { buildAgentChatMessages, toAgentMessages } from '../../src/chat/chat-messages.ts'
 import type { AgentChatMessage, AgentChatState } from '../../src/chat/chat-schemas.ts'
-import { chatInvariants, settlesChat } from '../chat-invariants.ts'
+import { chatInvariants, lostCards, settlesChat } from '../chat-invariants.ts'
 import { propertyRuns } from './property-options'
 
 /*
  * A simulation test of the chat projection's event fold (`reduceAgentChatState`), on
  * `@yolk-sdk/model-testing` (`patterns/MODEL_BASED_TESTING.md`). The fold is its own model: each
  * command sends the events a host would send for one step of a session (ask, steer, a model turn
- * with tool calls from a pool of reused ids, the turn's tool results, pause, resume, end, stop, a
- * replay of the run's events) or applies an owner's edit (delete, edit, regenerate) to the real
- * chat state, and the invariants below are checked after every step.
+ * with tool calls from a pool of reused ids, call-only or with text, some polling the same call
+ * across turns, the turn's tool results, pause, resume, end, stop, a replay of the run's events)
+ * or applies an owner's edit (delete, edit, regenerate) to the real chat state, and the invariants
+ * below are checked after every step.
  *
  * The reference is the transcript a host stores, derived from the documented protocol, not from
  * the fold: a user message when it arrives, and a steer when the host promotes it (`UserMessageEvent`,
@@ -68,8 +69,16 @@ import { propertyRuns } from './property-options'
  * user message and drops what follows, delete removes the turn and keeps the later ones).
  *
  * Invariants:
- * - I1, I3, I4 (and I7, the settled check, after every terminal a generated step sends: a stop
- *   comes between steps, so nothing streams): `chatInvariants`, after every step.
+ * - Lost cards: each model turn of a run seen live whose answer placed a call still shows a card
+ *   holding it (`lostCards`, `Session.placed`), with no exemption: every event is tagged and no
+ *   start is missed, so none of `chat-execution-output.property.test.ts`' `lostCardLimits` (nor
+ *   #458, which needs an untagged turn) can arise. Reverting the `toolBatch` check cannot fail it
+ *   here (the mark matters only for a missed or untagged start); letting the twin search span model
+ *   turns (`placedTwinIndex` from the chat's start) fails it on polls.
+ * - I1, I3, I4, the one-card-per-call check (and I7, the settled check, after every terminal a
+ *   generated step sends, a stop in the middle of a model turn among them, #449):
+ *   `chatInvariants`, after every step. A stopped turn's draft is the chat's own (the stop came
+ *   before its answer, so no stored message holds it), and I6 sets it aside (`isAbortedDraft`).
  * - I2: delete, edit and regenerate leave every message before the target turn as it was; delete
  *   removes exactly the target turn, and the turns after it stay as they were.
  * - I5: replaying the run's events (same `eventId`s), its terminal among them or not, changes no
@@ -84,8 +93,6 @@ import { propertyRuns } from './property-options'
  *   answer to its last question;
  * - a steer, a stop or a resume in a run seen only through its terminal: none of them is in the
  *   terminal's messages (the run's created messages), so such a client cannot show them;
- * - a stop in the middle of a model turn: the aborted draft is not in the stored transcript, and
- *   `AgentError` does not settle it yet (#449; the known-failure test at the end);
  * - a terminal right after a promoted steer that no model turn answered (an `End`, or a resumed
  *   batch that asks again): the fold re-appends the run's messages after the steer (#455; the
  *   known-failure tests at the end). Nothing documented forbids a host from doing it;
@@ -111,7 +118,11 @@ const Turn = Schema.TaggedStruct('Turn', {
   /** The model streams text and tool input before its answer (else only the answer: JSON). */
   stream: Schema.Boolean,
   /** Executions of the turn: a second one supersedes the first, cut short. */
-  attempts: Schema.Literals([1, 2])
+  attempts: Schema.Literals([1, 2]),
+  /** The answer has text (else it is call-only, as a Gateway model answering in JSON gives it). */
+  text: Schema.Boolean,
+  /** The calls poll: their arguments are the same in every model turn of the stream. */
+  poll: Schema.Boolean
 })
 
 /** The tool batch of the last turn runs: each call that has no result gets one. */
@@ -126,8 +137,11 @@ const Resume = Schema.TaggedStruct('Resume', { stream: Schema.Literals(['same', 
 /** The run ends (`AgentEnd`, with the run's created messages). */
 const End = Schema.TaggedStruct('End', {})
 
-/** The owner stops the run between steps (`AgentError` `aborted`). */
-const Stop = Schema.TaggedStruct('Stop', {})
+/**
+ * The owner stops the run (`AgentError` `aborted`): between steps, or `midTurn`, in the middle of a
+ * model turn that has streamed some text and the start of a tool input.
+ */
+const Stop = Schema.TaggedStruct('Stop', { midTurn: Schema.Boolean })
 
 /** The client receives the run's events again, with the same event ids (a reconnect). */
 const Replay = Schema.TaggedStruct('Replay', {})
@@ -173,6 +187,8 @@ type ChatResponse = {
     /** A turn of a run seen live that streamed text and tool input. */
     | 'AnsweredStreamed'
     | 'AnsweredReusingId'
+    /** A call-only answer of a run seen live repeating an earlier turn's call (a poll). */
+    | 'AnsweredPollingCallOnly'
     | 'Completed'
     | 'Paused'
     | 'PausedAppending'
@@ -183,6 +199,8 @@ type ChatResponse = {
     /** A run seen only through its terminal, whose messages carry a two-call turn's results. */
     | 'EndedAppendingTwoResults'
     | 'Stopped'
+    /** A stop in the middle of a model turn: the terminal settles its draft (#449). */
+    | 'StoppedMidTurn'
     | 'Replayed'
     /** A replay whose events hold the run's terminal (I5 then replays a settled run). */
     | 'ReplayedTerminal'
@@ -231,6 +249,18 @@ type Session = {
   readonly usedCallIds: ReadonlyArray<string>
   /** The last event folded settled the run (`settlesChat`), and which terminal it was. */
   readonly settledBy: 'AgentEnd' | 'AgentAwaitingInput' | 'AgentError' | undefined
+  /**
+   * The model turn (`<streamId>:<turn>`) of each chat message a model turn's events or its tool
+   * batch created, for `chatInvariants`' one-card-per-call check (polls repeat a call per turn).
+   */
+  readonly modelTurns: ReadonlyMap<string, string>
+  /**
+   * The calls each live model turn of a run seen live placed (its committed answer's), and the user
+   * turn it answers, for the lost-card check (`lostCards`): an edit removing that user turn's
+   * messages removes the turn.
+   */
+  readonly placed: ReadonlyMap<string, ReadonlyArray<ToolCall>>
+  readonly userTurns: ReadonlyMap<string, string>
 }
 
 const history = (exchanges: number): ReadonlyArray<AgentMessage> =>
@@ -270,7 +300,10 @@ const startSession = (exchanges: number): Session => {
     streams: 0,
     // History calls alternate `call_0` and `call_1`.
     usedCallIds: ['call_0', 'call_1'].slice(0, Math.min(exchanges, 2)),
-    settledBy: undefined
+    settledBy: undefined,
+    modelTurns: new Map(),
+    placed: new Map(),
+    userTurns: new Map()
   }
 }
 
@@ -291,8 +324,28 @@ const deliver = (session: Session, event: AgentEvent): Session => ({
   settledBy: settlesChat(session.chat, event) ? terminalTag(event) : undefined
 })
 
-const deliverAll = (session: Session, events: ReadonlyArray<AgentEvent>) =>
-  events.reduce(deliver, { ...session, settledBy: undefined })
+/**
+ * Folds `events` (`deliver`); the messages they create belong to `modelTurn` when it is given (a
+ * model turn's events or its tool batch), else to no known model turn.
+ */
+const deliverAll = (
+  session: Session,
+  events: ReadonlyArray<AgentEvent>,
+  modelTurn?: string
+): Session => {
+  const before = new Set(session.chat.chatMessages.map(message => message.id))
+  const delivered = events.reduce(deliver, { ...session, settledBy: undefined })
+  const modelTurns = new Map(delivered.modelTurns)
+
+  for (const message of delivered.chat.chatMessages) {
+    if (before.has(message.id)) continue
+
+    if (modelTurn === undefined) modelTurns.delete(message.id)
+    else modelTurns.set(message.id, modelTurn)
+  }
+
+  return { ...delivered, modelTurns }
+}
 
 /** The next event id, and the session that took it. */
 const nextEventId = (session: Session): [string, Session] => [
@@ -355,14 +408,20 @@ const startRun = (session: Session, seen: boolean, opening: UserMessage | undefi
   }
 }
 
-const turnCalls = (calls: typeof Turn.Type.calls, streamId: string, turn: number) =>
-  Match.value(calls)
+const turnCalls = (command: typeof Turn.Type, streamId: string, turn: number) =>
+  Match.value(command.calls)
     .pipe(
       Match.when('none', () => []),
       Match.when('both', () => ['call_0', 'call_1']),
       Match.orElse(id => [id])
     )
-    .map(id => ToolCall.make({ id, name: 'search', params: { streamId, turn } }))
+    .map(id =>
+      ToolCall.make({
+        id,
+        name: 'search',
+        params: command.poll ? { streamId } : { streamId, turn }
+      })
+    )
 
 /** One model turn's events: a superseded first execution cut short, then the committed one. */
 const modelTurnEvents = (
@@ -378,7 +437,9 @@ const modelTurnEvents = (
   const answerOf = (attempt: number) =>
     AssistantAgentMessage.make({
       parts: [
-        AssistantTextPart.make({ content: `answer ${streamId}.${turn}.${attempt}` }),
+        ...(command.text || calls.length === 0
+          ? [AssistantTextPart.make({ content: `answer ${streamId}.${turn}.${attempt}` })]
+          : []),
         ...calls.map(call => HostToolCallPart.make({ call }))
       ]
     })
@@ -399,8 +460,10 @@ const modelTurnEvents = (
     events.push(LLMStreamStart.make({ ...ids(), turn }))
 
     if (command.stream) {
-      events.push(LLMTextDelta.make({ ...ids(), text: `answer ${streamId}.${turn}.` }))
-      events.push(LLMTextDelta.make({ ...ids(), text: `${attempt}` }))
+      if (command.text || calls.length === 0) {
+        events.push(LLMTextDelta.make({ ...ids(), text: `answer ${streamId}.${turn}.` }))
+        events.push(LLMTextDelta.make({ ...ids(), text: `${attempt}` }))
+      }
 
       for (const call of calls) {
         events.push(ToolInputStart.make({ ...ids(), id: call.id, name: call.name }))
@@ -418,6 +481,42 @@ const modelTurnEvents = (
   }
 
   return [events, answerOf(command.attempts), next]
+}
+
+/** The text a stopped model turn streamed before its stop (`isAbortedDraft`). */
+const abortedDraftText = (streamId: string, turn: number) => `aborted draft ${streamId}.${turn}`
+
+/**
+ * The events of a model turn the owner stops in the middle (`Stop` `midTurn`): its start, some
+ * text, and the start of a tool input for a call id earlier turns may have used. The stop comes
+ * before the answer, so the stored transcript never holds the draft.
+ */
+const abortedDraftEvents = (
+  session: Session,
+  run: Extract<Run, { readonly _tag: 'Running' }>
+): [ReadonlyArray<AgentEvent>, Session] => {
+  const turn = run.turn + 1
+  let next = session
+
+  const ids = () => {
+    const [eventId, after] = nextEventId(next)
+    next = after
+
+    return {
+      eventId,
+      streamId: run.streamId,
+      executionId: `${run.streamId}:${turn}:1`,
+      executionTurn: turn
+    }
+  }
+
+  const events = [
+    LLMStreamStart.make({ ...ids(), turn }),
+    LLMTextDelta.make({ ...ids(), text: abortedDraftText(run.streamId, turn) }),
+    ToolInputStart.make({ ...ids(), id: 'call_0', name: 'search' })
+  ]
+
+  return [events, next]
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -485,6 +584,30 @@ const editAction = (kind: EditKind, target: AgentChatMessage, k: number) =>
     Match.exhaustive
   )
 
+/** The model turns an edit removed: those of the user turns whose messages it removed. */
+const forgetEditedTurns = (
+  session: Session,
+  after: ReadonlyArray<AgentChatMessage>
+): Pick<Session, 'placed' | 'userTurns'> => {
+  const kept = new Set(after.map(message => message.id))
+  const left = new Set(after.map(message => message.turnId))
+
+  const removed = new Set(
+    session.chat.chatMessages.flatMap(message => (kept.has(message.id) ? [] : [message.turnId]))
+  )
+
+  const gone = (userTurn: string) =>
+    removed.size > 0 && (removed.has(userTurn) || !left.has(userTurn))
+
+  const live = [...session.userTurns].filter(([, userTurn]) => !gone(userTurn))
+  const turns = new Set(live.map(([turn]) => turn))
+
+  return {
+    placed: new Map([...session.placed].filter(([turn]) => turns.has(turn))),
+    userTurns: new Map(live)
+  }
+}
+
 const applyEdit = (
   session: Session,
   kind: EditKind,
@@ -502,11 +625,14 @@ const applyEdit = (
   )
     return [session, respond('Ignored')]
 
+  const chat = reduceAgentChatState(session.chat, editAction(kind, target, k))
+
   const edited: Session = {
     ...session,
-    chat: reduceAgentChatState(session.chat, editAction(kind, target, k)),
+    chat,
     transcript: editTranscript(session.transcript, kind, transcriptIndex, k),
-    settledBy: undefined
+    settledBy: undefined,
+    ...forgetEditedTurns(session, chat.chatMessages)
   }
 
   if (kind === 'Delete')
@@ -598,7 +724,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
       if (!Predicate.isTagged(run, 'Running') || run.paused !== undefined) return ignored
 
       const turn = run.turn + 1
-      const calls = turnCalls(turnCommand.calls, run.streamId, turn)
+      const calls = turnCalls(turnCommand, run.streamId, turn)
 
       const [events, answer, next] = modelTurnEvents(
         session,
@@ -609,25 +735,65 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
       )
 
       const reused = calls.some(call => session.usedCallIds.includes(call.id))
-      const delivered = run.seen ? deliverAll(next, events) : { ...next, settledBy: undefined }
+
+      // A call-only answer polling a call an earlier turn of the stream made (same arguments).
+      const polledAgain =
+        !turnCommand.text &&
+        turnCommand.poll &&
+        calls.length > 0 &&
+        run.created.some(
+          message =>
+            Predicate.isTagged(message, 'Assistant') &&
+            message.parts.some(
+              part =>
+                Predicate.isTagged(part, 'HostToolCall') &&
+                calls.some(call => Equal.equals(call, part.call))
+            )
+        )
+
+      const turnKey = `${run.streamId}:${turn}`
+
+      const delivered = run.seen
+        ? deliverAll(next, events, turnKey)
+        : { ...next, settledBy: undefined }
+
+      // A run seen live: its answer placed its calls (`lostCards`).
+      const answering = delivered.chat.chatMessages.find(
+        message => delivered.modelTurns.get(message.id) === turnKey
+      )
+
+      const places = run.seen && calls.length > 0
+
+      const placed = places ? new Map([...delivered.placed, [turnKey, calls]]) : delivered.placed
+
+      const userTurns = places
+        ? new Map([
+            ...delivered.userTurns,
+            [turnKey, answering?.turnId ?? delivered.chat.chatMessages.at(-1)?.turnId ?? '']
+          ])
+        : delivered.userTurns
 
       return [
         {
           ...delivered,
+          placed,
+          userTurns,
           transcript: [...next.transcript, answer],
           usedCallIds: [...new Set([...session.usedCallIds, ...calls.map(call => call.id)])],
           run: { ...run, turn, created: [...run.created, answer], pending: calls, steered: false }
         },
         respond(
-          run.seen && calls.length === 2
-            ? 'AnsweredTwoCalls'
-            : run.seen && turnCommand.attempts === 2
-              ? 'AnsweredSuperseded'
-              : run.seen && turnCommand.stream
-                ? 'AnsweredStreamed'
-                : reused
-                  ? 'AnsweredReusingId'
-                  : 'Answered'
+          run.seen && polledAgain
+            ? 'AnsweredPollingCallOnly'
+            : run.seen && calls.length === 2
+              ? 'AnsweredTwoCalls'
+              : run.seen && turnCommand.attempts === 2
+                ? 'AnsweredSuperseded'
+                : run.seen && turnCommand.stream
+                  ? 'AnsweredStreamed'
+                  : reused
+                    ? 'AnsweredReusingId'
+                    : 'Answered'
         )
       ]
     },
@@ -664,7 +830,9 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
         next = afterCompleted
       }
 
-      const delivered = run.seen ? deliverAll(next, events) : { ...next, settledBy: undefined }
+      const delivered = run.seen
+        ? deliverAll(next, events, `${run.streamId}:${run.turn}`)
+        : { ...next, settledBy: undefined }
 
       return [
         {
@@ -759,7 +927,11 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
       // messages would not be appended (`appendRunMessagesIfEmpty`).
       return [
         {
-          ...deliverAll(afterCompleted, [start, answered, started, completed]),
+          ...deliverAll(
+            afterCompleted,
+            [start, answered, started, completed],
+            `${run.streamId}:${run.turn}`
+          ),
           transcript: [...afterCompleted.transcript, result],
           run: {
             ...run,
@@ -815,10 +987,15 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
       ]
     },
 
-    Stop: (): [Session, ChatResponse] => {
+    Stop: ({ midTurn }): [Session, ChatResponse] => {
       if (!Predicate.isTagged(run, 'Running') || !run.seen) return ignored
 
-      const [stopped, next] = hostEvent(session, run.streamId, identity =>
+      // Mid-turn only where the loop would start a model turn: no question pending, no call
+      // waiting for its result.
+      const draft = midTurn && run.paused === undefined && run.pending.length === 0
+      const [draftEvents, afterDraft] = draft ? abortedDraftEvents(session, run) : [[], session]
+
+      const [stopped, next] = hostEvent(afterDraft, run.streamId, identity =>
         AgentError.make({
           ...identity,
           code: 'aborted',
@@ -828,7 +1005,17 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
         })
       )
 
-      return [{ ...deliverAll(next, [stopped]), run: { _tag: 'Idle' } }, respond('Stopped')]
+      return [
+        {
+          ...deliverAll(
+            next,
+            [...draftEvents, stopped],
+            draft ? `${run.streamId}:${run.turn + 1}` : undefined
+          ),
+          run: { _tag: 'Idle' }
+        },
+        respond(draft ? 'StoppedMidTurn' : 'Stopped')
+      ]
     },
 
     Replay: (): [Session, ChatResponse] => {
@@ -866,12 +1053,33 @@ const isRunNotice = (message: AgentChatMessage | undefined) =>
   message.parts.every(part => Predicate.isTagged(part, 'Error'))
 
 /**
- * The chat without the latest run's notice (`isRunNotice`) when it is the chat's last message: it
- * is the chat's own, no stored message holds it, and it belongs to no question's turn. Nothing else
- * is dropped: an empty message, or a notice a later message follows (a stale one), fails I6.
+ * A stopped model turn's draft as the stop settled it (#449): its text, done, and no tool input (a
+ * terminal drops input that never ended). It is the chat's own: the stop came before the turn's
+ * answer, so no stored message holds it.
  */
-const withoutNotices = (messages: ReadonlyArray<AgentChatMessage>) =>
-  isRunNotice(messages.at(-1)) ? messages.slice(0, -1) : messages
+const isAbortedDraft = (message: AgentChatMessage) =>
+  message.role === 'assistant' &&
+  message.parts.length === 1 &&
+  message.parts.every(
+    part =>
+      Predicate.isTagged(part, 'Text') &&
+      part.state === 'done' &&
+      Predicate.isString(part.content) &&
+      part.content.startsWith('aborted draft ')
+  )
+
+/**
+ * The chat without the latest run's notice (`isRunNotice`) when it is the chat's last message, and
+ * without stopped turns' drafts (`isAbortedDraft`): they are the chat's own, no stored message
+ * holds them, and the notice belongs to no question's turn. Nothing else is dropped: an empty
+ * message, a draft still streaming or holding tool input, or a notice a later message follows (a
+ * stale one), fails I6.
+ */
+const withoutNotices = (messages: ReadonlyArray<AgentChatMessage>) => {
+  const drafts = messages.filter(message => !isAbortedDraft(message))
+
+  return isRunNotice(drafts.at(-1)) ? drafts.slice(0, -1) : drafts
+}
 
 /**
  * What a chat shows, for comparing a live fold with a chat built from stored messages. Dropped:
@@ -929,16 +1137,30 @@ const failureMessage = (error: unknown) =>
     ? error.message
     : String(error)
 
-/** `chatInvariants` as a named failure instead of a thrown assertion, so the run shrinks. */
+/**
+ * `chatInvariants` as a named failure instead of a thrown assertion, so the run shrinks. Every
+ * terminal settles, a stop in the middle of a model turn too (#449). The one-card-per-call check
+ * runs per model turn (`Session.modelTurns`), so call-only answers polling the same call each keep
+ * their card; every model event here carries its `executionId` and no start is missed, so it
+ * applies in full: this generator reaches none of the chat's known limits (`knownLimits` in
+ * `chat-execution-output.property.test.ts`).
+ */
 const brokenChatInvariant = (session: Session) => {
-  // A generated stop comes between steps, so nothing streams at its `AgentError` either; a stop in
-  // the middle of a model turn (#449) is pinned at the end, outside the generator.
   const settled = session.settledBy !== undefined
-  const checked = Result.try(() => chatInvariants(session.chat, { settled }))
 
-  return Result.isFailure(checked)
-    ? `chat.invariants: ${failureMessage(checked.failure).split('\n')[0]}`
-    : undefined
+  const checked = Result.try(() =>
+    chatInvariants(session.chat, { settled, modelTurns: session.modelTurns })
+  )
+
+  if (Result.isFailure(checked)) {
+    return `chat.invariants: ${failureMessage(checked.failure).split('\n')[0]}`
+  }
+
+  // Each model turn whose answer placed a call still shows a card holding it, with no exemption:
+  // every event is tagged and no start is missed (#458 needs an untagged turn).
+  const lost = lostCards(session.chat.chatMessages, session.placed)
+
+  return lost.length === 0 ? undefined : `chat.lost-cards: ${lost.join('; ')}`
 }
 
 const atRest = (session: Session) =>
@@ -1084,18 +1306,29 @@ const Draw = Schema.Struct({
   calls: Turn.fields.calls,
   stream: Schema.Boolean,
   attempts: Turn.fields.attempts,
+  text: Turn.fields.text,
+  poll: Turn.fields.poll,
   resumeStream: Resume.fields.stream,
   pick
 })
 
 type Draw = typeof Draw.Type
 
+const turnOf = (draw: Draw) =>
+  Turn.make({
+    calls: draw.calls,
+    stream: draw.stream,
+    attempts: draw.attempts,
+    text: draw.text,
+    poll: draw.poll
+  })
+
 /**
  * Commands weighted toward a session's life cycle (a turn, its results, an end, the next question),
  * with the rarer ones mixed in. `kind` shrinks toward 0, the commonest command.
  */
 const weights: ReadonlyArray<readonly [number, (draw: Draw) => ChatCommand]> = [
-  [20, draw => Turn.make({ calls: draw.calls, stream: draw.stream, attempts: draw.attempts })],
+  [20, draw => turnOf(draw)],
   [6, () => Results.make({})],
   [14, () => End.make({})],
   [16, draw => Ask.make({ seen: draw.seen })],
@@ -1103,7 +1336,9 @@ const weights: ReadonlyArray<readonly [number, (draw: Draw) => ChatCommand]> = [
   [10, draw => Resume.make({ stream: draw.resumeStream })],
   [6, () => Steer.make({})],
   [5, () => Replay.make({})],
-  [4, () => Stop.make({})],
+  // A stop mid-turn needs a run seen live with no call pending; at weight 4 the generated sessions
+  // reached it too rarely for the coverage gate (`Stop->StoppedMidTurn`), so 6.
+  [6, draw => Stop.make({ midTurn: draw.stream })],
   [5, draw => Delete.make({ pick: draw.pick })],
   [5, draw => Edit.make({ pick: draw.pick, seen: draw.seen })],
   [5, draw => Regenerate.make({ pick: draw.pick, seen: draw.seen })]
@@ -1120,7 +1355,7 @@ const commandOf = (draw: Draw): ChatCommand => {
     rest -= weight
   }
 
-  return Turn.make({ calls: draw.calls, stream: draw.stream, attempts: draw.attempts })
+  return turnOf(draw)
 }
 
 const commands = Arbitrary.array(Arbitrary.map(Arbitrary.schema(Draw), commandOf), {
@@ -1149,11 +1384,11 @@ const sessionRuns = propertyRuns * 4
  */
 const regressionFixtures = {
   repeatedIds:
-    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"none","stream":false,"attempts":1},{"_tag":"End"},{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"none","stream":false,"attempts":1},{"_tag":"End"}]',
+    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"none","stream":false,"attempts":1,"text":true,"poll":false},{"_tag":"End"},{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"none","stream":false,"attempts":1,"text":true,"poll":false},{"_tag":"End"}]',
   unpairedResults:
-    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"call_0","stream":false,"attempts":1},{"_tag":"End"}]',
+    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"call_0","stream":false,"attempts":1,"text":true,"poll":false},{"_tag":"End"}]',
   twoCallResults:
-    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"both","stream":false,"attempts":1},{"_tag":"End"}]'
+    '[{"_tag":"Ask","seen":false},{"_tag":"Turn","calls":"both","stream":false,"attempts":1,"text":true,"poll":false},{"_tag":"End"}]'
 }
 
 const regressions = Effect.all([
@@ -1198,6 +1433,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
               'Ask->Started',
               'Steer->Steered',
               'Turn->AnsweredReusingId',
+              'Turn->AnsweredPollingCallOnly',
               'Turn->AnsweredTwoCalls',
               'Turn->AnsweredSuperseded',
               'Turn->AnsweredStreamed',
@@ -1212,6 +1448,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
               'End->EndedAppendingResults',
               'End->EndedAppendingTwoResults',
               'Stop->Stopped',
+              'Stop->StoppedMidTurn',
               'Replay->Replayed',
               'Replay->ReplayedTerminal',
               'Delete->Deleted',
@@ -1237,10 +1474,9 @@ describe('the chat fold, simulated (model-based testing)', () => {
     })
   )
 
-  // TODO(#449): `AgentError` leaves an aborted model turn's draft streaming. This pins the known
-  // failure: when #449's fix lands it fails, and the suite's settled check (`brokenChatInvariant`)
-  // should then include `AgentError`.
-  it('#449: a stop in the middle of a model turn leaves its draft streaming (known)', () => {
+  // #449: an `AgentError` left an aborted model turn's draft streaming. Generated sessions stop
+  // in the middle of a model turn too (`Stop` `midTurn`); this pins the shape #449 reported.
+  it('#449: a stop in the middle of a model turn settles its draft', () => {
     const session = startSession(0)
     const [running] = step(session, Ask.make({ seen: true }))
 
@@ -1258,8 +1494,9 @@ describe('the chat fold, simulated (model-based testing)', () => {
     const aborted = deliverAll(running, [
       LLMStreamStart.make({ ...identity('draft-1'), turn: 1 }),
       LLMTextDelta.make({ ...identity('draft-2'), text: 'half an ans' }),
+      ToolInputStart.make({ ...identity('draft-3'), id: 'call_0', name: 'search' }),
       AgentError.make({
-        eventId: 'draft-3',
+        eventId: 'draft-4',
         streamId,
         code: 'aborted',
         message: 'Stopped',
@@ -1269,9 +1506,13 @@ describe('the chat fold, simulated (model-based testing)', () => {
     ])
 
     expect(aborted.settledBy).toBe('AgentError')
-    expect(() => chatInvariants(aborted.chat, { settled: true })).toThrow(
-      'nothing streaming after a terminal event'
-    )
+    chatInvariants(aborted.chat, { settled: true })
+
+    // The draft's text stays, done; its tool input, never ended, goes.
+    expect(shown(aborted.chat.chatMessages)).toEqual([
+      { role: 'user', turn: 0, parts: [{ text: expect.any(String) }] },
+      { role: 'assistant', turn: 0, parts: [{ text: 'half an ans' }] }
+    ])
   })
 
   // TODO(#455): a terminal right after a promoted steer that no model turn answered re-appends the
@@ -1279,7 +1520,12 @@ describe('the chat fold, simulated (model-based testing)', () => {
   // lands they fail; then drop the `End` guard (`run.steered`) and replay them as regressions.
   it("#455: an end right after a promoted steer repeats the run's answer (known)", () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
-    const [answered] = step(asked, Turn.make({ calls: 'none', stream: false, attempts: 1 }))
+
+    const [answered] = step(
+      asked,
+      Turn.make({ calls: 'none', stream: false, attempts: 1, text: true, poll: false })
+    )
+
     const [steered] = step(answered, Steer.make({}))
 
     if (!Predicate.isTagged(steered.run, 'Running')) throw new Error('the run did not start')
@@ -1302,7 +1548,12 @@ describe('the chat fold, simulated (model-based testing)', () => {
 
   it('#455: a resumed batch that asks again after a promoted steer repeats a result (known)', () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
-    const [answered] = step(asked, Turn.make({ calls: 'both', stream: false, attempts: 1 }))
+
+    const [answered] = step(
+      asked,
+      Turn.make({ calls: 'both', stream: false, attempts: 1, text: true, poll: false })
+    )
+
     const [paused] = step(answered, Pause.make({}))
     const [resumed] = step(paused, Resume.make({ stream: 'same' }))
 
@@ -1351,9 +1602,14 @@ describe('the chat fold, simulated (model-based testing)', () => {
   // this fails; then drop `staleNoticeAhead` and replay it as a regression.
   it("#457: a run seen only through its terminal keeps an earlier stop's notice (known)", () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
-    const [stopped] = step(asked, Stop.make({}))
+    const [stopped] = step(asked, Stop.make({ midTurn: false }))
     const askedUnseen = startRun(stopped, false, UserMessage.make({ content: 'ask again' }))
-    const [answered] = step(askedUnseen, Turn.make({ calls: 'none', stream: false, attempts: 1 }))
+
+    const [answered] = step(
+      askedUnseen,
+      Turn.make({ calls: 'none', stream: false, attempts: 1, text: true, poll: false })
+    )
+
     const [ended] = step(answered, End.make({}))
 
     expect(ended.settledBy).toBe('AgentEnd')

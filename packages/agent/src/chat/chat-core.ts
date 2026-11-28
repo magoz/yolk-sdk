@@ -41,6 +41,8 @@ import {
   messagesAfterAnchor,
   replaceWithCommittedAnswer,
   streamingDraftMessage,
+  trailingBatchMessages,
+  twinsStart,
   deleteChatTurn,
   editChatUserMessage,
   markChatError,
@@ -425,11 +427,20 @@ const projectExecutionEvent = (
       ? streaming
       : undefined
 
+  // A missed start that supersedes nothing starts its turn before the chat's trailing tool-batch
+  // messages (`trailingBatchMessages`): a batch delivered ahead of the answer is the turn's own.
+  const early =
+    origin === 'missed' && Predicate.isTagged(route, 'Start') && route.superseded.length === 0
+      ? trailingBatchMessages(started)
+      : []
+
   const startAnchor = !Predicate.isTagged(route, 'Start')
     ? undefined
-    : draft === undefined
-      ? turnAnchor(route.superseded, started)
-      : Option.fromNullishOr(started.at(-2)?.id)
+    : draft !== undefined
+      ? Option.fromNullishOr(started.at(-2)?.id)
+      : early.length > 0
+        ? Option.fromNullishOr(started.at(-early.length - 1)?.id)
+        : turnAnchor(route.superseded, started)
 
   const ownTurn =
     startAnchor ?? (owner === undefined ? undefined : executionTurnAnchor(owner.output))
@@ -475,11 +486,24 @@ const projectExecutionEvent = (
         ]
   )
 
-  const turnStart = nextTurnStart(latest, event, route, startAnchor, chatMessages)
+  const nextStart = nextTurnStart(latest, event, route, startAnchor, chatMessages)
+
+  // The messages the event removed (a draft only tool input held, a tool batch an answer took
+  // over, a superseded execution's output): the chat's next message may take one's id.
+  const scanFrom = removalScanStart(event, route, turn, projection.chatMessages)
+
+  const removed =
+    scanFrom === undefined
+      ? noRemovedMessages
+      : removedMessages(projection.chatMessages, chatMessages, scanFrom)
+
+  const { executions: forgotten, turnStart } = forgetRemovedMessages(after, nextStart, removed)
 
   const projected: ExecutionProjectionFields = { chatMessages }
 
-  if (after !== executions || projection.executions !== undefined) projected.executions = after
+  if (forgotten !== executions || projection.executions !== undefined) {
+    projected.executions = forgotten
+  }
 
   if (turnStart !== undefined) projected.turnStart = turnStart
 
@@ -496,8 +520,10 @@ const projectExecutionEvent = (
 
 /**
  * The latest turn's start after an event: an `LLMStreamStart` records its turn (a tagged one where
- * its execution's turn starts; an untagged retry of the latest turn keeps that turn's start), and
- * `AgentStart` sets a run start (`runTurnStart`; a run's turns are numbered afresh).
+ * its execution's turn starts; an untagged retry of the latest turn keeps that turn's start; any
+ * other starts before the chat's trailing tool-batch messages, a batch delivered ahead of its
+ * answer, `trailingBatchMessages`), and `AgentStart` sets a run start (`runTurnStart`; a run's
+ * turns are numbered afresh).
  */
 const nextTurnStart = (
   latest: AgentChatTurnStart | undefined,
@@ -522,7 +548,11 @@ const nextTurnStart = (
     latest.turn === event.turn &&
     isLatestTurnAnchor(messages, latest.after)
     ? latest
-    : { streamId, turn: event.turn, after: Option.fromNullishOr(messages.at(-1)?.id) }
+    : {
+        streamId,
+        turn: event.turn,
+        after: Option.fromNullishOr(messages.at(-trailingBatchMessages(messages).length - 1)?.id)
+      }
 }
 
 /**
@@ -728,6 +758,205 @@ const rememberPause = (state: AgentChatState, event: AgentEvent): AgentChatState
   return next === pauses ? state : { ...state, hitlPauses: next }
 }
 
+const noRemovedMessages: ReadonlyMap<string, Option.Option<string>> = new Map()
+
+/**
+ * Where to look for the messages an event removed (`removedMessages`), or `undefined` for an event
+ * that removes none (deltas, tool input starts, the tool batch, requests and answers: per-event
+ * work stays on the turn's tail, `packages/agent/AGENTS.md`, cost). Turn boundaries scan the whole
+ * chat, as they already do: a start (`LLMStreamStart`, a start route, `AgentStart`) discards or
+ * finalizes drafts and a superseded execution's output, and a terminal (`AgentEnd`,
+ * `AgentAwaitingInput`, `AgentError`) settles the stream, puts committed answers in place and
+ * replaces the error notice. `ToolInputEnd` (its input part, `withoutToolInput`) and
+ * `AssistantMessage` (a tool batch it took over, `gatherPlacedTwins`) remove only in the model
+ * turn: from its start, or with none known from where the current turn's messages start
+ * (`twinsStart`). Edits forget their own removals: `DeleteTurn` (`forgetDeletedMessages`), and
+ * regenerate and edit start afresh (`restarted`: no executions, a new turn start).
+ */
+const removalScanStart = (
+  event: AgentEvent,
+  route: AgentExecutionRoute<AgentChatExecutionOutput>,
+  turn: ChatTurnAnchor,
+  before: ReadonlyArray<AgentChatMessage>
+): number | undefined => {
+  if (
+    Predicate.isTagged(route, 'Start') ||
+    Predicate.isTagged(event, 'LLMStreamStart') ||
+    Predicate.isTagged(event, 'AgentStart') ||
+    Predicate.isTagged(event, 'AgentEnd') ||
+    Predicate.isTagged(event, 'AgentAwaitingInput') ||
+    Predicate.isTagged(event, 'AgentError')
+  ) {
+    return 0
+  }
+
+  if (
+    !Predicate.isTagged(event, 'ToolInputEnd') &&
+    !Predicate.isTagged(event, 'AssistantMessage')
+  ) {
+    return undefined
+  }
+
+  return Math.max((turn === undefined ? twinsStart(before) : turnStartIndex(before, turn)) - 1, 0)
+}
+
+/**
+ * The messages of `before` from `from` on that `after` no longer holds, each with the message an
+ * anchor on it moves to: the nearest earlier one `after` still holds (none: the chat's start).
+ * Removal is read by id: a message an event removes and recreates with the same id (a terminal's
+ * `settleUnfinishedStream` dropping an emptied draft, then `appendRunMessagesIfEmpty` appending the
+ * run's messages from the next sequence) reads as kept. That leaves no stale name behind: the
+ * terminal settles its run's executions, clearing their output.
+ */
+const removedMessages = (
+  before: ReadonlyArray<AgentChatMessage>,
+  after: ReadonlyArray<AgentChatMessage>,
+  from: number
+): ReadonlyMap<string, Option.Option<string>> => {
+  if (before === after || before.length <= from) return noRemovedMessages
+
+  // Messages before `from` are kept as they were (the event acts only after it).
+  const kept = new Set(after.slice(from).map(message => message.id))
+
+  const removed = new Map<string, Option.Option<string>>()
+
+  let previous: Option.Option<string> = Option.fromNullishOr(before[from - 1]?.id)
+
+  for (const message of before.slice(from)) {
+    if (kept.has(message.id)) {
+      previous = Option.some(message.id)
+    } else {
+      removed.set(message.id, previous)
+    }
+  }
+
+  return removed
+}
+
+/** The execution ledger and the latest turn start, as one event leaves them. */
+type ProjectionAnchors = {
+  readonly executions: AgentExecutions<AgentChatExecutionOutput>
+  readonly turnStart: AgentChatTurnStart | undefined
+}
+
+/**
+ * Executions and the turn start forget messages the chat no longer holds (`removed`): the chat's
+ * next message may take a removed one's id (`nextMessageSequence`), and nothing may name it as the
+ * removed one. Output naming one goes (else the new message would read as that execution's), and
+ * an anchor on one (`After`, `Until`, the turn start) moves to the nearest earlier message kept.
+ */
+const forgetRemovedMessages = (
+  executions: AgentExecutions<AgentChatExecutionOutput>,
+  turnStart: AgentChatTurnStart | undefined,
+  removed: ReadonlyMap<string, Option.Option<string>>
+): ProjectionAnchors => {
+  if (removed.size === 0) return { executions, turnStart }
+
+  const moved = (anchor: Option.Option<string>) =>
+    Option.isSome(anchor) ? (removed.get(anchor.value) ?? anchor) : anchor
+
+  const forget = (output: AgentChatExecutionOutput): ReadonlyArray<AgentChatExecutionOutput> =>
+    Match.value(output).pipe(
+      Match.withReturnType<ReadonlyArray<AgentChatExecutionOutput>>(),
+      Match.tag('Message', 'ToolPart', current =>
+        removed.has(current.messageId) ? [] : [current]
+      ),
+      Match.tag('ReplacedMessage', current => (removed.has(current.prior.id) ? [] : [current])),
+      Match.tag('After', current =>
+        moved(current.messageId) === current.messageId
+          ? [current]
+          : [AgentChatExecutionOutput.After({ messageId: moved(current.messageId) })]
+      ),
+      Match.tag('Until', current =>
+        moved(current.messageId) === current.messageId
+          ? [current]
+          : [AgentChatExecutionOutput.Until({ messageId: moved(current.messageId) })]
+      ),
+      Match.exhaustive
+    )
+
+  const forgotten = executions.map(run => {
+    if (isReleasedAgentExecutionRun(run)) return run
+
+    const runExecutions = run.executions.map(execution => {
+      const output = execution.output.flatMap(forget)
+
+      return output.length === execution.output.length &&
+        output.every((current, index) => current === execution.output[index])
+        ? execution
+        : { ...execution, output }
+    })
+
+    return runExecutions.every((execution, index) => execution === run.executions[index])
+      ? run
+      : { ...run, executions: runExecutions }
+  })
+
+  return {
+    executions: forgotten.every((run, index) => run === executions[index]) ? executions : forgotten,
+    turnStart:
+      turnStart === undefined || moved(turnStart.after) === turnStart.after
+        ? turnStart
+        : { ...turnStart, after: moved(turnStart.after) }
+  }
+}
+
+/** Whether an execution's output names a message among `deleted`. */
+const namesDeletedMessage = (output: AgentChatExecutionOutput, deleted: ReadonlySet<string>) =>
+  Match.value(output).pipe(
+    Match.tag('Message', 'ToolPart', current => deleted.has(current.messageId)),
+    Match.tag('ReplacedMessage', current => deleted.has(current.prior.id)),
+    Match.tag('After', 'Until', current =>
+      Option.match(current.messageId, { onNone: () => false, onSome: id => deleted.has(id) })
+    ),
+    Match.exhaustive
+  )
+
+/**
+ * A delete forgets the messages it removed: the chat's next message takes a removed one's id
+ * (`nextMessageSequence`), and nothing may name it as the removed one. A turn start anchored on
+ * one follows the last message the delete kept instead (else that message would read as before
+ * its own turn), and executions drop the output naming one (else it would read as theirs, or as
+ * where their turn starts or ends; without its anchor a turn starts after the user message it
+ * answers, `turnOutputStart`).
+ */
+const forgetDeletedMessages = (
+  state: AgentChatState,
+  deletedMessageIds: ReadonlyArray<string>
+): AgentChatState => {
+  const deleted = new Set(deletedMessageIds)
+  const turnStart = state.turnStart
+  const executions = state.executions ?? []
+
+  const forgotten = executions.map(run => {
+    const runExecutions = run.executions.map(execution =>
+      execution.output.some(output => namesDeletedMessage(output, deleted))
+        ? {
+            ...execution,
+            output: execution.output.filter(output => !namesDeletedMessage(output, deleted))
+          }
+        : execution
+    )
+
+    return runExecutions.every((execution, index) => execution === run.executions[index])
+      ? run
+      : { ...run, executions: runExecutions }
+  })
+
+  const withExecutions = forgotten.every((run, index) => run === executions[index])
+    ? state
+    : { ...state, executions: forgotten }
+
+  return turnStart === undefined ||
+    Option.isNone(turnStart.after) ||
+    !deleted.has(turnStart.after.value)
+    ? withExecutions
+    : {
+        ...withExecutions,
+        turnStart: { ...turnStart, after: Option.fromNullishOr(state.chatMessages.at(-1)?.id) }
+      }
+}
+
 const withoutFailure = (state: AgentChatState): AgentChatState =>
   Predicate.isTagged(state.status, 'Failed') ? { ...state, status: idleAgentStatus } : state
 
@@ -808,17 +1037,20 @@ export const reduceAgentChatState = (
         Match.withReturnType<AgentChatState>(),
         Match.tag('NotFound', () => state),
         Match.tag('Deleted', next =>
-          withoutFailure({
-            ...state,
-            chatMessages: next.messages,
-            sessionEvents: [
-              ...state.sessionEvents,
-              TurnDeleted.make({
-                turnStartMessageId: next.turnStartMessageId,
-                deletedMessageIds: next.deletedMessageIds
-              })
-            ]
-          })
+          forgetDeletedMessages(
+            withoutFailure({
+              ...state,
+              chatMessages: next.messages,
+              sessionEvents: [
+                ...state.sessionEvents,
+                TurnDeleted.make({
+                  turnStartMessageId: next.turnStartMessageId,
+                  deletedMessageIds: next.deletedMessageIds
+                })
+              ]
+            }),
+            next.deletedMessageIds
+          )
         ),
         Match.exhaustive
       )

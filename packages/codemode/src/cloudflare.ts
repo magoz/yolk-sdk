@@ -192,7 +192,6 @@ class ToolHost extends RpcTarget {
     reportInternalError(this.#onInternalError, { stage: 'host-call', cause })
   }
 
-  /** The output that reached the host, in order. */
   /**
    * The output that reached the host, in order: decoded and capped by the prelude's limits, and
    * cut at the first batch or item past them, so it stays a prefix of what the script printed.

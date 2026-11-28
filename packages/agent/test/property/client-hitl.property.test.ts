@@ -2,6 +2,7 @@ import { Arbitrary, Match, Predicate, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AgentEnd,
+  AgentError,
   AgentStart,
   AssistantAgentMessage,
   AssistantTextPart,
@@ -73,7 +74,8 @@ const clientEventKind = Schema.Literals([
   'toolStarted',
   'toolCompleted',
   'toolErrored',
-  'agentEnd'
+  'agentEnd',
+  'agentError'
 ])
 
 const clientEventCase = Schema.Struct({
@@ -218,6 +220,13 @@ const clientEvent = (kind: typeof clientEventKind.Type, index: number): AgentEve
         messages: [assistantMessage],
         turns: 1,
         usage: zeroAgentUsage
+      })
+    case 'agentError':
+      return AgentError.make({
+        eventId: `event_${index}`,
+        code: 'provider_error',
+        message: 'failed',
+        retryable: true
       })
   }
 }
@@ -398,6 +407,13 @@ const multiClientEvent = (
         messages: [assistantMessage],
         turns: 1,
         usage: zeroAgentUsage
+      })
+    case 'agentError':
+      return AgentError.make({
+        eventId,
+        code: 'provider_error',
+        message: 'failed',
+        retryable: true
       })
   }
 }
