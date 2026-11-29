@@ -55,11 +55,12 @@ The root `pnpm test:e2e*` run on `pnpm test:pg`'s local container (`pnpm test:pg
 resets the container's database, never `.env.test`'s, and `lib/dotenv.ts` keeps the container's
 `DATABASE_URL` over `.env.test`'s and refuses any other. The app's other env (`BETTER_AUTH_SECRET`,
 `NEXT_PUBLIC_POSTHOG_KEY` and the rest) still comes from `.env.test` or the shell.
-`pnpm test:e2e:provisioned` runs on `.env.test`'s database instead and resets it. The three users of
-the database that use Neon's HTTP driver (`@neondatabase/serverless`), which reaches only Neon, take
-a TCP driver (`pg`) for a URL on this machine (`lib/services/db/database-url.ts`): Better Auth's
-adapter (`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s schema
-reset) and `scripts/setup-db.ts` (the `vector` extension, through `scripts/database-sql.ts`).
+`pnpm test:e2e:provisioned` runs on `.env.test`'s database instead and resets it. CI's `e2e` job
+(`.github/workflows/verify.yml`) runs `pnpm test:e2e` the same way, with dummy app env. The three
+users of the database that use Neon's HTTP driver (`@neondatabase/serverless`), which reaches only
+Neon, take a TCP driver (`pg`) for a URL on this machine (`lib/services/db/database-url.ts`): Better
+Auth's adapter (`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s
+schema reset) and `scripts/setup-db.ts` (the `vector` extension, through `scripts/database-sql.ts`).
 
 ## Anti-Patterns
 

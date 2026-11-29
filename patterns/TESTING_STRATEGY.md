@@ -165,7 +165,8 @@ test reaches through a spawned process (the tooling suites' CLIs). It also never
 Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
 
 **Pre-commit checklist:** `pnpm verify` (`pnpm check`, then `pnpm test:run`: types, lint, docs,
-tooling and every suite, DB included), what CI's `verify.yml` runs.
+tooling and every suite, DB included), what CI's `verify.yml` runs beside its e2e job
+(`pnpm test:e2e`).
 
 ## Anti-Patterns
 
