@@ -50,7 +50,7 @@ import {
   type AgentChatState
 } from '../../src/chat/chat-schemas.ts'
 import { chatInvariants, lostCards, settlesChat } from '../chat-invariants.ts'
-import { propertyOptions } from './property-options'
+import { propertyOptions, propertyRuns } from './property-options'
 
 // Turn-scoped execution output (`chatExecutionOutput` in `chat-core.ts`) compares only the
 // messages after the model turn's start. This folds generated sessions (a long history prefix,
@@ -1080,7 +1080,10 @@ describe('turn-scoped execution output', () => {
     ([script]) => {
       foldBoth(script)
     },
-    propertyOptions
+    // Each run folds a session twice, once against the whole-chat reference: about 4 ms a run
+    // locally and 15 ms on the publish runner, where 500 runs (`PROPERTY_RUNS`) took 7.5 s,
+    // past Vitest's default 5 s. The timeout grows with the runs.
+    { ...propertyOptions, timeout: Math.max(5_000, propertyRuns * 40) }
   )
 
   // The known limit exempts only the model turns it reaches, so the one-card check still runs on
