@@ -186,8 +186,9 @@
 - Streamed result files (ADR 0021): the remote call functions' `files` (`McpResultFileSink`) makes
   `makeEffectFetch` stream each body through `makeMcpResultFiles`' rewrite (`result-files.ts`), a
   byte scan (`result-scan-internal.ts`: JSON, or each SSE event's `data` lines) that diverts strings
-  of at least `minStreamedChars` bytes into the sink's `stage` (one fiber per file in the call's
-  scope, a one-chunk queue) and leaves a placeholder token: base64 (`result.content[i].data`,
+  of more than `minStreamedChars` bytes (texts: `minStreamedTextChars`; both finite, clamped to 4
+  through `maxInlineBytes`) into the sink's `stage` (one fiber per file in the call's scope, a
+  one-chunk queue) and leaves a placeholder token: base64 (`result.content[i].data`,
   `result.content[i].resource.blob`) decoded as `atob` reads it, text (`result.content[i].text`,
   `result.content[i].resource.text`) as the UTF-8 the SDK's parse reads (escapes, surrogate pairs
   across chunks, U+FFFD where the parse would put it). `mcpToolResultWithFiles` commits each staged

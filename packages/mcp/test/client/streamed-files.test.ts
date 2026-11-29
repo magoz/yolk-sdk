@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Option, Predicate, Stream } from 'effect'
+import { Cause, Effect, Exit, Layer, Option, Predicate, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { assert, describe, expect, it } from '@effect/vitest'
@@ -86,7 +86,8 @@ const tokens = () => {
   }
 }
 
-const jsonScanner = (minStreamedChars = 8) => makeJsonScanner({ minStreamedChars, token: tokens() })
+const jsonScanner = (minStreamedChars = 8, minStreamedTextChars = minStreamedChars) =>
+  makeJsonScanner({ minStreamedChars, minStreamedTextChars, token: tokens() })
 
 const image = Uint8Array.from({ length: 300 }, (_, index) => (index * 7) % 256)
 
@@ -180,6 +181,10 @@ describe('the result scan', () => {
       concat([
         encoder.encode(`{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"`),
         encoder.encode(body),
+        // A cut sequence then an ASCII escape: the escape joins the raw run (one U+FFFD, then tab).
+        Uint8Array.from([0xe2, 0x82]),
+        encoder.encode('\\t after the cut '),
+        encoder.encode(body),
         Uint8Array.from([0xff, 0xe2, 0x82]),
         encoder.encode(
           `"},{"type":"resource","resource":{"uri":"file:///r.md","mimeType":"text/markdown","text":"${body}"}}]}}`
@@ -206,6 +211,56 @@ describe('the result scan', () => {
         }
       ])
     }
+  })
+
+  it('holds texts to their own threshold, base64 to its own', () => {
+    const shortText = 'a'.repeat(500)
+    const longText = 'b'.repeat(5000)
+
+    const body = response([
+      { type: 'text', text: shortText },
+      { type: 'image', data: base64(image), mimeType: 'image/png' },
+      { type: 'resource', resource: { uri: 'file:///r.txt', text: longText } }
+    ])
+
+    for (const size of [1, 7, 512, body.byteLength]) {
+      const scanned = scanInChunks(jsonScanner(64, 4096), body, size)
+
+      expect(scanned.failure).toBeUndefined()
+      expect(scanned.files.map(file => file.bytes.byteLength)).toEqual([300, 5000])
+      expect(JSON.parse(scanned.text).result.content).toEqual([
+        { type: 'text', text: shortText },
+        { type: 'image', data: 'TOKEN1AAA', mimeType: 'image/png' },
+        { type: 'resource', resource: { uri: 'file:///r.txt', text: 'TOKEN2AAA' } }
+      ])
+    }
+  })
+
+  it('keeps a string of exactly its threshold, diverts one byte more', () => {
+    for (const [text, files] of [
+      ['x'.repeat(64), 0],
+      ['x'.repeat(65), 1]
+    ] as const) {
+      const scanned = scanInChunks(jsonScanner(8, 64), response([{ type: 'text', text }]), 5)
+
+      expect(scanned.files).toHaveLength(files)
+    }
+  })
+
+  it('holds a candidate in a buffer never past the larger threshold, from one byte', () => {
+    // Thresholds that are no power of two: doubling would pass them.
+    const scanner = jsonScanner(10, 5000)
+
+    scanInChunks(scanner, response([{ type: 'text', text: 'y'.repeat(4999) }]), 997)
+
+    expect(scanner.heldCapacity()).toBeLessThanOrEqual(5000)
+
+    // A direct caller's zero threshold for base64 still holds a short text whole.
+    const zero = jsonScanner(0, 100)
+    const scanned = scanInChunks(zero, response([{ type: 'text', text: 'hello' }]), 1)
+
+    expect(scanned.files).toEqual([])
+    expect(JSON.parse(scanned.text).result.content).toEqual([{ type: 'text', text: 'hello' }])
   })
 
   it('fails on a malformed escape in a diverted text', () => {
@@ -238,7 +293,7 @@ describe('the result scan', () => {
 
     for (const size of [1, 4, body.byteLength]) {
       const scanned = scanInChunks(
-        makeSseScanner({ minStreamedChars: 8, token: tokens() }),
+        makeSseScanner({ minStreamedChars: 8, minStreamedTextChars: 8, token: tokens() }),
         body,
         size
       )
@@ -254,12 +309,42 @@ describe('the result scan', () => {
     }
   })
 
+  it('holds an SSE answer to each threshold too', () => {
+    const shortText = 'a'.repeat(500)
+
+    const json = JSON.stringify({
+      result: {
+        content: [
+          { type: 'text', text: shortText },
+          { type: 'image', data: base64(image), mimeType: 'image/png' }
+        ]
+      }
+    })
+
+    const body = encoder.encode(`event: message\ndata: ${json}\n\n`)
+
+    for (const size of [1, 9, body.byteLength]) {
+      const scanned = scanInChunks(
+        makeSseScanner({ minStreamedChars: 64, minStreamedTextChars: 4096, token: tokens() }),
+        body,
+        size
+      )
+
+      expect(scanned.files.map(file => file.bytes.byteLength)).toEqual([300])
+      expect(scanned.text).toContain(`"text":"${shortText}"`)
+    }
+  })
+
   it('closes a file cut by the end of its SSE event', () => {
     const body = encoder.encode(
       `data: {"result":{"content":[{"type":"image","data":"${base64(image)}\n\n`
     )
 
-    const scanned = scanInChunks(makeSseScanner({ minStreamedChars: 8, token: tokens() }), body, 9)
+    const scanned = scanInChunks(
+      makeSseScanner({ minStreamedChars: 8, minStreamedTextChars: 8, token: tokens() }),
+      body,
+      9
+    )
 
     expect(scanned.files.map(file => file.end)).toEqual(['cut'])
   })
@@ -790,6 +875,152 @@ describe('remote calls with streamed result files', () => {
     })
   )
 
+  it.effect('a text under its own threshold stays inline while a large image streams', () =>
+    Effect.gen(function* () {
+      const metered = meteredSink({ minStreamedTextChars: mebibyte })
+      const text = JSON.stringify({ rows: Array.from({ length: 8000 }, (_, row) => ({ row })) })
+      const big = base64(new Uint8Array(96 * 1024).fill(3))
+
+      const layer = remoteLayer(id => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(
+            jsonAnswer(id, {
+              content: [
+                { type: 'text', text },
+                { type: 'image', data: big, mimeType: 'image/png' }
+              ]
+            })
+          ).body ?? pulledBody(0, () => new Uint8Array())
+      }))
+
+      const result = yield* callRemoteMcpServerTool({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      }).pipe(Effect.provide(layer))
+
+      expect(text.length).toBeGreaterThan(64 * 1024)
+      // The text is the value, parsed, as before; only the image streamed.
+      expect(result.structuredContent).toMatchObject({
+        value: JSON.parse(text),
+        files: [{ fileId: 'file_1', name: 'image', mimeType: 'image/png' }]
+      })
+      expect(metered.events.filter(event => event.startsWith('commit'))).toEqual([
+        'commit file_1 image image/png'
+      ])
+    })
+  )
+
+  it.effect('a text over its raised threshold still streams', () =>
+    Effect.gen(function* () {
+      const metered = meteredSink({ minStreamedTextChars: 128 * 1024 })
+      const text = 'z'.repeat(200 * 1024)
+
+      const layer = remoteLayer(id => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(jsonAnswer(id, { content: [{ type: 'text', text }] })).body ??
+          pulledBody(0, () => new Uint8Array())
+      }))
+
+      const result = yield* callRemoteMcpServerTool({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      }).pipe(Effect.provide(layer))
+
+      expect(result.structuredContent).toMatchObject({
+        value: null,
+        files: [{ fileId: 'file_1', name: 'text.txt', size: 200 * 1024 }]
+      })
+    })
+  )
+
+  it.effect('a threshold past maxInlineBytes streams that string instead of holding it', () =>
+    Effect.gen(function* () {
+      // Unclamped, the 100 KiB text would be held whole, then fail the call as too large.
+      const metered = meteredSink({
+        maxInlineBytes: 64 * 1024,
+        minStreamedTextChars: 10 * mebibyte
+      })
+
+      const text = 'q'.repeat(100 * 1024)
+
+      const layer = remoteLayer(id => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(jsonAnswer(id, { content: [{ type: 'text', text }] })).body ??
+          pulledBody(0, () => new Uint8Array())
+      }))
+
+      const result = yield* callRemoteMcpServerTool({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      }).pipe(Effect.provide(layer))
+
+      expect(result.structuredContent).toMatchObject({
+        files: [{ fileId: 'file_1', name: 'text.txt', size: 100 * 1024 }]
+      })
+    })
+  )
+
+  it.effect('a bound that is not finite is a host bug: the call dies, nothing sent', () =>
+    Effect.gen(function* () {
+      let requests = 0
+
+      // Any request at all is counted: the call dies before it connects.
+      const layer = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(request =>
+          Effect.sync(() => {
+            requests++
+
+            return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }))
+          })
+        )
+      )
+
+      for (const overrides of [
+        { minStreamedChars: Number.NaN },
+        { minStreamedTextChars: Number.POSITIVE_INFINITY },
+        { maxInlineBytes: Number.NaN },
+        { maxInlineBytes: Number.POSITIVE_INFINITY },
+        { textPreviewBytes: Number.POSITIVE_INFINITY },
+        { textPreviewBytes: Number.NaN }
+      ]) {
+        const metered = meteredSink(overrides)
+
+        const exit = yield* callRemoteMcpServerTool({
+          config,
+          mcpToolName: 'render',
+          toolCallId: 'call_1',
+          params: {},
+          options,
+          files: metered.sink,
+          fileCapture: makeToolFileCapture({ store: metered.store })
+        }).pipe(Effect.provide(layer), Effect.exit)
+
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
+      }
+
+      expect(requests).toBe(0)
+    })
+  )
+
   it.effect('small results are unchanged and stage nothing', () =>
     Effect.gen(function* () {
       const metered = meteredSink()
@@ -840,8 +1071,14 @@ describe('remote calls with streamed result files', () => {
       const layer = remoteLayer(id => ({
         contentType: 'application/json',
         body: () =>
-          new Response(jsonAnswer(id, { content: [{ type: 'text', text: 'x'.repeat(8192) }] }))
-            .body ?? pulledBody(0, () => new Uint8Array())
+          // `structuredContent` never streams: past `maxInlineBytes` it fails the call. (A text
+          // that long would stream: the thresholds are clamped to `maxInlineBytes`.)
+          new Response(
+            jsonAnswer(id, {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: { note: 'x'.repeat(8192) }
+            })
+          ).body ?? pulledBody(0, () => new Uint8Array())
       }))
 
       const error = yield* callRemoteMcpServerTool({

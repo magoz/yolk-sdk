@@ -86,17 +86,28 @@ export type McpResultFileSink = {
   /**
    * The most bytes a response may have once its streamed strings are out (its structure, short
    * strings, `structuredContent`, SSE framing, placeholders); past it the call fails (`McpError`
-   * `too_large`) before the SDK parses it.
+   * `too_large`) before the SDK parses it. A finite number (otherwise the call dies: a host bug).
    */
   readonly maxInlineBytes: number
   /**
-   * A divertable string of this many bytes of JSON text or more streams; a shorter one stays in
-   * the response, its block adapted as before. Default `defaultMcpMinStreamedChars`.
+   * A divertable base64 string (an image's or audio's `data`, a resource's `blob`) of more than
+   * this many bytes of JSON text streams; one of at most this many stays in the response, its block
+   * adapted as before, held while it is read (so this bounds that buffer). Default
+   * `defaultMcpMinStreamedChars`. A finite number (otherwise the call dies: a host bug), at least 4
+   * and at most `maxInlineBytes` (clamped: a string past `maxInlineBytes` could never stay).
    */
   readonly minStreamedChars?: number
   /**
+   * The same for a text (a text block's `text`, a resource's `text`), so a host can keep bounded
+   * texts (a JSON answer) inline while files stream: one of more than this many bytes streams, and
+   * a candidate text is held up to this many while it is read. Default `minStreamedChars`; finite,
+   * clamped to 4 through `maxInlineBytes` as it is.
+   */
+  readonly minStreamedTextChars?: number
+  /**
    * The most UTF-8 bytes of a streamed text the model sees in its place (cut at a character), then
-   * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`.
+   * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`. A finite number
+   * (otherwise the call dies: a host bug), at least 0.
    */
   readonly textPreviewBytes?: number
   /**
@@ -111,7 +122,7 @@ export type McpResultFileSink = {
   }) => boolean
 }
 
-/** JSON text bytes below which a block's string stays in the response: 64 KiB. */
+/** JSON text bytes up to which a block's string stays in the response: 64 KiB. */
 export const defaultMcpMinStreamedChars = 64 * 1024
 
 /** The UTF-8 bytes of a streamed text the model sees by default: 16 KiB. */
@@ -183,6 +194,25 @@ const outcomeOf = (
 }
 
 /**
+ * A sink's threshold as the scan uses it: a whole number of bytes from 4 through `maxInlineBytes`
+ * (a string held past that could never stay inline, and holding it would cost that much memory).
+ * A threshold or `maxInlineBytes` that is not finite is a host bug: the call dies, never
+ * diverting every string (`NaN`) or holding any string whole (`Infinity`).
+ */
+const streamedThreshold = (name: string, value: number, maxInlineBytes: number) =>
+  Number.isFinite(value) && Number.isFinite(maxInlineBytes)
+    ? Effect.succeed(Math.max(4, Math.floor(Math.min(value, maxInlineBytes))))
+    : Effect.die(
+        new Error(`McpResultFileSink.${name} and maxInlineBytes must be finite numbers of bytes`)
+      )
+
+/** The preview's bytes: a whole number from 0; not finite (an unbounded preview) is a host bug. */
+const previewByteCount = (value: number) =>
+  Number.isFinite(value)
+    ? Effect.succeed(Math.max(0, Math.floor(value)))
+    : Effect.die(new Error('McpResultFileSink.textPreviewBytes must be a finite number of bytes'))
+
+/**
  * The streamed files of one call, in `scope` (the call's): each diverted string's sink runs on a
  * fiber of its own there, fed through a one-chunk queue (the scan waits for the sink), and its
  * staging stays until `scope` closes. A sink that ended early stops taking bytes: the scan goes on
@@ -198,8 +228,23 @@ export const makeMcpResultFiles = (
     // SDK reads the body, outside the call's fiber.
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
-    const minStreamedChars = Math.max(4, sink.minStreamedChars ?? defaultMcpMinStreamedChars)
-    const previewBytes = Math.max(0, sink.textPreviewBytes ?? defaultMcpTextPreviewBytes)
+
+    const minStreamedChars = yield* streamedThreshold(
+      'minStreamedChars',
+      sink.minStreamedChars ?? defaultMcpMinStreamedChars,
+      sink.maxInlineBytes
+    )
+
+    const minStreamedTextChars = yield* streamedThreshold(
+      'minStreamedTextChars',
+      sink.minStreamedTextChars ?? minStreamedChars,
+      sink.maxInlineBytes
+    )
+
+    const previewBytes = yield* previewByteCount(
+      sink.textPreviewBytes ?? defaultMcpTextPreviewBytes
+    )
+
     let counter = 0
     let failed: McpResultScanFailure | undefined
 
@@ -388,10 +433,10 @@ export const makeMcpResultFiles = (
       const type = mediaType(contentType)
 
       if (type === 'application/json')
-        return scanned(body, makeJsonScanner({ minStreamedChars, token }))
+        return scanned(body, makeJsonScanner({ minStreamedChars, minStreamedTextChars, token }))
 
       if (type === 'text/event-stream')
-        return scanned(body, makeSseScanner({ minStreamedChars, token }))
+        return scanned(body, makeSseScanner({ minStreamedChars, minStreamedTextChars, token }))
 
       return counted(body)
     }
