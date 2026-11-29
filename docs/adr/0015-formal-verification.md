@@ -8,17 +8,18 @@ Status: accepted. Amended by the note below and complemented by
 > hooks (#341) and the pool cooldowns (#316, fixing #301) each needed race fixes after review.
 > Committed models and model-based suites for those areas follow, on the tooling of ADR 0016. Two
 > rules below change with it: `pnpm models:check` now also runs in the publish workflow, in a
-> `models` job with only `contents: read` that the `publish` job needs, so a release cannot ship
-> with a model that no longer holds or covers changed code, and the pinned binary never runs beside
-> the npm OIDC token (`id-token: write`, held by `publish` alone); and a check's `violates` may name
-> a temporal property (`PROPERTY`), which everystate reports as `liveness`.
+> `models` job (`checks` since #464, which runs the DB suites there too) with only `contents: read`
+> that the `publish` job needs, so a release cannot ship with a model that no longer holds or covers
+> changed code, and the pinned binary never runs beside the npm OIDC token (`id-token: write`, held
+> by `publish` alone); and a check's `violates` may name a temporal property (`PROPERTY`), which
+> everystate reports as `liveness`.
 
 > **Note (2026-11-28): ADR 0017 widens where everystate runs.** The TLA+ state charts run the
 > native checker too: `tlaStateChart` when a TLA+ chart is drawn (`pnpm models:chart`), and the
 > `*.checker.test.ts` tests under `pnpm test:run` and `pnpm test:checker`. In the publish workflow
-> they run only in the read-only `models` job; the job holding the OIDC token sets
-> `EVERYSTATE_TESTS=skip`, which leaves them out when files are collected and makes the checker
-> refuse to run. See ADR 0017, "Where the checker runs".
+> they run only in the read-only `models` job (`checks` since #464); the job holding the OIDC
+> token sets `EVERYSTATE_TESTS=skip`, which leaves them out when files are collected and makes the
+> checker refuse to run. See ADR 0017, "Where the checker runs".
 
 Yolk's guarantees about concurrent work live in protocols spread across fibers, host stores and
 platform delivery: the tool ledger's claim, lease and completion, the plan store's single-use
@@ -65,7 +66,7 @@ a file to maintain.
   deliberately, to a release that has aged. It has no install script and runs only in
   `pnpm models:check` and in its own tests under `pnpm test:tooling` (which run the real checker
   on temporary models): not in the Vercel builds, and in the package publish workflow only in its
-  read-only `models` job (the note above), never in the job that publishes.
+  read-only `models` job (`checks` since #464; the note above), never in the job that publishes.
 
 ## Alternatives
 

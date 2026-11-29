@@ -107,7 +107,7 @@ export const everystateLauncher = (root: string) =>
 /**
  * Whether `environment` skips the tests that run everystate (`*.checker.test.ts`):
  * `EVERYSTATE_TESTS=skip`, set by the publish workflow's job that holds the npm OIDC token. Those
- * tests run in its read-only `models` job instead (`pnpm test:checker`; ADR 0017). `dumpStateGraph`
+ * tests run in its read-only `checks` job instead (`pnpm test:checker`; ADR 0017). `dumpStateGraph`
  * refuses to run there.
  */
 export const checkerTestsSkipped = (environment: EverystateEnvironment) =>

@@ -46,7 +46,7 @@ hand-written suites missed.
   every counterexample they have found as a regression.
 - Run counts come from each suite's default (50 in the shared helpers; some suites set more, such
   as the MCP call gate's 3000) and `PROPERTY_RUNS`, which is a floor, never a ceiling: a suite runs
-  the larger of the two. The publish workflow's Validate step runs `pnpm test:run` with
+  the larger of the two. The publish workflow's Validate step runs `pnpm test:unit` with
   `PROPERTY_RUNS=500`, so every release runs each property and model-based suite at least 500
   times, and none fewer than its default.
 - Models are derived from the promise (`patterns/AGENT_HITL.md`, an ADR, the CHANGELOG, a TLA+

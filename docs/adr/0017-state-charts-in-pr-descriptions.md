@@ -55,9 +55,10 @@ and ADR 0016 (the utils are imported from tests only):
   packages, apps and examples still import it from tests only.
 - A package test that runs the native checker (`tlaStateChart`, `dumpStateGraph`, a TLA+ chart's
   test) is named `*.checker.test.ts`. `pnpm test:checker` runs those files in every package. The
-  publish workflow runs it in its read-only `models` job beside `pnpm models:check`, and sets
-  `EVERYSTATE_TESTS=skip` in the job that holds the npm OIDC token. So the pinned binary never runs
-  beside the token (the owner's decision on #451). Locally `pnpm test:run` still runs them.
+  publish workflow runs it in its read-only `models` job (`checks` since #464, which runs the DB
+  suites there too) beside `pnpm models:check`, and sets `EVERYSTATE_TESTS=skip` in the job that
+  holds the npm OIDC token. So the pinned binary never runs beside the token (the owner's decision
+  on #451). Locally `pnpm test:run` still runs them.
 - Under `EVERYSTATE_TESTS=skip` the checker tests are left out when files are collected (the
   package's `vitest.config.ts` excludes them with `checkerTestExclude`), not skipped case by case:
   a skipped file is still imported, and a TLA+ chart draws itself on import. Behind that,

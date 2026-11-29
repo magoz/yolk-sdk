@@ -8,7 +8,7 @@ import { dumpStateGraph, tlaStateChart } from '../src/tla.ts'
 
 /*
  * The TLA+ chart cases that run everystate's native checker. A `*.checker.test.ts` file runs in the
- * publish workflow's read-only `models` job (`pnpm test:checker`); the job that holds the npm OIDC
+ * publish workflow's read-only `checks` job (`pnpm test:checker`); the job that holds the npm OIDC
  * token sets `EVERYSTATE_TESTS=skip`, which leaves it out when files are collected
  * (`vitest.config.ts`, ADR 0017). The parsing cases are in `tla.test.ts`.
  */

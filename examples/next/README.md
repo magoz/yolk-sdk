@@ -129,7 +129,7 @@ app. A cloned baseline may already contain the schema. Review schema differences
 and obtain approval for DB operations before using `pnpm db:push` on the verified
 development lease.
 
-`pnpm test:db:push`, `pnpm test:run`, and `pnpm test:e2e*` can **drop and recreate the
+`pnpm test:db:push` and `pnpm test:e2e*` can **drop and recreate the
 test public schema**; Playwright also resets/truncates data. Run them only against
 the verified disposable test lease. The current test guard checks `NODE_ENV=test`;
 that flag alone does not prove database isolation. See [E2E rules](e2e/AGENTS.md).

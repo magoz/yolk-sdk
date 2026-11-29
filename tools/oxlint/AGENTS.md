@@ -46,8 +46,8 @@ Do not enable type-aware Oxlint, unicorn, or a warning budget.
 - `pnpm format:check` / `pnpm format:fix` — Oxfmt using `.oxfmtrc.json`
 - `pnpm test:anti-slop` — focused harness + native upstream suites + root-config tests
 
-Root Vitest excludes `tools/oxlint/**`. `pnpm test:anti-slop` is the sole safe
-entry for this harness.
+The root Vitest config's projects (packages, `apps`, `apps-dom`, `db`) include no
+`tools/oxlint/**` file. `pnpm test:anti-slop` is the sole safe entry for this harness.
 
 Native diagnostic spans use UTF-8 byte offsets, not JavaScript/TypeScript UTF-16
 indices. Convert both span endpoints against the same source snapshot before AST

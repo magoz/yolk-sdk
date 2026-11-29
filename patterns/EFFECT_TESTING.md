@@ -409,8 +409,10 @@ The root Vitest config resolves `workflow` and `workflow/api` from the Next exam
 Use repo-owned test setup, not undocumented dependencies. Current DB pattern:
 
 - App tests load test env through the app-owned dotenv boundary.
-- Root `pnpm test:run` runs the app's `test:db:push` before Vitest.
-- DB-dependent tests skip when required env such as `DATABASE_URL` is absent.
+- DB suites are `*.db.test.ts` files in the root `db` Vitest project. `pnpm test:db` runs them on
+  the checkout's own disposable PostgreSQL (`pnpm test:pg`), each Vitest worker on its own copy of
+  a template with the app's schema (`docs/adr/0018-local-test-database.md`). They never skip:
+  without that database they fail and say how to run them.
 - Package tests prefer explicit fakes/fixtures; add and document any real-service dependency before using it.
 
 For a real service layer, keep acquisition scoped and share it with `layer()` only when tests are independent under shared state.

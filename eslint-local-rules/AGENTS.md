@@ -40,7 +40,7 @@ TypeScript's `no-explicit-any` and `consistent-type-assertions` rules enforce th
 - Most rules match identifiers named exactly `Effect`, `Schema`, or `Option`; aliased/direct imports may bypass checks. Only `prefer-option-from-nullable` resolves real Effect imports through Oxlint `sourceCode.getScope`: `{ Option }` from `effect` (incl. aliases), `E.Option` from `import * as E from 'effect'`, namespace/direct helpers from `effect/Option`. Root `E.some` / `import { some } from 'effect'` are invalid code and stay silent, as do shadowed locals. Re-exported helper wrappers are still invisible. TS-generic `none<T>()` is covered by the native Oxlint CLI corpus (no ESLint parser).
 - `prefer-option-from-nullable` is a warning; the other local rules are errors. There is no autofix.
 - `no-node-deps-in-agent-tools` applies only to non-test files under `examples/next/lib/agents/tools/*`; it bans Node imports, `@effect/platform-node`, `@yolk-sdk/mcp/client/node`, and raw `fetch()`.
-- Dedicated rule tests live in `test/rules.test.js`; run them with `vitest run --config tools/tooling/vitest.config.ts` (or `pnpm test:tooling`). Root vitest excludes this tree so the tooling gate is the sole runner.
+- Dedicated rule tests live in `test/rules.test.js`; run them with `vitest run --config tools/tooling/vitest.config.ts` (or `pnpm test:tooling`). The root Vitest config's projects include none of this tree, so the tooling gate is the sole runner.
 
 ## Anti-Patterns
 

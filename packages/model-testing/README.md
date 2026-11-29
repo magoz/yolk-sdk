@@ -312,7 +312,7 @@ A package test that runs everystate (`tlaStateChart`, `dumpStateGraph`, a TLA+ c
 is named `*.checker.test.ts`, and its package's `vitest.config.ts` adds
 `checkerTestExclude(process.env)` (`@yolk-sdk/model-testing/everystate`) to `exclude`, as this
 package's does. `pnpm test:checker` runs every such file; the publish workflow runs it in its
-read-only `models` job, and in the job that holds the npm OIDC token (`EVERYSTATE_TESTS=skip`) the
+read-only `checks` job, and in the job that holds the npm OIDC token (`EVERYSTATE_TESTS=skip`) the
 files are left out when Vitest collects them, so the charts they import never draw there.
 `dumpStateGraph` throws under the flag rather than run the checker, so a chart imported by any
 other file there fails the run. `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks

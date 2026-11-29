@@ -38,8 +38,8 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
 - Requires `workflow@^5.0.0-beta.42` (region-pinned runs; the 4.x backend was `iad1`-only and
   cross-region streaming arrived in multi-second bursts). v5's hardened serialization captures
   Node `URL` intrinsics at import and rejects jsdom's URL shape: any test whose import graph
-  reaches the `workflow` package must run in a node vitest environment, never jsdom (this repo's
-  root jsdom vitest excludes `packages/**` for exactly this reason).
+  reaches the `workflow` package must run in a node vitest environment, never jsdom (each package
+  is its own Node project in the root Vitest config; only app `*.dom.test.*` files get jsdom).
 
 ## Design Rules
 

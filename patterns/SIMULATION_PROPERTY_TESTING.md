@@ -263,7 +263,7 @@ PROPERTY_RUNS=1000 pnpm test:run
 
 `PROPERTY_RUNS` is a floor, never a ceiling: a suite runs the larger of its own default and the
 variable, so a suite with a higher default (the MCP call gate's 3000, the pool's 200) keeps it. The
-publish workflow's Validate step runs `pnpm test:run` with `PROPERTY_RUNS=500`.
+publish workflow's Validate step runs `pnpm test:unit` with `PROPERTY_RUNS=500`.
 
 ## Test shape
 
