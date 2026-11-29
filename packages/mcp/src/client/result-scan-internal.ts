@@ -101,7 +101,10 @@ const objectKey = (frame: Frame | undefined) =>
  * (`result.content[i].data`, an image or audio block; `result.content[i].resource.blob`, an
  * embedded resource) or text (`result.content[i].text`, a text block;
  * `result.content[i].resource.text`, an embedded text resource). The block's `type` may come after
- * it, so such a string of any block diverts; only the blocks that carry it read it back.
+ * it, so such a string of any block diverts; only the blocks that carry it read it back. Only a
+ * top-level response object is followed: a JSON-RPC batch (a top-level array) diverts nothing, so
+ * all of it counts against `maxInlineBytes`. MCP Streamable HTTP answers one `tools/call` with one
+ * response, never a batch.
  */
 const divertedEncoding = (frames: ReadonlyArray<Frame>): ScanEncoding | undefined => {
   if (objectKey(frames[0]) !== 'result' || objectKey(frames[1]) !== 'content') return undefined

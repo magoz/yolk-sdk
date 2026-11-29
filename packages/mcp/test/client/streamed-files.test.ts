@@ -289,7 +289,10 @@ const requestMessage = (body: HttpClientRequest.HttpClientRequest['body']) =>
 const jsonAnswer = (id: unknown, result: object) =>
   JSON.stringify({ jsonrpc: '2.0', id, result: { resultType: 'complete', ...result } })
 
-const remoteLayer = (call: (id: unknown) => Answer): Layer.Layer<HttpClient.HttpClient> =>
+const remoteLayer = (
+  call: (id: unknown) => Answer,
+  tools: ReadonlyArray<object> = [{ name: 'render', inputSchema: { type: 'object' } }]
+): Layer.Layer<HttpClient.HttpClient> =>
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make(request =>
@@ -322,13 +325,7 @@ const remoteLayer = (call: (id: unknown) => Answer): Layer.Layer<HttpClient.Http
           )
 
         if (method === 'tools/list')
-          return json(
-            jsonAnswer(id, {
-              ttlMs: 0,
-              cacheScope: 'private',
-              tools: [{ name: 'render', inputSchema: { type: 'object' } }]
-            })
-          )
+          return json(jsonAnswer(id, { ttlMs: 0, cacheScope: 'private', tools }))
 
         const answer = call(id)
 
@@ -628,6 +625,108 @@ describe('remote calls with streamed result files', () => {
         `${'é'.repeat(8 * 1024)}\n\n[Truncated: the first ${16 * 1024} bytes of ${160 * 1024} bytes; the rest was not kept.]`
       )
       expect(metered.events.filter(event => event.startsWith('commit'))).toEqual([])
+    })
+  )
+
+  it.effect('a tool with an outputSchema still validates, its structuredContent unchanged', () =>
+    Effect.gen(function* () {
+      // A string past the streaming bound in `structuredContent` beside a streamed text block: only
+      // `result.content` strings divert, so the value the schema checks is the server's own.
+      const summary = 'Totals by quarter. '.repeat(5 * 1024)
+
+      const tools = [
+        {
+          name: 'render',
+          inputSchema: { type: 'object' },
+          outputSchema: {
+            type: 'object',
+            properties: {
+              rows: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { text: { type: 'string' } },
+                  required: ['text']
+                }
+              }
+            },
+            required: ['rows'],
+            additionalProperties: false
+          }
+        }
+      ]
+
+      const answer = (structuredContent: unknown) => (id: unknown) => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(
+            jsonAnswer(id, {
+              content: [{ type: 'text', text: 'é'.repeat(80 * 1024) }],
+              structuredContent
+            })
+          ).body ?? pulledBody(0, () => new Uint8Array())
+      })
+
+      const value = { rows: [{ text: summary }] }
+      const file = { fileId: 'file_1', name: 'text.txt', mimeType: 'text/plain', size: 160 * 1024 }
+
+      const input = (metered: ReturnType<typeof meteredSink>) => ({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      })
+
+      // The listing's compiled validator (the SDK's, `callRemoteMcpServerTool`) and the resumable
+      // call's own check (`assertStructuredOutput`) both pass the server's value.
+      const direct = meteredSink()
+
+      const result = yield* callRemoteMcpServerTool(input(direct)).pipe(
+        Effect.provide(remoteLayer(answer(value), tools))
+      )
+
+      const resumable = meteredSink()
+
+      const outcome = yield* callRemoteMcpServerToolResumable(input(resumable)).pipe(
+        Effect.provide(remoteLayer(answer(value), tools))
+      )
+
+      assert(Predicate.isTagged(outcome, 'Complete'))
+
+      for (const [answered, metered] of [
+        [result, direct],
+        [outcome.result, resumable]
+      ] as const) {
+        expect(answered.isError).toBeUndefined()
+        expect(answered.structuredContent).toEqual({ value, files: [file] })
+        expect(metered.events).toEqual([
+          `staged file_1 ${160 * 1024}`,
+          'commit file_1 text.txt text/plain',
+          'release file_1'
+        ])
+      }
+
+      // A value the schema refuses still fails both, the text block streamed or not.
+      const refusing = remoteLayer(answer({ rows: [{ text: 3 }] }), tools)
+
+      const refused: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
+        yield* callRemoteMcpServerTool(input(meteredSink())).pipe(
+          Effect.provide(refusing),
+          Effect.exit
+        ),
+        yield* callRemoteMcpServerToolResumable(input(meteredSink())).pipe(
+          Effect.provide(refusing),
+          Effect.exit
+        )
+      ]
+
+      for (const exit of refused) {
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(String(exit)).toContain("Structured content does not match the tool's output schema")
+      }
     })
   )
 

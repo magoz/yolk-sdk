@@ -53,6 +53,10 @@ that parse.
   call fails `McpError` `too_large` (a new cause), so only a pathological structure reaches it. A
   diverted string holding a raw control byte or a malformed escape fails it `parse`, as `JSON.parse`
   would have.
+- Only a top-level response object is scanned for diversion: a JSON-RPC batch response (a top-level
+  array) diverts nothing, so it is held whole and counts against `maxInlineBytes` (`too_large` past
+  it). MCP Streamable HTTP answers a single `tools/call` with one response object, never a batch, so
+  no call this client makes gets one.
 - A body that fails, ends or is stopped inside a diverted string fails that file's stream (`cut`),
   so its sink stores nothing; the call fails as the SDK reports the broken body. Staged files are
   committed only once the result is adapted, and the call's scope closes after that, releasing every
