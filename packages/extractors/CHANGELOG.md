@@ -1,5 +1,16 @@
 # @yolk-sdk/extractors
 
+## 0.1.0-canary.171
+
+### Minor Changes
+
+- 3a47645: `FileExtractorOptions.loadMammoth` loads mammoth in the calling thread for DOCX, as `loadSheetJs` does for SheetJS: only with `isolation: 'none'` (any other isolation is a defect when the layer is built), defaulting to a lazy `import('mammoth')`. A host can pass mammoth's browser build, which reads the archive from `arrayBuffer` only. `MammothLoader` and `MammothModule` are exported from `@yolk-sdk/extractors/node`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/knowledge@0.1.0-canary.171
+
 ## 0.1.0-canary.170
 
 ### Patch Changes

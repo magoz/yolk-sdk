@@ -1,5 +1,17 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.171
+
+### Minor Changes
+
+- 9e5bd21: Stream IMAP/POP3 attachments: `EmailClientApi.streamAttachmentBytes` (optional, host-only) answers an attachment's decoded bytes as a scoped stream, and **`streamEmailAttachment`** (`email`) checks the request as `downloadEmailAttachment` does, refuses a host answer naming another message or attachment before reading its body (`invalid_metadata`), and counts the body again against `maxBytes` (`response_too_large`) and a declared `contentLength` (`partial_content`). `checkedBody` is shared with the other streamed downloads.
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.171
+  - @yolk-sdk/conformance@0.1.0-canary.171
+
 ## 0.1.0-canary.170
 
 ### Minor Changes
