@@ -9,7 +9,8 @@ export const McpErrorCause = Schema.Literals([
   'encoding',
   'timeout',
   'validation',
-  'tool_error'
+  'tool_error',
+  'too_large'
 ])
 
 export type McpErrorCause = typeof McpErrorCause.Type

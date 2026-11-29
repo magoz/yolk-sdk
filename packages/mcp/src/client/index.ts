@@ -64,6 +64,16 @@ export {
 } from './errors.ts'
 
 export {
+  defaultMcpMinStreamedChars,
+  defaultMcpTextPreviewBytes,
+  McpResultFileBodyError,
+  McpResultFileBodyFailure,
+  McpResultFileStoreError
+} from './result-files.ts'
+
+export type { McpResultFileKind, McpResultFileSink, McpStagedResultFile } from './result-files.ts'
+
+export {
   decodeJsonRpcMessageFromJson,
   decodeJsonRpcResponse,
   decodeJsonRpcResponseFromJson,
