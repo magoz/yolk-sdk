@@ -2,11 +2,8 @@ import { Effect, Option, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import type { ConnectorBinaryWriteHttpRequest } from '../binary-write-http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
-import type {
-  ConnectorFileTransferBudget,
-  ConnectorFileTransferError,
-  ConnectorUploadContent
-} from '../file-transfer.ts'
+import { ConnectorFileTransferError } from '../file-transfer.ts'
+import type { ConnectorFileTransferBudget, ConnectorUploadContent } from '../file-transfer.ts'
 import {
   ByteLimit,
   bytesUploadParts,
@@ -128,11 +125,21 @@ const sessionUpload = <E>(input: {
   readonly limits: ConnectorFileTransferBudget
 }) =>
   Effect.gen(function* () {
+    // A 409 on `finish` is the commit's conflict (the path taken, a stale revision); before it, a
+    // 409 is the session's own error (`incorrect_offset`, `closed`, a session `not_found`), so the
+    // upload failed upstream, never a conflict with the file.
     const send = (
       endpoint: 'start' | 'append_v2' | 'finish',
       arg: Schema.Json,
       bytes: Uint8Array
-    ) => writeBytes(sessionRequest(input.token, endpoint, arg, bytes, input.limits))
+    ) =>
+      writeBytes(sessionRequest(input.token, endpoint, arg, bytes, input.limits)).pipe(
+        Effect.mapError(error =>
+          endpoint !== 'finish' && error.code === 'conflict'
+            ? new ConnectorFileTransferError({ code: 'upstream_failed', status: error.status })
+            : error
+        )
+      )
 
     const sent = yield* input.parts.pipe(
       Stream.runFoldEffect(

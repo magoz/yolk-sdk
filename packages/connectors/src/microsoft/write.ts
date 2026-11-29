@@ -49,7 +49,8 @@ export const oneDriveUploadSessionRangeBytes = 32 * 320 * 1024
  * personal OneDrive (Graph's documented `*.up.1drv.com`, under `*.1drv.com`; `api.onedrive.com`
  * and `*.microsoftpersonalcontent.com`, its other hosts). Sovereign clouds (`*.sharepoint.us`,
  * `*.sharepoint-mil.us`, `*.sharepoint.cn`) are not supported: the helpers call the global Graph
- * only. Hosts implementing `uploadSession` allowlist the same.
+ * only. The path must have a session's shape too (`oneDriveUploadSessionPath`). Hosts
+ * implementing `uploadSession` allowlist the same.
  */
 export const oneDriveUploadSessionHosts = [
   '*.sharepoint.com',
@@ -57,6 +58,26 @@ export const oneDriveUploadSessionHosts = [
   '*.1drv.com',
   '*.microsoftpersonalcontent.com'
 ] as const
+
+/**
+ * The path an upload session's `uploadUrl` may have, by host. SharePoint and OneDrive for work or
+ * school (`*.sharepoint.com`) and `*.microsoftpersonalcontent.com`: the v2 API ending in the
+ * session, after any prefix (a site, a personal drive), as
+ * `/personal/u/_api/v2.0/drive/items/x/uploadSession` or
+ * `/_api/v2.0/drives/d/items/x/uploadSession` (`_api/v2.0` or `_api/v2.1`). Personal OneDrive:
+ * Graph's documented `*.up.1drv.com/up/…` and `api.onedrive.com/rup…`. Any other path is refused
+ * uncontacted.
+ */
+const sharePointSessionPath = /^(?:\/[^/?#]+)*\/_api\/v2\.[01]\/(?:[^?#]+\/)?uploadSession$/i
+
+const oneDriveUploadSessionPath = (hostname: string, pathname: string) => {
+  if (hostname.endsWith('.sharepoint.com') || hostname.endsWith('.microsoftpersonalcontent.com'))
+    return sharePointSessionPath.test(pathname)
+
+  if (hostname.endsWith('.1drv.com')) return /^\/up\/[^?#]+$/i.test(pathname)
+
+  return hostname === 'api.onedrive.com' && /^\/rup(?:\/[^?#]*)?$/i.test(pathname)
+}
 
 const isOneDriveUploadHost = (hostname: string) =>
   oneDriveUploadSessionHosts.some(host =>
@@ -116,7 +137,9 @@ const UploadSessionRanges = Schema.Struct({
 const oneDriveUploadSessionUrl = (raw: string) =>
   safeHttpsUrl(raw).pipe(
     Effect.flatMap(url =>
-      url.port === '' && isOneDriveUploadHost(url.hostname.toLowerCase())
+      url.port === '' &&
+      isOneDriveUploadHost(url.hostname.toLowerCase()) &&
+      oneDriveUploadSessionPath(url.hostname.toLowerCase(), url.pathname)
         ? Effect.succeed(raw)
         : failTransfer('network_policy_rejected')
     ),
@@ -137,7 +160,9 @@ type RangeProgress = {
 
 /**
  * The file's ranges in order through the session port, each answer checked: 202 with exactly
- * the next range expected while ranges remain, then 200 or 201 with the item's metadata.
+ * the next range expected while ranges remain, then 200 or 201 with the item's metadata. An
+ * error status maps as the single upload maps it (`checkResponse`: 401, 403, 404 for an expired
+ * session, 409, 413, 429, 5xx); a 200 or 201 before the last range is `invalid_metadata`.
  */
 const uploadRanges = <E>(input: {
   readonly session: UploadSessionPort
@@ -175,6 +200,18 @@ const uploadRanges = <E>(input: {
             .pipe(Effect.mapError(portFailure))
 
           if (end < input.total) {
+            if (response.status === 200 || response.status === 201)
+              return yield* failTransfer('invalid_metadata', response.status)
+
+            // Any other status but 202 fails with its mapped code (never a success here).
+            if (response.status !== 202)
+              yield* checkResponse(
+                response,
+                input.budget.maxMetadataBytes,
+                input.budget.maxErrorBodyBytes,
+                true
+              )
+
             if (
               response.status !== 202 ||
               !response.bodyComplete ||

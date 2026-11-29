@@ -2011,8 +2011,11 @@ response headers including `Location` on a final 201.
   (`dropboxUploadSessionPartBytes`), `upload_session/append_v2` with each next part at its offset,
   `upload_session/finish` with the last part and the same commit (path, mode, `autorename: false`,
   `strict_conflict: true`), each part one `request` (a streamed body is cut into parts as it
-  arrives, one part held). Dropbox has no session cancellation: a session that fails is never
-  finished, so no file exists, and it expires.
+  arrives, one part held). A 409 on `finish` is the commit's `conflict`; before it, a 409 is the
+  session's own error (`incorrect_offset`, `closed`, `not_found`) and fails `upstream_failed`.
+  Dropbox has no session cancellation: a session that fails is never finished, so no file exists,
+  and it expires. A session lasts at most 7 days from `start`: an upload slower than that fails
+  midway (`upstream_failed`) and stores nothing.
 - OneDrive create takes `{ parentItemId, name, driveId?, bytes }` and sends conflict behavior
   `fail`. Update takes `{ itemId, driveId?, bytes, acknowledgeOverwrite: true }` and replaces
   unconditionally. **Acknowledgement is not CAS: concurrent edits can be overwritten.** No
@@ -2027,11 +2030,15 @@ response headers including `Location` on a final 201.
   KiB) to its `uploadUrl` through `uploadSession` with `Content-Range`, no Authorization. The
   `uploadUrl` must be on `*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com` or
   `*.microsoftpersonalcontent.com` (`oneDriveUploadSessionHosts`; Graph documents personal accounts'
-  `*.up.1drv.com`), else `network_policy_rejected` uncontacted. Sovereign clouds (`*.sharepoint.us`,
-  `*.sharepoint-mil.us`, `*.sharepoint.cn`) are unsupported: the helpers call the global Graph.
-  Every intermediate 202 must expect exactly the next range; the last range's 200 or 201 carries the
-  item, checked as the single upload's. Any later failure sends one best-effort `DELETE` to cancel
-  the session.
+  `*.up.1drv.com`) and have a session's path (`…/_api/v2.0/…/uploadSession` on SharePoint and
+  `*.microsoftpersonalcontent.com`, `/up/…` on `*.1drv.com`, `/rup…` on `api.onedrive.com`), else
+  `network_policy_rejected` uncontacted. Sovereign clouds (`*.sharepoint.us`, `*.sharepoint-mil.us`,
+  `*.sharepoint.cn`) are unsupported: the helpers call the global Graph. Every intermediate 202 must
+  expect exactly the next range; the last range's 200 or 201 carries the item, checked as the single
+  upload's. A range's error status maps as the single upload's (401, 403, 404, 409, 413, 429, 5xx);
+  a 200 or 201 before the last range is `invalid_metadata`. Any later failure sends one best-effort
+  `DELETE` to cancel the session. A session expires at the `expirationDateTime` Graph gives it when
+  no range arrives before then: a stalled upload then fails `not_found` (404) and stores nothing.
 - `addOutlookAttachment` takes `{ messageId, name, contentType, mailbox? }` with the file as `bytes`
   or, as an alternative, `body: { size, stream }` (callers passing `bytes` are unaffected;
   `OutlookAddAttachmentInput<E>` is now a generic type alias, no longer an interface), and attaches
