@@ -978,19 +978,29 @@ describe('remote calls with streamed result files', () => {
     })
   )
 
-  it.effect('a threshold that is not finite is a host bug: the call dies', () =>
+  it.effect('a bound that is not finite is a host bug: the call dies, nothing sent', () =>
     Effect.gen(function* () {
-      const layer = remoteLayer(id => ({
-        contentType: 'application/json',
-        body: () =>
-          new Response(jsonAnswer(id, { content: [{ type: 'text', text: 'hi' }] })).body ??
-          pulledBody(0, () => new Uint8Array())
-      }))
+      let requests = 0
+
+      // Any request at all is counted: the call dies before it connects.
+      const layer = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(request =>
+          Effect.sync(() => {
+            requests++
+
+            return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }))
+          })
+        )
+      )
 
       for (const overrides of [
         { minStreamedChars: Number.NaN },
         { minStreamedTextChars: Number.POSITIVE_INFINITY },
-        { maxInlineBytes: Number.NaN }
+        { maxInlineBytes: Number.NaN },
+        { maxInlineBytes: Number.POSITIVE_INFINITY },
+        { textPreviewBytes: Number.POSITIVE_INFINITY },
+        { textPreviewBytes: Number.NaN }
       ]) {
         const metered = meteredSink(overrides)
 
@@ -1006,6 +1016,8 @@ describe('remote calls with streamed result files', () => {
 
         expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
       }
+
+      expect(requests).toBe(0)
     })
   )
 

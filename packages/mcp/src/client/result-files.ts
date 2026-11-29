@@ -86,7 +86,7 @@ export type McpResultFileSink = {
   /**
    * The most bytes a response may have once its streamed strings are out (its structure, short
    * strings, `structuredContent`, SSE framing, placeholders); past it the call fails (`McpError`
-   * `too_large`) before the SDK parses it.
+   * `too_large`) before the SDK parses it. A finite number (otherwise the call dies: a host bug).
    */
   readonly maxInlineBytes: number
   /**
@@ -106,7 +106,8 @@ export type McpResultFileSink = {
   readonly minStreamedTextChars?: number
   /**
    * The most UTF-8 bytes of a streamed text the model sees in its place (cut at a character), then
-   * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`.
+   * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`. A finite number
+   * (otherwise the call dies: a host bug), at least 0.
    */
   readonly textPreviewBytes?: number
   /**
@@ -195,18 +196,21 @@ const outcomeOf = (
 /**
  * A sink's threshold as the scan uses it: a whole number of bytes from 4 through `maxInlineBytes`
  * (a string held past that could never stay inline, and holding it would cost that much memory).
- * A threshold or `maxInlineBytes` that is no number, or a threshold that is not finite, is a host
- * bug: the call dies, never diverting every string (`NaN`) or holding any string whole
- * (`Infinity`).
+ * A threshold or `maxInlineBytes` that is not finite is a host bug: the call dies, never
+ * diverting every string (`NaN`) or holding any string whole (`Infinity`).
  */
 const streamedThreshold = (name: string, value: number, maxInlineBytes: number) =>
-  Number.isFinite(value) && !Number.isNaN(maxInlineBytes)
+  Number.isFinite(value) && Number.isFinite(maxInlineBytes)
     ? Effect.succeed(Math.max(4, Math.floor(Math.min(value, maxInlineBytes))))
     : Effect.die(
-        new Error(
-          `McpResultFileSink.${name} must be a finite number of bytes and maxInlineBytes a number`
-        )
+        new Error(`McpResultFileSink.${name} and maxInlineBytes must be finite numbers of bytes`)
       )
+
+/** The preview's bytes: a whole number from 0; not finite (an unbounded preview) is a host bug. */
+const previewByteCount = (value: number) =>
+  Number.isFinite(value)
+    ? Effect.succeed(Math.max(0, Math.floor(value)))
+    : Effect.die(new Error('McpResultFileSink.textPreviewBytes must be a finite number of bytes'))
 
 /**
  * The streamed files of one call, in `scope` (the call's): each diverted string's sink runs on a
@@ -237,7 +241,10 @@ export const makeMcpResultFiles = (
       sink.maxInlineBytes
     )
 
-    const previewBytes = Math.max(0, sink.textPreviewBytes ?? defaultMcpTextPreviewBytes)
+    const previewBytes = yield* previewByteCount(
+      sink.textPreviewBytes ?? defaultMcpTextPreviewBytes
+    )
+
     let counter = 0
     let failed: McpResultScanFailure | undefined
 

@@ -82,8 +82,9 @@ that parse.
   wants a bounded text (a JSON answer) to stay inline, its value parsed as before, raises it, and a
   candidate text is held up to that threshold while it is read.
 - The thresholds bound what the scan holds, so they are bounded themselves: each must be finite (a
-  `NaN` would divert every string, an `Infinity` hold any string whole; either, or a `NaN`
-  `maxInlineBytes`, is a host bug and the call dies) and is clamped to 4 through `maxInlineBytes` (a
-  string past `maxInlineBytes` could never stay inline: it streams instead of being held). The held
-  buffer doubles as it fills but never past the larger threshold, and a string passed on is a copy
-  of it, so a call's scan holds at most about twice that threshold beside its inline bytes.
+  `NaN` would divert every string, an `Infinity` hold any string whole; either, or a
+  `maxInlineBytes` or `textPreviewBytes` that is not finite, is a host bug and the call dies) and is
+  clamped to 4 through `maxInlineBytes` (a string past `maxInlineBytes` could never stay inline: it
+  streams instead of being held). The held buffer doubles as it fills but never past the larger
+  threshold, and a string passed on is a copy of it, so a call's scan holds at most about twice that
+  threshold beside its inline bytes.
