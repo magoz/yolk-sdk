@@ -487,8 +487,11 @@ export const exactUploadBody = <E>(
       })
   )
 
-/** A streamed body collected into one buffer of its size, for hosts without `requestStream`. */
-const collectUploadBody = <E>(body: ConnectorUploadBody<E>) =>
+/**
+ * A streamed body collected into one buffer of its size (held to it), for hosts without
+ * `requestStream` and for small files a provider takes whole: callers bound `size` first.
+ */
+export const collectUploadBody = <E>(body: ConnectorUploadBody<E>) =>
   exactUploadBody(body).pipe(
     Stream.runFold(
       () => ({ bytes: new Uint8Array(body.size), offset: 0 }),
@@ -608,8 +611,13 @@ export const fixedUploadParts = <E>(
     })
   )
 
-/** A streamed body read into one buffer of its size (a small one: callers bound `size` first). */
-export const collectSmallUploadBody = <E>(body: ConnectorUploadBody<E>) => collectUploadBody(body)
+/** `bytes` in parts of `partBytes` (the last shorter): views into it, never copies. */
+export const bytesUploadParts = (bytes: Uint8Array, partBytes: number) =>
+  Stream.fromIterable(
+    Array.from({ length: Math.ceil(bytes.byteLength / partBytes) }, (_, index) =>
+      bytes.subarray(index * partBytes, (index + 1) * partBytes)
+    )
+  )
 
 export const fileBytes = (bytes: Uint8Array) => ({ bytes, byteLength: bytes.byteLength })
 

@@ -14,8 +14,9 @@ import {
   SafeText,
   checkResponse,
   credentialFailure,
+  bytesUploadParts,
+  collectUploadBody,
   decodeInput,
-  collectSmallUploadBody,
   decodeMetadata,
   exactUploadBody,
   failTransfer,
@@ -381,7 +382,7 @@ export const addOutlookAttachment = <E = never>(
 
     if (session === undefined) {
       // Under 3 MiB: a streamed body is read whole (at most that) for the one JSON request.
-      const bytes = 'bytes' in input ? input.bytes : yield* collectSmallUploadBody(input.body)
+      const bytes = 'bytes' in input ? input.bytes : yield* collectUploadBody(input.body)
       const contentBytes = bytesToBase64(bytes)
 
       const body = {
@@ -436,9 +437,10 @@ export const addOutlookAttachment = <E = never>(
       })
     ).pipe(Effect.timeout('10 seconds'), Effect.exit, Effect.asVoid)
 
+    // Bytes in hand are sent as views into them; a streamed body fills one range at a time.
     const ranges: Stream.Stream<Uint8Array, E | ConnectorFileTransferError> =
       'bytes' in input
-        ? fixedUploadParts(Stream.succeed(input.bytes), outlookAttachmentUploadChunkBytes)
+        ? bytesUploadParts(input.bytes, outlookAttachmentUploadChunkBytes)
         : fixedUploadParts(exactUploadBody(input.body), outlookAttachmentUploadChunkBytes)
 
     const attachmentId = yield* uploadRanges({

@@ -49,7 +49,7 @@ All names below are exported through the indicated `@yolk-sdk/connectors/*` subp
 | Drive (`google`)       | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText`                                                                                                            | Not added                                            | Blob versus explicit native export; 10,000,000-byte export cap                                                                       |
 | Fortnox (`fortnox`)    | `downloadFortnoxInvoicePreview`, `streamFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `streamFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `streamFortnoxArchiveFile`, `downloadFortnoxInboxFile`, `streamFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile` | `fortnox.list_supplier_invoice_files`, `fortnox.get_inbox_folder`; previews are generated PDFs; 50 MiB inbox and archive upload caps |
 | Notion (`notion`)      | `downloadNotionFile`, `streamNotionFile`                                                                                                                                                                                                   | Not added                                            | Page/property/block file objects; required host URL policy                                                                           |
-| Gmail (`google`)       | `downloadGmailAttachment`, `streamGmailAttachment`                                                                                                                                                                                         | Not added                                            | Existing attachment discovery; canonical base64url decoded inside host helper                                                        |
+| Gmail (`google`)       | `downloadGmailAttachment`, `streamGmailAttachment`                                                                                                                                                                                         | Not added                                            | Existing attachment discovery; canonical base64url decoded inside host helper; streamed send and draft twins (below)                 |
 | Outlook (`microsoft`)  | `downloadOutlookAttachment`, `streamOutlookAttachment`                                                                                                                                                                                     | `addOutlookAttachment` (drafts)                      | Existing discovery; file attachments only, raw `/$value`; uploads up to 150 MiB                                                      |
 | IMAP/POP3 (`email`)    | `downloadEmailAttachment`, `streamEmailAttachment`                                                                                                                                                                                         | Not added                                            | Optional `EmailClient.getAttachmentBytes`; no MIME library bundled                                                                   |
 | Telegram (`telegram`)  | `downloadTelegramFile`, `streamTelegramFile`                                                                                                                                                                                               | Not added                                            | File IDs from messages available to the bot; 20,000,000-byte hosted download cap                                                     |
@@ -205,8 +205,8 @@ const overwriteDrive = updateOneDriveFile(
 
 Each also takes `body: { size, stream }` (`ConnectorUploadBody`) as an alternative to `bytes`
 (callers passing `bytes` are unaffected; the input types are now generic type aliases, no longer
-interfaces; the other upload helpers take `bytes` only): a stored file goes to the provider as it is
-read, in the same one request (the same single-upload caps, checked
+interfaces; `addOutlookAttachment` takes it too, below; R2, Fortnox and GitHub take `bytes` only): a
+stored file goes to the provider as it is read, in the same one request (the same single-upload caps, checked
 against `size` first), held to exactly `size` (`partial_content` otherwise). A body that fails fails
 the write with its own error. Hosts send it through the optional
 `ConnectorBinaryWriteHttpClient.requestStream` (`content-length: size`, never chunked); without it
@@ -257,6 +257,13 @@ const attach = addOutlookAttachment(
 // Result: { attachmentId?, name, size }. Send later with outlook.send_draft after review.
 ```
 
+It also takes the file as `body: { size, stream }`, as an alternative to `bytes` (callers passing
+`bytes` are unaffected; `OutlookAddAttachmentInput<E>` is now a generic type alias, no
+longer an interface). The session ranges are then read from the stream a range at a time, one range
+held; a file under 3 MiB is collected for its one JSON request. The body is held to exactly `size`
+(`partial_content` otherwise), and a body that fails fails the call with its own error; either way
+the session is cancelled.
+
 `addOutlookAttachment` adds one file to an **existing draft** and never sends it. It uses the Outlook
 write slot (`Mail.ReadWrite`; `Mail.ReadWrite.Shared` for a delegated mailbox that is not the
 connected account) and the application-mode `mailbox` guard. Files under 3 MiB
@@ -294,6 +301,29 @@ sends one best-effort `DELETE` to cancel the session after any later failure or 
 Failures are code/status-only `ConnectorFileTransferError`s. The draft is never sent, but a failure
 after dispatch (transport error, timeout, malformed response) may still have attached the file:
 list the draft's attachments before retrying. No automatic retries occur.
+
+## Send or draft Gmail with streamed attachments
+
+A host whose outgoing Gmail message carries its stored files never holds them: host-only twins send
+the message as one multipart media upload through `ConnectorBinaryWriteHttpClient` (`requestStream`
+when the host has it; otherwise the body is collected and sent through `request`), its size known
+before its first byte.
+
+- `sendGmailMimeStreamed(integration, { mime: { size, stream }, threadId? })` is
+  `gmail.send_message`'s twin for a MIME the host streams: the same send authority, 35 MiB cap
+  (checked on `size` first), `threadId` check and outcomes.
+- `composeGmailDraftStreamed`, `updateGmailDraftStreamed` and `replyGmailDraftStreamed` are the
+  draft actions' twins: the action's input without `attachments`, and `GmailDraftStreamedAttachment`s
+  (`{ filename, mimeType, body: { size, stream } }`) checked as the action checks its attachments
+  before any request; they write the bytes the held draft writes.
+- `streamedMime` builds a MIME from `StreamedMimePiece.Text` and `StreamedMimePiece.Base64` pieces
+  (`streamBase64MimeLines`: base64 in 76-character CRLF lines, a chunk at a time;
+  `base64MimeLinesLength` their length).
+
+A message that is not its declared size, or that holds the upload's random boundary, is refused
+before Gmail has all of it (a rejected `ConnectorError`, nothing sent or written); a body that
+fails fails the call with its own error; a transport failure leaves the outcome unknown (reconcile
+before another send).
 
 ## Provider retrieval details
 

@@ -21,10 +21,9 @@ import {
 } from '../http.ts'
 import { ActionResult } from '../result.ts'
 import { gmailDraftMime, gmailDraftMixedPieces } from './gmail-draft-mime.ts'
-import type { ConnectorUploadBody } from '../file-transfer.ts'
-import { ConnectorFileTransferError } from '../file-transfer.ts'
+import type { ConnectorFileTransferError, ConnectorUploadBody } from '../file-transfer.ts'
 import { StreamedMimePiece, streamedMime } from '../mime-stream.ts'
-import { exactUploadBody, sendUploadContent } from '../transfer-internal.ts'
+import { checkedBody, sendUploadContent } from '../transfer-internal.ts'
 import {
   GoogleGmailComposeOAuthCredentialSlot,
   GoogleGmailDraftReplyOAuthCredentialSlot,
@@ -2449,10 +2448,34 @@ const connectorError = (
   new ConnectorError({ cause, connectorId: integration.connectorId, actionId, message, underlying })
 
 /**
- * The resource metadata and the message as one `multipart/related` upload body, its size known:
- * the JSON part, then the message as `message/rfc822` (exactly the held upload's layout). The
- * boundary is random; a message that turns out to hold it fails the body (the request aborted,
- * nothing submitted), so the parts can never be read apart wrongly.
+ * A streamed upload this connector refused before Gmail had all of it (the request aborted, or
+ * never sent when the host collects the body first), so nothing was submitted: the message held
+ * the upload's boundary (`invalid_input`), or a body was not its declared size (`partial_content`).
+ */
+class GmailUploadRefused extends Data.TaggedError('GmailUploadRefused')<{
+  readonly reason: 'invalid_input' | 'partial_content'
+}> {}
+
+/** `body` held to exactly its size: more or fewer bytes are refused (`partial_content`). */
+const exactGmailBody = <E>(
+  body: ConnectorUploadBody<E>
+): Stream.Stream<Uint8Array, E | GmailUploadRefused> =>
+  checkedBody<E | GmailUploadRefused>(
+    body.stream,
+    { maxBytes: body.size, length: body.size },
+    code =>
+      new GmailUploadRefused({
+        reason: code === 'transport_failed' ? 'invalid_input' : 'partial_content'
+      })
+  )
+
+/**
+ * The resource metadata and the message as one `multipart/related` upload body, its size known
+ * in UTF-8 bytes (the metadata may hold non-ASCII ids): the JSON part, then the message as
+ * `message/rfc822` (exactly the held upload's layout). The message is held to its size, and the
+ * boundary is random; a message that turns out to hold it, or another size, is refused
+ * (`GmailUploadRefused`: the request aborted, nothing submitted), so the parts can never be read
+ * apart wrongly.
  */
 const gmailRelatedUpload = <E>(
   boundaryPrefix: string,
@@ -2473,8 +2496,9 @@ const gmailRelatedUpload = <E>(
     ''
   ].join('\r\n')
 
-  const tail = `\r\n--${boundary}--`
   const encoder = new TextEncoder()
+  const headBytes = encoder.encode(head)
+  const tailBytes = encoder.encode(`\r\n--${boundary}--`)
   const marker = encoder.encode(boundary)
 
   // The boundary searched for across chunk edges: the last bytes of one chunk kept for the next.
@@ -2482,7 +2506,7 @@ const gmailRelatedUpload = <E>(
     Effect.sync(() => {
       let kept = new Uint8Array(0)
 
-      return mime.stream.pipe(
+      return exactGmailBody(mime).pipe(
         Stream.mapEffect(chunk => {
           const window = new Uint8Array(kept.byteLength + chunk.byteLength)
 
@@ -2491,7 +2515,7 @@ const gmailRelatedUpload = <E>(
           kept = window.slice(Math.max(0, window.byteLength - marker.byteLength + 1))
 
           return containsBytes(window, marker)
-            ? Effect.fail(new ConnectorFileTransferError({ code: 'invalid_input' }))
+            ? Effect.fail(new GmailUploadRefused({ reason: 'invalid_input' }))
             : Effect.succeed(chunk)
         })
       )
@@ -2501,10 +2525,10 @@ const gmailRelatedUpload = <E>(
   return {
     contentType: `multipart/related; boundary=${boundary}`,
     body: {
-      size: head.length + mime.size + tail.length,
-      stream: Stream.succeed(encoder.encode(head)).pipe(
+      size: headBytes.byteLength + mime.size + tailBytes.byteLength,
+      stream: Stream.succeed(headBytes).pipe(
         Stream.concat(guarded),
-        Stream.concat(Stream.succeed(encoder.encode(tail)))
+        Stream.concat(Stream.succeed(tailBytes))
       )
     }
   }
@@ -2526,10 +2550,13 @@ const containsBytes = (haystack: Uint8Array, needle: Uint8Array) => {
  * any 8-bit MIME, of known size), so a message with large attachments is never held: the same
  * send authority and 35 MiB cap (checked on `mime.size` before anything is read), then exactly one
  * multipart media upload through `ConnectorBinaryWriteHttpClient` (`requestStream` when the host
- * has it), never resumable, never retried. Outcomes as the action's: `gmail_send_message_rejected`
- * for the statuses it treats as definitive, `gmail_send_message_unknown` otherwise; a transport
- * failure is an unknown-outcome `ConnectorError`. A body that fails fails the call with its own
- * `E`: the request was aborted before its end, so Gmail never had the whole message.
+ * has it), never resumable, never retried. `threadId` is checked as the action's. Outcomes as the
+ * action's: `gmail_send_message_rejected` for the statuses it treats as definitive,
+ * `gmail_send_message_unknown` otherwise; a transport failure is an unknown-outcome
+ * `ConnectorError`. A message that is not `mime.size` bytes, or holds the upload's boundary, is a
+ * rejected `ConnectorError` (`partial_content`, `invalid_input`): the request was aborted, or
+ * never sent, so nothing was submitted. A body that fails fails the call with its own `E`: the
+ * request was aborted before its end, so Gmail never had the whole message.
  */
 export const sendGmailMimeStreamed = <E>(
   integration: ConnectorIntegration,
@@ -2537,6 +2564,14 @@ export const sendGmailMimeStreamed = <E>(
 ) =>
   Effect.gen(function* () {
     const actionId = 'gmail.send_message'
+
+    const thread = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({ threadId: GmailSendMessageInput.fields.threadId })
+    )(input.threadId === undefined ? {} : { threadId: input.threadId }).pipe(
+      Effect.mapError(error =>
+        connectorError(integration, actionId, 'Invalid input for action: gmail.send_message', error)
+      )
+    )
 
     if (!Number.isSafeInteger(input.mime.size) || input.mime.size < 0)
       return yield* Effect.fail(
@@ -2560,7 +2595,7 @@ export const sendGmailMimeStreamed = <E>(
 
     const upload = gmailRelatedUpload(
       'yolk_gmail_send_',
-      input.threadId === undefined ? {} : { threadId: input.threadId },
+      thread.threadId === undefined ? {} : { threadId: thread.threadId },
       input.mime
     )
 
@@ -2579,15 +2614,22 @@ export const sendGmailMimeStreamed = <E>(
       { body: upload.body }
     ).pipe(
       Effect.mapError(error =>
-        isFileTransferError(error)
+        isUploadRefused(error)
           ? connectorError(
               integration,
               actionId,
-              'Gmail submission was not confirmed. Reconcile before considering another send.',
-              { outcome: 'unknown', retryable: false },
-              'transport_failed'
+              `Gmail submission refused before sending: ${refusedReason[error.reason]}. Nothing was sent.`,
+              { outcome: 'rejected', retryable: false, reason: error.reason }
             )
-          : error
+          : isFileTransferError(error)
+            ? connectorError(
+                integration,
+                actionId,
+                'Gmail submission was not confirmed. Reconcile before considering another send.',
+                { outcome: 'unknown', retryable: false },
+                'transport_failed'
+              )
+            : error
       )
     )
 
@@ -2677,12 +2719,12 @@ const gmailDraftStreamedMime = <E>(
     Effect.map(() => {
       const pieces = gmailDraftMixedPieces(input.body, input.contentType ?? 'text')
 
-      return streamedMime<E | ConnectorFileTransferError>([
+      return streamedMime<E | GmailUploadRefused>([
         StreamedMimePiece.Text({ text: `${headers.join('\r\n')}\r\n${pieces.head}` }),
         ...attachments.flatMap(attachment => [
           StreamedMimePiece.Text({ text: pieces.partHead(attachment) }),
           StreamedMimePiece.Base64({
-            body: { size: attachment.body.size, stream: exactUploadBody(attachment.body) }
+            body: { size: attachment.body.size, stream: exactGmailBody(attachment.body) }
           })
         ]),
         StreamedMimePiece.Text({ text: pieces.tail })
@@ -2750,19 +2792,37 @@ const isFileTransferError = <E>(
   error: E | ConnectorFileTransferError
 ): error is ConnectorFileTransferError => Predicate.isTagged(error, 'ConnectorFileTransferError')
 
-/** A port or transport failure of a streamed draft write: its outcome is unknown. */
+const isUploadRefused = <E>(error: E | GmailUploadRefused): error is GmailUploadRefused =>
+  Predicate.isTagged(error, 'GmailUploadRefused')
+
+const refusedReason: Record<GmailUploadRefused['reason'], string> = {
+  invalid_input: "the message holds the upload's boundary",
+  partial_content: 'a body was not its declared size'
+}
+
+/**
+ * A failure of a streamed draft write: refused before Gmail had it all (`GmailUploadRefused`), a
+ * rejected `ConnectorError`, no draft written; a port or transport failure, unknown.
+ */
 const streamedDraftFailure =
   (integration: ConnectorIntegration, actionId: string) =>
-  <E>(error: E | ConnectorFileTransferError) =>
-    isFileTransferError(error)
+  <E>(error: E | ConnectorFileTransferError | GmailUploadRefused) =>
+    isUploadRefused(error)
       ? connectorError(
           integration,
           actionId,
-          'The Gmail draft write was not confirmed. Check the drafts before trying again.',
-          { outcome: 'unknown', retryable: false },
-          'transport_failed'
+          `Gmail draft refused before writing: ${refusedReason[error.reason]}. No draft was written.`,
+          { outcome: 'rejected', retryable: false, reason: error.reason }
         )
-      : error
+      : isFileTransferError(error)
+        ? connectorError(
+            integration,
+            actionId,
+            'The Gmail draft write was not confirmed. Check the drafts before trying again.',
+            { outcome: 'unknown', retryable: false },
+            'transport_failed'
+          )
+        : error
 
 /** A streamed draft's fields: the action's input but its attachments. */
 type WithoutAttachments<Input> = Omit<Input, 'attachments'>
@@ -2787,8 +2847,10 @@ const decodeDraftInput = <A>(
  * the attachments' names, types and sizes checked as the action's (1 to 10, at most 25 MiB, the
  * MIME at most 35 MiB, all before anything is read), then one multipart media upload through
  * `ConnectorBinaryWriteHttpClient` (`requestStream` when the host has it) carrying the bytes the
- * held draft would. A body that fails fails the call with its own `E`, the request aborted (no
- * draft written); a transport failure is an unknown-outcome `ConnectorError`.
+ * held draft would. An attachment that is not its `body.size` bytes, or a message holding the
+ * upload's boundary, is a rejected `ConnectorError` (no draft written). A body that fails fails the
+ * call with its own `E`, the request aborted (no draft written); a transport failure is an
+ * unknown-outcome `ConnectorError`.
  */
 export const composeGmailDraftStreamed = <E>(
   integration: ConnectorIntegration,

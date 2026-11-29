@@ -561,15 +561,19 @@ is intended only for a host-owned reviewed action.
 
 A host whose message carries attachments it streams (its stored files) submits it with the host-only
 `sendGmailMimeStreamed(integration, { mime: { size, stream }, threadId? })`: the same send
-authority, 35 MiB cap (checked on `size` before anything is read) and outcomes, as one multipart
-media upload through `ConnectorBinaryWriteHttpClient` (`requestStream` when the host has it), so the
-message is never held. Build the MIME from text and streamed parts with `streamedMime`
-(`StreamedMimePiece.Text`, `StreamedMimePiece.Base64`: base64 in 76-character CRLF lines, a chunk at
-a time, `base64MimeLinesLength` its length). Drafts have twins too: `composeGmailDraftStreamed`,
+authority, 35 MiB cap (checked on `size` before anything is read), `threadId` check and outcomes, as
+one multipart media upload through `ConnectorBinaryWriteHttpClient` (`requestStream` when the host
+has it; otherwise the body is collected and sent through `request`), so the message is never held.
+Build the MIME from text and streamed parts with `streamedMime` (`StreamedMimePiece.Text`,
+`StreamedMimePiece.Base64`: base64 in 76-character CRLF lines, a chunk at a time,
+`base64MimeLinesLength` its length). Drafts have twins too: `composeGmailDraftStreamed`,
 `updateGmailDraftStreamed` and `replyGmailDraftStreamed` take the draft action's input without
 `attachments` and `GmailDraftStreamedAttachment`s (`{ filename, mimeType, body }`), check them as
-the action does before any request, and write the bytes the held draft would. A body that fails
-fails the call with its own error, the request aborted.
+the action does before any request, and write the bytes the held draft would. A message that is not
+its declared size (an attachment's `body.size` included) or that holds the upload's random boundary
+is refused before Gmail has all of it: a rejected `ConnectorError` (`partial_content`,
+`invalid_input`), nothing sent or written. A body that fails fails the call with its own error, the
+request aborted; a transport failure leaves the outcome unknown.
 
 `gmail.get_thread` requires `threadId` and `format: 'full' | 'metadata' | 'minimal'`. It returns
 `GmailThreadOutput` with normalized messages, selected headers, decoded message text when the
@@ -1952,14 +1956,15 @@ their bytes as a stream, `body: { size, stream }` (`ConnectorUploadBody<E>`), as
 stored file goes to the provider as it is read, so the write holds a chunk, never the file. Their
 input types (`DropboxCreateFileInput<E>`, `DropboxUpdateFileInput<E>`, `OneDriveCreateFileInput<E>`,
 `OneDriveUpdateFileInput<E>`) are now generic type aliases (`E` defaults to `never`), no longer
-interfaces, so host code that extends or merges them uses an intersection. The other upload helpers
-(`createR2Object`, `updateR2Object`, `addOutlookAttachment`, Fortnox, GitHub) take `bytes` only. It
-is still one request (the single-upload caps apply, `upload_session_required` past them,
-`response_too_large` past `maxBytes`, both checked against `size` before anything is read). The body
-is held to exactly `size` (more or fewer bytes fail `partial_content`, the request aborted) and a
-body that fails fails the write with its own `E`, so the host can tell its storage failing from the
-provider's answer. Through `ConnectorBinaryWriteHttpClient.requestStream` when the host has it;
-otherwise the body is collected (at most `size` bytes) and sent through `request`.
+interfaces, so host code that extends or merges them uses an intersection. `addOutlookAttachment`
+takes `body` too (its upload-session ranges read from the stream, below); the other upload helpers
+(`createR2Object`, `updateR2Object`, Fortnox, GitHub) take `bytes` only. It is still one request
+(the single-upload caps apply, `upload_session_required` past them, `response_too_large` past
+`maxBytes`, both checked against `size` before anything is read). The body is held to exactly `size`
+(more or fewer bytes fail `partial_content`, the request aborted) and a body that fails fails the
+write with its own `E`, so the host can tell its storage failing from the provider's answer. Through
+`ConnectorBinaryWriteHttpClient.requestStream` when the host has it; otherwise the body is collected
+(at most `size` bytes) and sent through `request`.
 
 ```ts
 const streamed = createDropboxFile(
@@ -2005,31 +2010,36 @@ timeout, cancellation and streamed limits as `request`, and return response head
   simple-upload `If-Match` guarantee is invented. Require informed host overwrite approval or
   decline when CAS is required. Write permission/application-drive guards match metadata writes.
   Cap: **250,000,000 bytes**.
-- `addOutlookAttachment` takes `{ messageId, name, contentType, bytes, mailbox? }` and attaches one
-  file to an existing Outlook **draft**; it never sends. It reuses Outlook write-slot selection
-  (`Mail.ReadWrite`, `Mail.ReadWrite.Shared` for delegated non-own mailboxes, application mailbox
-  guard). Files under 3 MiB (`outlookAttachmentSingleRequestMaxBytes`) use one Graph
-  `POST /messages/{id}/attachments` `#microsoft.graph.fileAttachment`; the success metadata budget
-  is `maxMetadataBytes` plus the echoed base64 length. 3 MiB through 150 MiB
-  (`outlookAttachmentUploadSessionMaxBytes`) use `POST .../attachments/createUploadSession` (bounded
-  by `maxMetadataBytes`). Both authenticated Graph POSTs go through the regular
-  `ConnectorHttpClient` as ASCII-only JSON string bodies with the Outlook Bearer, JSON
-  accept/content-type and `Prefer: IdType="ImmutableId"` headers, `redirect: 'manual'` and
-  `credentials: 'omit'`; the helper requires `CredentialResolver | ConnectorHttpClient` only.
-  `ConnectorBinaryWriteHttpClient` is read optionally and used only for session ranges, so hosts
-  without any binary write port can still attach files under 3 MiB. Session uploads then send
-  sequential 3,932,160-byte (12 x 320 KiB) `PUT` ranges through `uploadSession` with
-  `Content-Range: bytes start-end/total`, `Content-Type: application/octet-stream` and no
-  Authorization. Every intermediate 200 must report exactly the next expected range; the final range
-  must return 201, whose `Location` yields `attachmentId` when parseable. Session URLs outside the
-  allowlist fail `network_policy_rejected` without being contacted; after any later failure or
-  interruption the helper sends one best-effort `DELETE` to cancel the session. Result:
-  `{ attachmentId?, name, size }` where `size` is the uploaded byte count. A created attachment
-  whose ID is missing still succeeds without `attachmentId`. Failures are code/status-only
-  `ConnectorFileTransferError`s and never include the session URL, token or provider bodies; the
-  draft is never sent, but a failure after dispatch may still have attached the file, so list
-  attachments before retrying. Graph documents a known issue for large attachments in shared or
-  delegated mailboxes.
+- `addOutlookAttachment` takes `{ messageId, name, contentType, mailbox? }` with the file as `bytes`
+  or, as an alternative, `body: { size, stream }` (callers passing `bytes` are unaffected;
+  `OutlookAddAttachmentInput<E>` is now a generic type alias, no longer an interface), and attaches
+  one file to an existing Outlook **draft**; it never sends. A streamed body's session ranges are
+  read from the stream a range at a time, so at most one range is held (a file under 3 MiB is
+  collected for its one JSON request); the body is held to exactly `size` (`partial_content`
+  otherwise, the session cancelled), and a body that fails fails the call with its own error and
+  cancels the session. It reuses Outlook write-slot selection (`Mail.ReadWrite`,
+  `Mail.ReadWrite.Shared` for delegated non-own mailboxes, application mailbox guard). Files under 3
+  MiB (`outlookAttachmentSingleRequestMaxBytes`) use one Graph `POST /messages/{id}/attachments`
+  `#microsoft.graph.fileAttachment`; the success metadata budget is `maxMetadataBytes` plus the
+  echoed base64 length. 3 MiB through 150 MiB (`outlookAttachmentUploadSessionMaxBytes`) use
+  `POST .../attachments/createUploadSession` (bounded by `maxMetadataBytes`). Both authenticated
+  Graph POSTs go through the regular `ConnectorHttpClient` as ASCII-only JSON string bodies with the
+  Outlook Bearer, JSON accept/content-type and `Prefer: IdType="ImmutableId"` headers,
+  `redirect: 'manual'` and `credentials: 'omit'`; the helper requires
+  `CredentialResolver | ConnectorHttpClient` only. `ConnectorBinaryWriteHttpClient` is read
+  optionally and used only for session ranges, so hosts without any binary write port can still
+  attach files under 3 MiB. Session uploads then send sequential 3,932,160-byte (12 x 320 KiB) `PUT`
+  ranges through `uploadSession` with `Content-Range: bytes start-end/total`,
+  `Content-Type: application/octet-stream` and no Authorization. Every intermediate 200 must report
+  exactly the next expected range; the final range must return 201, whose `Location` yields
+  `attachmentId` when parseable. Session URLs outside the allowlist fail `network_policy_rejected`
+  without being contacted; after any later failure or interruption the helper sends one best-effort
+  `DELETE` to cancel the session. Result: `{ attachmentId?, name, size }` where `size` is the
+  uploaded byte count. A created attachment whose ID is missing still succeeds without
+  `attachmentId`. Failures are code/status-only `ConnectorFileTransferError`s and never include the
+  session URL, token or provider bodies; the draft is never sent, but a failure after dispatch may
+  still have attached the file, so list attachments before retrying. Graph documents a known issue
+  for large attachments in shared or delegated mailboxes.
 - R2's separate `R2ObjectClient` host port supports binding or signed transport, not an AWS
   dependency. Get takes `{ bucket, key, expectedEtag? }`; create takes `{ bucket, key, bytes }`;
   update requires `expectedEtag`. Hosts atomically implement `condition: { kind: 'absent' }` as
@@ -2038,10 +2048,7 @@ timeout, cancellation and streamed limits as `request`, and return response head
   fails `not_found`, conditional GET without body/conditional PUT returning null fails `conflict`,
   not empty success. Host owns credentials, authorized integration/bucket/key selection, signing and
   bounded I/O. ETags cannot distinguish all identical-content rewrites. Cap: **100,000,000 bytes**.
-  `R2Presigner`/`r2_storage.upload_url` stay unchanged and do not inherit these conditions. The
-  input takes `body: { size, stream }` instead of `bytes`: the ranges are read from the stream a
-  range at a time (a file under 3 MiB is collected for its one JSON request), the body held to its
-  size; a body that fails fails the call with its own error and the session is cancelled.
+  `R2Presigner`/`r2_storage.upload_url` stay unchanged and do not inherit these conditions.
 
 Dropbox, OneDrive and R2 are single-request bounded uploads only: larger files fail
 `upload_session_required` before transport; smaller host budgets fail `response_too_large`. Only
