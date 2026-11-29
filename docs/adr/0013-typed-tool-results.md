@@ -11,11 +11,11 @@ output. Script values never contain file labels.
 ## Evidence
 
 Scripts written by models in 10x deployments (QuickJS, about 80 reader scripts) showed that the
-previous contract (`structuredContent` for tools with `output`, else text; captured files merged
-in as `files` or returned as `{ text, files }`) did not work as a contract:
+previous contract (`structuredContent` for tools with `output`, else text; captured files merged in
+as `files` or returned as `{ text, files }`) did not work as a contract:
 
-1. `JSON.parse(o.text)` on `dropbox_read_file`'s `{ text, files }` failed at `<input>:2:1`: the
-   file label line was appended to the JSON text.
+1. `JSON.parse(o.text)` on `dropbox_read_file`'s `{ text, files }` failed at `<input>:2:1`: the file
+   label line was appended to the JSON text.
 2. `String(r)` on `onedrive_read_file` gave `[object Object]`: the signature said `Promise<string>`
    but the value was `{ text, files }`.
 3. About half of the reader scripts defensively did `typeof r === 'string' ? JSON.parse(r) : r` or
@@ -24,8 +24,8 @@ in as `files` or returned as `{ text, files }`) did not work as a contract:
    that were already objects.
 
 Also: an array or primitive `structuredContent` with captured files was dropped (`{ text, files }`
-was returned instead), and merging `files` into an object output collided with an output field
-named `files`.
+was returned instead), and merging `files` into an object output collided with an output field named
+`files`.
 
 Reference: OpenCode's tool runtime (`packages/core/src/tool/runtime.ts`: `execute` returns
 `{ output?, content? }`, output encoded through the declared schema, a wrong value is a tool error,
@@ -64,16 +64,16 @@ A nested call resolves (or rejects) by these rules; `<label>` is the call label 
 | Untyped, success                                  | The `Text` parts joined with `\n` (advertised `string`); `File`, `Image`, `Document` and `Audio` parts contribute nothing                 |
 | Any failure or `isError`                          | Rejects `Error("<label>: <message>")` (the text parts, no file labels), with `.code` when the structured error has a string `code`        |
 
-Files of untyped tools still reach the model (as labels) but not the script. A typed tool's value
-is "invalid" when the result reaching code mode has no `structuredContent`. Code mode only has the
-JSON Schema, so the check happens earlier, at the result boundary below; a value that fails it is
-dropped there, so code mode sees no value and rejects.
+Files of untyped tools still reach the model (as labels) but not the script. A typed tool's value is
+"invalid" when the result reaching code mode has no `structuredContent`. Code mode only has the JSON
+Schema, so the check happens earlier, at the result boundary below; a value that fails it is dropped
+there, so code mode sees no value and rejects.
 
 ### Result boundary
 
 Every execution of a registration passes `runRegistration` in `resolveTools` (direct model calls,
-nested code mode calls, applied plan calls, background tools run inline). There, after file
-capture and before the ledger, a successful result of a registration with `decodeOutput`
+nested code mode calls, applied plan calls, background tools run inline). There, after file capture
+and before the ledger, a successful result of a registration with `decodeOutput`
 (`ToolRegistration.decodeOutput: ToolOutputDecoder`) is checked:
 
 - the decoder decodes `structuredContent` against the encoded side of the output schema
@@ -81,22 +81,22 @@ capture and before the ledger, a successful result of a registration with `decod
   (`onExcessProperty: 'error'`), then requires plain JSON (`Schema.Json`), and the result carries
   the checked value, never the original object (an excess field, a `FileBytes`, a `Uint8Array` or
   `undefined` never passes);
-- a value that does not pass is dropped with a value-free warning; the model still sees the
-  content; code mode rejects `<label>: returned an invalid result`, never falls back to text;
+- a value that does not pass is dropped with a value-free warning; the model still sees the content;
+  code mode rejects `<label>: returned an invalid result`, never falls back to text;
 - error results, background acceptances and results without a value are left as they are.
 
 Interaction tools (never callable from code mode) return the interaction envelope
-(`makeInteractionToolResult`: `{ type: 'interaction_outcome', outcome, ..., result? }`), so for
-them the output schema describes the action's own value, `structuredContent.result` of a completed
-outcome. It is checked inside `executeInteractionTool`, after the action ran and before the
-envelope is built and the receipt settled (and on a replay's described outcome), so a receipt never
-holds an unchecked value and a replayed receipt needs no check. A value that does not match is
-left out of the envelope (logged without it); failed and unknown outcomes keep theirs. The check
-runs inside the settlement's uninterruptible region, so like file capture it runs under `restore`
-(interruption reaches the seal-unknown path) and is bounded (`interactionOutputCheckTimeout`, 5 s;
-a decoder may be asynchronous): past the bound the value is dropped like a mismatch and settlement
-proceeds. Checking the envelope after settlement was rejected: it would test the wrong shape and
-make the returned result differ from the stored receipt.
+(`makeInteractionToolResult`: `{ type: 'interaction_outcome', outcome, ..., result? }`), so for them
+the output schema describes the action's own value, `structuredContent.result` of a completed
+outcome. It is checked inside `executeInteractionTool`, after the action ran and before the envelope
+is built and the receipt settled (and on a replay's described outcome), so a receipt never holds an
+unchecked value and a replayed receipt needs no check. A value that does not match is left out of
+the envelope (logged without it); failed and unknown outcomes keep theirs. The check runs inside the
+settlement's uninterruptible region, so like file capture it runs under `restore` (interruption
+reaches the seal-unknown path) and is bounded (`interactionOutputCheckTimeout`, 5 s; a decoder may
+be asynchronous): past the bound the value is dropped like a mismatch and settlement proceeds.
+Checking the envelope after settlement was rejected: it would test the wrong shape and make the
+returned result differ from the stored receipt.
 
 Decoders: `makeTool` builds one from `output` (`toolOutputDecoder`), for the typed and the
 deprecated form alike; MCP registrations use `mcpToolOutputDecoder` (the `{ value, files }`
@@ -138,11 +138,11 @@ makeTool({ ..., execute: () => Effect.succeed({ content: 'Done.' }) })
 - The overloads make illegal states unrepresentable: a structured value without `output` and
   `{ content, structuredContent }` do not compile; `ToolContent` forbids `output`,
   `structuredContent` and `toolCallId`. Failures stay `ToolError` or `ModelVisibleToolError`.
-- The typed overload has no default for its output type parameter: with explicit type arguments
-  it takes three (`makeTool<Context, typeof Params, typeof Output>`), so the two-argument form
-  (context and parameters only) never accepts a typed `{ output }` (a default of the broad
-  `ToolOutputSchema` let any value through). `MakeToolOptions` (the implementation's union) is not
-  exported from `@yolk-sdk/agent/tools`; the three form types are.
+- The typed overload has no default for its output type parameter: with explicit type arguments it
+  takes three (`makeTool<Context, typeof Params, typeof Output>`), so the two-argument form (context
+  and parameters only) never accepts a typed `{ output }` (a default of the broad `ToolOutputSchema`
+  let any value through). `MakeToolOptions` (the implementation's union) is not exported from
+  `@yolk-sdk/agent/tools`; the three form types are.
 - Outputs that encode to `undefined` (`Schema.Void`, `Schema.Undefined`) encode as `null`
   (`toCodecJson` does), so scripts and the model see the same value.
 - `output` schemas must encode without services (`ToolOutputSchema`); this also applies to the
@@ -178,24 +178,26 @@ type FileUnavailable = { unavailable: string; name: string; mimeType: string }
   media part followed by its `File` part (`Ref`, or `Omitted` when storing failed); without a store
   the media part stands alone (a label after every image, on surfaces that cannot move files, is
   noise).
-- Bytes never reach `structuredContent` outside a `ToolFile`: `toCodecJson` turns
-  `Schema.Unknown` into `Schema.Json`, so a `FileBytes` there fails encoding; `Schema.Any` passes
-  values through the codec unchanged, so `encodeToolOutput` fails closed when the encoding is not
-  plain JSON (a `FileBytes` or `Uint8Array` is not), with the same value-free error.
-- `ToolFile` belongs only in tool output schemas: encoding it has a side effect (a store call),
-  and it never decodes. `makeTool` throws when its `parameters` hold one (`containsToolFile`; the
+- Bytes never reach `structuredContent` outside a `ToolFile`: `toCodecJson` turns `Schema.Unknown`
+  into `Schema.Json`, so a `FileBytes` there fails encoding; `Schema.Any` passes values through the
+  codec unchanged, so `encodeToolOutput` fails closed when the encoding is not plain JSON (a
+  `FileBytes` or `Uint8Array` is not), with the same value-free error.
+- `ToolFile` belongs only in tool output schemas: encoding it has a side effect (a store call), and
+  it never decodes. `makeTool` throws when its `parameters` hold one (`containsToolFile`; the
   `ToolFile` declaration carries an annotation, so the check also holds across module copies).
-- JSON Schema: `$defs.FileRef` and `$defs.FileUnavailable` exactly as `toolFileJsonSchemaDefinitions`
-  (protocol) states; adapters building output schemas by hand (MCP) use the same definitions.
+- JSON Schema: `$defs.FileRef` and `$defs.FileUnavailable` exactly as
+  `toolFileJsonSchemaDefinitions` (protocol) states; adapters building output schemas by hand (MCP)
+  use the same definitions.
 
 ### Capture
 
-`ToolFileCapture` is a protocol service (`capture(file: ToolFileOutput) => Effect<FileRef | FileUnavailable>`).
-Encoding reads it with `Effect.serviceOption`, so no schema needs services; absent, every file is
-`FileUnavailable('no file store')`. `resolveTools` provides it around every registration's
-`execute` (built from `files`, a store-less one without `files`), so a nested resolution never
-inherits an enclosing resolution's store. The FileStore-backed implementation is
-`makeToolFileCapture` in `@yolk-sdk/agent/tools`.
+`ToolFileCapture` is a protocol service
+(`capture(file: ToolFileOutput) => Effect<FileRef | FileUnavailable>`). Encoding reads it with
+`Effect.serviceOption`, so no schema needs services; absent, every file is
+`FileUnavailable('no file store')`. `resolveTools` provides it around every registration's `execute`
+(built from `files`, a store-less one without `files`), so a nested resolution never inherits an
+enclosing resolution's store. The FileStore-backed implementation is `makeToolFileCapture` in
+`@yolk-sdk/agent/tools`.
 
 Rejected: passing `files` through `ToolExecutionInput` (every wrapper must forward it, and the MCP
 client cannot reach it: `@yolk-sdk/mcp` only imports `@yolk-sdk/agent/protocol`).
@@ -212,10 +214,10 @@ straight to R2 so a 128 MB Durable Object isolate never holds a whole file, #444
 file as `FileBytes` would read it back into memory, so a `ToolFile` field also takes
 `FileStored { fileId, name, mimeType, size }`:
 
-- `makeToolFileCapture` never stores or reads it. It checks it with `store.head(fileId)` and
-  answers the `FileRef` that `FileBytes` with the same content would get: the store's `fileId` and
-  `size`, the tool's `name` (lone surrogates replaced) and normalized `mimeType`, as `put` answers
-  for bytes. The label, `ToolResult.files` and the ledger follow from that value as for bytes.
+- `makeToolFileCapture` never stores or reads it. It checks it with `store.head(fileId)` and answers
+  the `FileRef` that `FileBytes` with the same content would get: the store's `fileId` and `size`,
+  the tool's `name` (lone surrogates replaced) and normalized `mimeType`, as `put` answers for
+  bytes. The label, `ToolResult.files` and the ledger follow from that value as for bytes.
 - It never answers a reference the store cannot serve: a malformed `fileId` (checked before any
   store call), `None` from `head`, a `not_found` failure or a descriptor naming another file answer
   `FileUnavailable` `not found`; a stored `size` other than the tool's answers `size mismatch` (a
@@ -237,12 +239,13 @@ file as `FileBytes` would read it back into memory, so a `ToolFile` field also t
 Legacy capture (raw content with inline parts) changes so no label is a plain `TextPart`:
 
 - a captured `Image`, `Document` or `Audio` part is followed by a `File` part with the `Ref` source;
-- an inline `File` that is not stored becomes a `File` part with the new `Omitted { reason }` source.
+- an inline `File` that is not stored becomes a `File` part with the new `Omitted { reason }`
+  source.
 
 `Omitted` belongs to `FileSource` (`InlineBase64 | Url | Ref | Omitted`), used by `FilePart` only;
 image, document and audio parts keep `AttachmentSource`. Providers lower `File` parts with
-`filePartText`, so the model view is byte-identical. Readers older than this release cannot decode
-a stored transcript holding an `Omitted` source.
+`filePartText`, so the model view is byte-identical. Readers older than this release cannot decode a
+stored transcript holding an `Omitted` source.
 
 Capture is idempotent: a viewable part followed by a `File` part (`Ref` or `Omitted`) with the same
 MIME type is already captured and left alone. That is how the registry's capture pass leaves typed
@@ -252,44 +255,42 @@ wire change for bookkeeping).
 ## Code mode
 
 - Resolution follows [Rules for scripts](#rules-for-scripts). The pi executor forwards only a
-  rejection's message into QuickJS, so its tool bridge sends every rejection as a fixed prefix
-  plus the JSON of `{ message, code? }`, and Yolk's tools guard in the VM (built-ins captured
-  before the script runs) rebuilds the `Error` with its `code`. The executor contract stays an
-  `Error` with an optional `code`; calls through the unguarded `globalThis.tools` see the encoded
-  message.
+  rejection's message into QuickJS, so its tool bridge sends every rejection as a fixed prefix plus
+  the JSON of `{ message, code? }`, and Yolk's tools guard in the VM (built-ins captured before the
+  script runs) rebuilds the `Error` with its `code`. The executor contract stays an `Error` with an
+  optional `code`; calls through the unguarded `globalThis.tools` see the encoded message.
 - The description declares `FileRef` and `FileUnavailable` once (replacing the `{ text, files }`
   sentence) and says: "`string` results are text to read; parse JSON only when the tool says it
   returns JSON."
 - Signatures and declarations render file fields as `FileRef | FileUnavailable` (when the output
-  schema's `$defs` hold the canonical definitions; `$ref`-shaped data in `const`, `enum`,
-  `default` and `examples` stays data); untyped tools render `Promise<string>`. Result
-  types keep the 60-character short-type budget of search signatures; `describeTool` shows the
-  whole declaration.
+  schema's `$defs` hold the canonical definitions; `$ref`-shaped data in `const`, `enum`, `default`
+  and `examples` stays data); untyped tools render `Promise<string>`. Result types keep the
+  60-character short-type budget of search signatures; `describeTool` shows the whole declaration.
 
 ## MCP
 
 `mcpToolToToolDef` declares `{ value: T, files: Array<FileRef | FileUnavailable> }`: `T` is the
 server's `outputSchema` (its `$defs`/`definitions` hoisted to the root; a schema whose definitions
 collide, that sets `$id`, or that refers to other parts of itself, such as a recursive `#`, is left
-unknown), unknown without one. `callRemoteMcpServerTool`,
-`callLocalMcpServerTool` (and the resumable calls) return `mcpToolResult`: `value` is the validated
-`structuredContent`, else the text of the `text` blocks and embedded text resources (`resource`
-with `text`), in order and joined with newlines, parsed once when it forms one JSON object or
-array (as OpenCode `tool/mcp.ts`), else the text, `null` without text. `resource_link` blocks are
-references, not text: the model sees their link line, the value never does (a link's synthesized
-line would break the parse-once rule). Blobs, images and audio are captured as file fields (images
-and audio viewable). The model content keeps the server's blocks: a result without file blocks is
-exactly what `toolCallResultToToolResult` gives (text blocks joined, mixed blocks as parts); with
-file blocks, each block in order, images and audio as the server sent them followed by their
-`File` part once stored, blobs as `File` parts. `ToolResult.files` comes from `toolOutputFiles`
-(each `fileId` once). Error results are unchanged (`toolCallResultToToolResult`).
+unknown), unknown without one. `callRemoteMcpServerTool`, `callLocalMcpServerTool` (and the
+resumable calls) return `mcpToolResult`: `value` is the validated `structuredContent`, else the text
+of the `text` blocks and embedded text resources (`resource` with `text`), in order and joined with
+newlines, parsed once when it forms one JSON object or array (as OpenCode `tool/mcp.ts`), else the
+text, `null` without text. `resource_link` blocks are references, not text: the model sees their
+link line, the value never does (a link's synthesized line would break the parse-once rule). Blobs,
+images and audio are captured as file fields (images and audio viewable). The model content keeps
+the server's blocks: a result without file blocks is exactly what `toolCallResultToToolResult` gives
+(text blocks joined, mixed blocks as parts); with file blocks, each block in order, images and audio
+as the server sent them followed by their `File` part once stored, blobs as `File` parts.
+`ToolResult.files` comes from `toolOutputFiles` (each `fileId` once). Error results are unchanged
+(`toolCallResultToToolResult`).
 
 Validation: the remote client lets the SDK check `structuredContent` against the listed
-`outputSchema` (the resumable calls compile the schema before calling, `compileOutputValidator`,
-and check with the SDK's rules, `assertStructuredOutput`). The local client keeps one stdio
-session but never pipelines the call behind the listing: it sends `initialize` and `tools/list`,
-awaits and decodes the listing, compiles the validator, and only then sends `tools/call`, so
-nothing that fails before dispatch can fail after a write ran (a model might retry it):
+`outputSchema` (the resumable calls compile the schema before calling, `compileOutputValidator`, and
+check with the SDK's rules, `assertStructuredOutput`). The local client keeps one stdio session but
+never pipelines the call behind the listing: it sends `initialize` and `tools/list`, awaits and
+decodes the listing, compiles the validator, and only then sends `tools/call`, so nothing that fails
+before dispatch can fail after a write ran (a model might retry it):
 
 - `initialize` fails, or the listed tool's `outputSchema` is not a usable MCP output schema
   (`isSpecType.Tool`) or does not compile: the call fails (`McpError` `validation`, the remote
@@ -297,32 +298,31 @@ nothing that fails before dispatch can fail after a write ran (a model might ret
   resumable calls fail before sending. The tool's input schema plays no part (arguments are not
   validated client side), so an input schema without `type: 'object'` changes nothing;
 - the session breaks before the listing is answered (a stdout line that is no JSON-RPC response,
-  stdout ending early): the call fails with no `tools/call` sent, since its answer could not be
-  read either;
-- the listing is answered with a JSON-RPC error or an undecodable result, or does not hold the
-  tool (the local client reads the first page only): the call is sent without output validation
-  and a value-free warning is logged; `mcpToolOutputDecoder` still checks the `{ value, files }`
-  envelope;
-- a successful result of a tool with a usable `outputSchema` whose `structuredContent` is missing
-  or does not pass it fails the call (`validation`), as on remote.
+  stdout ending early): the call fails with no `tools/call` sent, since its answer could not be read
+  either;
+- the listing is answered with a JSON-RPC error or an undecodable result, or does not hold the tool
+  (the local client reads the first page only): the call is sent without output validation and a
+  value-free warning is logged; `mcpToolOutputDecoder` still checks the `{ value, files }` envelope;
+- a successful result of a tool with a usable `outputSchema` whose `structuredContent` is missing or
+  does not pass it fails the call (`validation`), as on remote.
 
 Registrations of adapted tools set `decodeOutput: mcpToolOutputDecoder`.
 
 Capture: files are stored when the call runs, through `CallMcpServerToolInput.fileCapture` when
-given, else the ambient `ToolFileCapture`, which `resolveTools` provides around every
-registration. A call made outside a registration (a HITL route calling
-`resumeRemoteMcpServerToolCall`, a host calling `callLocalMcpServerTool` directly) passes
-`fileCapture: makeToolFileCapture({ store })`; without it every file is `FileUnavailable`
-(`no file store`) and the bytes cannot be fetched again (MCP blobs are not re-readable). An explicit
-option was chosen over documenting `Effect.provideService(ToolFileCapture, ...)`: the call
-signature shows it, and it overrides an enclosing resolution's capture.
+given, else the ambient `ToolFileCapture`, which `resolveTools` provides around every registration.
+A call made outside a registration (a HITL route calling `resumeRemoteMcpServerToolCall`, a host
+calling `callLocalMcpServerTool` directly) passes `fileCapture: makeToolFileCapture({ store })`;
+without it every file is `FileUnavailable` (`no file store`) and the bytes cannot be fetched again
+(MCP blobs are not re-readable). An explicit option was chosen over documenting
+`Effect.provideService(ToolFileCapture, ...)`: the call signature shows it, and it overrides an
+enclosing resolution's capture.
 
 ## Connectors
 
-`fileOutput` actions declare `{ value, files }` (`value` the byte-free output, `files` file
-fields) instead of returning trailing `FilePart`s. Other actions encode their `outputSchema` as
-before. Provider failures keep their `structuredContent` (the encoded `ProviderFailure`); its
-`code` becomes the script error's `code`.
+`fileOutput` actions declare `{ value, files }` (`value` the byte-free output, `files` file fields)
+instead of returning trailing `FilePart`s. Other actions encode their `outputSchema` as before.
+Provider failures keep their `structuredContent` (the encoded `ProviderFailure`); its `code` becomes
+the script error's `code`.
 
 ## Ledger
 
@@ -332,10 +332,10 @@ then the content is cut (it only renders the value). `File` parts without inline
 `Omitted`; a few bytes each) stay parts through every step: the final cut keeps them after the cut
 text instead of flattening their labels into it, so a replayed untyped result gives code mode the
 same label-free text as a live one. Only a bound too small for them leaves the note alone (`files`
-is kept either way). When the value alone exceeds the bound, the stored
-copy is a fixed `isError` result ("too large for the tool ledger … not run again; verify"). The
-decision is made when the outcome is recorded (`executeLedgered({ typed })` from the
-registration's `outputSchema`), so a replay never depends on the tool's current definition.
+is kept either way). When the value alone exceeds the bound, the stored copy is a fixed `isError`
+result ("too large for the tool ledger … not run again; verify"). The decision is made when the
+outcome is recorded (`executeLedgered({ typed })` from the registration's `outputSchema`), so a
+replay never depends on the tool's current definition.
 
 ## Migration for hosts
 
@@ -348,14 +348,13 @@ registration's `outputSchema`), so a replay never depends on the tool's current 
 3. A tool without `output`: return `{ content }`. A structured value now needs `output`.
 4. Errors: fail with `modelVisibleToolError({ ..., code })` to give scripts `error.code`.
 5. Hosts that wrap registrations need no change for capture (`resolveTools` provides it). Wrappers
-   that rebuild a registration field by field (instead of spreading it) must forward
-   `decodeOutput`, or a typed tool fails resolution with `output_validation_required`.
+   that rebuild a registration field by field (instead of spreading it) must forward `decodeOutput`,
+   or a typed tool fails resolution with `output_validation_required`.
 6. Files returned as `FilePart` by tools without `output` (deprecated `ToolResult` tools included)
-   are no longer reachable from scripts (the model still sees their labels). Before upgrading,
-   give every byte-producing tool whose files scripts move an `output` with a `ToolFile` field
-   (step 1).
-7. Raw registrations that set `def.outputSchema` add `decodeOutput: toolOutputDecoder(schema)`;
-   MCP registrations built from `mcpToolToToolDef` add `decodeOutput: mcpToolOutputDecoder`.
+   are no longer reachable from scripts (the model still sees their labels). Before upgrading, give
+   every byte-producing tool whose files scripts move an `output` with a `ToolFile` field (step 1).
+7. Raw registrations that set `def.outputSchema` add `decodeOutput: toolOutputDecoder(schema)`; MCP
+   registrations built from `mcpToolToToolDef` add `decodeOutput: mcpToolOutputDecoder`.
    `resolveTools` fails with `output_validation_required` otherwise.
 8. Direct MCP calls outside `resolveTools` (HITL routes resuming `resumeRemoteMcpServerToolCall`,
    `callLocalMcpServerTool`, `callMcpServerTool`) pass `fileCapture: makeToolFileCapture({ store })`
@@ -377,9 +376,9 @@ registration's `outputSchema`), so a replay never depends on the tool's current 
 - Validating local stdio MCP results for tools past the first page of the session's listing (the
   local client reads one page).
 - An MCP response byte cap (decided against).
-- A streaming `put` on `FileStoreApi`/`ObjectStorageApi`: hosts that stream write the object
-  where `head` finds it themselves and return `FileStored`. The `fileId` depends on the sha256 of
-  the whole content, so a streaming host writes to a temporary key while hashing, then copies the
-  object to its final key.
+- A streaming `put` on `FileStoreApi`/`ObjectStorageApi`: hosts that stream write the object where
+  `head` finds it themselves and return `FileStored`. The `fileId` depends on the sha256 of the
+  whole content, so a streaming host writes to a temporary key while hashing, then copies the object
+  to its final key.
 - Stored files in untyped content: a `FilePart` with a `Ref` source passes capture unchanged and is
   not listed in `ToolResult.files`.

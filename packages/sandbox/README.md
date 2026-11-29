@@ -9,10 +9,10 @@ Cloudflare Containers adapters.
 pnpm add @yolk-sdk/sandbox@canary @yolk-sdk/agent@canary effect@4.1.7
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
-Use the SDK's matching Effect version (`4.1.7`) in host code.
-Published package metadata requires Node.js 22+; `@yolk-sdk/sandbox/vercel` is server-only, and
-`@yolk-sdk/sandbox/cloudflare` runs in Cloudflare Workers.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
+matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+;
+`@yolk-sdk/sandbox/vercel` is server-only, and `@yolk-sdk/sandbox/cloudflare` runs in Cloudflare
+Workers.
 
 ## Subpaths
 
@@ -124,9 +124,10 @@ session records or logs.
 
 ## State reuse
 
-- Sandbox names are deterministic from `sandboxSessionId` (`makeSandboxName`; the Vercel sandbox
-  and the Cloudflare Durable Object use the same name).
-- Stored state is the fast path; when state is missing, the Vercel adapter tries `get(name)` before `create(name)`.
+- Sandbox names are deterministic from `sandboxSessionId` (`makeSandboxName`; the Vercel sandbox and
+  the Cloudflare Durable Object use the same name).
+- Stored state is the fast path; when state is missing, the Vercel adapter tries `get(name)` before
+  `create(name)`.
 - Reattached sandboxes save fresh state and report `workspaceReset: false`.
 - Expired disposable state recreates and reports `workspaceReset: true`.
 - Expired persistent state calls `get(name)` so Vercel can resume its latest persisted filesystem;
@@ -137,8 +138,8 @@ session records or logs.
 `@yolk-sdk/sandbox/cloudflare` provides the same `Sandbox` service on
 [Cloudflare Containers](https://developers.cloudflare.com/containers/). Commands and file transfers
 go over RPC to `CloudflareSandbox`, a Durable Object class the host Worker exports and binds to a
-container application. Each object (named `makeSandboxName(sandboxSessionId)`) runs one container
-at a time; its image's own command should keep it alive (`CMD ["sleep", "infinity"]`), and every
+container application. Each object (named `makeSandboxName(sandboxSessionId)`) runs one container at
+a time; its image's own command should keep it alive (`CMD ["sleep", "infinity"]`), and every
 sandbox command is an `exec` in it. The image needs `bash` and `sh`, and `git` for a Git source.
 
 ### Host wiring
@@ -183,9 +184,9 @@ const SandboxLayer = makeCloudflareSandboxLayer({
 ```
 
 The object is engine-only: image, resources, env, internet access, workspace root, source, and
-lifecycle come with every call from the layer config. They apply when the object starts a
-container; a running container keeps its settings, except that another `image` restarts it. Give
-each image its own `sandboxSessionId` (one object runs one container).
+lifecycle come with every call from the layer config. They apply when the object starts a container;
+a running container keeps its settings, except that another `image` restarts it. Give each image its
+own `sandboxSessionId` (one object runs one container).
 
 **Environment.** Commands do not see the image's Dockerfile `ENV`: they run through `exec`. The
 layer's `env` is set on the container and on every command, so set command environment there.
@@ -206,10 +207,10 @@ layer's `env` is set on the container and on every command, so set command envir
 | Output         | First `maxOutputBytes` (default 1 MiB) of stdout and of stderr per command                                                                        |
 | Background     | Detached in the container; `backgroundId` while it runs after the 2 s probe                                                                       |
 
-The platform's inactivity timeout is set to `idleTtlMs` as well. If the platform stops the
-container sooner, the next call starts a new one and reports `workspaceReset: true`; the adapter
-never reports a lost workspace as kept. Engine files live in `/tmp/yolk-sandbox` (outside the
-workspace); do not remove them.
+The platform's inactivity timeout is set to `idleTtlMs` as well. If the platform stops the container
+sooner, the next call starts a new one and reports `workspaceReset: true`; the adapter never reports
+a lost workspace as kept. Engine files live in `/tmp/yolk-sandbox` (outside the workspace); do not
+remove them.
 
 There is no allow/deny firewall like Vercel's `networkPolicy`. For HTTP egress rules, subclass the
 class and route the container's outbound HTTP through a Worker you control after each start:
@@ -230,12 +231,13 @@ RPC messages carry file bytes and command output, so keep `readFile` `maxBytes`,
 ## Agent tool output
 
 - Command failure is result data: nonzero exit and timeout return `ToolResult.isError`.
-- Provider/state/config failures fail the adapter Effect with `ToolError`; the agent loop turns those into model-visible failed tool results, so keep messages safe.
+- Provider/state/config failures fail the adapter Effect with `ToolError`; the agent loop turns
+  those into model-visible failed tool results, so keep messages safe.
 - `structuredContent` is plain JSON for workflow/session persistence and matches the declared
   `SandboxToolOutput`, including the same bounded `stdout`/`stderr` slices as the text; code mode
   scripts receive this object.
-- Unknown argument keys are model-visible validation errors with a hint naming the allowed keys,
-  not stripped.
+- Unknown argument keys are model-visible validation errors with a hint naming the allowed keys, not
+  stripped.
 
 ## Host responsibilities
 
@@ -249,12 +251,13 @@ RPC messages carry file bytes and command output, so keep `readFile` `maxBytes`,
 
 - Core is provider-SDK-free and app-free; it includes the Vercel and Cloudflare state and naming
   contracts but not the live SDKs.
-- `cloudflare:workers` imports live only under `@yolk-sdk/sandbox/cloudflare`, which runs in
-  Workers (hosts type it with their own Workers types).
+- `cloudflare:workers` imports live only under `@yolk-sdk/sandbox/cloudflare`, which runs in Workers
+  (hosts type it with their own Workers types).
 - Vercel SDK imports live only under `@yolk-sdk/sandbox/vercel`. That adapter is Node/server-only
   because `@vercel/sandbox` imports Node built-ins; browser/Worker code must call a host endpoint.
 - The Vercel layer creates on a managed `runtime` (default `node24`) or on a Vercel Container
-  Registry `image` (`image: 'team/project/repo@sha256:…'`, the project's own or a shared one),
-  never both. Either applies to empty, Git, and tarball creation; snapshot creation boots the
-  snapshot's own environment.
-- The package exposes one destructive agent tool; hosts decide where to enable it and how to approve it.
+  Registry `image` (`image: 'team/project/repo@sha256:…'`, the project's own or a shared one), never
+  both. Either applies to empty, Git, and tarball creation; snapshot creation boots the snapshot's
+  own environment.
+- The package exposes one destructive agent tool; hosts decide where to enable it and how to approve
+  it.

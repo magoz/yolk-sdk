@@ -9,7 +9,9 @@ Spans, error reporting, and observability patterns. All Effect programs should b
 
 ## Spans
 
-Every operation gets a span via `Effect.withSpan`. Domain/package spans prefer `domain.entity.action`; service-method spans may use `Service.method` when that matches existing code:
+Every operation gets a span via `Effect.withSpan`. Domain/package spans prefer
+`domain.entity.action`; service-method spans may use `Service.method` when that matches existing
+code:
 
 ```
 post.get
@@ -37,7 +39,8 @@ Effect.gen(function* () { ... }).pipe(
 
 ### Span attributes
 
-Use `attributes` for values known at span creation (inputs, config). Use `annotateCurrentSpan` inside the body for values computed during execution (result IDs, counts):
+Use `attributes` for values known at span creation (inputs, config). Use `annotateCurrentSpan`
+inside the body for values computed during execution (result IDs, counts):
 
 ```typescript
 Effect.gen(function* () {
@@ -65,7 +68,9 @@ Dot-separated, lowercase: `post.id`, `user.email`, `result.count`. Prefix with t
 | **OTel spans**      | Observability — "what happened?" | Every domain function (automatic) | `Effect.withSpan` marks span as `STATUS: ERROR` on failure |
 | **Structured logs** | Boundary diagnostics             | Boundaries only (selective)       | `reportError` inside `tapError` or `catch`                 |
 
-**Key insight:** `withSpan` automatically captures errors in OTel. When an effect fails inside a span, `@effect/opentelemetry` records the exception and sets `status: ERROR` — zero extra code needed. `reportError` adds boundary-owned structured context.
+**Key insight:** `withSpan` automatically captures errors in OTel. When an effect fails inside a
+span, `@effect/opentelemetry` records the exception and sets `status: ERROR` — zero extra code
+needed. `reportError` adds boundary-owned structured context.
 
 ### Decision tree: where to report
 
@@ -94,9 +99,12 @@ Domain functions don't know caller intent. A `NotFoundError` is:
 - **A bug** in an admin batch operation (should alert)
 - **Handled** in a "check if exists" flow (caught, no alert needed)
 
-Reporting at domain level would flood logs with expected control flow. Only the boundary knows whether a failure is unexpected.
+Reporting at domain level would flood logs with expected control flow. Only the boundary knows
+whether a failure is unexpected.
 
-**The safety net:** `withSpan` gives automatic OTel coverage for ALL errors — including expected ones. You can query failed spans to find failures the boundary didn't report. This eliminates blind spots without log noise.
+**The safety net:** `withSpan` gives automatic OTel coverage for ALL errors — including expected
+ones. You can query failed spans to find failures the boundary didn't report. This eliminates blind
+spots without log noise.
 
 ### reportError
 
@@ -138,16 +146,20 @@ reportError(error, {
 
 ### Infrastructure services: structured log only
 
-Infrastructure services (email, file storage, integrations) use `Effect.logError`. The boundary decides severity.
+Infrastructure services (email, file storage, integrations) use `Effect.logError`. The boundary
+decides severity.
 
 ```typescript
 // Infrastructure: log only (callers own severity decision)
 Effect.tapError(error => Effect.logError('Email send failed', { error, to }))
 ```
 
-This prevents double-reporting: if the error propagates to a boundary that also calls `reportError`, logs would get duplicate events for one failure. Infrastructure logs for debugging context; boundaries report user-facing failures.
+This prevents double-reporting: if the error propagates to a boundary that also calls `reportError`,
+logs would get duplicate events for one failure. Infrastructure logs for debugging context;
+boundaries report user-facing failures.
 
-**Exception:** If an error is **caught before reaching any boundary** (best-effort paths with `Effect.catch`), it must self-report — no boundary will ever see it:
+**Exception:** If an error is **caught before reaching any boundary** (best-effort paths with
+`Effect.catch`), it must self-report — no boundary will ever see it:
 
 ```typescript
 // Best-effort: error caught, never reaches boundary — self-report is correct
@@ -199,7 +211,8 @@ Keep shared retry policies near the service/app layer that owns the transient er
 
 Runtime layers must include both for telemetry to work:
 
-- **`Logger.layer([Logger.consolePretty()])`** — routes `Effect.logError` / `Effect.logWarning` to structured console output. Without it, logs are silent.
+- **`Logger.layer([Logger.consolePretty()])`** — routes `Effect.logError` / `Effect.logWarning` to
+  structured console output. Without it, logs are silent.
 - **`TelemetryLayer`** — wires OpenTelemetry spans. Without it, `withSpan` is a no-op.
 
 The Next example wires both in `examples/next/lib/layers.ts`.
@@ -208,8 +221,10 @@ The Next example wires both in `examples/next/lib/layers.ts`.
 
 - Every domain function ends with `Effect.withSpan` (OTel sees all errors automatically)
 - Every public package/service IO function has `Effect.withSpan` and stable low-cardinality attrs
-- App boundaries report unexpected failures; expected auth/not-found/control-flow errors are not log errors.
-- Infrastructure services use `Effect.logError` (structured log) — never `reportError` (callers own severity)
+- App boundaries report unexpected failures; expected auth/not-found/control-flow errors are not log
+  errors.
+- Infrastructure services use `Effect.logError` (structured log) — never `reportError` (callers own
+  severity)
 - Best-effort paths that catch errors must self-report (boundary will never see them)
 - Never use `console.error` directly — use `reportError` or `Effect.logError` inside Effect
 - Span name matches `operation` context key in `reportError`
@@ -240,4 +255,5 @@ Custom attributes per span:
 
 ## Exporters
 
-Current repo wiring uses `TelemetryLayer` plus `Logger.consolePretty()`. No external exporter/env is canonical in repo docs. Add exporter-specific setup only when matching code/config lands.
+Current repo wiring uses `TelemetryLayer` plus `Logger.consolePretty()`. No external exporter/env is
+canonical in repo docs. Add exporter-specific setup only when matching code/config lands.

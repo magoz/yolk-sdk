@@ -1,6 +1,7 @@
 # Core Domain
 
-Domain actions and Effect functions. App routes/pages call here; services remain infrastructure in `examples/next/lib/services/*`.
+Domain actions and Effect functions. App routes/pages call here; services remain infrastructure in
+`examples/next/lib/services/*`.
 
 ## Structure
 
@@ -29,24 +30,35 @@ See `examples/next/patterns/EFFECT_SERVER_ACTIONS.md` for the canonical Next bou
 - Use `NextEffect.runPromise()` + `AppLayer` + `Effect.scoped`.
 - Add `Effect.withSpan(...)` and annotate current span with useful ids.
 - `UnauthenticatedError` redirects to `/login` via `NextEffect.redirect()`.
-- Catch expected auth/domain errors before generic reporting where possible; return safe UI messages.
-- Put `Effect.map` / `Effect.as({ _tag: 'Success' })` before expected `catchTag`s so handled error ADTs are not remapped to success.
-- Revalidate affected route(s) only after successful mutation (`/agent`, `/agent/skills`, `/agent/connectors`, `/storage`, `/knowledge`, etc.).
-- Client components call result-returning server actions directly from event handlers in `startTransition(async () => ...)`; do not pass them to `<form action>` / `formAction` unless the action is redirect-only.
+- Catch expected auth/domain errors before generic reporting where possible; return safe UI
+  messages.
+- Put `Effect.map` / `Effect.as({ _tag: 'Success' })` before expected `catchTag`s so handled error
+  ADTs are not remapped to success.
+- Revalidate affected route(s) only after successful mutation (`/agent`, `/agent/skills`,
+  `/agent/connectors`, `/storage`, `/knowledge`, etc.).
+- Client components call result-returning server actions directly from event handlers in
+  `startTransition(async () => ...)`; do not pass them to `<form action>` / `formAction` unless the
+  action is redirect-only.
 
 ## Domain Functions
 
 - Return Effect values; do not run effects inside helpers.
 - Pull infrastructure through services (`Db`, `OpenAiCodexOAuth`, etc.).
-- Storage/knowledge search domain functions use app-owned `AppKnowledgeSearchLayer` at boundaries; `@yolk-sdk/knowledge/*` owns pipeline contracts only.
+- Storage/knowledge search domain functions use app-owned `AppKnowledgeSearchLayer` at boundaries;
+  `@yolk-sdk/knowledge/*` owns pipeline contracts only.
 - Keep provider/OAuth API calls in services; core composes persistence and policy.
-- Store provider OAuth tokens in Better Auth `account` rows with provider ids (`openai-codex`, `anthropic-claude`).
+- Store provider OAuth tokens in Better Auth `account` rows with provider ids (`openai-codex`,
+  `anthropic-claude`).
 - Store user-configured connector credentials in `agentConnector`, not Better Auth `account` rows.
-- Store user-authored agent skills in `agentSkill`; runtime loaders convert enabled rows into `SkillsetManifest` data.
-- Store user-authored slash commands in `agentCommand`; runtime loaders convert enabled rows into `SkillsetManifest` commands.
-- When creating/updating a skill with a matching command, use the transactional `*WithCommand` helpers so skill and command writes cannot partially succeed.
+- Store user-authored agent skills in `agentSkill`; runtime loaders convert enabled rows into
+  `SkillsetManifest` data.
+- Store user-authored slash commands in `agentCommand`; runtime loaders convert enabled rows into
+  `SkillsetManifest` commands.
+- When creating/updating a skill with a matching command, use the transactional `*WithCommand`
+  helpers so skill and command writes cannot partially succeed.
 - Refresh tokens in `getValid*Token()` helpers and persist refreshed token before returning.
-- `'use server'` files may export only async functions; move shared constants/types to non-server modules.
+- `'use server'` files may export only async functions; move shared constants/types to non-server
+  modules.
 
 ## Errors
 

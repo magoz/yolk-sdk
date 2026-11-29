@@ -29,7 +29,8 @@ Do not require READMEs for private workspaces unless useful internally.
 - one-line role matches root `README.md` and `packages/AGENTS.md`
 - install snippet uses `@canary`
 - lockstep version note included
-- feature/API subpaths match `package.json` exports; the standard `./package.json` metadata export may stay centralized in `patterns/PACKAGE_ARCHITECTURE.md`
+- feature/API subpaths match `package.json` exports; the standard `./package.json` metadata export
+  may stay centralized in `patterns/PACKAGE_ARCHITECTURE.md`
 - imports use real exported symbols
 - examples do not depend on app internals
 - links leaving the package directory are absolute GitHub URLs (see `package-documentation.md`)
@@ -52,7 +53,8 @@ Check these after package shape changes:
 
 ## API drift checks
 
-Search for stale names after exports change. `scripts/check-package-boundaries.ts` is the retired-package source of truth.
+Search for stale names after exports change. `scripts/check-package-boundaries.ts` is the
+retired-package source of truth.
 
 ```txt
 makeCharacterChunker

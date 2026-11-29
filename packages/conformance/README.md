@@ -4,10 +4,10 @@
 > usual canary instability.
 
 A small Effect-only toolkit for recording real HTTP exchanges with outside services, replaying them
-in tests (offline, fail closed), and injecting wire faults such as mid-stream drops, truncation,
-and rate-limit responses. It also defines conformance cases (small Effect programs that each prove
-one claim about how a service really behaves on the wire) and a runner that decides which cases may
-run where and reports the results.
+in tests (offline, fail closed), and injecting wire faults such as mid-stream drops, truncation, and
+rate-limit responses. It also defines conformance cases (small Effect programs that each prove one
+claim about how a service really behaves on the wire) and a runner that decides which cases may run
+where and reports the results.
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
 
@@ -34,39 +34,39 @@ There is no root export. Import an explicit subpath:
 ## Fixtures
 
 A `WireFixture` is plain data: an id, a `caseId`, `evidence` (`verified` for a live recording,
-`unverified` for a synthetic placeholder), a `recordedAt` date (`YYYY-MM-DD`), a synthetic
-`account` label, the `endpoint`, optional `model` / `note`, and a non-empty list of exchanges.
-Each exchange has a request (method, absolute URL, allowlisted headers, JSON or text body) and a
-response recorded losslessly in exactly one of three shapes:
+`unverified` for a synthetic placeholder), a `recordedAt` date (`YYYY-MM-DD`), a synthetic `account`
+label, the `endpoint`, optional `model` / `note`, and a non-empty list of exchanges. Each exchange
+has a request (method, absolute URL, allowlisted headers, JSON or text body) and a response recorded
+losslessly in exactly one of three shapes:
 
 - `body`: the whole body as a string, when it is valid UTF-8.
 - `bodyBase64`: the whole body's exact bytes in base64, for anything else (for example a PDF).
-- `chunks`: streamed network chunks with their original boundaries. Each entry is a string when
-  that chunk is valid UTF-8 on its own (empty chunks are `""`), or `{ base64 }` holding its exact
-  bytes (for example half of a multi-byte character). Plain strings stay the common, readable case.
+- `chunks`: streamed network chunks with their original boundaries. Each entry is a string when that
+  chunk is valid UTF-8 on its own (empty chunks are `""`), or `{ base64 }` holding its exact bytes
+  (for example half of a multi-byte character). Plain strings stay the common, readable case.
 
 **Fixtures must contain synthetic or scrubbed data only.** Never commit credentials, cookies,
 customer names, or real account identifiers. Run `scanFixtureForSecrets` (or build fixtures with
-`makeWireFixture`, which fails on any finding) before committing. The scan flags credential
-headers (including `x-*-token` / `x-*-key` style names), bearer tokens, common API-key prefixes,
-JWTs, private keys, credential query and form parameters, and non-empty string credential JSON
-fields (`access_token`, `client_secret`, `password`, `api_key`, `token`, ...; numeric usage
-counters such as `max_tokens` are not flagged). It covers metadata strings, URLs, headers, request
-bodies, response bodies (including decodable `bodyBase64` text), each chunk, and the reassembled
-stream, so a secret split across chunks is still found; JSON bodies and SSE `data:` payloads get
-the credential-field scan. SSE framing with CRLF, LF, or bare CR line endings is recognized. It
-reports locations, never the secret itself. The scan errs toward flagging: a field named exactly
-`token` (for example an OpenAI `logprobs` entry) is flagged, so avoid recording logprobs. The scan
-is a safety net, not a guarantee: review fixtures before publishing them.
+`makeWireFixture`, which fails on any finding) before committing. The scan flags credential headers
+(including `x-*-token` / `x-*-key` style names), bearer tokens, common API-key prefixes, JWTs,
+private keys, credential query and form parameters, and non-empty string credential JSON fields
+(`access_token`, `client_secret`, `password`, `api_key`, `token`, ...; numeric usage counters such
+as `max_tokens` are not flagged). It covers metadata strings, URLs, headers, request bodies,
+response bodies (including decodable `bodyBase64` text), each chunk, and the reassembled stream, so
+a secret split across chunks is still found; JSON bodies and SSE `data:` payloads get the
+credential-field scan. SSE framing with CRLF, LF, or bare CR line endings is recognized. It reports
+locations, never the secret itself. The scan errs toward flagging: a field named exactly `token`
+(for example an OpenAI `logprobs` entry) is flagged, so avoid recording logprobs. The scan is a
+safety net, not a guarantee: review fixtures before publishing them.
 
-`fixtureAgeDays(fixture, now)` and `isFixtureStale(fixture, now, maxAgeDays = 30)` help hosts
-decide when a recording should be refreshed.
+`fixtureAgeDays(fixture, now)` and `isFixtureStale(fixture, now, maxAgeDays = 30)` help hosts decide
+when a recording should be refreshed.
 
 ### Port fixtures
 
 Some outside services are reached through a host-provided port rather than HTTP (for example the
-generic `EmailClient` port of `@yolk-sdk/connectors/email`, where the host speaks IMAP and SMTP).
-A `PortFixture` records one such call as plain JSON:
+generic `EmailClient` port of `@yolk-sdk/connectors/email`, where the host speaks IMAP and SMTP). A
+`PortFixture` records one such call as plain JSON:
 
 ```ts
 import type { PortFixture } from '@yolk-sdk/conformance/fixture'
@@ -80,12 +80,12 @@ const listed: PortFixture = {
 }
 ```
 
-It carries exactly one of `response` (any JSON value) or `failure` (`{ kind: 'expected' | 'error',
-code, message, status? }`: `expected` is the port's value-level failure, `error` its typed error
-channel). Without `observed` it is a synthetic placeholder (`unverified`); `observed: { account,
-date }` records the live observation and makes it `verified` as of that date
-(`conformanceFixtureEvidence`). Record requests through `redactPortPayload`, which drops
-`credential(s)` and every credential field name at any depth (AWS-style `accessKeyId`,
+It carries exactly one of `response` (any JSON value) or `failure`
+(`{ kind: 'expected' | 'error', code, message, status? }`: `expected` is the port's value-level
+failure, `error` its typed error channel). Without `observed` it is a synthetic placeholder
+(`unverified`); `observed: { account, date }` records the live observation and makes it `verified`
+as of that date (`conformanceFixtureEvidence`). Record requests through `redactPortPayload`, which
+drops `credential(s)` and every credential field name at any depth (AWS-style `accessKeyId`,
 `secretAccessKey`, and `sessionToken`, camelCase or snake_case, included), and run
 `scanPortFixtureForSecrets` before committing: it applies the same token patterns and
 credential-field scan as `scanFixtureForSecrets`, flags any non-null `credential(s)` field, and
@@ -127,15 +127,15 @@ const program = Effect.gen(function* () {
 - Requests match by method and normalized absolute URL (hash removed, query parameters sorted).
 - Each recorded exchange is consumed once, in recorded order among exchanges with the same method
   and URL, so create → update → read-back flows and repeated requests replay deterministically.
-- A request with no remaining match fails closed with an `HttpClientError` (`TransportError`)
-  whose message names the method and URL, never headers or body. It is still written to the ledger
-  as `unmatched`. Faults never answer such requests.
+- A request with no remaining match fails closed with an `HttpClientError` (`TransportError`) whose
+  message names the method and URL, never headers or body. It is still written to the ledger as
+  `unmatched`. Faults never answer such requests.
 - Replay emits exactly the recorded bytes: one `Uint8Array` per recorded chunk (including empty
   ones), each produced only when the consumer pulls it; `bodyBase64` replays as the original bytes.
-- `ReplayLedger.entries` records every request: method, URL, headers with credentials redacted,
-  body text and parsed JSON, attempt number per method + URL, how it was answered (`matched`,
-  `injected`, `unmatched`, or `invalid`), and the tag of any fault that applied.
-  `ReplayLedger.remaining` lists recorded exchanges not consumed yet.
+- `ReplayLedger.entries` records every request: method, URL, headers with credentials redacted, body
+  text and parsed JSON, attempt number per method + URL, how it was answered (`matched`, `injected`,
+  `unmatched`, or `invalid`), and the tag of any fault that applied. `ReplayLedger.remaining` lists
+  recorded exchanges not consumed yet.
 
 Faults (`WireFault.*`) accept an optional `match: { method?, url? }`; `url` matches exactly after
 normalization, or as a prefix when it ends with `*`:
@@ -225,8 +225,8 @@ export const missingItemCase = defineConformanceCase({
 ```
 
 - `id` is dotted lower-case (`a-z`, `0-9`, inner hyphens; two or more segments).
-- `safety` is `read` (only reads), `write-reversible` (writes but leaves the account as it found
-  it: it creates its own records and cleans up, or the write is rejected and changes nothing), or
+- `safety` is `read` (only reads), `write-reversible` (writes but leaves the account as it found it:
+  it creates its own records and cleans up, or the write is rejected and changes nothing), or
   `write-irreversible` (for example sending an email; never automated against a live account).
 - `docs` is what the documentation claims; `wire` is what the wire actually does.
 - `observed` (`{ account, date }`, a synthetic account label and `YYYY-MM-DD`) records the last time
@@ -236,10 +236,10 @@ export const missingItemCase = defineConformanceCase({
   invalid definition. Cases are module-level constants, so a bad one fails when its module loads
   rather than mid-run.
 
-`expectConformance(condition, message, details?)` and `expectEqual(actual, expected, message)`
-fail with a `ConformanceMismatch` (`message`, optional JSON `expected` / `actual`). `expectEqual`
-compares JSON values structurally (effect `Equal.equals`: array order matters, object key order
-does not). Cases may also fail with their own errors or with the errors of the ports they use.
+`expectConformance(condition, message, details?)` and `expectEqual(actual, expected, message)` fail
+with a `ConformanceMismatch` (`message`, optional JSON `expected` / `actual`). `expectEqual`
+compares JSON values structurally (effect `Equal.equals`: array order matters, object key order does
+not). Cases may also fail with their own errors or with the errors of the ports they use.
 
 ## Runner
 
@@ -267,18 +267,18 @@ Safety policy (`conformanceSkipReason`):
 | `replay`, `in-process`, `emulated` | runs   | runs                                                                  | runs                                                                    |
 | `live` (`account` required)        | runs   | runs only with `allowWrites: 'reversible'`, else `writes-not-allowed` | runs only if its exact id is in `allowIrreversible`, else `manual-only` |
 
-`allowWrites` defaults to `'none'`. `allowIrreversible` lists the exact case ids a person
-explicitly started and applies regardless of `allowWrites`. Nothing real happens on the other
-targets, so every case runs there.
+`allowWrites` defaults to `'none'`. `allowIrreversible` lists the exact case ids a person explicitly
+started and applies regardless of `allowWrites`. Nothing real happens on the other targets, so every
+case runs there.
 
 - `layer(testCase)` is called once per case that runs (never for skipped cases) and must provide
-  what that case needs. It is called inside the case's failure boundary and built with a fresh
-  memo map in its own scope, so state the layer allocates when it is built (replay consumption,
-  ledgers, emulator state) never leaks between cases, even if the factory returns the same `Layer`
-  value. Isolation therefore needs layers that allocate mutable state when built: a service
-  captured in a shared value (one `Layer.succeed(service, instance)` reused across cases) or
-  provided by the caller's environment is not rebuilt and stays shared. Whatever the layers still
-  need (for example a host's live `HttpClient`) becomes the requirement of the run.
+  what that case needs. It is called inside the case's failure boundary and built with a fresh memo
+  map in its own scope, so state the layer allocates when it is built (replay consumption, ledgers,
+  emulator state) never leaks between cases, even if the factory returns the same `Layer` value.
+  Isolation therefore needs layers that allocate mutable state when built: a service captured in a
+  shared value (one `Layer.succeed(service, instance)` reused across cases) or provided by the
+  caller's environment is not rebuilt and stays shared. Whatever the layers still need (for example
+  a host's live `HttpClient`) becomes the requirement of the run.
 - Cases with different error and requirement types can share a run; the case type is inferred as
   their union.
 - Each case runs under `Effect.exit`: typed failures, layer build failures, a throwing `layer`
@@ -316,6 +316,6 @@ Warnings are non-fatal and listed per case:
 
 Live targets omit all fixture-level warnings (`unverified-fixture`, `stale-fixture`, and
 `missing-fixture`) because fixtures are not used live; elsewhere fixture warnings need `fixtures`.
-Case-level warnings always apply. `formatConformanceReport` prints one plain-text line per
-case (status, id, safety, skip reason or failure, warnings) and a summary line, without colors.
+Case-level warnings always apply. `formatConformanceReport` prints one plain-text line per case
+(status, id, safety, skip reason or failure, warnings) and a summary line, without colors.
 `conformanceReportFailed` is true when any case failed; skipped cases never fail a report.

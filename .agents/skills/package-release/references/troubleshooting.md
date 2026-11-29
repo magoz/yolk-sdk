@@ -15,9 +15,9 @@ Fix:
 ## Publish Action fails tests that passed locally
 
 Cause: the Action validates on the Node version pinned in `.github/workflows/publish.yml`, which can
-differ from your local Node. Runtime limits differ between versions; for example (canary.99), Node 22
-overflowed `JSON.stringify` on nesting that Node 24 handles. The Validate step stops before packing, so
-nothing is published or tagged.
+differ from your local Node. Runtime limits differ between versions; for example (canary.99), Node
+22 overflowed `JSON.stringify` on nesting that Node 24 handles. The Validate step stops before
+packing, so nothing is published or tagged.
 
 Fix:
 
@@ -59,7 +59,8 @@ Fix:
 - Do not rely on root dev dependencies.
 - Re-run `pnpm install`, build, smoke, and checks.
 
-Example found during setup: `@yolk-sdk/mcp/client/node` needed `@effect/platform-node` as a dependency.
+Example found during setup: `@yolk-sdk/mcp/client/node` needed `@effect/platform-node` as a
+dependency.
 
 ## `pnpm tsc` sees stale `.next` errors
 
@@ -72,7 +73,8 @@ rm -rf examples/next/.next
 pnpm tsc
 ```
 
-Only remove generated output, never source files. Remove root `.next` only if it was accidentally generated.
+Only remove generated output, never source files. Remove root `.next` only if it was accidentally
+generated.
 
 ## GitHub Action publishes wrong tag
 
@@ -87,7 +89,8 @@ uncertain, stop and ask before rerunning publish.
 
 ## Package accidentally still private
 
-Symptom: GitHub Action omits a public package from the publish set or npm refuses the tarball as private.
+Symptom: GitHub Action omits a public package from the publish set or npm refuses the tarball as
+private.
 
 Fix:
 
@@ -101,28 +104,37 @@ Check:
 - package availability: `npm view @yolk-sdk/agent`
 - CI OIDC permissions: `id-token: write`
 - npm trusted publisher settings for `magoz/yolk-sdk`, workflow `publish.yml`
-- provenance needs a public repo and GitHub-hosted runner; E422 "repository.url ... expected to match" means a manifest `repository.url` no longer matches `https://github.com/magoz/yolk-sdk`
-- local first/emergency publishes must pass `--provenance=false`; manifests set `publishConfig.provenance: true`
+- provenance needs a public repo and GitHub-hosted runner; E422 "repository.url ... expected to
+  match" means a manifest `repository.url` no longer matches `https://github.com/magoz/yolk-sdk`
+- local first/emergency publishes must pass `--provenance=false`; manifests set
+  `publishConfig.provenance: true`
 
 ## New package publish returns npm 404
 
-Symptom: existing packages publish, then a renamed/new scoped package fails with `npm error 404 Not Found - PUT ...`.
+Symptom: existing packages publish, then a renamed/new scoped package fails with
+`npm error 404 Not Found - PUT ...`.
 
 Cause: npm treats missing package + insufficient org/package publish permission as 404.
 
 Fix:
 
-- If the package does not exist yet, first publish only that package locally from a packed tarball with interactive npm auth/OTP.
-- Then configure trusted publishing: `npm trust github @yolk-sdk/<name> --repo magoz/yolk-sdk --file publish.yml --allow-publish`.
-- Treat earlier `+ @yolk-sdk/*@version` lines as published (confirm with `npm view <pkg>@<version>`; a 404 may mean npm is still validating it, see Version published but not visible); do not rerun the same version outside the workflow retry.
+- If the package does not exist yet, first publish only that package locally from a packed tarball
+  with interactive npm auth/OTP.
+- Then configure trusted publishing:
+  `npm trust github @yolk-sdk/<name> --repo magoz/yolk-sdk --file publish.yml --allow-publish`.
+- Treat earlier `+ @yolk-sdk/*@version` lines as published (confirm with `npm view <pkg>@<version>`;
+  a 404 may mean npm is still validating it, see Version published but not visible); do not rerun
+  the same version outside the workflow retry.
 - Rerun the same workflow; it skips already-published tarballs and creates the missing tag.
 - If retry guard is unavailable, bump all public packages to the next canary first.
 
 ## Existing package lacks trusted publisher
 
-Symptom: workflow publishes some packages, then fails with npm 404/permission for an existing package.
+Symptom: workflow publishes some packages, then fails with npm 404/permission for an existing
+package.
 
-Cause: package exists, but npm trusted publishing is not configured for `magoz/yolk-sdk` + `publish.yml`.
+Cause: package exists, but npm trusted publishing is not configured for `magoz/yolk-sdk` +
+`publish.yml`.
 
 Fix:
 
@@ -137,7 +149,8 @@ npm trust github @yolk-sdk/<name> \
   --yes
 ```
 
-- Example: `npm trust github @yolk-sdk/sandbox --repo magoz/yolk-sdk --file publish.yml --allow-publish --yes`.
+- Example:
+  `npm trust github @yolk-sdk/sandbox --repo magoz/yolk-sdk --file publish.yml --allow-publish --yes`.
 - Rerun the same workflow; already-published tarballs are skipped.
 - Verify all dist-tags and `v<version>` after rerun.
 
@@ -145,9 +158,9 @@ npm trust github @yolk-sdk/<name> \
 
 Symptom: the workflow (or `npm publish`) reports success, yet `npm view @yolk-sdk/<name>@<version>`
 is 404 and consumers' installs fail to resolve it. A rerun of the same version fails with
-`npm error 409 Conflict ... Cannot publish over previously staged version "<version>"`, although
-the version is absent from `npm stage list`. The SKILL.md version check (`npm view ... versions`)
-also lists such a version as unpublished.
+`npm error 409 Conflict ... Cannot publish over previously staged version "<version>"`, although the
+version is absent from `npm stage list`. The SKILL.md version check (`npm view ... versions`) also
+lists such a version as unpublished.
 
 Cause: npm holds each new version in a validation scan before it becomes public; the 409 usually
 means the version is still being validated. Usually minutes, sometimes hours, and only some packages
@@ -195,14 +208,16 @@ Fix:
 
 - Stop before committing.
 - Inspect `git status` and diffs.
-- Commit only generated release files: package versions, changelogs, lockfile, consumed changesets, and `.changeset/pre.json`.
+- Commit only generated release files: package versions, changelogs, lockfile, consumed changesets,
+  and `.changeset/pre.json`.
 - Land workflow/docs/code fixes separately before release prep; do not mix them into the release PR.
 - Never commit env files or generated outputs.
 - Ask user to approve the exact commit scope.
 
 ## Action says no new packages
 
-Cause: package versions already exist on npm, or `pnpm changeset:version` produced no bump. If `v<version>` is missing, the same workflow can still repair the tag.
+Cause: package versions already exist on npm, or `pnpm changeset:version` produced no bump. If
+`v<version>` is missing, the same workflow can still repair the tag.
 
 Fix:
 
@@ -213,9 +228,11 @@ Fix:
 
 ## npm 403 cannot publish over existing version
 
-Cause: GitHub Action tried to publish a package version that already exists on npm. Current workflow skips these tarballs; treat this as a guard regression or legacy run.
+Cause: GitHub Action tried to publish a package version that already exists on npm. Current workflow
+skips these tarballs; treat this as a guard regression or legacy run.
 
-Most common cause: pushed only a `.changeset/*.md`, then ran action without `pnpm changeset:version` output committed.
+Most common cause: pushed only a `.changeset/*.md`, then ran action without `pnpm changeset:version`
+output committed.
 
 Fix:
 
@@ -233,4 +250,5 @@ Fix:
 
 - Check `contents: write` in `.github/workflows/publish.yml`.
 - Check whether `v<version>` already exists.
-- If publish succeeded and tag is missing, rerun the same workflow; already-published tarballs are skipped and the tag is created.
+- If publish succeeded and tag is missing, rerun the same workflow; already-published tarballs are
+  skipped and the tag is created.

@@ -1,13 +1,14 @@
 # Docs Site
 
-Reference for the docs-site phase of [package-release](../SKILL.md).
-Keep `apps/docs` aligned with actual Yolk package code and examples. Auditors return findings
-only; the parent applies approved fixes and runs validation.
+Reference for the docs-site phase of [package-release](../SKILL.md). Keep `apps/docs` aligned with
+actual Yolk package code and examples. Auditors return findings only; the parent applies approved
+fixes and runs validation.
 
 This is a deep public-docs drift workflow. It verifies code reality first, maps changed surfaces to
 docs, updates docs surgically, and validates the docs site plus relevant repo checks.
 
-- Use [package-documentation.md](./package-documentation.md) for package README and package-local documentation.
+- Use [package-documentation.md](./package-documentation.md) for package README and package-local
+  documentation.
 - Use `learn` to capture durable contributor knowledge from the current session.
 - Use `tidy` for broad AGENTS/pattern hierarchy cleanup.
 
@@ -61,8 +62,8 @@ docs, updates docs surgically, and validates the docs site plus relevant repo ch
 
 ## Required Validation
 
-Parent runs after docs edits, once rather than per auditor. Run docs check/build and root
-`pnpm tsc` serially because they regenerate shared docs types:
+Parent runs after docs edits, once rather than per auditor. Run docs check/build and root `pnpm tsc`
+serially because they regenerate shared docs types:
 
 ```bash
 pnpm docs:check
@@ -94,7 +95,8 @@ pnpm test:run            # broad behavioral docs or test-backed examples
 - Every repeated user/runtime failure updates troubleshooting.
 - Durable docs IA/content principles learned during work update `apps/docs/AGENTS.md`; transient
   implementation details do not.
-- Preserve host-vs-SDK boundaries: auth, storage, DB, credentials, UI, deployment, and policy stay host-owned.
+- Preserve host-vs-SDK boundaries: auth, storage, DB, credentials, UI, deployment, and policy stay
+  host-owned.
 
 ## Reading Order
 

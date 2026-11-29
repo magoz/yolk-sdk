@@ -21,13 +21,16 @@ Use the AI SDK repository as a secondary reference for package hygiene:
 - Per-package README examples.
 - Host-framework peer deps.
 
-Do not copy AI SDK's independent versioning unless Yolk packages become independently useful and stable.
+Do not copy AI SDK's independent versioning unless Yolk packages become independently useful and
+stable.
 
 ## Versioning Policy
 
 Yolk packages should release in lockstep.
 
-Use canary releases for initial public distribution. Canary communicates fast-moving APIs and matches the AI SDK prerelease style. Reserve `alpha`/`beta` for curated stability milestones if needed later.
+Use canary releases for initial public distribution. Canary communicates fast-moving APIs and
+matches the AI SDK prerelease style. Reserve `alpha`/`beta` for curated stability milestones if
+needed later.
 
 The first public canary was `0.0.1-canary.0`. Future canaries continue lockstep prerelease versions.
 
@@ -61,14 +64,18 @@ Current Changesets config:
 
 Rationale:
 
-- Agent APIs and the sibling MCP, connectors, knowledge, sandbox, and Workflow packages are tightly coupled.
+- Agent APIs and the sibling MCP, connectors, knowledge, sandbox, and Workflow packages are tightly
+  coupled.
 - Users should not debug package version skew.
 - Early APIs will move quickly.
 - Docs can say: install matching `@yolk-sdk/*` versions.
 
 Keep internal dependencies as `workspace:^`; Changesets rewrites publish ranges.
 
-Use SemVer for all package versions. Before `1.0.0`, treat `0.x` as unstable: breaking changes may land in minor releases, while patch releases should stay fixes/small compatible changes when practical. After `1.0.0`, follow normal SemVer strictly: patch = compatible fix, minor = compatible feature, major = breaking change.
+Use SemVer for all package versions. Before `1.0.0`, treat `0.x` as unstable: breaking changes may
+land in minor releases, while patch releases should stay fixes/small compatible changes when
+practical. After `1.0.0`, follow normal SemVer strictly: patch = compatible fix, minor = compatible
+feature, major = breaking change.
 
 Current release channel is `canary`. Consumers install canaries with npm dist-tag syntax:
 
@@ -77,11 +84,11 @@ pnpm add @yolk-sdk/agent@canary
 ```
 
 Until the first stable release, npm `latest` also points at the newest canary on every public
-package. An untagged install (`pnpm add @yolk-sdk/agent`) then resolves to the same lockstep
-version as `@canary`, instead of an old canary that mixes versions with newer packages. The
-workflow publishes canaries with `--tag canary` only, so moving `latest` is a manual post-publish
-step (see [Move `latest` to the new canary](#move-latest-to-the-new-canary)). npm does not let you
-delete `latest`, and it assigns `latest` to a brand-new package's first version.
+package. An untagged install (`pnpm add @yolk-sdk/agent`) then resolves to the same lockstep version
+as `@canary`, instead of an old canary that mixes versions with newer packages. The workflow
+publishes canaries with `--tag canary` only, so moving `latest` is a manual post-publish step (see
+[Move `latest` to the new canary](#move-latest-to-the-new-canary)). npm does not let you delete
+`latest`, and it assigns `latest` to a brand-new package's first version.
 
 ## Turbo Boundary
 
@@ -141,19 +148,22 @@ Requirements:
 - package-local `build`, `check`, and `test:run` scripts stay consistent.
 
 Exception: `@yolk-sdk/extractors` also builds `dist/node/extraction-worker.mjs` as one
-self-contained file (its dependencies inlined, the optional `xlsx` peer left as a dynamic
-import). It runs in its own worker thread, so Effect identity does not matter there, and hosts
-only have to ship that file and `xlsx` (ADR 0004).
+self-contained file (its dependencies inlined, the optional `xlsx` peer left as a dynamic import).
+It runs in its own worker thread, so Effect identity does not matter there, and hosts only have to
+ship that file and `xlsx` (ADR 0004).
 
 ## Dependency Policy
 
-Current canary policy: keep runtime libraries in package `dependencies` unless singleton identity matters at runtime. This makes first canary installs simpler and avoids peer-resolution friction while APIs are unstable.
+Current canary policy: keep runtime libraries in package `dependencies` unless singleton identity
+matters at runtime. This makes first canary installs simpler and avoids peer-resolution friction
+while APIs are unstable.
 
 Host-owned singletons/platform deps to revisit before stable releases:
 
 - `effect`: peer for publishable packages that expose Effect services/types.
 - `react`: optional peer for `@yolk-sdk/agent/react`.
-- `workflow`: current dependency for `@yolk-sdk/vercel-workflows`; revisit peer if host version skew matters.
+- `workflow`: current dependency for `@yolk-sdk/vercel-workflows`; revisit peer if host version skew
+  matters.
 
 Current exceptions:
 
@@ -164,7 +174,8 @@ Current exceptions:
   `./node` only when an XLSX file is extracted. Fixed SheetJS releases ship only as a tarball from
   `cdn.sheetjs.com` (npm `xlsx` stops at the vulnerable 0.18.5), and a published package must not
   depend on a URL. Consumers install `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`; the
-  workspace installs the same tarball as a dev dependency (see `docs/adr/0004-extractors-package.md`).
+  workspace installs the same tarball as a dev dependency (see
+  `docs/adr/0004-extractors-package.md`).
 
 Keep platform-specific deps behind explicit subpaths.
 
@@ -186,9 +197,16 @@ Publish all public packages together:
 - `@yolk-sdk/files`
 - `@yolk-sdk/pool`
 
-Rationale: lockstep versions are simpler when every public `packages/*` package is published together. Private app workspaces stay private; unstable public packages document instability in README.
+Rationale: lockstep versions are simpler when every public `packages/*` package is published
+together. Private app workspaces stay private; unstable public packages document instability in
+README.
 
-`@yolk-sdk/model-testing` (`packages/model-testing`) is the one private package under `packages/*` (ADR 0016): `"private": true`, version `0.0.0`, outside the fixed group, never given a changeset. `pnpm packages:publint` skips it, the publish workflow's Pack step leaves it out (`--filter '!@yolk-sdk/model-testing'`: pnpm 11's recursive pack includes private packages otherwise) and its publish step fails on any private tarball, and the release version check counts only public packages.
+`@yolk-sdk/model-testing` (`packages/model-testing`) is the one private package under `packages/*`
+(ADR 0016): `"private": true`, version `0.0.0`, outside the fixed group, never given a changeset.
+`pnpm packages:publint` skips it, the publish workflow's Pack step leaves it out
+(`--filter '!@yolk-sdk/model-testing'`: pnpm 11's recursive pack includes private packages
+otherwise) and its publish step fails on any private tarball, and the release version check counts
+only public packages.
 
 ## Package Metadata Decisions
 
@@ -198,7 +216,10 @@ Rationale: lockstep versions are simpler when every public `packages/*` package 
 - Node engine: `>=22` (`@yolk-sdk/codemode`: `>=22.19.0`).
 - Prerelease npm tag: `canary`.
 - Include source in npm tarballs: yes.
-- Provenance: the publish Action publishes with `--provenance` (public repo, GitHub-hosted runner, `id-token: write`). Every manifest's `repository.url` must stay `git+https://github.com/magoz/yolk-sdk.git`; npm rejects provenance whose source repo does not match. Local publishes cannot produce an attestation and use `--provenance=false`.
+- Provenance: the publish Action publishes with `--provenance` (public repo, GitHub-hosted runner,
+  `id-token: write`). Every manifest's `repository.url` must stay
+  `git+https://github.com/magoz/yolk-sdk.git`; npm rejects provenance whose source repo does not
+  match. Local publishes cannot produce an attestation and use `--provenance=false`.
 
 ## Actual npm Release Prep
 
@@ -227,9 +248,12 @@ pnpm test:run
 pnpm --filter @yolk-sdk/vercel-workflows test:workflow
 ```
 
-Public `packages/*` manifests are publishable. Keep private workspaces such as `examples/next` and `cloudflare/agent` private/ignored.
+Public `packages/*` manifests are publishable. Keep private workspaces such as `examples/next` and
+`cloudflare/agent` private/ignored.
 
-Verify `git status` is clean/understood. Normal publish path is GitHub Actions after merged version-prep commit, not local publish. The Action validates versions/tags, publishes with npm CLI, then creates `v<version>`.
+Verify `git status` is clean/understood. Normal publish path is GitHub Actions after merged
+version-prep commit, not local publish. The Action validates versions/tags, publishes with npm CLI,
+then creates `v<version>`.
 
 Local publish is emergency-only. Require explicit approval, a clean checkout of the merged release
 commit on `main`, and a recorded reason, commit SHA, package/version set, and approver:
@@ -244,10 +268,9 @@ done
 ```
 
 Use npm for the registry operation. Emergency local publishes are intentionally unprovenanced; a
-local run cannot produce the GitHub Actions attestation, and the manifests' `provenance: true`
-would otherwise make the local publish fail. After publishing,
-rerun `.github/workflows/publish.yml` as an all-published/missing-tag repair so it validates the
-release commit and creates `v<version>`.
+local run cannot produce the GitHub Actions attestation, and the manifests' `provenance: true` would
+otherwise make the local publish fail. After publishing, rerun `.github/workflows/publish.yml` as an
+all-published/missing-tag repair so it validates the release commit and creates `v<version>`.
 
 Verify npm after publish:
 
@@ -273,7 +296,8 @@ git tag --list "v<version>"
 git ls-remote --tags origin "refs/tags/v<version>"
 ```
 
-For lockstep canaries, verify every public package has the new `canary` dist-tag and `v<version>` exists locally and on origin.
+For lockstep canaries, verify every public package has the new `canary` dist-tag and `v<version>`
+exists locally and on origin.
 
 A package may report its new version as published while npm still holds it in its validation scan
 (404 to `npm view <name>@<version>`, `409 ... previously staged` on a rerun). Before moving `latest`
@@ -304,32 +328,45 @@ Requirements:
 - all public package versions are lockstep.
 - no dirty/unclear release state.
 
-Local npm login as `magoz` is required only for approved local first-publish or emergency-publish exceptions.
+Local npm login as `magoz` is required only for approved local first-publish or emergency-publish
+exceptions.
 
 Use the `package-release` skill for the guided release workflow.
 
 ## GitHub Actions Publish
 
-`.github/workflows/publish.yml` runs manually from `main`.
-The workflow fails immediately when dispatched against any other ref.
+`.github/workflows/publish.yml` runs manually from `main`. The workflow fails immediately when
+dispatched against any other ref.
 
 Requirements before dispatch:
 
 - changesets consumed by `pnpm changeset:version`
 - every public package has same version
-- the requested npm dist-tag matches the version channel (`canary` for prereleases, `latest` for stable versions)
+- the requested npm dist-tag matches the version channel (`canary` for prereleases, `latest` for
+  stable versions)
 - `v<version>` tag does not exist
-- normal publishes have at least one unpublished public package; all-published runs are only for missing-tag repair
-- validation passes: the read-only `checks` job (`pnpm models:check`, `pnpm test:checker`, and the DB suites, `pnpm test:db`), then package build/publint/smoke/check, Cloudflare check, `pnpm tsc`, `pnpm lint`, `pnpm format:check`, `pnpm test:unit`, and `pnpm --filter @yolk-sdk/vercel-workflows test:workflow`
-- the test suites also pass on the `node-version` pinned in `.github/workflows/publish.yml` when it differs from your local Node (commands in the `package-release` skill)
+- normal publishes have at least one unpublished public package; all-published runs are only for
+  missing-tag repair
+- validation passes: the read-only `checks` job (`pnpm models:check`, `pnpm test:checker`, and the
+  DB suites, `pnpm test:db`), then package build/publint/smoke/check, Cloudflare check, `pnpm tsc`,
+  `pnpm lint`, `pnpm format:check`, `pnpm test:unit`, and
+  `pnpm --filter @yolk-sdk/vercel-workflows test:workflow`
+- the test suites also pass on the `node-version` pinned in `.github/workflows/publish.yml` when it
+  differs from your local Node (commands in the `package-release` skill)
 
-The Action publishes canaries with npm tag `canary` and stable versions with `latest`, then creates annotated git tag `v<version>`. It skips already-published tarballs so partial failures can be retried. It publishes with `--provenance`, so each Action-published version carries an npm provenance attestation; versions published locally (first publish or emergency) have none.
+The Action publishes canaries with npm tag `canary` and stable versions with `latest`, then creates
+annotated git tag `v<version>`. It skips already-published tarballs so partial failures can be
+retried. It publishes with `--provenance`, so each Action-published version carries an npm
+provenance attestation; versions published locally (first publish or emergency) have none.
 
 ## New Package First Publish
 
-Trusted publishing can only be configured after a package exists on npm. For a renamed/new `@yolk-sdk/*` package, the first publish is the only approved local publish exception.
+Trusted publishing can only be configured after a package exists on npm. For a renamed/new
+`@yolk-sdk/*` package, the first publish is the only approved local publish exception.
 
-Pending first publish: none. All public `@yolk-sdk/*` packages are published and use trusted publishing. When a new public package is added, list it here until its trusted publisher is configured.
+Pending first publish: none. All public `@yolk-sdk/*` packages are published and use trusted
+publishing. When a new public package is added, list it here until its trusted publisher is
+configured.
 
 Preconditions:
 
@@ -367,7 +404,10 @@ or npmjs.com → package → Settings → Trusted Publisher → GitHub Actions:
 - Workflow filename: `publish.yml`
 - Allowed action: `npm publish`
 
-Rerun `.github/workflows/publish.yml` from `main`. The workflow skips already-published tarballs and creates the missing `v<version>` tag. Verify all package dist-tags; npm assigns `latest` to the first version of a brand-new package even when `--tag canary` is used, which matches the canary-only `latest` policy above.
+Rerun `.github/workflows/publish.yml` from `main`. The workflow skips already-published tarballs and
+creates the missing `v<version>` tag. Verify all package dist-tags; npm assigns `latest` to the
+first version of a brand-new package even when `--tag canary` is used, which matches the canary-only
+`latest` policy above.
 
 ## Release Prep Order
 
@@ -376,7 +416,8 @@ Rerun `.github/workflows/publish.yml` from `main`. The workflow skips already-pu
    - Keep test helpers behind `./testing`.
    - Hide or defer unstable APIs.
 2. Normalize manifests.
-   - Done for public packages: description, license, repository directory, engines, keywords, `files`, `publishConfig`.
+   - Done for public packages: description, license, repository directory, engines, keywords,
+     `files`, `publishConfig`.
 3. Add build output.
    - Done: `tsdown` emits `dist` JS and declarations; npm exports use `publishConfig.exports`.
 4. Add release tooling.

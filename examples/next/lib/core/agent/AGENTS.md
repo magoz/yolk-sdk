@@ -7,16 +7,22 @@ Domain functions and server actions for provider OAuth, skills/commands, and con
 - Tokens live in Better Auth `account` rows.
 - Provider ids: `openai-codex`, `anthropic-claude`.
 - OpenAI `accountId` stores ChatGPT account id when available.
-- Cloudflare token bridge returns `TokenBrokerResponse` (`provider`, `accessToken`, `expiresAt`, optional `accountId`); refresh tokens stay in Next/Postgres.
+- Cloudflare token bridge returns `TokenBrokerResponse` (`provider`, `accessToken`, `expiresAt`,
+  optional `accountId`); refresh tokens stay in Next/Postgres.
 - Telegram connector credentials live in `agentConnector`, not Better Auth accounts.
-- Agent skills/commands live in `agentSkill`/`agentCommand`; `*WithCommand` helpers keep paired writes transactional.
+- Agent skills/commands live in `agentSkill`/`agentCommand`; `*WithCommand` helpers keep paired
+  writes transactional.
 
 ## Token helpers
 
-- `getValidOpenAiCodexToken()` refreshes expired Codex tokens and persists refreshed state before returning.
-- `getValidAnthropicClaudeToken()` refreshes expired Claude tokens and persists refreshed state before returning.
-- Core composes persistence and OAuth services; provider HTTP exchange logic stays in `examples/next/lib/services/*-oauth`.
-- Runtime adapters convert returned app token shapes to `@yolk-sdk/agent/oauth` `OAuthAccessToken`; core still owns refresh tokens.
+- `getValidOpenAiCodexToken()` refreshes expired Codex tokens and persists refreshed state before
+  returning.
+- `getValidAnthropicClaudeToken()` refreshes expired Claude tokens and persists refreshed state
+  before returning.
+- Core composes persistence and OAuth services; provider HTTP exchange logic stays in
+  `examples/next/lib/services/*-oauth`.
+- Runtime adapters convert returned app token shapes to `@yolk-sdk/agent/oauth` `OAuthAccessToken`;
+  core still owns refresh tokens.
 
 ## Server actions
 

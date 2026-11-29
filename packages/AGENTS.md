@@ -1,6 +1,9 @@
 # Packages
 
-Public `@yolk-sdk/*` packages. Domain-free SDK surface; apps own product policy, storage, auth, prompts, provider selection, and UI. One exception is private: `@yolk-sdk/model-testing` (`"private": true`), test-only utils that are never published (`packages/model-testing/AGENTS.md`, ADR 0016).
+Public `@yolk-sdk/*` packages. Domain-free SDK surface; apps own product policy, storage, auth,
+prompts, provider selection, and UI. One exception is private: `@yolk-sdk/model-testing`
+(`"private": true`), test-only utils that are never published (`packages/model-testing/AGENTS.md`,
+ADR 0016).
 
 ## Package map
 
@@ -30,15 +33,22 @@ Package-local boundaries and exceptions live in each package `AGENTS.md`.
 
 - Canonical package architecture/dependency rules: `patterns/PACKAGE_ARCHITECTURE.md`.
 - Package distribution/release: `patterns/PACKAGE_DISTRIBUTION.md`.
-- Keep package APIs generic over host context; never model app users, teams, orgs, projects, billing, token storage, or product permissions.
+- Keep package APIs generic over host context; never model app users, teams, orgs, projects,
+  billing, token storage, or product permissions.
 - Package-specific boundaries/design rules live in each package `AGENTS.md`.
-- When public packages/subpaths change, update package `exports`, `publishConfig.exports`, `scripts/check-package-exports.ts`, and `scripts/smoke-package-imports.ts` together.
-- `scripts/smoke-package-imports.ts` hard-codes conformance case/fixture/safety counts and id lists and emulator manifest route counts; a change that adds, removes, or reclassifies cases or routes updates them in the same PR and runs `pnpm packages:smoke` (neither `pnpm test:run` nor `pnpm packages:check` runs it).
+- When public packages/subpaths change, update package `exports`, `publishConfig.exports`,
+  `scripts/check-package-exports.ts`, and `scripts/smoke-package-imports.ts` together.
+- `scripts/smoke-package-imports.ts` hard-codes conformance case/fixture/safety counts and id lists
+  and emulator manifest route counts; a change that adds, removes, or reclassifies cases or routes
+  updates them in the same PR and runs `pnpm packages:smoke` (neither `pnpm test:run` nor
+  `pnpm packages:check` runs it).
 
 ## Commands
 
 - Check packages: `pnpm packages:check`
 - Build packages: `pnpm packages:build`
-- Release validation: see `patterns/PACKAGE_DISTRIBUTION.md`; full gates include build, publint, smoke, packages check, Cloudflare check, `tsc`, lint, tests, and Workflow directive tests.
+- Release validation: see `patterns/PACKAGE_DISTRIBUTION.md`; full gates include build, publint,
+  smoke, packages check, Cloudflare check, `tsc`, lint, tests, and Workflow directive tests.
 - Package tests run through root `pnpm test:run` unless a local doc says otherwise.
-- Workflow directive tests require `pnpm --filter @yolk-sdk/vercel-workflows test:workflow` explicitly.
+- Workflow directive tests require `pnpm --filter @yolk-sdk/vercel-workflows test:workflow`
+  explicitly.

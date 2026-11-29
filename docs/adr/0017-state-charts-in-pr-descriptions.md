@@ -17,32 +17,32 @@ shows how.
     walks every reachable state and step;
   - a TLA+ model's comes from `tlaStateChart` (`@yolk-sdk/model-testing/tla`). It runs the pinned
     `everystate`'s native checker, chosen as `pnpm models:check` chooses it, with the
-    configuration's invariants, properties and deadlock check dropped, and reads the reachable
-    state graph it dumps (`-dump dot,actionlabels`). So the chart shows the states an invariant
-    rules out instead of stopping at the first. No Java and no TLC.
-- A view in the same file groups and names the states in the owner's words and marks the states
-  that break the promise. It separates every state the promise tells apart. A TLA+ view separates
-  the endings by every invariant of the promise, and its test draws it under each configuration of
-  the model's manifest and requires a red ending of the invariant each failing one `violates`
-  (a `*.checker.test.ts`, below).
+    configuration's invariants, properties and deadlock check dropped, and reads the reachable state
+    graph it dumps (`-dump dot,actionlabels`). So the chart shows the states an invariant rules out
+    instead of stopping at the first. No Java and no TLC.
+- A view in the same file groups and names the states in the owner's words and marks the states that
+  break the promise. It separates every state the promise tells apart. A TLA+ view separates the
+  endings by every invariant of the promise, and its test draws it under each configuration of the
+  model's manifest and requires a red ending of the invariant each failing one `violates` (a
+  `*.checker.test.ts`, below).
 - Every chart records a shortest path into each red state it reaches.
 - Charts live only in PR descriptions, like screenshots. `pnpm models:chart`
   (`scripts/models-chart.ts`) draws every chart on the branch and at its merge base with
   `origin/main` (`--base <ref>` for another: a stacked PR passes `--base origin/<its base branch>`,
   so the chart compares against the branch it merges into). The base is drawn by its own code, in a
   temporary worktree with its own offline install, under the gitignored `.models-chart/` (on the
-  checkout's filesystem, so pnpm links from its store), and skipped when the base has no chart.
-  The command prints a before and after Mermaid block for each chart whose picture changed, with
-  the paths into red states, and names the red states a change makes unreachable. Nothing it draws
-  is committed.
-- Every PR runs it on a clean checkout of its head and puts what it prints in the description
-  under "State charts". No list of files decides, because a model can change through the code it
-  imports. A push reruns it. When it prints "No state chart changed.", the section is left out.
+  checkout's filesystem, so pnpm links from its store), and skipped when the base has no chart. The
+  command prints a before and after Mermaid block for each chart whose picture changed, with the
+  paths into red states, and names the red states a change makes unreachable. Nothing it draws is
+  committed.
+- Every PR runs it on a clean checkout of its head and puts what it prints in the description under
+  "State charts". No list of files decides, because a model can change through the code it imports.
+  A push reruns it. When it prints "No state chart changed.", the section is left out.
 - A chart changed only when its picture did: the states it reached as named and marked, or its
-  steps. A new title, or a red state the model never reaches being added or dropped, prints one
-  line instead of two identical pictures.
-- The Mermaid is GitHub's own and reads in light and dark themes: boxes without fill, thick
-  arrows for what changed, one red (`#cf222e`) for broken states.
+  steps. A new title, or a red state the model never reaches being added or dropped, prints one line
+  instead of two identical pictures.
+- The Mermaid is GitHub's own and reads in light and dark themes: boxes without fill, thick arrows
+  for what changed, one red (`#cf222e`) for broken states.
 
 ### Where the checker runs
 
@@ -60,31 +60,31 @@ and ADR 0016 (the utils are imported from tests only):
   holds the npm OIDC token. So the pinned binary never runs beside the token (the owner's decision
   on #451). Locally `pnpm test:run` still runs them.
 - Under `EVERYSTATE_TESTS=skip` the checker tests are left out when files are collected (the
-  package's `vitest.config.ts` excludes them with `checkerTestExclude`), not skipped case by case:
-  a skipped file is still imported, and a TLA+ chart draws itself on import. Behind that,
-  `dumpStateGraph` fails closed: it throws under the flag instead of running the checker, so a
-  chart imported anywhere else in that job fails the run loudly.
+  package's `vitest.config.ts` excludes them with `checkerTestExclude`), not skipped case by case: a
+  skipped file is still imported, and a TLA+ chart draws itself on import. Behind that,
+  `dumpStateGraph` fails closed: it throws under the flag instead of running the checker, so a chart
+  imported anywhere else in that job fails the run loudly.
 - `scripts/test/checker-tests.test.ts` (`pnpm test:tooling`) checks that at least one
-  `*.checker.test.ts` exists and that each sits in a `packages/*` workspace whose Vitest collects
-  it for `pnpm test:checker` and leaves it out under the flag, since `--passWithNoTests` would pass
-  a checker test that never runs. The scripts' own tests run everystate too
+  `*.checker.test.ts` exists and that each sits in a `packages/*` workspace whose Vitest collects it
+  for `pnpm test:checker` and leaves it out under the flag, since `--passWithNoTests` would pass a
+  checker test that never runs. The scripts' own tests run everystate too
   (`scripts/test/check-formal-models.test.ts`), under `pnpm test:tooling`, which the publish
   workflow does not run, so the naming rule does not apply to them.
 
 ## Consequences
 
-- No chart can go stale in the repository, and no model change needs a second file updated. The
-  cost is that nothing fails when a chart is not drawn: the rule in `AGENTS.md` asks for it, and
+- No chart can go stale in the repository, and no model change needs a second file updated. The cost
+  is that nothing fails when a chart is not drawn: the rule in `AGENTS.md` asks for it, and
   reviewers check the section against the command's output.
 - The first PR that adds a chart shows it as new. A base from before `pnpm models:chart` has no
   charts.
 - The base's offline install takes about half a minute; a base whose lockfile needs packages the
   store lacks downloads them.
-- A change to a view alone redraws states and steps under new names. Before and after then differ
-  in words, not behavior, and the PR says so.
+- A change to a view alone redraws states and steps under new names. Before and after then differ in
+  words, not behavior, and the PR says so.
 - The branch decodes the base's charts with its own `StateChart`, so the format only grows in ways
   older JSON still decodes.
-- A TLA+ chart file runs everystate when imported, so drawing it takes as long as one model check
-  of its configuration. On a platform without a native checker, it fails to draw with that reason.
+- A TLA+ chart file runs everystate when imported, so drawing it takes as long as one model check of
+  its configuration. On a platform without a native checker, it fails to draw with that reason.
 - A chart shows the model, not the code. The model-based test, or a counterexample replay, is what
   ties the two together. A stateful change with no model gets no generated chart.

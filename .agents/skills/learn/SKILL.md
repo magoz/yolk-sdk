@@ -24,8 +24,8 @@ This is a focused maintenance skill, not a broad documentation audit:
   docs before recording them.
 - **Durable over incidental.** Record constraints and decisions likely to matter in future sessions,
   not one-off implementation details.
-- **Progressive disclosure.** Put knowledge in the narrowest owner document where a future agent will
-  find it.
+- **Progressive disclosure.** Put knowledge in the narrowest owner document where a future agent
+  will find it.
 - **Capabilities over file trees.** Explain what exists, where its contract lives, and important
   constraints; avoid exhaustive structure maps.
 - **Code is reality.** Patterns explain intent, but current implementation and verified behavior
@@ -66,8 +66,8 @@ Yolk contract unless Yolk code or owner docs adopt it explicitly.
 
 ### 1. Extract candidate learnings
 
-Review the current conversation, decisions, tool results, and changes made in this session. Candidate
-learnings include:
+Review the current conversation, decisions, tool results, and changes made in this session.
+Candidate learnings include:
 
 - a new or corrected architectural boundary
 - a non-obvious invariant required for correctness or portability

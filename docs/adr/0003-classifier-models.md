@@ -2,10 +2,10 @@
 
 Status: accepted. The wire shape was confirmed by a live probe on 2026-10-02 (see Live observation).
 
-Agents and hosts need fast, typed decisions about data: route a ticket, score urgency, check
-whether a message approves a result. Classifier models such as TypeSafe's Jev answer typed
-questions about supplied state with calibrated probabilities instead of generating text. Add a
-provider-neutral classifier model to `@yolk-sdk/agent`, with AI Gateway as the first provider.
+Agents and hosts need fast, typed decisions about data: route a ticket, score urgency, check whether
+a message approves a result. Classifier models such as TypeSafe's Jev answer typed questions about
+supplied state with calibrated probabilities instead of generating text. Add a provider-neutral
+classifier model to `@yolk-sdk/agent`, with AI Gateway as the first provider.
 
 ## Terms
 
@@ -20,10 +20,10 @@ provider-neutral classifier model to `@yolk-sdk/agent`, with AI Gateway as the f
 
 Use "classifier" everywhere: `classify`, `ClassifierModel`, `ClassificationResult`, and the code
 mode tool `classify`. All three question types are classification. AI Gateway and the AI SDK call
-the capability "evaluation" (`/v1/evaluate`, `experimental_evaluate`); providers map that wire
-name. "Evaluation" was rejected because it collides with agent evals and models read `evaluate` as
-close to `eval`. "Decision" (TypeSafe, Laya, TanStack `decide()`) was rejected as vaguer. Docs
-state that AI Gateway calls this evaluation.
+the capability "evaluation" (`/v1/evaluate`, `experimental_evaluate`); providers map that wire name.
+"Evaluation" was rejected because it collides with agent evals and models read `evaluate` as close
+to `eval`. "Decision" (TypeSafe, Laya, TanStack `decide()`) was rejected as vaguer. Docs state that
+AI Gateway calls this evaluation.
 
 ## Jev at a glance
 
@@ -39,8 +39,8 @@ state that AI Gateway calls this evaluation.
 
 ### Placement
 
-Classification is a model type on Yolk's existing provider stack: plain HTTP and Effect with no
-new dependencies. Following `patterns/PACKAGE_ARCHITECTURE.md` (agent internals stay in
+Classification is a model type on Yolk's existing provider stack: plain HTTP and Effect with no new
+dependencies. Following `patterns/PACKAGE_ARCHITECTURE.md` (agent internals stay in
 `packages/agent/src/*`) and the precedent of `providers/openai/speech`, it lives in
 `@yolk-sdk/agent`:
 
@@ -82,8 +82,8 @@ interface ClassifierModel {
 }
 ```
 
-- A typed helper infers answer types from questions, so `answers.route.choice` is the union of
-  the option keys.
+- A typed helper infers answer types from questions, so `answers.route.choice` is the union of the
+  option keys.
 - Probabilities are kept exactly as returned (rounded to two decimals by Jev) and never
   renormalized.
 - Failures are typed errors, not result flags. Usage is recorded even when answers fail to decode,
@@ -100,29 +100,29 @@ interface ClassifierModel {
   below a threshold). Reads the `x-ai-gateway-evaluation-fallback-*` headers into metadata.
 - Maps Gateway `usage` and `providerMetadata.gateway.cost` into `ClassificationResult.usage`.
 - Retries 408, 429, 5xx, and transport failures up to `maxRetries` times (default 2, set on the
-  provider config; `0` disables) with exponential backoff and full jitter (base 250 ms, cap 4 s),
-  or after the response's `Retry-After` (delta-seconds or HTTP-date, capped at 10 s). Other 4xx
-  statuses and responses that fail to decode are never retried: the request was rejected, or it
-  was answered and billed. The retry is an Effect `Schedule` on the `Clock` (tests use
-  `TestClock`), interruption stops it, and the error after the last attempt keeps its typed shape
-  and `retryable` flag. Chat providers leave retries to the loop; a classification has no loop, so
-  the provider owns them.
+  provider config; `0` disables) with exponential backoff and full jitter (base 250 ms, cap 4 s), or
+  after the response's `Retry-After` (delta-seconds or HTTP-date, capped at 10 s). Other 4xx
+  statuses and responses that fail to decode are never retried: the request was rejected, or it was
+  answered and billed. The retry is an Effect `Schedule` on the `Clock` (tests use `TestClock`),
+  interruption stops it, and the error after the last attempt keeps its typed shape and `retryable`
+  flag. Chat providers leave retries to the loop; a classification has no loop, so the provider owns
+  them.
 
 ### Code mode integration
 
-`@yolk-sdk/codemode` provides `makeClassifierTool({ classify, maxConcurrency })`, where
-`classify` is the `ClassifierModel` `classify` function or the service value: an ordinary Yolk
-tool registered with `callableBy: 'codemode'` and `discovery: 'listed'` (see
-[Code mode](0002-code-mode.md)). Its calls receive input decoding and the nested-call record like
-any other tool; the record carries token usage only, and the cost stays in the classifier result's
-`structuredContent` (`usage.costUsd`). It caps concurrent classifications per script (default 100,
-keyed by the parent tool call id of the nested call id `<parentToolCallId>/<seq>`) so
-`Promise.all` over many items queues instead of flooding the provider. A process-wide cap bounds
-all scripts together: each call takes its per-script permit and then a permit from a limiter
-shared across scripts and registrations (`processLimiter`; default the module-level
-`defaultClassifierProcessLimiter`, 200 concurrent classifications, sized from the live probe
-below; `makeClassifierConcurrencyLimiter(max)` builds another; `false` disables it). Waiting is
-interruptible and never leaks a permit. Scripts classify one item per call.
+`@yolk-sdk/codemode` provides `makeClassifierTool({ classify, maxConcurrency })`, where `classify`
+is the `ClassifierModel` `classify` function or the service value: an ordinary Yolk tool registered
+with `callableBy: 'codemode'` and `discovery: 'listed'` (see [Code mode](0002-code-mode.md)). Its
+calls receive input decoding and the nested-call record like any other tool; the record carries
+token usage only, and the cost stays in the classifier result's `structuredContent`
+(`usage.costUsd`). It caps concurrent classifications per script (default 100, keyed by the parent
+tool call id of the nested call id `<parentToolCallId>/<seq>`) so `Promise.all` over many items
+queues instead of flooding the provider. A process-wide cap bounds all scripts together: each call
+takes its per-script permit and then a permit from a limiter shared across scripts and registrations
+(`processLimiter`; default the module-level `defaultClassifierProcessLimiter`, 200 concurrent
+classifications, sized from the live probe below; `makeClassifierConcurrencyLimiter(max)` builds
+another; `false` disables it). Waiting is interruptible and never leaks a permit. Scripts classify
+one item per call.
 
 ### Other uses
 
@@ -165,10 +165,10 @@ write gate.
   internals stay in one package.
 - **Porting pi's System One client first**: a second credential and wire format for no capability
   Gateway lacks, and no access to evaluation fallbacks.
-- **Depending on the AI SDK's `experimental_evaluate`**: Yolk providers are Effect-native and do
-  not wrap the AI SDK; the API is also experimental.
-- **A `models` global inside scripts** (pi's approach): a regular tool keeps one execution path,
-  one call record, and one usage path for everything a script does.
+- **Depending on the AI SDK's `experimental_evaluate`**: Yolk providers are Effect-native and do not
+  wrap the AI SDK; the API is also experimental.
+- **A `models` global inside scripts** (pi's approach): a regular tool keeps one execution path, one
+  call record, and one usage path for everything a script does.
 
 ## Implementation and acceptance plan
 
@@ -191,8 +191,8 @@ Tests must demonstrate:
 - Probabilities are not renormalized.
 - Credentials never appear in errors, metadata, or recordings.
 - Gateway fallback headers and cost map into the result.
-- The code mode classifier tool respects its per-script and process concurrency caps (an
-  interrupted waiting call leaks no permit) and records usage per nested call.
+- The code mode classifier tool respects its per-script and process concurrency caps (an interrupted
+  waiting call leaks no permit) and records usage per nested call.
 - The AI Gateway provider retries 429 (honouring `Retry-After`), 408, 5xx, and transport failures,
   never other 4xx or decode failures, stops on interruption, and keeps the typed error after the
   last attempt.

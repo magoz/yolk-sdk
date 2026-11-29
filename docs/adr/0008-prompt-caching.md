@@ -3,8 +3,8 @@
 Status: accepted.
 
 Agent turns resend the whole conversation on every model request (`store: false`, no server-side
-conversation state). Providers discount a repeated prefix, but only when the request asks for it
-or is routed to the server that holds it. Yolk did neither: Anthropic received no `cache_control`
+conversation state). Providers discount a repeated prefix, but only when the request asks for it or
+is routed to the server that holds it. Yolk did neither: Anthropic received no `cache_control`
 markers (Anthropic caches only marked prefixes, so every Claude request paid full price), Codex and
 Grok received no conversation key, the Claude session header was random per provider layer (hosts
 rebuild layers per durable step), and nothing let a host change per-request context without
@@ -52,11 +52,11 @@ Caching only pays if the prefix is byte-stable. Hosts:
   system prompt; deterministic tool order);
 - never rewrite earlier messages per request: fresh signed URLs, the current time and other
   per-request facts go in `turnContext`;
-- compact with the same system prompt, tools and transcript plus a final summary instruction, so
-  the summary request reads the cache instead of resending everything at full price. Keep tool
-  choice unchanged: on Anthropic a changed `tool_choice` invalidates the cached messages. Instruct
-  the model not to call tools and fall back to a standalone summary if it does. Overflow
-  compaction cannot reuse the prefix (the full request does not fit) and stays standalone.
+- compact with the same system prompt, tools and transcript plus a final summary instruction, so the
+  summary request reads the cache instead of resending everything at full price. Keep tool choice
+  unchanged: on Anthropic a changed `tool_choice` invalidates the cached messages. Instruct the
+  model not to call tools and fall back to a standalone summary if it does. Overflow compaction
+  cannot reuse the prefix (the full request does not fit) and stays standalone.
 
 ## Not done
 

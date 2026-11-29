@@ -1,6 +1,7 @@
 # Usability Best Practices
 
-This document defines usability standards for the application. All UI work must follow these guidelines.
+This document defines usability standards for the application. All UI work must follow these
+guidelines.
 
 ---
 

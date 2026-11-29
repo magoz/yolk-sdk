@@ -60,7 +60,8 @@ export default async function Page() {
 
 ## Independent streaming sections
 
-Use a fast Shell for auth/chrome, then stream independent data sections in their own Suspense boundaries. Shell verifies auth once; sections use `AppLayer` and report before throwing.
+Use a fast Shell for auth/chrome, then stream independent data sections in their own Suspense
+boundaries. Shell verifies auth once; sections use `AppLayer` and report before throwing.
 
 ```typescript
 async function Shell({ projectId }: { readonly projectId: string }) {
@@ -120,7 +121,8 @@ Rules:
 
 ## URL state and selective loading
 
-For filter-driven pages, pass `searchParams` as a Promise to Shell. Await it inside Shell and key the inner Suspense boundary.
+For filter-driven pages, pass `searchParams` as a Promise to Shell. Await it inside Shell and key
+the inner Suspense boundary.
 
 ```typescript
 export default async function Page({
@@ -160,7 +162,9 @@ async function Shell({
 }
 ```
 
-Client filters use nuqs with `shallow: false` so changes trigger server rendering. Use `history: 'replace'` for high-frequency typing/search and `history: 'push'` for deliberate filter/page navigation.
+Client filters use nuqs with `shallow: false` so changes trigger server rendering. Use
+`history: 'replace'` for high-frequency typing/search and `history: 'push'` for deliberate
+filter/page navigation.
 
 ## Anti-patterns
 

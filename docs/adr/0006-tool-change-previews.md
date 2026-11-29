@@ -2,17 +2,17 @@
 
 Status: accepted.
 
-An approval asks a person to consent to a call they cannot read: `ToolApprovalRequest` carried
-only the call and its policy, so hosts showed raw arguments and Approve/Deny. Staged plan reviews
+An approval asks a person to consent to a call they cannot read: `ToolApprovalRequest` carried only
+the call and its policy, so hosts showed raw arguments and Approve/Deny. Staged plan reviews
 ([ADR 0005](0005-staged-tool-plans.md)) had a `staging.preview` hook returning arbitrary JSON, so
-every host and tool invented its own preview shape: a real diff for one field, raw "proposed
-value" dumps without a before for the others, raw JSON for rich content, no grouping of hundreds of
+every host and tool invented its own preview shape: a real diff for one field, raw "proposed value"
+dumps without a before for the others, raw JSON for rich content, no grouping of hundreds of
 identical changes, and settled reviews that still showed pending diffs.
 
 Give every approval-gated call one tool-agnostic, reviewable before → after preview: one contract,
 one tool hook, three consumers (direct approvals, sibling approvals in one turn, staged plan
-reviews), and one host component that renders any tool's change (record edits, CRM writes,
-mailbox changes, ...).
+reviews), and one host component that renders any tool's change (record edits, CRM writes, mailbox
+changes, ...).
 
 ## Decision summary
 
@@ -50,20 +50,19 @@ numbers, booleans, or `null`. The Schemas are plain JSON and decode across proce
 `ToolChangePreviewError` (`failed`, `invalid`, `too_large`, `timeout`) says why a preview is
 missing, and its wire form `ToolChangePreviewFailure` (`{ cause, message }`) is the `previewError`
 of approval requests and plan previews. Plan preview entries are separate Schema members with
-`preview`, with `previewError`, or with neither (the absent field is declared `Never`), so an
-entry with both fails to decode; producers of approval requests set at most one (the request class
-keeps two optional fields so earlier requests still decode). Defects of host hooks are logged as
-warnings.
+`preview`, with `previewError`, or with neither (the absent field is declared `Never`), so an entry
+with both fails to decode; producers of approval requests set at most one (the request class keeps
+two optional fields so earlier requests still decode). Defects of host hooks are logged as warnings.
 
 ## One hook
 
-`ToolRegistration.changePreview({ call, context })` (and `makeTool({ changePreview: ({ params,
-call, context }) })`, which decodes the arguments first and never calls the hook with invalid
-ones) is side-effect free and allowed only with `def.approval` (`resolveTools` fails with
-`change_preview_unsupported_policy` otherwise). `resolveTools` runs every preview through one path:
-null-optional argument normalization, the resolution's fresh context, `timeoutMs` (default 5 s),
-Schema decoding (excess keys dropped), and the byte bound. `staging.preview` is removed; `staging`
-keeps only `precheck`.
+`ToolRegistration.changePreview({ call, context })` (and
+`makeTool({ changePreview: ({ params, call, context }) })`, which decodes the arguments first and
+never calls the hook with invalid ones) is side-effect free and allowed only with `def.approval`
+(`resolveTools` fails with `change_preview_unsupported_policy` otherwise). `resolveTools` runs every
+preview through one path: null-optional argument normalization, the resolution's fresh context,
+`timeoutMs` (default 5 s), Schema decoding (excess keys dropped), and the byte bound.
+`staging.preview` is removed; `staging` keeps only `precheck`.
 
 ## Direct and sibling approvals
 
@@ -93,33 +92,33 @@ the plan and tools no longer stageable. `blocked` should express the condition `
 enforces, so a person sees why a selection would be rejected; the precheck stays authoritative at
 admission and the tool's write at apply.
 
-A settled direct approval renders its result, not the pending diff: an approved call that ran
-shows the after state, a denied call "not applied". Settled reviews render from
-`ToolPlanOutcome.calls`, not from previews: `applied` shows the after
-state; `skipped`, `not_run`, and `failed` show "not applied" without a pending diff; `unknown` says
-the call may have been applied.
+A settled direct approval renders its result, not the pending diff: an approved call that ran shows
+the after state, a denied call "not applied". Settled reviews render from `ToolPlanOutcome.calls`,
+not from previews: `applied` shows the after state; `skipped`, `not_run`, and `failed` show "not
+applied" without a pending diff; `unknown` says the call may have been applied.
 
 ## Bound
 
-Previews are bounded to `maxBytes` UTF-8 bytes of compact JSON (`resolveTools(..., { changePreview:
-{ maxBytes } })`, default 16 KiB, at least 1 KiB), deterministically and never silently:
+Previews are bounded to `maxBytes` UTF-8 bytes of compact JSON
+(`resolveTools(..., { changePreview: { maxBytes } })`, default 16 KiB, at least 1 KiB),
+deterministically and never silently:
 
 1. A preview that fits is unchanged.
 2. Every `Set.unchanged` is dropped (it is context), with a marker.
 3. In rounds, every cuttable value (strings of `Value`/`Text`, item arrays of `Set`/`List`,
-   `Structured` values) is capped at one shared size: smaller values stay whole, larger ones get
-   an equal share. Strings and arrays keep one window; for a `before`/`after` pair both windows
-   start a little before their first difference, so a change at the end of a long text stays
-   visible. A `Structured` value over the cap becomes `null`.
+   `Structured` values) is capped at one shared size: smaller values stay whole, larger ones get an
+   equal share. Strings and arrays keep one window; for a `before`/`after` pair both windows start a
+   little before their first difference, so a change at the end of a long text stays visible. A
+   `Structured` value over the cap becomes `null`.
 4. Each cut value has a `truncated` marker with `unit` (`chars`, `items`, or `bytes`),
-   `originalSize`, and an optional `offset`. Hosts check it before rendering a `Structured`
-   `null`. A value the hook already cut keeps its marker's original size, and the offsets add up;
-   a hook marker in another unit is kept unchanged (the value stays marked as cut).
+   `originalSize`, and an optional `offset`. Hosts check it before rendering a `Structured` `null`.
+   A value the hook already cut keeps its marker's original size, and the offsets add up; a hook
+   marker in another unit is kept unchanged (the value stays marked as cut).
 5. Labels, the target, `summary`, `warnings`, and `blocked` are never cut. When they alone exceed
    the bound, the preview fails `too_large` and hosts show the arguments.
 
-Previews are display; the staged or requested arguments remain the source of truth. Each preview
-is stored with its request (`ToolApprovalRequested` and `AgentAwaitingInput.requests`), so durable
+Previews are display; the staged or requested arguments remain the source of truth. Each preview is
+stored with its request (`ToolApprovalRequested` and `AgentAwaitingInput.requests`), so durable
 event stores must allow `maxBytes` per pending approval.
 
 ## Grouping
@@ -133,17 +132,17 @@ grouped. Hosts group across all pages of a paged plan.
 
 ## Rejected alternatives
 
-- **Preview on `ToolExecutor`**: every decorator and fake would have to forward a second method,
-  and decorators that wrap only `execute` would drop previews silently; applied plan calls bypass
+- **Preview on `ToolExecutor`**: every decorator and fake would have to forward a second method, and
+  decorators that wrap only `execute` would drop previews silently; applied plan calls bypass
   decorators anyway.
-- **Preview in the approval id**: binding consent to a display snapshot would make every
-  recomputed preview a new request; the call is what runs.
-- **Signature over the truncated preview, grouping regardless**: two diffs that differ only past
-  the cut would be grouped as identical.
+- **Preview in the approval id**: binding consent to a display snapshot would make every recomputed
+  preview a new request; the call is what runs.
+- **Signature over the truncated preview, grouping regardless**: two diffs that differ only past the
+  cut would be grouped as identical.
 - **Prefix-only truncation**: an edit at the end of a long text would show identical before and
   after.
-- **Dropping trailing changes past the bound**: a partial change list reads as the whole change;
-  the arguments fallback is truthful.
+- **Dropping trailing changes past the bound**: a partial change list reads as the whole change; the
+  arguments fallback is truthful.
 - **Per-tool preview JSON**: the problem this replaces.
 
 ## Tests

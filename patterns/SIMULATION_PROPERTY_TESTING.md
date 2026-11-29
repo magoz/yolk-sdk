@@ -13,7 +13,8 @@ reset/snapshot state, and start with small state-safety properties.
 | Model testing      | A small expected-state model run beside real code               | Does implementation match the model after every step?          |
 | Invariant          | A condition that must always hold                               | What must never be false?                                      |
 
-Simulation is the environment. Property testing is the exploration strategy. Model testing is one way to provide the oracle.
+Simulation is the environment. Property testing is the exploration strategy. Model testing is one
+way to provide the oracle.
 
 Best use:
 
@@ -32,7 +33,8 @@ Build deterministic seams first:
 - central reset/snapshot state
 - seeded scripts and generated actions
 
-Then generated actions can explore the system. Without controlled seams, property tests become flaky random tests.
+Then generated actions can explore the system. Without controlled seams, property tests become flaky
+random tests.
 
 ### Keep overrides narrow
 
@@ -86,7 +88,8 @@ Use existing test stack:
 - `effect`
 - Effect native `Arbitrary.schema()` from `effect` (`import { Arbitrary } from 'effect'`)
 
-Add `fast-check` only when command/model testing needs direct generators or shrinkers beyond `@effect/vitest` helpers.
+Add `fast-check` only when command/model testing needs direct generators or shrinkers beyond
+`@effect/vitest` helpers.
 
 Effect v4 already supports schema-derived arbitraries:
 
@@ -98,7 +101,8 @@ const inputArbitrary = Arbitrary.schema(ToolInputSchema)
 
 Use schema-derived arbitraries for data. Use explicit command generators for stateful flows.
 
-`@fast-check/vitest` can be considered later if we want native Vitest fixtures for generated values. Do not add it by default while `@effect/vitest` covers Effectful properties.
+`@fast-check/vitest` can be considered later if we want native Vitest fixtures for generated values.
+Do not add it by default while `@effect/vitest` covers Effectful properties.
 
 ## Property-writing guidelines
 
@@ -116,7 +120,8 @@ Property tests and example tests are complementary:
 - example tests document key workflows and representative scenarios
 - property tests challenge invariants over many generated cases
 
-Start each area with documenting example tests, then add property tests for invariants and edge cases.
+Start each area with documenting example tests, then add property tests for invariants and edge
+cases.
 
 ### Property discipline
 
@@ -142,7 +147,8 @@ Keep these rules in force:
 - Prefer constructed values with known expected characteristics over arbitrary raw inputs.
 - Generate mostly meaningful states, with deliberate invalid/stale cases for safety checks.
 - Do not recreate the production algorithm inside the property assertion.
-- If a trace cap is needed for runtime cost, document that it is a test-budget cap and stress with `PROPERTY_RUNS`.
+- If a trace cap is needed for runtime cost, document that it is a test-budget cap and stress with
+  `PROPERTY_RUNS`.
 
 Good:
 
@@ -166,7 +172,8 @@ Schema.String.pipe(Schema.maxLength(5)) // unless five chars is a real domain li
 - Assert characteristics, not full generated output when the exact output is not the point.
 - Prefer invariants: no execution, no mutation, no duplicate terminal state, no illegal graph shape.
 - Keep assertions focused; one property should defend one behavior class.
-- Print or preserve replay data when a failure occurs: seed, command trace, real snapshot, model snapshot.
+- Print or preserve replay data when a failure occurs: seed, command trace, real snapshot, model
+  snapshot.
 - Avoid asserting incidental call counts unless the count is the user-visible contract.
 
 ### Async/race properties
@@ -181,7 +188,8 @@ Useful targets:
 - retry/abort ordering
 - queued workflow resumes
 
-If direct `fast-check` is added, consider `fc.scheduler()` for async race exploration. Keep Effect `TestClock` for time-based behavior.
+If direct `fast-check` is added, consider `fc.scheduler()` for async race exploration. Keep Effect
+`TestClock` for time-based behavior.
 
 ## Organization
 
@@ -222,9 +230,9 @@ test/property/
   options.ts
 ```
 
-Avoid `packages/testing` until at least three domains need the same helpers. That rule is
-superseded for the command runner, which more than three domains need: generated command sequences,
-models, shrinking, replay and coverage come from the private `@yolk-sdk/model-testing` package
+Avoid `packages/testing` until at least three domains need the same helpers. That rule is superseded
+for the command runner, which more than three domains need: generated command sequences, models,
+shrinking, replay and coverage come from the private `@yolk-sdk/model-testing` package
 (`patterns/MODEL_BASED_TESTING.md`, ADR 0016). Domain fakes and models still live beside their
 tests.
 
@@ -253,9 +261,9 @@ state, and invariants checked after each step.
 
 ## Replay and stress runs
 
-On failure, preserve the generated seed, command index/trace, real snapshot, and model snapshot. Keep
-normal validation cheap; package-local property areas may share a test-only `PROPERTY_RUNS` helper.
-That env read is allowed only in test config, never package runtime code.
+On failure, preserve the generated seed, command index/trace, real snapshot, and model snapshot.
+Keep normal validation cheap; package-local property areas may share a test-only `PROPERTY_RUNS`
+helper. That env read is allowed only in test config, never package runtime code.
 
 ```txt
 PROPERTY_RUNS=1000 pnpm test:run
@@ -267,8 +275,8 @@ publish workflow's Validate step runs `pnpm test:unit` with `PROPERTY_RUNS=500`.
 
 ## Test shape
 
-Prefer `@effect/vitest` for Effect programs. For generated command sequences (shrinking, replay,
-a model, a coverage gate), use the private `@yolk-sdk/model-testing` utils
+Prefer `@effect/vitest` for Effect programs. For generated command sequences (shrinking, replay, a
+model, a coverage gate), use the private `@yolk-sdk/model-testing` utils
 ([MODEL_BASED_TESTING.md](./MODEL_BASED_TESTING.md)), not direct `fast-check` commands. Existing
 hand-rolled property suites move to them when next touched.
 
@@ -293,7 +301,8 @@ it.effect.prop(
 )
 ```
 
-If command generation needs state-aware shrinking, switch the generator to direct `fast-check` and keep the execution body as an Effect.
+If command generation needs state-aware shrinking, switch the generator to direct `fast-check` and
+keep the execution body as an Effect.
 
 ## Guardrails
 

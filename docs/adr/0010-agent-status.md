@@ -2,12 +2,12 @@
 
 Status: accepted.
 
-Hosts derived "what is this run doing" from loose columns and string flags: an active-run lease
-for "running", a stored list of awaiting HITL requests for "waiting", a last outcome for done or
-failed. Session lists showed only Running/Idle, so a run that needed a person looked like it was
-running or idle. Push notifications mapped `awaiting_input`/`run_finished`/`run_failed` by hand.
-Task boards kept one `in_progress` status for both "working" and "waiting on a person", and a
-lease that outlived its run left a task "In progress" forever. The SDK's own `AgentRunStatus`
+Hosts derived "what is this run doing" from loose columns and string flags: an active-run lease for
+"running", a stored list of awaiting HITL requests for "waiting", a last outcome for done or failed.
+Session lists showed only Running/Idle, so a run that needed a person looked like it was running or
+idle. Push notifications mapped `awaiting_input`/`run_finished`/`run_failed` by hand. Task boards
+kept one `in_progress` status for both "working" and "waiting on a person", and a lease that
+outlived its run left a task "In progress" forever. The SDK's own `AgentRunStatus`
 (`idle | running | waiting | done | error | aborted`) existed only in the live browser stream and
 said neither what a waiting run needs nor what a running run is doing.
 
@@ -53,12 +53,12 @@ durable stream leaves `Blocked` even without `AgentStart`; neutral events never 
 status. Callers dedupe replayed events by `eventId` first. The reducers also skip status for a
 replayed start of a settled call: the client for a call with an acknowledged `ToolResult`
 (`acceptance`) or a completed, errored or accepted run of the same call, React for a `Completed`,
-`Accepted` or `Errored` tool part of the same call (`isFinishedToolCall`, #352). The React chat reducer and the client reducer also skip status for a
-replayed `AgentAwaitingInput` whose every request names a call already past its request (answered,
-cancelled, denied or finished), whose part or tool run the replay leaves unchanged, and block a
-pause that names some such calls only on its other requests. Hosts that keep a chat projection
-and fold status themselves get the React reducer's answer from `stepAgentChatProjection`
-(`statusEvent`), the step the reducer folds.
+`Accepted` or `Errored` tool part of the same call (`isFinishedToolCall`, #352). The React chat
+reducer and the client reducer also skip status for a replayed `AgentAwaitingInput` whose every
+request names a call already past its request (answered, cancelled, denied or finished), whose part
+or tool run the replay leaves unchanged, and block a pause that names some such calls only on its
+other requests. Hosts that keep a chat projection and fold status themselves get the React reducer's
+answer from `stepAgentChatProjection` (`statusEvent`), the step the reducer folds.
 
 `AgentError` gains an optional `abortReason` (`AgentAbortReason`, also the loop's `AbortError`
 reason) because the reason only existed inside the message text, and status must never parse
@@ -79,9 +79,9 @@ host accepts as background work is marked `background`: either its `ToolExecutio
 is the subagent acknowledgement (`makeSubagentAcceptedToolResult`, matched by
 `isSubagentAcceptedToolResult`, the same predicate the loop uses to skip `SubagentCompleted`) or a
 generic `ToolExecutionAccepted`. It never receives `SubagentCompleted` from the parent stream, so
-its status comes from the host (`withSubagentStatus`). When the run stops (`AgentEnd`,
-`AgentError`, a local abort or transport failure), live inline subagents become `Idle`, since they
-cannot outlive it. `AgentStart` drops entries settled in earlier runs.
+its status comes from the host (`withSubagentStatus`). When the run stops (`AgentEnd`, `AgentError`,
+a local abort or transport failure), live inline subagents become `Idle`, since they cannot outlive
+it. `AgentStart` drops entries settled in earlier runs.
 
 ## Client and React
 
@@ -89,15 +89,15 @@ cannot outlive it. `AgentStart` drops entries settled in earlier runs.
 `errorInfo`, and `retryInfo` fields with `status: AgentStatus` and `subagents`, so "done with an
 error" cannot be represented. Both reducers apply `nextAgentStatusTree`; local actions use
 `startAgentStatusTree` (submit, HITL response, regenerate, edit) and `settleAgentStatusTree`
-(transport failure, abort). Chat actions that change the transcript without starting a run
-(hydrate, append, delete a turn) clear a `Failed` status to `Idle`, as they cleared the error
-before. `useAgentChat` returns `status` and `subagents` and keeps `isRunning`/`isWaiting`.
+(transport failure, abort). Chat actions that change the transcript without starting a run (hydrate,
+append, delete a turn) clear a `Failed` status to `Idle`, as they cleared the error before.
+`useAgentChat` returns `status` and `subagents` and keeps `isRunning`/`isWaiting`.
 
 ## Rejected
 
 - **Keep `AgentRunStatus` next to the new type.** Two status vocabularies for one run.
-- **A snapshot builder over awaiting requests, an active flag, and a terminal event.** More API
-  than storing the status itself, and each host would still choose the precedence.
+- **A snapshot builder over awaiting requests, an active flag, and a terminal event.** More API than
+  storing the status itself, and each host would still choose the precedence.
 - **One child record per HITL request.** Faithful to OSC 7501 ids, but mixed batches are rare and
   per-request kinds already let a UI list them.
 - **A `cancelled` flag on `Idle`.** OSC 7501 reports a cancel as plain `idle`; hosts that react to a

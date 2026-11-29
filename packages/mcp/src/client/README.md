@@ -17,12 +17,14 @@ Full-core MCP v2 client exports plus Effect/Yolk tool adapters.
   `decodeOutput: mcpToolOutputDecoder`; calls outside `resolveTools` pass `fileCapture` (else blobs
   are `FileUnavailable`). Local calls list before they call and validate `structuredContent`.
 
-The official `Client` keeps its upstream legacy default. Select `versionNegotiation: { mode: 'auto' }` or pin `2026-07-28` for modern MCP.
+The official `Client` keeps its upstream legacy default. Select
+`versionNegotiation: { mode: 'auto' }` or pin `2026-07-28` for modern MCP.
 
 ## Boundaries
 
 - No persisted config, credential store, app auth, or product permissions.
 - Effect/Yolk remote helpers require a host-provided `HttpClient` layer.
-- Local Yolk helpers require platform process services; Node wrappers provide them at the host boundary.
+- Local Yolk helpers require platform process services; Node wrappers provide them at the host
+  boundary.
 - Local children receive only configured `environment` values with `extendEnv: false`.
 - Local servers remain disabled unless `securityPolicy.allowLocalServers` is explicitly true.
