@@ -15,6 +15,7 @@ import {
   EmptyToolParams,
   makeTool as makeSchemaTool,
   makeToolExecutorLayer,
+  makeToolWithJsonSchemas,
   modelVisibleToolError,
   modelVisibleToolErrorStructuredContent,
   resolveTools,
@@ -277,6 +278,44 @@ describe('resolveTools', () => {
         expect(refused.isError).toBe(true)
       })
     )
+
+    it('come from a host lookup by tool name, and a tool it misses is lowered', () => {
+      const declared: Schema.JsonObject = { type: 'object', properties: {} }
+
+      const lookups: Array<string> = []
+
+      const hostMakeTool = makeToolWithJsonSchemas(tool => {
+        lookups.push(tool.name)
+        // The host's check lowers what the lookup is given.
+        expect(tool.parameters).toBe(Params)
+        expect(tool.output).toBe(tool.name === 'precomputed_echo' ? Output : undefined)
+
+        return tool.name === 'precomputed_echo' ? { parameters: declared } : undefined
+      })
+
+      const found = hostMakeTool({
+        name: 'precomputed_echo',
+        description: 'Echo input.',
+        parameters: Params,
+        output: Output,
+        access: 'read',
+        execute: ({ params }) => Effect.succeed({ output: { echoed: params.text } })
+      })
+
+      const missed = hostMakeTool({
+        name: 'lowered_echo',
+        description: 'Echo input.',
+        parameters: Params,
+        access: 'read',
+        execute: ({ params }) => Effect.succeed({ content: params.text })
+      })
+
+      expect(lookups).toEqual(['precomputed_echo', 'lowered_echo'])
+      expect(found.def.parameters).toEqual(declared)
+      // The lookup gave no output schema: it is lowered.
+      expect(found.def.outputSchema).toEqual(toolJsonSchemaFromSchema(Output))
+      expect(missed.def.parameters).toEqual(toolJsonSchemaFromSchema(Params))
+    })
   })
 
   it.effect('leaves non-object combinator roots untouched', () =>

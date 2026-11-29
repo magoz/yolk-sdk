@@ -1246,6 +1246,74 @@ export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
 export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
   options: MakeToolOptions<Context, ParamsSchema>
 ): ToolRegistration<Context> {
+  return makeToolFromOptions(options)
+}
+
+/** A tool's JSON Schemas as a host generated them at build (`toolJsonSchemaFromSchema`). */
+export type PrecomputedToolJsonSchemas = {
+  readonly parameters: typeof ToolJsonSchema.Type
+  readonly output?: typeof ToolJsonSchema.Type
+}
+
+/**
+ * What `makeToolWithJsonSchemas` asks its lookup about: the tool's name and the schemas the
+ * precomputed values must equal the lowering of (a host's check reads them; a lookup by name
+ * ignores them).
+ */
+export type ToolJsonSchemaSource = {
+  readonly name: string
+  readonly parameters: Schema.Top
+  readonly output: Schema.Top | undefined
+}
+
+/**
+ * `makeTool` for a host that precomputes its tools' JSON Schemas at build: each tool `lookup`
+ * answers for gets them as `parametersJsonSchema` and `outputJsonSchema`, so registering it lowers
+ * no schema; a tool it answers `undefined` for is lowered as `makeTool` does. Same overloads as
+ * `makeTool`, so a host's tools change only where they import it from. The host keeps every value
+ * equal to the lowering of the tool's schemas (a test over its registry, reading the schemas the
+ * lookup is given): a stale one is advertised as given.
+ */
+export const makeToolWithJsonSchemas = (
+  lookup: (tool: ToolJsonSchemaSource) => PrecomputedToolJsonSchemas | undefined
+): typeof makeTool => {
+  function precomputedMakeTool<
+    Context,
+    ParamsSchema extends ToolParamsSchema,
+    OutputSchema extends ToolOutputSchema
+  >(options: MakeTypedToolOptions<Context, ParamsSchema, OutputSchema>): ToolRegistration<Context>
+  function precomputedMakeTool<Context, ParamsSchema extends ToolParamsSchema>(
+    options: MakeContentToolOptions<Context, ParamsSchema>
+  ): ToolRegistration<Context>
+  /** @deprecated As `makeTool`'s: return `{ output }` or `{ content }` (ADR 0013). */
+  function precomputedMakeTool<Context, ParamsSchema extends ToolParamsSchema>(
+    options: MakeToolResultToolOptions<Context, ParamsSchema>
+  ): ToolRegistration<Context>
+  function precomputedMakeTool<Context, ParamsSchema extends ToolParamsSchema>(
+    options: MakeToolOptions<Context, ParamsSchema>
+  ): ToolRegistration<Context> {
+    const precomputed = lookup({
+      name: options.name,
+      parameters: options.parameters,
+      output: options.output
+    })
+
+    if (precomputed === undefined) return makeToolFromOptions(options)
+
+    // An absent `output` leaves `outputJsonSchema` undefined: `makeTool` lowers the output then.
+    return makeToolFromOptions({
+      ...options,
+      parametersJsonSchema: precomputed.parameters,
+      outputJsonSchema: precomputed.output
+    })
+  }
+
+  return precomputedMakeTool
+}
+
+function makeToolFromOptions<Context, ParamsSchema extends ToolParamsSchema>(
+  options: MakeToolOptions<Context, ParamsSchema>
+): ToolRegistration<Context> {
   if (containsToolFile(options.parameters)) {
     throw new Error(
       `Tool ${options.name} has a ToolFile in its parameters: ToolFile belongs only in output schemas; take a fileId instead.`
