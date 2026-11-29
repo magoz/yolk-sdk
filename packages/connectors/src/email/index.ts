@@ -1,8 +1,13 @@
 import { ConnectorFileTransferError } from '../file-transfer.ts'
-import type { ConnectorFileTransferBudget, ConnectorFileBytes } from '../file-transfer.ts'
+import type {
+  ConnectorFileBytes,
+  ConnectorFileStream,
+  ConnectorFileTransferBudget
+} from '../file-transfer.ts'
 import {
   ByteLimit,
   SafeText,
+  checkedBody,
   credentialFailure,
   decodeInput,
   failTransfer,
@@ -11,6 +16,7 @@ import {
   validateTransfer
 } from '../transfer-internal.ts'
 import { Context, Effect, Match, Predicate } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { connectorActionFile } from '../file-output.ts'
@@ -728,6 +734,14 @@ export interface EmailAttachmentBytesResult extends ConnectorFileBytes {
   readonly contentType?: string
 }
 
+/** An attachment's decoded bytes as they stream, with what names it (`streamAttachmentBytes`). */
+export interface EmailAttachmentStreamResult extends ConnectorFileStream<ConnectorFileTransferError> {
+  readonly messageId: string
+  readonly attachmentId: string
+  readonly filename?: string
+  readonly contentType?: string
+}
+
 export type EmailClientApi = {
   /** Optional host-only raw MIME attachment path. Bound actual decoded bytes while streaming,
    * preserve read flags (IMAP BODY.PEEK), cancel/release MIME streams, never base64 roundtrip.
@@ -735,6 +749,17 @@ export type EmailClientApi = {
   readonly getAttachmentBytes?: (
     input: EmailGetAttachmentRequest & { readonly maxBytes: number }
   ) => Effect.Effect<EmailAttachmentBytesResult, ConnectorFileTransferError>
+  /**
+   * Optional host-only attachment stream: `getAttachmentBytes` without holding the attachment.
+   * The body is the attachment's decoded bytes as the host reads them from the server (IMAP
+   * `BODY.PEEK`, read flags preserved), valid only inside the scope that opened it; closing the
+   * scope releases the message stream and the connection. More than `maxBytes` fails the body
+   * with `response_too_large` (the SDK counts again), never a shorter success; `contentLength`
+   * only when the host knows the decoded length. Host errors carry codes only.
+   */
+  readonly streamAttachmentBytes?: (
+    input: EmailGetAttachmentRequest & { readonly maxBytes: number }
+  ) => Effect.Effect<EmailAttachmentStreamResult, ConnectorFileTransferError, Scope.Scope>
   readonly listMessages: (
     input: EmailListMessagesRequest
   ) => Effect.Effect<ActionResult<EmailListMessagesOutput>, ConnectorError>
@@ -1923,8 +1948,8 @@ export const EmailConnector = defineConnector({
   actions: emailActions
 })
 
-/** Host-only attachment retrieval; old EmailClient adapters and base64 action remain unchanged. */
-export const downloadEmailAttachment = (
+/** The checked request an attachment read sends to the host's client. */
+const attachmentRequest = (
   integration: ConnectorIntegration,
   input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
   budget: ConnectorFileTransferBudget
@@ -1959,23 +1984,40 @@ export const downloadEmailAttachment = (
       EmailIncomingCredentialSlot
     ).pipe(Effect.mapError(credentialFailure))
 
+    return {
+      limits,
+      target,
+      request: EmailGetAttachmentRequest.make({ connection, credential, ...target })
+    }
+  })
+
+const ByteLimitIs = Schema.is(ByteLimit)
+
+const AttachmentMetadata = Schema.Struct({
+  messageId: SafeText,
+  attachmentId: SafeText,
+  filename: Schema.optional(SafeText),
+  contentType: Schema.optional(SafeText)
+})
+
+/** Host-only attachment retrieval; old EmailClient adapters and base64 action remain unchanged. */
+export const downloadEmailAttachment = (
+  integration: ConnectorIntegration,
+  input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
+  budget: ConnectorFileTransferBudget
+) =>
+  Effect.gen(function* () {
+    const { limits, target, request } = yield* attachmentRequest(integration, input, budget)
     const client = yield* EmailClient
 
     if (client.getAttachmentBytes === undefined) return yield* failTransfer('not_downloadable')
-    const request = EmailGetAttachmentRequest.make({ connection, credential, ...target })
 
     const result = yield* client
       .getAttachmentBytes({ ...request, maxBytes: limits.maxBytes })
       .pipe(Effect.mapError(e => new ConnectorFileTransferError({ code: e.code })))
 
     const metadata = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({
-        messageId: SafeText,
-        attachmentId: SafeText,
-        byteLength: ByteLimit,
-        filename: Schema.optional(SafeText),
-        contentType: Schema.optional(SafeText)
-      })
+      Schema.Struct({ ...AttachmentMetadata.fields, byteLength: ByteLimit })
     )(result).pipe(Effect.catch(() => failTransfer('invalid_metadata')))
 
     if (!isBytes(result.bytes) || result.bytes.byteLength > limits.maxBytes)
@@ -1989,4 +2031,64 @@ export const downloadEmailAttachment = (
       return yield* failTransfer('invalid_metadata')
 
     return { ...metadata, ...fileBytes(result.bytes) }
+  })
+
+/** Host-only streamed email attachment. Readable only inside the scope that opened it. */
+export interface EmailAttachmentStream extends ConnectorFileStream<ConnectorFileTransferError> {
+  readonly messageId: string
+  readonly attachmentId: string
+  readonly filename?: string | undefined
+  readonly contentType?: string | undefined
+}
+
+/**
+ * `downloadEmailAttachment` without holding the attachment, through the host's
+ * `EmailClient.streamAttachmentBytes` (`not_downloadable` without one): the same checks, the body
+ * counted again against `maxBytes` (`response_too_large`) and, with a `contentLength`, held to it
+ * (`partial_content`); a host answer naming another message or attachment fails before the body
+ * is read (`invalid_metadata`). Closing the scope releases the host's stream.
+ */
+export const streamEmailAttachment = (
+  integration: ConnectorIntegration,
+  input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
+  budget: ConnectorFileTransferBudget
+): Effect.Effect<
+  EmailAttachmentStream,
+  ConnectorFileTransferError,
+  EmailClient | CredentialResolver | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const { limits, target, request } = yield* attachmentRequest(integration, input, budget)
+    const client = yield* EmailClient
+
+    if (client.streamAttachmentBytes === undefined) return yield* failTransfer('not_downloadable')
+
+    const opened = yield* client
+      .streamAttachmentBytes({ ...request, maxBytes: limits.maxBytes })
+      .pipe(Effect.mapError(e => new ConnectorFileTransferError({ code: e.code })))
+
+    const metadata = yield* Schema.decodeUnknownEffect(AttachmentMetadata)(opened).pipe(
+      Effect.catch(() => failTransfer('invalid_metadata'))
+    )
+
+    if (metadata.messageId !== target.messageId || metadata.attachmentId !== target.attachmentId)
+      return yield* failTransfer('invalid_metadata')
+
+    const length =
+      opened.contentLength !== undefined && ByteLimitIs(opened.contentLength)
+        ? opened.contentLength
+        : undefined
+
+    if (length !== undefined && length > limits.maxBytes)
+      return yield* failTransfer('response_too_large')
+
+    return {
+      ...metadata,
+      contentLength: length,
+      body: checkedBody(
+        opened.body,
+        { maxBytes: limits.maxBytes, length },
+        code => new ConnectorFileTransferError({ code })
+      )
+    }
   })

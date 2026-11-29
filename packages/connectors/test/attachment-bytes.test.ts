@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { Effect, Layer, Match, Predicate } from 'effect'
+import { Effect, Layer, Match, Predicate, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   ActionResult,
@@ -18,7 +18,12 @@ import {
 import type { ConnectorBinaryHttpRequest, ConnectorBinaryHttpResponse } from '@yolk-sdk/connectors'
 import { downloadGmailAttachment } from '@yolk-sdk/connectors/google'
 import { downloadOutlookAttachment } from '@yolk-sdk/connectors/microsoft'
-import { downloadEmailAttachment, EmailClient } from '@yolk-sdk/connectors/email'
+import {
+  downloadEmailAttachment,
+  EmailClient,
+  streamEmailAttachment,
+  type EmailAttachmentStreamResult
+} from '@yolk-sdk/connectors/email'
 import { downloadTelegramFile } from '@yolk-sdk/connectors/telegram'
 import { downloadTodoistAttachment, TodoistConnector } from '@yolk-sdk/connectors/todoist'
 
@@ -331,6 +336,78 @@ describe('host-only mail bytes', () => {
 
         expect(oversized._tag).toBe('Failure')
       })
+  )
+  it.effect('IMAP attachment stream: the host stream counted again, never a short success', () =>
+    Effect.gen(function* () {
+      const h = host([])
+      const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])]
+      const requests: unknown[] = []
+      let closed = 0
+
+      const client = (answer: Partial<EmailAttachmentStreamResult> = {}) =>
+        EmailClient.of({
+          listMessages: () =>
+            Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+          getMessage: () =>
+            Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+          createDraft: () =>
+            Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+          sendMessage: () =>
+            Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+          streamAttachmentBytes: req =>
+            Effect.gen(function* () {
+              requests.push(req)
+              yield* Effect.addFinalizer(() => Effect.sync(() => (closed += 1)))
+
+              return {
+                messageId: req.messageId,
+                attachmentId: req.attachmentId,
+                filename: 'scan.pdf',
+                contentLength: undefined,
+                body: Stream.fromIterable(chunks),
+                ...answer
+              }
+            })
+        })
+
+      const read = (
+        answer: Partial<EmailAttachmentStreamResult> = {},
+        limits: typeof budget = budget
+      ) =>
+        Effect.scoped(
+          streamEmailAttachment(
+            integration('email', { incomingHost: 'mail.example.com' }),
+            { messageId: 'm', attachmentId: 'a' },
+            limits
+          ).pipe(
+            Effect.flatMap(opened =>
+              Stream.runCollect(opened.body).pipe(
+                Effect.map(collected => ({ opened, bytes: collected.flatMap(c => [...c]) }))
+              )
+            )
+          )
+        ).pipe(Effect.provideService(EmailClient, client(answer)), Effect.provide(h.layer))
+
+      const { opened, bytes: received } = yield* read()
+
+      expect(received).toEqual([1, 2, 3, 4, 5])
+      expect(opened).toMatchObject({ messageId: 'm', attachmentId: 'a', filename: 'scan.pdf' })
+      expect(requests).toMatchObject([{ connection: { protocol: 'imap' }, maxBytes: 16 }])
+      expect(closed).toBe(1)
+
+      // Past maxBytes, or short of a declared length: the body fails.
+      expect(yield* read({}, { ...budget, maxBytes: 4 }).pipe(Effect.flip)).toMatchObject({
+        code: 'response_too_large'
+      })
+      expect(yield* read({ contentLength: 6 }).pipe(Effect.flip)).toMatchObject({
+        code: 'partial_content'
+      })
+      // A host answering another attachment fails before its body is read.
+      expect(yield* read({ attachmentId: 'other' }).pipe(Effect.flip)).toMatchObject({
+        code: 'invalid_metadata'
+      })
+      expect(closed).toBe(4)
+    })
   )
 })
 

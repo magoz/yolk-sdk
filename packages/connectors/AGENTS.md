@@ -1036,7 +1036,8 @@
   `streamGoogleDriveExport`, `streamTodoistAttachment`, `streamGmailAttachment`,
   `streamOutlookAttachment`, `streamNotionFile`, `streamTelegramFile`,
   `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile`,
-  `streamFortnoxInboxFile`) share each buffered twin's validation, metadata and request code (one
+  `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's optional
+  `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and request code (one
   internal resolve step per provider; change both paths there) and open content only through
   `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs in a child
   scope that closes at once for a `Bytes` answer or any failure before the body, so a chain holds
