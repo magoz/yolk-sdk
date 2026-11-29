@@ -51,7 +51,7 @@ All names below are exported through the indicated `@yolk-sdk/connectors/*` subp
 | Notion (`notion`)      | `downloadNotionFile`, `streamNotionFile`                                                                                                                                                                                                   | Not added                                            | Page/property/block file objects; required host URL policy                                                                           |
 | Gmail (`google`)       | `downloadGmailAttachment`, `streamGmailAttachment`                                                                                                                                                                                         | Not added                                            | Existing attachment discovery; canonical base64url decoded inside host helper                                                        |
 | Outlook (`microsoft`)  | `downloadOutlookAttachment`, `streamOutlookAttachment`                                                                                                                                                                                     | `addOutlookAttachment` (drafts)                      | Existing discovery; file attachments only, raw `/$value`; uploads up to 150 MiB                                                      |
-| IMAP/POP3 (`email`)    | `downloadEmailAttachment`                                                                                                                                                                                                                  | Not added                                            | Optional `EmailClient.getAttachmentBytes`; no MIME library bundled                                                                   |
+| IMAP/POP3 (`email`)    | `downloadEmailAttachment`, `streamEmailAttachment`                                                                                                                                                                                         | Not added                                            | Optional `EmailClient.getAttachmentBytes`; no MIME library bundled                                                                   |
 | Telegram (`telegram`)  | `downloadTelegramFile`, `streamTelegramFile`                                                                                                                                                                                               | Not added                                            | File IDs from messages available to the bot; 20,000,000-byte hosted download cap                                                     |
 | Todoist (`todoist`)    | `downloadTodoistAttachment`, `streamTodoistAttachment`                                                                                                                                                                                     | Not added                                            | `todoist.list_comments` with task/project selection; download by comment ID                                                          |
 | GitHub (`github`)      | Not added                                                                                                                                                                                                                                  | `uploadGithubAttachment`                             | Undocumented user-attachments endpoint; user token only; 10 MB image / 100 MB video cap                                              |
@@ -378,6 +378,18 @@ without changing old methods. Return actual raw bytes, matching IDs and byteLeng
 filename/contentType; never Buffer→base64→Buffer. Enforce MIME decoded-byte limits during streaming,
 release streams and use IMAP reads that preserve flags. POP3 rejects folders and may require
 fetching the whole message; hosts must also bound that larger fetch.
+
+`streamEmailAttachment` is its stream twin over the optional `EmailClient.streamAttachmentBytes`
+(not part of the HTTP-binary stream family: the email port, not `ConnectorBinaryHttpClient`). Same
+input, slot and matching-ID checks; it answers `{ body, contentLength?, messageId, attachmentId,
+filename?, contentType? }` (`ConnectorFileStream`). Without `streamAttachmentBytes` it fails
+`not_downloadable`. The host reads the attachment's decoded bytes as the body (IMAP `BODY.PEEK`,
+read flags preserved) inside the scope that opened it; closing the scope releases the message stream
+and the connection. The SDK counts the body again against `maxBytes` (`response_too_large`, never a
+short success), holds it to a declared `contentLength` (`partial_content`), and fails
+`invalid_metadata` before the body on a mismatched message/attachment or a `contentLength` that is
+not a byte count. Host errors carry codes only. POP3 still rejects folders and may fetch the whole
+UIDL-addressed message, which the host bounds.
 
 Telegram input is `{ fileId }`. Only `api.telegram.org` hosted Bot API is supported. `getFile`
 resolves a validated relative path; local Bot API absolute filesystem paths are rejected. Download

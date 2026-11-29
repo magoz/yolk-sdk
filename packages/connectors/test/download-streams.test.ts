@@ -25,6 +25,7 @@ import {
   getDropboxTemporaryLink,
   streamDropboxFile
 } from '@yolk-sdk/connectors/dropbox'
+import { streamEmailAttachment } from '@yolk-sdk/connectors/email'
 import {
   downloadFortnoxArchiveFile,
   downloadFortnoxInboxFile,
@@ -517,8 +518,15 @@ describe('the streamed downloads contract suite', () => {
         return match?.[1] === undefined ? [] : [match[1]]
       })
 
-      // Gmail's twin runs in its own suite below: its answer is JSON, not the file.
-      const covered = new Set([...helperCases.map(helper => helper.helper), streamGmailAttachment])
+      // Gmail's twin runs in its own suite below: its answer is JSON, not the file. The email
+      // helper streams through the host's `EmailClient`, not HTTP: its suite is
+      // `attachment-bytes.test.ts`.
+      const covered = new Set([
+        ...helperCases.map(helper => helper.helper),
+        streamGmailAttachment,
+        streamEmailAttachment
+      ])
+
       const uncovered: Array<string> = []
 
       for (const subpath of subpaths) {

@@ -57,7 +57,10 @@ import {
   uploadFortnoxInboxFile
 } from '../packages/connectors/src/fortnox/index.ts'
 import { downloadNotionFile, streamNotionFile } from '../packages/connectors/src/notion/index.ts'
-import { downloadEmailAttachment } from '../packages/connectors/src/email/index.ts'
+import {
+  downloadEmailAttachment,
+  streamEmailAttachment
+} from '../packages/connectors/src/email/index.ts'
 import {
   downloadTelegramFile,
   streamTelegramFile
@@ -478,6 +481,7 @@ if (
     uploadFortnoxInboxFile,
     downloadNotionFile,
     downloadEmailAttachment,
+    streamEmailAttachment,
     downloadTelegramFile,
     downloadTodoistAttachment,
     streamDropboxFile,

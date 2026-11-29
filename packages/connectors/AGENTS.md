@@ -1036,11 +1036,12 @@
   `streamGoogleDriveExport`, `streamTodoistAttachment`, `streamGmailAttachment`,
   `streamOutlookAttachment`, `streamNotionFile`, `streamTelegramFile`,
   `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile`,
-  `streamFortnoxInboxFile`) share each buffered twin's validation, metadata and request code (one
-  internal resolve step per provider; change both paths there) and open content only through
-  `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs in a child
-  scope that closes at once for a `Bytes` answer or any failure before the body, so a chain holds
-  one connection; it uses `stream` when the host has it, else one `request` chunk, refuses a
+  `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's optional
+  `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and request
+  code (one internal resolve step per provider; change both paths there) and open content only
+  through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs in a
+  child scope that closes at once for a `Bytes` answer or any failure before the body, so a chain
+  holds one connection; it uses `stream` when the host has it, else one `request` chunk, refuses a
   declared length over `maxBytes` before reading and a ranged 200, and ignores a declared length on
   an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
   `Content-Length`). The body is reachable only through `checkedStream`, which counts it once

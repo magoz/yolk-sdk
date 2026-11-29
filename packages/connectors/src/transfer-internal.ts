@@ -214,7 +214,7 @@ const isByteCount = (value: number) => Number.isSafeInteger(value) && value >= 0
  * with response_too_large, and with a known `length` the body must end exactly there
  * (partial_content otherwise), so a completed stream is never a truncated file.
  */
-const checkedBody = <E>(
+export const checkedBody = <E>(
   body: Stream.Stream<Uint8Array, E>,
   limits: { readonly maxBytes: number; readonly length: number | undefined },
   fail: (code: BodyFailureCode) => E
