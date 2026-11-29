@@ -379,6 +379,18 @@ filename/contentType; never Buffer→base64→Buffer. Enforce MIME decoded-byte 
 release streams and use IMAP reads that preserve flags. POP3 rejects folders and may require
 fetching the whole message; hosts must also bound that larger fetch.
 
+`streamEmailAttachment` is its stream twin over the optional `EmailClient.streamAttachmentBytes`
+(not part of the HTTP-binary stream family: the email port, not `ConnectorBinaryHttpClient`). Same
+input, slot and matching-ID checks; it answers `{ body, contentLength?, messageId, attachmentId,
+filename?, contentType? }` (`ConnectorFileStream`). Without `streamAttachmentBytes` it fails
+`not_downloadable`. The host reads the attachment's decoded bytes as the body (IMAP `BODY.PEEK`,
+read flags preserved) inside the scope that opened it; closing the scope releases the message stream
+and the connection. The SDK counts the body again against `maxBytes` (`response_too_large`, never a
+short success), holds it to a declared `contentLength` (`partial_content`), and fails
+`invalid_metadata` before the body on a mismatched message/attachment or a `contentLength` that is
+not a byte count. Host errors carry codes only. POP3 still rejects folders and may fetch the whole
+UIDL-addressed message, which the host bounds.
+
 Telegram input is `{ fileId }`. Only `api.telegram.org` hosted Bot API is supported. `getFile`
 resolves a validated relative path; local Bot API absolute filesystem paths are rejected. Download
 URLs contain the bot token and must never enter logs. Returned source contains file IDs only:

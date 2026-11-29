@@ -7,6 +7,7 @@ import {
   ConnectorBinaryHttpClient,
   ConnectorBinaryHttpError,
   ConnectorError,
+  ConnectorFileTransferError,
   ConnectorHttpClient,
   ConnectorHttpResponse,
   CredentialResolver,
@@ -343,6 +344,7 @@ describe('host-only mail bytes', () => {
       const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])]
       const requests: unknown[] = []
       let closed = 0
+      let pulled = 0
 
       const client = (answer: Partial<EmailAttachmentStreamResult> = {}) =>
         EmailClient.of({
@@ -364,7 +366,9 @@ describe('host-only mail bytes', () => {
                 attachmentId: req.attachmentId,
                 filename: 'scan.pdf',
                 contentLength: undefined,
-                body: Stream.fromIterable(chunks),
+                body: Stream.fromIterable(chunks).pipe(
+                  Stream.tap(() => Effect.sync(() => (pulled += 1)))
+                ),
                 ...answer
               }
             })
@@ -402,11 +406,114 @@ describe('host-only mail bytes', () => {
       expect(yield* read({ contentLength: 6 }).pipe(Effect.flip)).toMatchObject({
         code: 'partial_content'
       })
-      // A host answering another attachment fails before its body is read.
+      // A host answering another attachment, or another message, fails before its body is read.
       expect(yield* read({ attachmentId: 'other' }).pipe(Effect.flip)).toMatchObject({
         code: 'invalid_metadata'
       })
-      expect(closed).toBe(4)
+      expect(yield* read({ messageId: 'other' }).pipe(Effect.flip)).toMatchObject({
+        code: 'invalid_metadata'
+      })
+      expect(closed).toBe(5)
+
+      // A declared length over maxBytes is refused before the body is read (no chunk pulled).
+      pulled = 0
+      expect(yield* read({ contentLength: 17 }).pipe(Effect.flip)).toMatchObject({
+        code: 'response_too_large'
+      })
+      expect(pulled).toBe(0)
+
+      // A contentLength that is not a byte count fails invalid_metadata like the twin's byteLength,
+      // never a silent drop to undefined.
+      for (const contentLength of [-1, 2.5, Number.MAX_SAFE_INTEGER + 1]) {
+        pulled = 0
+        expect(yield* read({ contentLength }).pipe(Effect.flip), `${contentLength}`).toMatchObject({
+          code: 'invalid_metadata'
+        })
+        expect(pulled).toBe(0)
+      }
+
+      // A mid-stream host error fails the body with that error, never a short success.
+      const broke = yield* read({
+        body: Stream.fromIterable([new Uint8Array([1, 2])]).pipe(
+          Stream.concat(Stream.fail(new ConnectorFileTransferError({ code: 'transport_failed' })))
+        )
+      }).pipe(Effect.flip)
+
+      expect(broke).toMatchObject({ code: 'transport_failed' })
+    })
+  )
+
+  it.effect('the email stream twin answers its buffered twin, and needs the stream method', () =>
+    Effect.gen(function* () {
+      const h = host([])
+      const i = integration('email', { incomingHost: 'mail.example.com' })
+      const target = { messageId: 'm', attachmentId: 'a' }
+
+      const both = EmailClient.of({
+        listMessages: () =>
+          Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+        getMessage: () =>
+          Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+        createDraft: () =>
+          Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+        sendMessage: () =>
+          Effect.succeed(ActionResult.failure({ code: 'unused', message: 'unused' })),
+        getAttachmentBytes: req =>
+          Effect.succeed({
+            messageId: req.messageId,
+            attachmentId: req.attachmentId,
+            filename: 'scan.pdf',
+            contentType: 'application/pdf',
+            bytes,
+            byteLength: bytes.byteLength
+          }),
+        streamAttachmentBytes: req =>
+          Effect.succeed({
+            messageId: req.messageId,
+            attachmentId: req.attachmentId,
+            filename: 'scan.pdf',
+            contentType: 'application/pdf',
+            contentLength: bytes.byteLength,
+            body: Stream.succeed(bytes)
+          })
+      })
+
+      const buffered = yield* downloadEmailAttachment(i, target, budget).pipe(
+        Effect.provideService(EmailClient, both),
+        Effect.provide(h.layer)
+      )
+
+      const streamed = yield* Effect.scoped(
+        streamEmailAttachment(i, target, budget).pipe(
+          Effect.flatMap(opened =>
+            Stream.runCollect(opened.body).pipe(
+              Effect.map(collected => ({ opened, bytes: collected.flatMap(c => [...c]) }))
+            )
+          )
+        )
+      ).pipe(Effect.provideService(EmailClient, both), Effect.provide(h.layer))
+
+      expect(streamed.bytes).toEqual([...buffered.bytes])
+      expect(streamed.opened).toMatchObject({
+        messageId: buffered.messageId,
+        attachmentId: buffered.attachmentId,
+        filename: buffered.filename,
+        contentType: buffered.contentType,
+        contentLength: bytes.byteLength
+      })
+
+      // Without streamAttachmentBytes the stream twin fails not_downloadable, as the buffered twin
+      // does without getAttachmentBytes.
+      const withoutStream = EmailClient.of({ ...both, streamAttachmentBytes: undefined })
+
+      expect(
+        yield* streamEmailAttachment(i, target, budget).pipe(
+          Effect.scoped,
+          Effect.provideService(EmailClient, withoutStream),
+          Effect.provide(h.layer),
+          Effect.flip
+        )
+      ).toMatchObject({ code: 'not_downloadable' })
     })
   )
 })

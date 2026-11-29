@@ -2126,6 +2126,17 @@ never `partial_content`, on JSON or base64 that is not Gmail's or a length other
 `size`. A `size` read before `data` is checked before any byte and binds the decoding at once. It
 declares no `contentLength` (the decoded length is known only at the end).
 
+`streamEmailAttachment` (`email`) is the stream twin of `downloadEmailAttachment` over the optional
+`EmailClient.streamAttachmentBytes`, not a `ConnectorBinaryHttpClient` helper: the email port, not
+the HTTP binary family. Same input, incoming slot and matching-ID checks; without
+`streamAttachmentBytes` it fails `not_downloadable`. The host reads the attachment's decoded bytes
+as the body (IMAP `BODY.PEEK`, read flags preserved) inside the scope that opened it; closing the
+scope releases the message stream and the connection. The SDK counts the body again against
+`maxBytes` (`response_too_large`, never a short success), holds it to a declared `contentLength`
+(`partial_content`), and fails `invalid_metadata` before the body on a mismatched message/attachment
+or a `contentLength` that is not a byte count. Host errors carry codes only; POP3 still rejects
+folders and may fetch the whole message, which the host bounds.
+
 Read the body inside the same scope:
 
 ```ts

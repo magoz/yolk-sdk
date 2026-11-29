@@ -2045,8 +2045,10 @@ export interface EmailAttachmentStream extends ConnectorFileStream<ConnectorFile
  * `downloadEmailAttachment` without holding the attachment, through the host's
  * `EmailClient.streamAttachmentBytes` (`not_downloadable` without one): the same checks, the body
  * counted again against `maxBytes` (`response_too_large`) and, with a `contentLength`, held to it
- * (`partial_content`); a host answer naming another message or attachment fails before the body
- * is read (`invalid_metadata`). Closing the scope releases the host's stream.
+ * (`partial_content`); a host answer naming another message or attachment, or carrying a
+ * `contentLength` that is not a byte count (negative, non-integer, over `MAX_SAFE_INTEGER`), fails
+ * before the body is read (`invalid_metadata`, as the buffered twin fails a bad `byteLength`).
+ * Closing the scope releases the host's stream.
  */
 export const streamEmailAttachment = (
   integration: ConnectorIntegration,
@@ -2074,10 +2076,11 @@ export const streamEmailAttachment = (
     if (metadata.messageId !== target.messageId || metadata.attachmentId !== target.attachmentId)
       return yield* failTransfer('invalid_metadata')
 
-    const length =
-      opened.contentLength !== undefined && ByteLimitIs(opened.contentLength)
-        ? opened.contentLength
-        : undefined
+    // A present but malformed length fails like the twin's `byteLength`, never a silent drop.
+    if (opened.contentLength !== undefined && !ByteLimitIs(opened.contentLength))
+      return yield* failTransfer('invalid_metadata')
+
+    const length = opened.contentLength
 
     if (length !== undefined && length > limits.maxBytes)
       return yield* failTransfer('response_too_large')
