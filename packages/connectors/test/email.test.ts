@@ -215,6 +215,8 @@ describe('generic email connector', () => {
     ])
     expect(emailListMessagesAction.access).toBe('read')
     expect(emailGetMessageAction.access).toBe('read')
+    // A host may list an attachment's size from the structure (BODYSTRUCTURE's encoded octets).
+    expect(emailGetMessageAction.description).toContain('may be an estimate')
     expect(emailGetAttachmentAction.access).toBe('read')
     expect(emailCreateDraftAction.access).toBe('write')
     expect(emailSendMessageAction.access).toBe('destructive')

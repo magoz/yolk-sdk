@@ -1124,7 +1124,7 @@ export const emailListMessagesAction = defineAction({
 export const emailGetMessageAction = defineAction({
   id: 'email.get_message',
   description:
-    'Get one normalized message with required headers from a configured IMAP or POP3 account.',
+    "Get one normalized message with required headers from a configured IMAP or POP3 account. An attachment's size may be an estimate from the message's structure (its encoded size), not its exact byte count; email.get_attachment reads the exact bytes.",
   access: 'read',
   inputSchema: EmailGetMessageInput,
   outputSchema: EmailGetMessageOutput,
