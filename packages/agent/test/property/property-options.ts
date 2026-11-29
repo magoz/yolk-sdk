@@ -11,4 +11,16 @@ export const propertyRuns =
     ? Math.max(defaultPropertyRuns, parsedPropertyRuns)
     : defaultPropertyRuns
 
-export const propertyOptions = { arbitrary: { runs: propertyRuns } }
+/**
+ * A property's Vitest timeout for `runs` runs: 40 ms a run, at least Vitest's default 5 s. Runs
+ * grow with `PROPERTY_RUNS` (500 in the publish workflow), so the timeout grows with them, or a
+ * slow runner times a suite out at the publish floor: the whole-chat property ran about 4 ms a run
+ * locally and 15 ms on the publish runner, 7.5 s at 500 (#483). Pass it with the suite's own runs
+ * when a suite resolves runs of its own (a model-based suite's floor).
+ */
+export const propertyTimeout = (runs: number) => Math.max(5_000, runs * 40)
+
+export const propertyOptions = {
+  arbitrary: { runs: propertyRuns },
+  timeout: propertyTimeout(propertyRuns)
+}

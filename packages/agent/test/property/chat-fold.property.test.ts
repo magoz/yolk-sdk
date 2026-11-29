@@ -46,7 +46,7 @@ import {
 import { buildAgentChatMessages, toAgentMessages } from '../../src/chat/chat-messages.ts'
 import type { AgentChatMessage, AgentChatState } from '../../src/chat/chat-schemas.ts'
 import { chatInvariants, lostCards, settlesChat } from '../chat-invariants.ts'
-import { propertyRuns } from './property-options'
+import { propertyRuns, propertyTimeout } from './property-options'
 
 /*
  * A simulation test of the chat projection's event fold (`reduceAgentChatState`), on
@@ -1459,7 +1459,8 @@ describe('the chat fold, simulated (model-based testing)', () => {
             ],
             states: ['Idle', 'Running']
           })
-        })
+        }),
+      propertyTimeout(sessionRuns)
     )
   }
 

@@ -282,6 +282,7 @@ describe('WorkflowExecution', () => {
     expect(store.readJournal('hook:late#0')).toBeUndefined()
   })
 
+  // A fixed timeout (no property runs): 4.0 s locally and on the publish runner, with headroom.
   it('retries a failing step, stops on a fatal error, and wraps an exhausted one', async () => {
     let flaky = 0
     let fatal = 0
@@ -392,7 +393,7 @@ describe('WorkflowExecution', () => {
     expect(outcome(store).status).toBe('completed')
     expect(text).toBe('ab')
     expect(store.isStreamClosed()).toBe(true)
-  })
+  }, 15_000)
 
   it('halts a cancelled run where it waits', async () => {
     async function waitingWorkflow() {

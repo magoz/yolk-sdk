@@ -42,7 +42,7 @@ import {
   resolveToolLedgerOptions,
   type InMemoryToolLedgerStore
 } from '../../src/tools/ledger.ts'
-import { propertyRuns } from './property-options'
+import { propertyRuns, propertyTimeout } from './property-options'
 
 /*
  * A model-based test of the agent loop's approvals and re-execution (`run` in `loop/run.ts`), on
@@ -1220,34 +1220,40 @@ const regressions = Effect.all([
 ])
 
 describe('the agent loop’s approvals and re-execution (model-based testing)', () => {
-  it.effect('the model keeps the claims on its own', () =>
-    Effect.gen(function* () {
-      const coverage = makeCoverage()
+  it.effect(
+    'the model keeps the claims on its own',
+    () =>
+      Effect.gen(function* () {
+        const coverage = makeCoverage()
 
-      yield* checkSimulation(loopModel, commands, {
-        runs: loopRuns,
-        seed: 450,
-        size: sessionSize,
-        coverage
-      })
-      yield* assertCoverage(coverage, coverageGate)
-    })
+        yield* checkSimulation(loopModel, commands, {
+          runs: loopRuns,
+          seed: 450,
+          size: sessionSize,
+          coverage
+        })
+        yield* assertCoverage(coverage, coverageGate)
+      }),
+    propertyTimeout(loopRuns)
   )
 
-  it.effect('the loop follows the model over generated sessions', () =>
-    Effect.gen(function* () {
-      const coverage = makeCoverage()
+  it.effect(
+    'the loop follows the model over generated sessions',
+    () =>
+      Effect.gen(function* () {
+        const coverage = makeCoverage()
 
-      yield* checkModel(loopModel, loopDriver({ ledgered: true }), commands, {
-        runs: loopRuns,
-        seed: 450,
-        size: sessionSize,
-        regressions: yield* regressions,
-        coverage
-      })
+        yield* checkModel(loopModel, loopDriver({ ledgered: true }), commands, {
+          runs: loopRuns,
+          seed: 450,
+          size: sessionSize,
+          regressions: yield* regressions,
+          coverage
+        })
 
-      yield* assertCoverage(coverage, coverageGate)
-    })
+        yield* assertCoverage(coverage, coverageGate)
+      }),
+    propertyTimeout(loopRuns)
   )
 
   it.effect('replays the consent bypasses it found on the code before the fixes', () =>
