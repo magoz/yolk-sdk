@@ -1,4 +1,4 @@
-import { Data, Effect, Exit, Option, Schema } from 'effect'
+import { Data, Effect, Exit, Option, Predicate, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AudioPart,
@@ -1396,6 +1396,103 @@ describe('stored file fields (FileStored)', () => {
 
       expect(replayed.content).toEqual(first.content)
       expect(replayed.files).toEqual([shot])
+      expect(store.calls).toEqual(['head:file_JPGshot'])
+    })
+  )
+
+  it.effect('replays a viewed stored pair from a stored copy over the ledger bound', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const chart = new Uint8Array(4_000).fill(120)
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1', {
+        put: input =>
+          Effect.succeed(
+            FileDescriptor.make({
+              fileId: 'file_PNGchart',
+              name: input.name,
+              mimeType: input.mimeType,
+              size: input.bytes.byteLength
+            })
+          )
+      })
+
+      const ledgerStore = makeInMemoryToolLedgerStore({ scope: 'run_1' })
+
+      const screenshot = makeTool({
+        name: 'screenshot',
+        description: 'Captures the tab to storage and charts it',
+        parameters: EmptyToolParams,
+        output: Schema.Struct({ shot: ToolFile, chart: ToolFile }),
+        access: 'write',
+        execute: () =>
+          Effect.succeed({
+            output: {
+              shot: new FileStored({ ...shot, view: true }),
+              chart: new FileBytes({
+                bytes: chart,
+                name: 'chart.png',
+                mimeType: 'image/png',
+                view: true
+              })
+            }
+          })
+      })
+
+      // The inline chart puts the result over the bound: its stored copy is reduced.
+      const execute = Effect.gen(function* () {
+        const toolSet = yield* resolveTools([moduleOf([screenshot])], context, {
+          files: { store },
+          ledger: { store: ledgerStore, maxResultBytes: 2_000 }
+        })
+
+        return yield* toolSet.execute(
+          ToolCall.make({ id: 'call_1', name: 'screenshot', params: {} })
+        )
+      })
+
+      const first = yield* execute
+      const replayed = yield* execute
+      const ref = refAttachmentSource('file_JPGshot')
+
+      const media = (result: ToolResult) =>
+        Array.isArray(result.content)
+          ? result.content.filter(part => !Predicate.isTagged(part, 'Text'))
+          : []
+
+      const chartFile = FilePart.make({
+        source: refAttachmentSource('file_PNGchart'),
+        mimeType: 'image/png',
+        filename: 'chart.png',
+        size: 4_000
+      })
+
+      const shotPair = [
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ]
+
+      expect(media(first)).toEqual([
+        ...shotPair,
+        ImagePart.make({
+          source: inlineBase64Source(base64(chart)),
+          mimeType: 'image/png',
+          filename: 'chart.png'
+        }),
+        chartFile
+      ])
+
+      // The replay still shows the stored screenshot; only the inline chart became a placeholder.
+      expect(media(replayed)).toEqual([...shotPair, chartFile])
+      expect(contentText(replayed.content)).toContain('[image omitted from the stored result]')
+      expect(JSON.stringify(replayed)).not.toContain(base64(chart))
+      expect(replayed.structuredContent).toEqual(first.structuredContent)
       expect(store.calls).toEqual(['head:file_JPGshot'])
     })
   )

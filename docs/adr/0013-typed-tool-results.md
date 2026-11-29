@@ -340,14 +340,15 @@ the script error's `code`.
 
 `toolLedgerResult(result, maxBytes, { typed })`: for a successful typed result the value is never
 cut or dropped. Over the bound, inline media bytes become placeholders, `nestedCalls` is dropped,
-then the content is cut (it only renders the value). `File` parts without inline bytes (`Ref`,
-`Omitted`; a few bytes each) stay parts through every step: the final cut keeps them after the cut
-text instead of flattening their labels into it, so a replayed untyped result gives code mode the
-same label-free text as a live one. Only a bound too small for them leaves the note alone (`files`
-is kept either way). When the value alone exceeds the bound, the stored copy is a fixed `isError`
-result ("too large for the tool ledger … not run again; verify"). The decision is made when the
-outcome is recorded (`executeLedgered({ typed })` from the registration's `outputSchema`), so a
-replay never depends on the tool's current definition.
+then the content is cut (it only renders the value). Parts without inline bytes (`File` parts and
+media parts with a `Ref`, `Url` or `Omitted` source; a few bytes each) stay parts through every
+step: the final cut keeps them after the cut text instead of flattening their labels into it, so a
+replayed untyped result gives code mode the same label-free text as a live one, and a viewed
+`FileStored`'s `Ref` pair is still shown to the model on replay. Only a bound too small for them
+leaves the note alone (`files` is kept either way). When the value alone exceeds the bound, the
+stored copy is a fixed `isError` result ("too large for the tool ledger … not run again; verify").
+The decision is made when the outcome is recorded (`executeLedgered({ typed })` from the
+registration's `outputSchema`), so a replay never depends on the tool's current definition.
 
 ## Migration for hosts
 

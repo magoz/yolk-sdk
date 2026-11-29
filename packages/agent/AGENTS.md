@@ -1151,21 +1151,21 @@ mode.
   also when its cause carries interruptions); defects, and interruption without a `ToolError`, never
   complete an entry (unknown outcome). The stored copy is built lazily and a defect while building
   or recording it is only logged, never masking the live result. `toolLedgerResult` measures the
-  serialized UTF-8 JSON and reduces inline media bytes to placeholders, then drops `nestedCalls`,
-  then `structuredContent`, then cuts text; review refs survive every step (`keptReviewRefs`; ADR
-  0014 pauses, ADR 0005 staged plans): an input-required error result keeps its marker (alone) and
-  its review call (`inputRequiredInstruction`), a code mode result keeps
-  `{ codemode: { ok, plan, inputRequired } }` (matched by shape; the package never imports code
-  mode) and their notices (`stagedToolPlanNotice`, then `inputRequiredNotice`, code mode's order),
-  each only when its text ends with that notice where code mode writes it (never rebuilt: any tool
-  can return that shape), each review text uncut after the cut text (the marker's review call
-  rebuilt when the text does not end with it), so replays still name their pauses and plan; the kept
-  refs and text may exceed `maxResultBytes`; with `typed` (ADR 0013) a successful result's
-  `structuredContent` is never dropped or cut (the content is cut instead, and a value over the
-  bound alone is stored as `typedResultTooLargeMessage`). `File` parts without inline bytes (`Ref`,
-  `Omitted`) stay parts through every step, after the cut text, so replayed labels never become
-  script text; `files` is always kept. Model-visible ledger results carry
-  `structuredContent.details` `{ type: 'tool_ledger', state, key }`.
+  serialized UTF-8 JSON and reduces inline media bytes to placeholders (parts without inline bytes,
+  `File` parts and `Ref` media, stay parts), then drops `nestedCalls`, then `structuredContent`,
+  then cuts text; review refs survive every step (`keptReviewRefs`; ADR 0014 pauses, ADR 0005 staged
+  plans): an input-required error result keeps its marker (alone) and its review call
+  (`inputRequiredInstruction`), a code mode result keeps `{ codemode: { ok, plan, inputRequired } }`
+  (matched by shape; the package never imports code mode) and their notices (`stagedToolPlanNotice`,
+  then `inputRequiredNotice`, code mode's order), each only when its text ends with that notice
+  where code mode writes it (never rebuilt: any tool can return that shape), each review text uncut
+  after the cut text (the marker's review call rebuilt when the text does not end with it), so
+  replays still name their pauses and plan; the kept refs and text may exceed `maxResultBytes`; with
+  `typed` (ADR 0013) a successful result's `structuredContent` is never dropped or cut (the content
+  is cut instead, and a value over the bound alone is stored as `typedResultTooLargeMessage`).
+  `File` parts without inline bytes (`Ref`, `Omitted`) stay parts through every step, after the cut
+  text, so replayed labels never become script text; `files` is always kept. Model-visible ledger
+  results carry `structuredContent.details` `{ type: 'tool_ledger', state, key }`.
 - Executors receive `idempotencyKey` (`toolIdempotencyKey(scope, key)`) whenever a ledger is
   configured, ledgered or not; `makeTool` and wrappers must forward it with `nested`.
 - Clocks: `claim` (`ToolLedgerClaimRequest`) and `heartbeat` (`ToolLedgerHeartbeatRequest`) always
