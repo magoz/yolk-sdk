@@ -761,6 +761,12 @@ export const DropboxConnector = defineConnector({
   actions: dropboxActions
 })
 
-export { createDropboxFile, updateDropboxFile, dropboxSingleUploadMaxBytes } from './write.ts'
+export {
+  createDropboxFile,
+  updateDropboxFile,
+  dropboxSingleUploadMaxBytes,
+  dropboxUploadSessionMaxBytes,
+  dropboxUploadSessionPartBytes
+} from './write.ts'
 
 export type { DropboxCreateFileInput, DropboxUpdateFileInput } from './write.ts'

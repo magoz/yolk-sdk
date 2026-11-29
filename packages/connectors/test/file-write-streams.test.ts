@@ -17,6 +17,7 @@ import type {
 import {
   createDropboxFile,
   dropboxSingleUploadMaxBytes,
+  dropboxUploadSessionMaxBytes,
   updateDropboxFile
 } from '@yolk-sdk/connectors/dropbox'
 import { createOneDriveFile, updateOneDriveFile } from '@yolk-sdk/connectors/microsoft'
@@ -227,16 +228,23 @@ describe('streamed uploads', () => {
     })
   )
 
-  it.effect('a body past the single-upload limit or the budget fails before any request', () =>
+  it.effect('a body past the session limit, the session port or the budget fails unread', () =>
     Effect.gen(function* () {
       const host = provider(dropboxFile)
 
-      // Declared sizes only: neither stream is read.
+      // Declared sizes only: no stream is read.
       const unread = Stream.die('never read')
 
       const past = yield* createDropboxFile(
         integration('dropbox'),
-        { path: '/x.bin', body: { size: dropboxSingleUploadMaxBytes + 1, stream: unread } },
+        { path: '/x.bin', body: { size: dropboxUploadSessionMaxBytes + 1, stream: unread } },
+        budget(Number.MAX_SAFE_INTEGER)
+      ).pipe(Effect.provide(host.layer), Effect.flip)
+
+      // This host's port has no `uploadSession`.
+      const noSession = yield* createOneDriveFile(
+        integration('microsoft'),
+        { parentItemId: 'p', name: 'x.bin', body: { size: 250_000_001, stream: unread } },
         budget(Number.MAX_SAFE_INTEGER)
       ).pipe(Effect.provide(host.layer), Effect.flip)
 
@@ -246,7 +254,8 @@ describe('streamed uploads', () => {
         budget(10)
       ).pipe(Effect.provide(host.layer), Effect.flip)
 
-      expect([past.code, overBudget.code]).toEqual([
+      expect([past.code, noSession.code, overBudget.code]).toEqual([
+        'response_too_large',
         'upload_session_required',
         'response_too_large'
       ])

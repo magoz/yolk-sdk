@@ -1,0 +1,5 @@
+---
+'@yolk-sdk/connectors': minor
+---
+
+Upload sessions past the single upload. `createDropboxFile`/`updateDropboxFile` past 150,000,000 bytes use a Dropbox upload session (`upload_session/start`, `append_v2`, `finish`; 8 MiB parts, `dropboxUploadSessionPartBytes`; at most 350 GB, `dropboxUploadSessionMaxBytes`) through the write port's `request`, one part held at a time. `createOneDriveFile`/`updateOneDriveFile` past 250,000,000 bytes use Graph's `createUploadSession` (through `ConnectorHttpClient`) and 10 MiB ranges (`oneDriveUploadSessionRangeBytes`) through `uploadSession` (at most 250 GB, `oneDriveUploadSessionMaxBytes`), the `uploadUrl` allowlisted (`oneDriveUploadSessionHosts`), a failed session cancelled; without `uploadSession` or `ConnectorHttpClient` they fail `upload_session_required` as before. `ConnectorBinaryUploadSessionRequest.successStatuses` adds `[200, 201, 202]` (OneDrive's ranges). Past the session limits the helpers fail `response_too_large` (Dropbox was `upload_session_required` past its single upload).

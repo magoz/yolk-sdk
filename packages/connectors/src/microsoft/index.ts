@@ -325,7 +325,14 @@ export const MicrosoftConnector = defineConnector({
   actions: [...outlookMailActions, ...oneDriveActions, ...sharePointActions, ...teamsActions]
 })
 
-export { createOneDriveFile, updateOneDriveFile, oneDriveSingleUploadMaxBytes } from './write.ts'
+export {
+  createOneDriveFile,
+  updateOneDriveFile,
+  oneDriveSingleUploadMaxBytes,
+  oneDriveUploadSessionHosts,
+  oneDriveUploadSessionMaxBytes,
+  oneDriveUploadSessionRangeBytes
+} from './write.ts'
 
 export type { OneDriveCreateFileInput, OneDriveUpdateFileInput } from './write.ts'
 

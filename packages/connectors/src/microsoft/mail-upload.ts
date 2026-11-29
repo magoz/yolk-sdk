@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Result, Stream } from 'effect'
+import { Effect, Option, Result, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { bytesToBase64 } from '../base64-internal.ts'
 import type { ConnectorBinaryHttpError, ConnectorBinaryHttpResponse } from '../binary-http.ts'
@@ -7,8 +7,7 @@ import type { ConnectorBinaryUploadSessionRequest } from '../binary-write-http.t
 import type { CredentialResolver } from '../credential.ts'
 import { ConnectorFileTransferError } from '../file-transfer.ts'
 import type { ConnectorFileTransferBudget, ConnectorUploadContent } from '../file-transfer.ts'
-import { ConnectorHttpClient, ConnectorHttpRequest } from '../http.ts'
-import type { ConnectorHttpClientApi } from '../http.ts'
+import { ConnectorHttpClient } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import {
   SafeText,
@@ -28,6 +27,7 @@ import {
   uploadSize,
   validateTransfer
 } from '../transfer-internal.ts'
+import { expectsRangeFrom, graphJsonPost } from './graph-upload-internal.ts'
 import { GraphId } from './mail-download.ts'
 import { outlookWriteSlot } from './mail.ts'
 import { microsoftGraphApiBaseUrl, resolveMicrosoftAccessToken } from './shared.ts'
@@ -91,8 +91,6 @@ const UploadProgress = Schema.Struct({
 const uploadSessionPath =
   /^\/api\/(?:v1\.0|v2\.0|gv1\.0|beta)\/[^?#]+\/AttachmentSessions\('[^'/?#]+'\)$/i
 
-const encoder = new TextEncoder()
-
 // Pre-authenticated capability URL: validate before first use, never echo it anywhere.
 const outlookUploadSessionUrl = (raw: string) =>
   safeHttpsUrl(raw).pipe(
@@ -105,22 +103,6 @@ const outlookUploadSessionUrl = (raw: string) =>
     ),
     Effect.mapError(() => new ConnectorFileTransferError({ code: 'network_policy_rejected' }))
   )
-
-/** Exactly one remaining range that starts at `start` and runs to the end of the file. */
-const expectsRangeFrom = (
-  ranges: ReadonlyArray<string> | undefined,
-  start: number,
-  total: number
-) => {
-  if (ranges?.length !== 1) return false
-  const match = /^(\d+)-?(\d*)$/.exec(ranges[0] ?? '')
-
-  return (
-    match !== null &&
-    Number(match[1]) === start &&
-    (match[2] === '' || Number(match[2]) === total - 1)
-  )
-}
 
 const attachmentIdFromLocation = (location: string | undefined) => {
   const encoded =
@@ -145,72 +127,6 @@ const result = (
 
 const portFailure = (error: ConnectorBinaryHttpError) =>
   new ConnectorFileTransferError({ code: error.code })
-
-/**
- * One authenticated Graph JSON POST through the regular string `ConnectorHttpClient`. The body is
- * ASCII-only JSON (non-ASCII escaped), so its string length equals its byte length on any host.
- * Status mapping matches the binary write port. Success bodies are bounded after the adapter
- * returns them (hosts enforce their own streaming cap); error bodies are never read, so an
- * oversized error still keeps its mapped status. Transport failures never expose their cause.
- */
-const graphJsonPost = (input: {
-  readonly http: ConnectorHttpClientApi
-  readonly url: string
-  readonly token: string
-  readonly body: string
-  readonly maxBytes: number
-}) =>
-  input.http
-    .request(
-      ConnectorHttpRequest.make({
-        method: 'POST',
-        url: input.url,
-        headers: {
-          authorization: `Bearer ${input.token}`,
-          accept: 'application/json',
-          'content-type': 'application/json',
-          prefer: 'IdType="ImmutableId"'
-        },
-        body: input.body,
-        redirect: 'manual',
-        credentials: 'omit'
-      })
-    )
-    .pipe(
-      Effect.mapError(() => new ConnectorFileTransferError({ code: 'transport_failed' })),
-      Effect.flatMap(response => {
-        if (response.status !== 200 && response.status !== 201)
-          return checkResponse(
-            {
-              status: response.status,
-              headers: response.headers,
-              bytes: new Uint8Array(0),
-              bodyComplete: true
-            },
-            input.maxBytes,
-            0,
-            true
-          )
-
-        const body: unknown = response.body
-
-        // UTF-8 is never shorter than UTF-16 code units: reject oversized bodies before encoding.
-        if (!Predicate.isString(body) || body.length > input.maxBytes)
-          return failTransfer('response_too_large')
-
-        return checkResponse(
-          {
-            status: response.status,
-            headers: response.headers,
-            bytes: encoder.encode(body),
-            bodyComplete: true
-          },
-          input.maxBytes,
-          0,
-          true
-        )
-      })
-    )
 
 type UploadSessionPort = (
   request: ConnectorBinaryUploadSessionRequest
@@ -377,7 +293,8 @@ export const addOutlookAttachment = <E = never>(
         url,
         token,
         body: headerSafeJson(body),
-        maxBytes
+        maxBytes,
+        preferImmutableIds: true
       })
 
     if (session === undefined) {
