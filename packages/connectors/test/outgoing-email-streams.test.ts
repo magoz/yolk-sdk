@@ -331,6 +331,27 @@ describe('a streamed Gmail send', () => {
     })
   )
 
+  it.effect('refuses a chunk that is not bytes as rejected, not as a boundary', () =>
+    Effect.gen(function* () {
+      const host = uploadPort(jsonAnswer({ id: 'm1' }))
+      const forged = new Uint8Array(4)
+
+      // A host stream whose chunk only claims to be bytes (another view type at runtime).
+      Object.defineProperty(forged, Symbol.toStringTag, { value: 'Uint16Array' })
+
+      const error = yield* sendGmailMimeStreamed(googleIntegration, {
+        mime: { size: 4, stream: Stream.succeed(forged) }
+      }).pipe(Effect.provide(Layer.mergeAll(host.layer, credentials(sendScopes))), Effect.flip)
+
+      expect(error).toMatchObject({
+        _tag: 'ConnectorError',
+        message: expect.stringContaining('a body gave a chunk that is not bytes'),
+        underlying: { outcome: 'rejected', reason: 'invalid_chunk' }
+      })
+      expect(host.uploads).toEqual([])
+    })
+  )
+
   it.effect('collects the body for a host without requestStream, refusing it before sending', () =>
     Effect.gen(function* () {
       const sent: Array<string> = []

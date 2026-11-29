@@ -570,10 +570,11 @@ Build the MIME from text and streamed parts with `streamedMime` (`StreamedMimePi
 `updateGmailDraftStreamed` and `replyGmailDraftStreamed` take the draft action's input without
 `attachments` and `GmailDraftStreamedAttachment`s (`{ filename, mimeType, body }`), check them as
 the action does before any request, and write the bytes the held draft would. A message that is not
-its declared size (an attachment's `body.size` included) or that holds the upload's random boundary
-is refused before Gmail has all of it: a rejected `ConnectorError` (`partial_content`,
-`invalid_input`), nothing sent or written. A body that fails fails the call with its own error, the
-request aborted; a transport failure leaves the outcome unknown.
+its declared size (an attachment's `body.size` included), holds the upload's random boundary or
+gives a chunk that is not bytes is refused before Gmail has all of it: a rejected `ConnectorError`
+(`partial_content`, `invalid_input`, `invalid_chunk`), nothing sent or written. A body that fails
+fails the call with its own error, the request aborted; a transport failure leaves the outcome
+unknown.
 
 `gmail.get_thread` requires `threadId` and `format: 'full' | 'metadata' | 'minimal'`. It returns
 `GmailThreadOutput` with normalized messages, selected headers, decoded message text when the

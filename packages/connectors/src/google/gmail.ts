@@ -2450,13 +2450,17 @@ const connectorError = (
 /**
  * A streamed upload this connector refused before Gmail had all of it (the request aborted, or
  * never sent when the host collects the body first), so nothing was submitted: the message held
- * the upload's boundary (`invalid_input`), or a body was not its declared size (`partial_content`).
+ * the upload's boundary (`invalid_input`), a body was not its declared size (`partial_content`),
+ * or a body gave a chunk that is not a `Uint8Array` (`invalid_chunk`).
  */
 class GmailUploadRefused extends Data.TaggedError('GmailUploadRefused')<{
-  readonly reason: 'invalid_input' | 'partial_content'
+  readonly reason: 'invalid_input' | 'partial_content' | 'invalid_chunk'
 }> {}
 
-/** `body` held to exactly its size: more or fewer bytes are refused (`partial_content`). */
+/**
+ * `body` held to exactly its size: more or fewer bytes are refused (`partial_content`), a chunk
+ * that is not bytes too (`invalid_chunk`).
+ */
 const exactGmailBody = <E>(
   body: ConnectorUploadBody<E>
 ): Stream.Stream<Uint8Array, E | GmailUploadRefused> =>
@@ -2465,7 +2469,7 @@ const exactGmailBody = <E>(
     { maxBytes: body.size, length: body.size },
     code =>
       new GmailUploadRefused({
-        reason: code === 'transport_failed' ? 'invalid_input' : 'partial_content'
+        reason: code === 'transport_failed' ? 'invalid_chunk' : 'partial_content'
       })
   )
 
@@ -2553,10 +2557,11 @@ const containsBytes = (haystack: Uint8Array, needle: Uint8Array) => {
  * has it), never resumable, never retried. `threadId` is checked as the action's. Outcomes as the
  * action's: `gmail_send_message_rejected` for the statuses it treats as definitive,
  * `gmail_send_message_unknown` otherwise; a transport failure is an unknown-outcome
- * `ConnectorError`. A message that is not `mime.size` bytes, or holds the upload's boundary, is a
- * rejected `ConnectorError` (`partial_content`, `invalid_input`): the request was aborted, or
- * never sent, so nothing was submitted. A body that fails fails the call with its own `E`: the
- * request was aborted before its end, so Gmail never had the whole message.
+ * `ConnectorError`. A message that is not `mime.size` bytes, holds the upload's boundary or gives
+ * a chunk that is not bytes is a rejected `ConnectorError` (`partial_content`, `invalid_input`,
+ * `invalid_chunk`): the request was aborted, or never sent, so nothing was submitted. A body that
+ * fails fails the call with its own `E`: the request was aborted before its end, so Gmail never
+ * had the whole message.
  */
 export const sendGmailMimeStreamed = <E>(
   integration: ConnectorIntegration,
@@ -2797,7 +2802,8 @@ const isUploadRefused = <E>(error: E | GmailUploadRefused): error is GmailUpload
 
 const refusedReason: Record<GmailUploadRefused['reason'], string> = {
   invalid_input: "the message holds the upload's boundary",
-  partial_content: 'a body was not its declared size'
+  partial_content: 'a body was not its declared size',
+  invalid_chunk: 'a body gave a chunk that is not bytes'
 }
 
 /**

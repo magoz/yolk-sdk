@@ -206,9 +206,9 @@ const overwriteDrive = updateOneDriveFile(
 Each also takes `body: { size, stream }` (`ConnectorUploadBody`) as an alternative to `bytes`
 (callers passing `bytes` are unaffected; the input types are now generic type aliases, no longer
 interfaces; `addOutlookAttachment` takes it too, below; R2, Fortnox and GitHub take `bytes` only): a
-stored file goes to the provider as it is read, in the same one request (the same single-upload caps, checked
-against `size` first), held to exactly `size` (`partial_content` otherwise). A body that fails fails
-the write with its own error. Hosts send it through the optional
+stored file goes to the provider as it is read, in the same one request (the same single-upload
+caps, checked against `size` first), held to exactly `size` (`partial_content` otherwise). A body
+that fails fails the write with its own error. Hosts send it through the optional
 `ConnectorBinaryWriteHttpClient.requestStream` (`content-length: size`, never chunked); without it
 the body is collected and sent through `request`.
 
