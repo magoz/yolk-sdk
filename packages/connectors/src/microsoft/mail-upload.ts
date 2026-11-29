@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Result } from 'effect'
+import { Effect, Option, Predicate, Result, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { bytesToBase64 } from '../base64-internal.ts'
 import type { ConnectorBinaryHttpError, ConnectorBinaryHttpResponse } from '../binary-http.ts'
@@ -6,7 +6,7 @@ import { ConnectorBinaryWriteHttpClient } from '../binary-write-http.ts'
 import type { ConnectorBinaryUploadSessionRequest } from '../binary-write-http.ts'
 import type { CredentialResolver } from '../credential.ts'
 import { ConnectorFileTransferError } from '../file-transfer.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorFileTransferBudget, ConnectorUploadContent } from '../file-transfer.ts'
 import { ConnectorHttpClient, ConnectorHttpRequest } from '../http.ts'
 import type { ConnectorHttpClientApi } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
@@ -14,14 +14,18 @@ import {
   SafeText,
   checkResponse,
   credentialFailure,
+  bytesUploadParts,
+  collectUploadBody,
   decodeInput,
   decodeMetadata,
+  exactUploadBody,
   failTransfer,
+  fixedUploadParts,
   headerSafeJson,
-  isBytes,
   safeHttpsUrl,
   safeToken,
   singleHeader,
+  uploadSize,
   validateTransfer
 } from '../transfer-internal.ts'
 import { GraphId } from './mail-download.ts'
@@ -37,14 +41,17 @@ export const outlookAttachmentUploadSessionMaxBytes = 150 * 1024 * 1024
 /** Upload-session range size: 12 x 320 KiB, below Graph's 4 MiB per-request guidance. */
 export const outlookAttachmentUploadChunkBytes = 12 * 320 * 1024
 
-export interface OutlookAddAttachmentInput {
+/**
+ * The file's bytes are in hand (`bytes`) or streamed (`body`: a host's stored file, read as it is
+ * sent; an upload session takes it a range at a time, so the file is never held).
+ */
+export type OutlookAddAttachmentInput<E = never> = {
   /** Existing draft message ID. Adding the file never sends the draft. */
   readonly messageId: string
   readonly name: string
   readonly contentType: string
-  readonly bytes: Uint8Array
   readonly mailbox?: string
-}
+} & ConnectorUploadContent<E>
 
 export interface OutlookAddAttachmentResult {
   /** Graph attachment ID when the provider reported one; the file was attached either way. */
@@ -209,15 +216,17 @@ type UploadSessionPort = (
   request: ConnectorBinaryUploadSessionRequest
 ) => Effect.Effect<ConnectorBinaryHttpResponse, ConnectorBinaryHttpError>
 
-const uploadRanges = (input: {
+const uploadRanges = <E>(input: {
   readonly session: UploadSessionPort
   readonly url: string
-  readonly bytes: Uint8Array
+  /** The file in ranges of `outlookAttachmentUploadChunkBytes` (the last shorter), in order. */
+  readonly ranges: Stream.Stream<Uint8Array, E | ConnectorFileTransferError>
+  readonly total: number
   readonly created: Uint8Array
   readonly budget: ConnectorFileTransferBudget
 }) =>
   Effect.gen(function* () {
-    const total = input.bytes.byteLength
+    const total = input.total
     const initial = yield* decodeMetadata(UploadSessionRanges, input.created)
 
     if (
@@ -226,54 +235,75 @@ const uploadRanges = (input: {
     )
       return yield* failTransfer('invalid_metadata')
 
-    let start = 0
-
     // Sequential ranges only; every response must confirm the next expected offset.
-    while (start < total) {
-      const end = Math.min(start + outlookAttachmentUploadChunkBytes, total)
-      const chunk = input.bytes.subarray(start, end)
+    const sent = yield* input.ranges.pipe(
+      Stream.runFoldEffect(
+        () => ({ start: 0, attachmentId: Option.none<string | undefined>() }),
+        (state, chunk) =>
+          Effect.gen(function* () {
+            const end = state.start + chunk.byteLength
 
-      const response = yield* input
-        .session({
-          method: 'PUT',
-          url: input.url,
-          headers: {
-            'content-range': `bytes ${start}-${end - 1}/${total}`,
-            'content-type': 'application/octet-stream'
-          },
-          bytes: chunk,
-          maxUploadBytes: chunk.byteLength,
-          successStatuses: [200, 201],
-          maxBytes: input.budget.maxMetadataBytes,
-          maxErrorBodyBytes: input.budget.maxErrorBodyBytes,
-          redirect: 'manual',
-          credentials: 'omit'
-        })
-        .pipe(Effect.mapError(portFailure))
+            if (Option.isSome(state.attachmentId) || end > total)
+              return yield* failTransfer('partial_content')
 
-      const checked = yield* checkResponse(
-        response,
-        input.budget.maxMetadataBytes,
-        input.budget.maxErrorBodyBytes,
-        true
+            const response = yield* input
+              .session({
+                method: 'PUT',
+                url: input.url,
+                headers: {
+                  'content-range': `bytes ${state.start}-${end - 1}/${total}`,
+                  'content-type': 'application/octet-stream'
+                },
+                bytes: chunk,
+                maxUploadBytes: chunk.byteLength,
+                successStatuses: [200, 201],
+                maxBytes: input.budget.maxMetadataBytes,
+                maxErrorBodyBytes: input.budget.maxErrorBodyBytes,
+                redirect: 'manual',
+                credentials: 'omit'
+              })
+              .pipe(Effect.mapError(portFailure))
+
+            const checked = yield* checkResponse(
+              response,
+              input.budget.maxMetadataBytes,
+              input.budget.maxErrorBodyBytes,
+              true
+            )
+
+            if (end === total) {
+              if (checked.status !== 201)
+                return yield* failTransfer('invalid_metadata', checked.status)
+
+              return {
+                start: end,
+                attachmentId: Option.some(
+                  attachmentIdFromLocation(singleHeader(checked.headers, 'location'))
+                )
+              }
+            }
+
+            if (checked.status !== 200)
+              return yield* failTransfer('invalid_metadata', checked.status)
+            const progress = yield* decodeMetadata(UploadProgress, checked.bytes)
+
+            if (
+              !expectsRangeFrom(
+                progress.nextExpectedRanges ?? progress.NextExpectedRanges,
+                end,
+                total
+              )
+            )
+              return yield* failTransfer('invalid_metadata')
+
+            return { start: end, attachmentId: Option.none<string | undefined>() }
+          })
       )
+    )
 
-      if (end === total) {
-        if (checked.status !== 201) return yield* failTransfer('invalid_metadata', checked.status)
-
-        return attachmentIdFromLocation(singleHeader(checked.headers, 'location'))
-      }
-
-      if (checked.status !== 200) return yield* failTransfer('invalid_metadata', checked.status)
-      const progress = yield* decodeMetadata(UploadProgress, checked.bytes)
-
-      if (!expectsRangeFrom(progress.nextExpectedRanges ?? progress.NextExpectedRanges, end, total))
-        return yield* failTransfer('invalid_metadata')
-
-      start = end
-    }
-
-    return yield* failTransfer('invalid_metadata')
+    return Option.isSome(sent.attachmentId)
+      ? sent.attachmentId.value
+      : yield* failTransfer('invalid_metadata')
   })
 
 /**
@@ -284,23 +314,21 @@ const uploadRanges = (input: {
  * Never sends the draft and never retries. Every failure leaves the draft unsent; a failure after
  * a request was dispatched may still have attached the file, so reconcile before trying again.
  */
-export const addOutlookAttachment = (
+export const addOutlookAttachment = <E = never>(
   integration: ConnectorIntegration,
-  input: OutlookAddAttachmentInput,
+  input: OutlookAddAttachmentInput<E>,
   budget: ConnectorFileTransferBudget
 ): Effect.Effect<
   OutlookAddAttachmentResult,
-  ConnectorFileTransferError,
+  ConnectorFileTransferError | E,
   CredentialResolver | ConnectorHttpClient
 > =>
   Effect.gen(function* () {
     const limits = yield* validateTransfer(integration, 'microsoft', budget)
     yield* decodeInput(Schema.Record(Schema.String, Schema.Unknown), input)
 
-    if (!isBytes(input.bytes)) return yield* failTransfer('invalid_input')
+    const size = yield* uploadSize(input)
     const target = yield* decodeInput(Input, input)
-    const bytes = input.bytes
-    const size = bytes.byteLength
 
     if (size > outlookAttachmentUploadSessionMaxBytes || size > limits.maxBytes)
       return yield* failTransfer('response_too_large')
@@ -353,6 +381,8 @@ export const addOutlookAttachment = (
       })
 
     if (session === undefined) {
+      // Under 3 MiB: a streamed body is read whole (at most that) for the one JSON request.
+      const bytes = 'bytes' in input ? input.bytes : yield* collectUploadBody(input.body)
       const contentBytes = bytesToBase64(bytes)
 
       const body = {
@@ -407,10 +437,17 @@ export const addOutlookAttachment = (
       })
     ).pipe(Effect.timeout('10 seconds'), Effect.exit, Effect.asVoid)
 
+    // Bytes in hand are sent as views into them; a streamed body fills one range at a time.
+    const ranges: Stream.Stream<Uint8Array, E | ConnectorFileTransferError> =
+      'bytes' in input
+        ? bytesUploadParts(input.bytes, outlookAttachmentUploadChunkBytes)
+        : fixedUploadParts(exactUploadBody(input.body), outlookAttachmentUploadChunkBytes)
+
     const attachmentId = yield* uploadRanges({
       session,
       url,
-      bytes,
+      ranges,
+      total: size,
       created: created.bytes,
       budget: limits
     }).pipe(Effect.onError(() => cancel))

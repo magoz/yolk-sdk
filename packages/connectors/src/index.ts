@@ -90,6 +90,14 @@ export type {
 
 export { ConnectorFileTransferError, connectorLinkExpiryMarginMs } from './file-transfer.ts'
 
+export {
+  base64MimeLinesLength,
+  mimeBase64LineLength,
+  streamBase64MimeLines,
+  streamedMime,
+  StreamedMimePiece
+} from './mime-stream.ts'
+
 export type {
   ConnectorFileTransferBudget,
   ConnectorFileBytes,

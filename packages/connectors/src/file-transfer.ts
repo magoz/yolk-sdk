@@ -42,7 +42,8 @@ export interface ConnectorFileTransferBudget {
  * range at a time, never the file: exactly `size` bytes, or a failure with the host's own `E`
  * (the SDK fails the upload with that error, the request aborted). `createDropboxFile`,
  * `updateDropboxFile`, `createOneDriveFile` and `updateOneDriveFile` take it as `body`, an
- * alternative to `bytes` (`ConnectorUploadContent`); the other upload helpers take `bytes` only.
+ * alternative to `bytes` (`ConnectorUploadContent`), as does `addOutlookAttachment`; the other
+ * upload helpers take `bytes` only.
  */
 export interface ConnectorUploadBody<E> {
   readonly size: number

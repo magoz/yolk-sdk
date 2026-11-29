@@ -298,12 +298,19 @@ const extendedParameter = (name: string, value: string): ReadonlyArray<string> =
       )
 }
 
+/** What names an attachment part: its file name and media type, both already validated. */
+export type GmailDraftMimeAttachmentHeader = {
+  readonly filename: string
+  readonly mimeType: string
+}
+
 /**
- * An attachment part: `Content-Type` with `name`, base64 transfer encoding, and an `attachment`
- * disposition with `filename`. A short printable-ASCII name stays a quoted-string on one line;
- * any other name is folded as RFC 2047 words in `name` and RFC 2231 `filename*` continuations.
+ * An attachment part's headers (no blank line after them): `Content-Type` with `name`, base64
+ * transfer encoding, and an `attachment` disposition with `filename`. A short printable-ASCII name
+ * stays a quoted-string on one line; any other name is folded as RFC 2047 words in `name` and RFC
+ * 2231 `filename*` continuations.
  */
-const attachmentPart = (attachment: GmailDraftMimeAttachment): string => {
+export const gmailDraftAttachmentHeaders = (attachment: GmailDraftMimeAttachmentHeader): string => {
   const plain = printableAscii.test(attachment.filename)
   const typeLine = `Content-Type: ${attachment.mimeType}; name=${quotedParameter(attachment.filename)}`
 
@@ -316,11 +323,31 @@ const attachmentPart = (attachment: GmailDraftMimeAttachment): string => {
     'Content-Transfer-Encoding: base64',
     plain && dispositionLine.length <= headerLineMaxLength
       ? dispositionLine
-      : `Content-Disposition: attachment;\r\n ${extendedParameter('filename', attachment.filename).join(';\r\n ')}`,
-    '',
-    base64Lines(attachment.contentBase64)
+      : `Content-Disposition: attachment;\r\n ${extendedParameter('filename', attachment.filename).join(';\r\n ')}`
   ].join('\r\n')
 }
+
+const mixedDelimiter = `--${gmailDraftMixedBoundary}`
+
+/**
+ * The pieces of a draft with attachments, around each attachment's base64 lines: `head` (from
+ * `MIME-Version` through the body entity), then for each attachment `partHead(attachment)` (its
+ * delimiter and headers, through the blank line) before its lines, then `tail` (the closing
+ * delimiter). `gmailDraftMime` is these pieces joined; a host's streamed attachments use them
+ * around streamed lines, so both carry the same bytes.
+ */
+export const gmailDraftMixedPieces = (body: string, contentType: GmailDraftContentType) => ({
+  head: [
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${gmailDraftMixedBoundary}"`,
+    '',
+    mixedDelimiter,
+    gmailDraftBodyEntity(body, contentType)
+  ].join('\r\n'),
+  partHead: (attachment: GmailDraftMimeAttachmentHeader) =>
+    `\r\n${mixedDelimiter}\r\n${gmailDraftAttachmentHeaders(attachment)}\r\n\r\n`,
+  tail: `\r\n${mixedDelimiter}--`
+})
 
 /**
  * Like `gmailDraftBodyMime`, but with attachments: a 7-bit `multipart/mixed` whose first part is
@@ -334,15 +361,9 @@ export const gmailDraftMime = (
 ): string => {
   if (attachments.length === 0) return gmailDraftBodyMime(body, contentType)
 
-  const delimiter = `--${gmailDraftMixedBoundary}`
+  const pieces = gmailDraftMixedPieces(body, contentType)
 
-  return [
-    'MIME-Version: 1.0',
-    `Content-Type: multipart/mixed; boundary="${gmailDraftMixedBoundary}"`,
-    '',
-    delimiter,
-    gmailDraftBodyEntity(body, contentType),
-    ...attachments.flatMap(attachment => [delimiter, attachmentPart(attachment)]),
-    `${delimiter}--`
-  ].join('\r\n')
+  return `${pieces.head}${attachments
+    .map(attachment => `${pieces.partHead(attachment)}${base64Lines(attachment.contentBase64)}`)
+    .join('')}${pieces.tail}`
 }

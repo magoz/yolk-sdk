@@ -70,6 +70,7 @@ export {
   GmailDraftAttachments,
   gmailDraftAttachmentsMaxBytes,
   gmailDraftAttachmentsMaxItems,
+  composeGmailDraftStreamed,
   gmailDraftComposeAction,
   GmailDraftComposeInput,
   GmailDraftContentType,
@@ -133,6 +134,9 @@ export {
   GmailSendMessageInput,
   GmailSendMessageOutput,
   gmailSendMessageAction,
+  replyGmailDraftStreamed,
+  sendGmailMimeStreamed,
+  updateGmailDraftStreamed,
   gmailSendMessageMaxBytes,
   gmailSetStarredAction,
   GmailSetStarredInput,
@@ -234,3 +238,5 @@ export type {
 export { downloadGmailAttachment, streamGmailAttachment } from './gmail-download.ts'
 
 export type { GmailAttachmentStream, GmailDownloadAttachmentInput } from './gmail-download.ts'
+
+export type { GmailDraftStreamedAttachment } from './gmail.ts'
