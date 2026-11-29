@@ -226,7 +226,19 @@ file as `FileBytes` would read it back into memory, so a `ToolFile` field also t
 - Scope is the store's: `FileStoreApi` is bound to one host-derived scope and `head` resolves only
   that scope's files (`makeObjectStorageFileStore` builds every key from its own scope), so a
   `FileStored` of another scope answers `not found`, also when its `fileId` came from the model.
-- It cannot be viewed (no `view`): showing the model a file takes its bytes.
+- With `view: true` the model sees it without its bytes (a host's browser screenshots, captured
+  straight to storage): once capture verified it, its media part (image, audio or document, by MIME
+  type) has a `Ref` source naming the `fileId`, followed by its `File` part, and the host's
+  attachment resolver turns that `Ref` into what the provider reads at request time (a signed URL,
+  as it does for stored attachments). A stored file capture could not verify has no media part. A
+  host without a resolver for file ids views `FileBytes` instead.
+- The host's signing resolver so receives tool-result file ids too, not only the ids of the
+  attachments in model input. Capture's scope check is their authorization: the `Ref` is written
+  only after `head` found the `fileId` in the store's host-derived scope, so the resolver signs a
+  file its scope holds and needs no check of its own. A `Ref` the resolver leaves as it is reaches
+  the provider, which refuses it as unsupported content (a non-retryable `LLMError`), never sends
+  it. A captured pair is never captured again: neither source is inline, so capturing the result
+  again (a replay, a re-reduction) leaves it as it is and never reads the file.
 - Past the schema boundary (which keeps its class check, so look-alike objects fail encoding),
   capture and `capturedFileParts` tell the variants apart by `_tag`: a file of another installed
   copy of the package is still verified, never read as bytes.
@@ -328,14 +340,15 @@ the script error's `code`.
 
 `toolLedgerResult(result, maxBytes, { typed })`: for a successful typed result the value is never
 cut or dropped. Over the bound, inline media bytes become placeholders, `nestedCalls` is dropped,
-then the content is cut (it only renders the value). `File` parts without inline bytes (`Ref`,
-`Omitted`; a few bytes each) stay parts through every step: the final cut keeps them after the cut
-text instead of flattening their labels into it, so a replayed untyped result gives code mode the
-same label-free text as a live one. Only a bound too small for them leaves the note alone (`files`
-is kept either way). When the value alone exceeds the bound, the stored copy is a fixed `isError`
-result ("too large for the tool ledger … not run again; verify"). The decision is made when the
-outcome is recorded (`executeLedgered({ typed })` from the registration's `outputSchema`), so a
-replay never depends on the tool's current definition.
+then the content is cut (it only renders the value). Parts without inline bytes (`File` parts and
+media parts with a `Ref`, `Url` or `Omitted` source; a few bytes each) stay parts through every
+step: the final cut keeps them after the cut text instead of flattening their labels into it, so a
+replayed untyped result gives code mode the same label-free text as a live one, and a viewed
+`FileStored`'s `Ref` pair is still shown to the model on replay. Only a bound too small for them
+leaves the note alone (`files` is kept either way). When the value alone exceeds the bound, the
+stored copy is a fixed `isError` result ("too large for the tool ledger … not run again; verify").
+The decision is made when the outcome is recorded (`executeLedgered({ typed })` from the
+registration's `outputSchema`), so a replay never depends on the tool's current definition.
 
 ## Migration for hosts
 

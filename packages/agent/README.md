@@ -673,7 +673,9 @@ executed result (direct, code mode nested, staged and interaction calls) through
 - A file the host already wrote to the store (a streamed download) is returned as
   `FileStored { fileId, name, mimeType, size }` in the same field: capture checks it with
   `store.head` (never `put` or `read`) and answers the `FileRef` its bytes would get, or
-  `FileUnavailable` `not found` (missing, malformed, or another scope's) or `size mismatch`.
+  `FileUnavailable` `not found` (missing, malformed, or another scope's) or `size mismatch`. With
+  `view: true` the model sees it too, by an image, audio or document part whose source is a `Ref` to
+  the `fileId`: the host's attachment resolver signs or reads it when it builds the request.
 - Untyped tools return `FilePart`s (`filePartFromBytes`); each becomes a `File` part with the
   `fileId` (rendered `[file file_…: name, mime, size]`), or one with an `Omitted { reason }` source
   (rendered "file not captured") without `files`, over `maxFileBytes` (default 100 MiB) or when

@@ -1,8 +1,10 @@
-import { Data, Effect, Exit, Option, Schema } from 'effect'
+import { Data, Effect, Exit, Option, Predicate, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
+  AudioPart,
   capturedFileParts,
   contentText,
+  DocumentPart,
   encodeToolOutput,
   FileBytes,
   FileDescriptor,
@@ -12,6 +14,7 @@ import {
   filePartFromBytes,
   ImagePart,
   inlineBase64Source,
+  omittedFilePart,
   refAttachmentSource,
   TextPart,
   ToolCall,
@@ -1236,6 +1239,261 @@ describe('stored file fields (FileStored)', () => {
       }
 
       expect(store.calls).toEqual([])
+    })
+  )
+
+  it.effect('shows a viewed stored file by a Ref to its fileId, never reading its bytes', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1')
+      const result = yield* run(fetchStored(new FileStored({ ...shot, view: true })), { store })
+      const ref = refAttachmentSource('file_JPGshot')
+
+      expect(result.content).toEqual([
+        TextPart.make({
+          text: '{"path":"/a/invoice.pdf","file":"[file file_JPGshot: tab-1.jpg, image/jpeg, 2.0 KB]"}'
+        }),
+        // The host's attachment resolver turns the Ref into what the provider reads.
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ])
+      expect(store.calls).toEqual(['head:file_JPGshot'])
+    })
+  )
+
+  it.effect('views a stored document by its Ref, and nothing the store cannot serve', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+      const ref = refAttachmentSource(invoiceRef.fileId)
+
+      const viewed = yield* run(fetchStored(new FileStored({ ...invoiceRef, view: true })), {
+        store
+      })
+
+      expect(Array.isArray(viewed.content) ? viewed.content.slice(1) : []).toEqual([
+        DocumentPart.make({ source: ref, mimeType: 'application/pdf', filename: 'invoice.pdf' }),
+        FilePart.make({
+          source: ref,
+          mimeType: 'application/pdf',
+          filename: 'invoice.pdf',
+          size: invoiceRef.size
+        })
+      ])
+
+      // Not in the store's scope: no media part, only the File part that says why.
+      const missing = yield* run(fetchStored(new FileStored({ ...invoiceRef, view: true })), {
+        store: scopedStore(new Map(), 'ws_1')
+      })
+
+      expect(
+        Array.isArray(missing.content) ? missing.content.slice(1).map(part => part._tag) : []
+      ).toEqual(['File'])
+    })
+  )
+
+  it.effect('views a stored audio file by its Ref', () =>
+    Effect.gen(function* () {
+      const clip = FileDescriptor.make({
+        fileId: 'file_MP3clip',
+        name: 'call.mp3',
+        mimeType: 'audio/mpeg',
+        size: 4096
+      })
+
+      const store = scopedStore(hostWritten('ws_1', clip), 'ws_1')
+      const result = yield* run(fetchStored(new FileStored({ ...clip, view: true })), { store })
+      const ref = refAttachmentSource('file_MP3clip')
+
+      expect(Array.isArray(result.content) ? result.content.slice(1) : []).toEqual([
+        AudioPart.make({ source: ref, mimeType: 'audio/mpeg', filename: 'call.mp3' }),
+        FilePart.make({ source: ref, mimeType: 'audio/mpeg', filename: 'call.mp3', size: 4096 })
+      ])
+      expect(store.calls).toEqual(['head:file_MP3clip'])
+    })
+  )
+
+  it.effect('views no media part of a stored file whose size does not match', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const result = yield* run(
+        fetchStored(new FileStored({ ...invoiceRef, size: invoiceRef.size + 1, view: true })),
+        { store }
+      )
+
+      expect(Array.isArray(result.content) ? result.content.slice(1) : []).toEqual([
+        omittedFilePart({
+          name: 'invoice.pdf',
+          mimeType: 'application/pdf',
+          reason: 'size mismatch'
+        })
+      ])
+      expect(result.files).toBeUndefined()
+      expect(store.calls).toEqual(['head:file_PDFinvoice'])
+    })
+  )
+
+  it.effect('leaves a viewed stored pair as it is when captured again or replayed', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1')
+      const ledgerStore = makeInMemoryToolLedgerStore({ scope: 'run_1' })
+
+      const screenshot = makeTool({
+        name: 'screenshot',
+        description: 'Captures the tab to storage',
+        parameters: EmptyToolParams,
+        output: Download,
+        access: 'write',
+        execute: () =>
+          Effect.succeed({
+            output: { path: '/tabs/1', file: new FileStored({ ...shot, view: true }) }
+          })
+      })
+
+      const execute = Effect.gen(function* () {
+        const toolSet = yield* resolveTools([moduleOf([screenshot])], context, {
+          files: { store },
+          ledger: { store: ledgerStore }
+        })
+
+        return yield* toolSet.execute(
+          ToolCall.make({ id: 'call_1', name: 'screenshot', params: {} })
+        )
+      })
+
+      const first = yield* execute
+      const ref = refAttachmentSource('file_JPGshot')
+
+      const pair = [
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ]
+
+      expect(Array.isArray(first.content) ? first.content.slice(1) : []).toEqual(pair)
+
+      // Neither source is inline: capturing the result again changes nothing.
+      const recaptured = yield* captureToolResultFiles(first, { store })
+
+      expect(recaptured).toBe(first)
+
+      // The ledger's stored copy keeps the pair, and the replay answers it without a call.
+      expect(toolLedgerResult(first).content).toEqual(first.content)
+
+      const replayed = yield* execute
+
+      expect(replayed.content).toEqual(first.content)
+      expect(replayed.files).toEqual([shot])
+      expect(store.calls).toEqual(['head:file_JPGshot'])
+    })
+  )
+
+  it.effect('replays a viewed stored pair from a stored copy over the ledger bound', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const chart = new Uint8Array(4_000).fill(120)
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1', {
+        put: input =>
+          Effect.succeed(
+            FileDescriptor.make({
+              fileId: 'file_PNGchart',
+              name: input.name,
+              mimeType: input.mimeType,
+              size: input.bytes.byteLength
+            })
+          )
+      })
+
+      const ledgerStore = makeInMemoryToolLedgerStore({ scope: 'run_1' })
+
+      const screenshot = makeTool({
+        name: 'screenshot',
+        description: 'Captures the tab to storage and charts it',
+        parameters: EmptyToolParams,
+        output: Schema.Struct({ shot: ToolFile, chart: ToolFile }),
+        access: 'write',
+        execute: () =>
+          Effect.succeed({
+            output: {
+              shot: new FileStored({ ...shot, view: true }),
+              chart: new FileBytes({
+                bytes: chart,
+                name: 'chart.png',
+                mimeType: 'image/png',
+                view: true
+              })
+            }
+          })
+      })
+
+      // The inline chart puts the result over the bound: its stored copy is reduced.
+      const execute = Effect.gen(function* () {
+        const toolSet = yield* resolveTools([moduleOf([screenshot])], context, {
+          files: { store },
+          ledger: { store: ledgerStore, maxResultBytes: 2_000 }
+        })
+
+        return yield* toolSet.execute(
+          ToolCall.make({ id: 'call_1', name: 'screenshot', params: {} })
+        )
+      })
+
+      const first = yield* execute
+      const replayed = yield* execute
+      const ref = refAttachmentSource('file_JPGshot')
+
+      const media = (result: ToolResult) =>
+        Array.isArray(result.content)
+          ? result.content.filter(part => !Predicate.isTagged(part, 'Text'))
+          : []
+
+      const chartFile = FilePart.make({
+        source: refAttachmentSource('file_PNGchart'),
+        mimeType: 'image/png',
+        filename: 'chart.png',
+        size: 4_000
+      })
+
+      const shotPair = [
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ]
+
+      expect(media(first)).toEqual([
+        ...shotPair,
+        ImagePart.make({
+          source: inlineBase64Source(base64(chart)),
+          mimeType: 'image/png',
+          filename: 'chart.png'
+        }),
+        chartFile
+      ])
+
+      // The replay still shows the stored screenshot; only the inline chart became a placeholder.
+      expect(media(replayed)).toEqual([...shotPair, chartFile])
+      expect(contentText(replayed.content)).toContain('[image omitted from the stored result]')
+      expect(JSON.stringify(replayed)).not.toContain(base64(chart))
+      expect(replayed.structuredContent).toEqual(first.structuredContent)
+      expect(store.calls).toEqual(['head:file_JPGshot'])
     })
   )
 

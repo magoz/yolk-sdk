@@ -7,7 +7,6 @@ import {
   ToolResult,
   type Content,
   type ContentPart,
-  type FilePart,
   type ToolCall,
   inputRequiredNotice,
   type ToolInputRequired,
@@ -464,19 +463,21 @@ const reducedNote = '[The stored copy of this result was reduced to fit the tool
 
 const mediaPlaceholder = (tag: string) => `[${tag.toLowerCase()} omitted from the stored result]`
 
-// A `File` part without inline bytes: a `Ref` (or `Url`) to a stored file, or an `Omitted` marker.
-// A few bytes each; they stay structural through every reduction (ADR 0013).
-const isStructuralFilePart = (part: ContentPart): part is FilePart =>
-  Predicate.isTagged(part, 'File') && !Predicate.isTagged(part.source, 'InlineBase64')
+// A part without inline bytes: a `File` part or a media part whose source is a `Ref` (or `Url`) to
+// a stored file, or an `Omitted` marker. A few bytes each; they stay structural through every
+// reduction (ADR 0013).
+const isStructuralPart = (part: ContentPart) =>
+  !Predicate.isTagged(part, 'Text') && !Predicate.isTagged(part.source, 'InlineBase64')
 
-// Inline media bytes become placeholders. `File` parts stay as they are: their `fileId` stays
-// model-visible on replay (ADR 0009, lowered to its label by providers), and their label never
-// becomes text that code mode scripts would read (ADR 0013).
+// Inline media bytes become placeholders. Parts without them stay as they are: a `File` part's
+// `fileId` stays model-visible on replay (ADR 0009, lowered to its label by providers) and its
+// label never becomes text that code mode scripts would read, and a viewed stored file's media
+// part (`Ref`) is still shown to the model (ADR 0013).
 const withoutMediaBytes = (content: Content): Content =>
   Predicate.isString(content)
     ? content
     : content.map(part =>
-        Predicate.isTagged(part, 'Text') || isStructuralFilePart(part)
+        Predicate.isTagged(part, 'Text') || isStructuralPart(part)
           ? part
           : TextPart.make({ text: mediaPlaceholder(part._tag) })
       )
@@ -508,20 +509,20 @@ const codeUnitPrefix = (text: string, maxUnits: number) => {
 
 // The whole `text` when it fits, else its longest prefix (whole code points) whose cut content
 // keeps the result within `maxBytes`, measured on the actual serialized JSON (escapes such as
-// `\u0001` take six bytes). The `tail` follows the text, uncut, then the note; the `File` parts
-// follow, structural. Below that: the tail and note alone (with the file parts, then without),
-// then the tail alone or an empty content; `files` stays either way.
+// `\u0001` take six bytes). The `tail` follows the text, uncut, then the note; the parts without
+// inline bytes follow, structural. Below that: the tail and note alone (with those parts, then
+// without), then the tail alone or an empty content; `files` stays either way.
 const fitText = (base: StoredResultFields, reduced: CutContent, maxBytes: number): ToolResult => {
-  const { text, tail, files } = reduced
+  const { text, tail, parts } = reduced
 
   const note = tail === undefined ? reducedNote : `${tail.text}\n\n${reducedNote}`
 
-  const withFiles = (kept: string): Content =>
-    files.length === 0 ? kept : [TextPart.make({ text: kept }), ...files]
+  const withParts = (kept: string): Content =>
+    parts.length === 0 ? kept : [TextPart.make({ text: kept }), ...parts]
 
   const withText = (kept: string): StoredResultFields => ({
     ...base,
-    content: withFiles(
+    content: withParts(
       `${kept}${tail === undefined ? '' : `${tail.separator}${tail.text}`}\n\n${reducedNote}`
     )
   })
@@ -539,7 +540,7 @@ const fitText = (base: StoredResultFields, reduced: CutContent, maxBytes: number
 
   if (resultBytes(cut(0)) > maxBytes) {
     const fallbacks: ReadonlyArray<StoredResultFields> = [
-      { ...base, content: withFiles(note) },
+      { ...base, content: withParts(note) },
       { ...base, content: note }
     ]
 
@@ -577,14 +578,16 @@ const fitText = (base: StoredResultFields, reduced: CutContent, maxBytes: number
  * dropped, then `structuredContent` (which can carry state, such as code mode store writes), then
  * the text is cut. With `typed` (ADR 0013), a successful result's `structuredContent` is never
  * dropped or cut: the content is cut instead, and a value over the bound by itself is stored as a
- * fixed error result (`typedResultTooLargeMessage`). `File` parts without inline bytes (`Ref`,
- * `Omitted`) and `files` stay through every step: the text cut keeps them after the text, as
- * parts, so their labels never become text a code mode script reads; only a bound too small for
- * them leaves the note alone. A result that names work left to review (pauses, ADR 0014; a staged
- * plan, ADR 0005) keeps it through every step, with the text that tells the model to review it
- * after the cut text (rebuilt from the marker when the text does not end with it), so a replay
- * still names it: an input-required error result keeps its marker `{ code, inputRequired }` and
- * its review call (`inputRequiredInstruction`); a code mode result keeps
+ * fixed error result (`typedResultTooLargeMessage`). Parts without inline bytes (`File` parts,
+ * and media parts with a `Ref`, `Url` or `Omitted` source, such as a viewed stored file's) and
+ * `files` stay through every step: the text cut keeps them after the text, as parts, so their
+ * labels never become text a code mode script reads and a viewed stored file is still shown on
+ * replay; only a bound too small for them leaves the note alone. A result that names work left
+ * to review (pauses, ADR 0014; a staged plan, ADR 0005) keeps it through every step, with the
+ * text that tells the model to review it after the cut text (rebuilt from the marker when the text
+ * does not end with it), so a replay still names it: an input-required error result keeps its
+ * marker `{ code, inputRequired }` and its review call (`inputRequiredInstruction`); a code mode
+ * result keeps
  * `{ codemode: { ok, plan, inputRequired } }` and their notices (`stagedToolPlanNotice`, then
  * `inputRequiredNotice`), each only when its text ends with that notice where code mode writes it
  * (never rebuilt, so another tool returning that shape gets no notice the ledger wrote; its refs
@@ -795,18 +798,18 @@ type CutContent = {
   readonly text: string
   /** A result's review text (`keptReviewRefs`). */
   readonly tail: Tail | undefined
-  readonly files: ReadonlyArray<FilePart>
+  readonly parts: ReadonlyArray<ContentPart>
 }
 
-// What the last reduction step keeps: the text (media as placeholders), which it cuts, and the
-// `File` parts, which it never cuts and never turns into text.
+// What the last reduction step keeps: the text (inline media as placeholders), which it cuts,
+// and the parts without inline bytes (`isStructuralPart`), never cut nor turned into text.
 const cutContent = (content: Content): CutContent =>
   Predicate.isString(content)
-    ? { text: content, tail: undefined, files: [] }
+    ? { text: content, tail: undefined, parts: [] }
     : {
-        text: contentText(withoutMediaBytes(content.filter(part => !isStructuralFilePart(part)))),
+        text: contentText(withoutMediaBytes(content.filter(part => !isStructuralPart(part)))),
         tail: undefined,
-        files: content.filter(isStructuralFilePart)
+        parts: content.filter(isStructuralPart)
       }
 
 // Moves `tail` out of the text that is cut: taken off its end (with its separator) when the text

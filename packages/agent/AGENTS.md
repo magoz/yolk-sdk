@@ -283,23 +283,24 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   idempotent: a viewable part already followed by a `File` part (`Ref` or `Omitted`, same MIME type)
   is left alone. The ledger keeps `files` through every reduction.
 - Typed tool results (ADR 0013, `protocol/tool-output.ts`): `FileBytes` (`view?` shows the model the
-  image/audio/document) and `FileStored` (a file the host already wrote to the store, no bytes,
-  never viewed; `makeToolFileCapture` checks it with `store.head` only, never `put`/`read`, and
-  answers the `FileRef` its bytes would get, else `FileUnavailable` `not found` (malformed id,
-  `None`, `not_found`, another file's descriptor: the store's scope is the authorization) or
-  `size mismatch`; capture and `capturedFileParts` switch on `_tag`, never the class, so another
-  package copy's files still work, while the `ToolFile` declaration keeps its class check; ADR 0013
-  "Stored files"), together `ToolFileOutput`, the `ToolFile` field schema (encoded
-  `FileRef | FileUnavailable`, decoding forbidden), `ToolFileCapture` (ambient service, receives
-  both variants; `resolveTools` provides `makeToolFileCapture(files)` around every registration's
-  `execute`, a store-less one without `files`, so nested resolutions never inherit a store),
-  `encodeToolOutput` (records captures; only file values present in the final encoding count),
-  `typedToolResult` (encoded `structuredContent`, `files` derived from file fields, default content
-  `toolOutputText`: a string as is, else compact JSON with file fields lowered to labels), and
-  `toolFileJsonSchemaDefinitions` (the canonical `$defs`, pinned against the lowering by
-  `test/tools/typed-output.test.ts`). `FileStoreApi` is scope-bound and host-owned;
-  `@yolk-sdk/files` ships the object-storage store and the tools, and the agent package never
-  imports it.
+  image/audio/document) and `FileStored` (a file the host already wrote to the store, no bytes;
+  `view?` shows the model a media part whose source is a `Ref` to its `fileId`, once verified, which
+  the host's attachment resolver turns into what the provider reads; `makeToolFileCapture` checks it
+  with `store.head` only, never `put`/`read`, and answers the `FileRef` its bytes would get, else
+  `FileUnavailable` `not found` (malformed id, `None`, `not_found`, another file's descriptor: the
+  store's scope is the authorization) or `size mismatch`; capture and `capturedFileParts` switch on
+  `_tag`, never the class, so another package copy's files still work, while the `ToolFile`
+  declaration keeps its class check; ADR 0013 "Stored files"), together `ToolFileOutput`, the
+  `ToolFile` field schema (encoded `FileRef | FileUnavailable`, decoding forbidden),
+  `ToolFileCapture` (ambient service, receives both variants; `resolveTools` provides
+  `makeToolFileCapture(files)` around every registration's `execute`, a store-less one without
+  `files`, so nested resolutions never inherit a store), `encodeToolOutput` (records captures; only
+  file values present in the final encoding count), `typedToolResult` (encoded `structuredContent`,
+  `files` derived from file fields, default content `toolOutputText`: a string as is, else compact
+  JSON with file fields lowered to labels), and `toolFileJsonSchemaDefinitions` (the canonical
+  `$defs`, pinned against the lowering by `test/tools/typed-output.test.ts`). `FileStoreApi` is
+  scope-bound and host-owned; `@yolk-sdk/files` ships the object-storage store and the tools, and
+  the agent package never imports it.
 - Model-produced tool/interaction/input call arguments decode through `Schema.toCodecJson(schema)`
   (`tools/arguments.ts` `decodeToolArguments`; the loop `question` decode uses the codec directly
   because loop cannot import tools), matching the advertised `ToolDef.parameters`, with
@@ -1150,21 +1151,21 @@ mode.
   also when its cause carries interruptions); defects, and interruption without a `ToolError`, never
   complete an entry (unknown outcome). The stored copy is built lazily and a defect while building
   or recording it is only logged, never masking the live result. `toolLedgerResult` measures the
-  serialized UTF-8 JSON and reduces inline media bytes to placeholders, then drops `nestedCalls`,
-  then `structuredContent`, then cuts text; review refs survive every step (`keptReviewRefs`; ADR
-  0014 pauses, ADR 0005 staged plans): an input-required error result keeps its marker (alone) and
-  its review call (`inputRequiredInstruction`), a code mode result keeps
-  `{ codemode: { ok, plan, inputRequired } }` (matched by shape; the package never imports code
-  mode) and their notices (`stagedToolPlanNotice`, then `inputRequiredNotice`, code mode's order),
-  each only when its text ends with that notice where code mode writes it (never rebuilt: any tool
-  can return that shape), each review text uncut after the cut text (the marker's review call
-  rebuilt when the text does not end with it), so replays still name their pauses and plan; the kept
-  refs and text may exceed `maxResultBytes`; with `typed` (ADR 0013) a successful result's
-  `structuredContent` is never dropped or cut (the content is cut instead, and a value over the
-  bound alone is stored as `typedResultTooLargeMessage`). `File` parts without inline bytes (`Ref`,
-  `Omitted`) stay parts through every step, after the cut text, so replayed labels never become
-  script text; `files` is always kept. Model-visible ledger results carry
-  `structuredContent.details` `{ type: 'tool_ledger', state, key }`.
+  serialized UTF-8 JSON and reduces inline media bytes to placeholders (parts without inline bytes,
+  `File` parts and `Ref` media, stay parts), then drops `nestedCalls`, then `structuredContent`,
+  then cuts text; review refs survive every step (`keptReviewRefs`; ADR 0014 pauses, ADR 0005 staged
+  plans): an input-required error result keeps its marker (alone) and its review call
+  (`inputRequiredInstruction`), a code mode result keeps `{ codemode: { ok, plan, inputRequired } }`
+  (matched by shape; the package never imports code mode) and their notices (`stagedToolPlanNotice`,
+  then `inputRequiredNotice`, code mode's order), each only when its text ends with that notice
+  where code mode writes it (never rebuilt: any tool can return that shape), each review text uncut
+  after the cut text (the marker's review call rebuilt when the text does not end with it), so
+  replays still name their pauses and plan; the kept refs and text may exceed `maxResultBytes`; with
+  `typed` (ADR 0013) a successful result's `structuredContent` is never dropped or cut (the content
+  is cut instead, and a value over the bound alone is stored as `typedResultTooLargeMessage`).
+  `File` parts without inline bytes (`Ref`, `Omitted`) stay parts through every step, after the cut
+  text, so replayed labels never become script text; `files` is always kept. Model-visible ledger
+  results carry `structuredContent.details` `{ type: 'tool_ledger', state, key }`.
 - Executors receive `idempotencyKey` (`toolIdempotencyKey(scope, key)`) whenever a ledger is
   configured, ledgered or not; `makeTool` and wrappers must forward it with `nested`.
 - Clocks: `claim` (`ToolLedgerClaimRequest`) and `heartbeat` (`ToolLedgerHeartbeatRequest`) always

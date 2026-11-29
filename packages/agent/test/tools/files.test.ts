@@ -408,6 +408,40 @@ describe('tool result file capture', () => {
     expect(JSON.stringify(stored).length).toBeLessThanOrEqual(800)
   })
 
+  it('keeps a Ref media part structural through every step, inline media as placeholders', () => {
+    const ref = refAttachmentSource('file_shot')
+    const shot = ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'shot.jpg' })
+
+    const file = FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'shot.jpg' })
+
+    const inline = ImagePart.make({
+      source: inlineBase64Source('x'.repeat(2_000)),
+      mimeType: 'image/png'
+    })
+
+    const result = (text: string) =>
+      ToolResult.make({
+        toolCallId: 'call_1',
+        content: [TextPart.make({ text }), shot, file, inline]
+      })
+
+    // Over the bound by the inline bytes alone, then also by the text (cut).
+    for (const stored of [
+      toolLedgerResult(result('ok'), 1_000),
+      toolLedgerResult(result('y'.repeat(5_000)), 1_000)
+    ]) {
+      const parts = Predicate.isString(stored.content) ? [] : stored.content
+
+      expect(parts.filter(part => !Predicate.isTagged(part, 'Text'))).toEqual([shot, file])
+      expect(JSON.stringify(stored)).not.toContain('x'.repeat(2_000))
+      expect(JSON.stringify(stored).length).toBeLessThanOrEqual(1_000)
+    }
+
+    expect(contentText(toolLedgerResult(result('ok'), 1_000).content)).toContain(
+      '[image omitted from the stored result]'
+    )
+  })
+
   it('keeps untrusted names from forging labels', () => {
     expect(
       contentText([

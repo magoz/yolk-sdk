@@ -4,7 +4,9 @@ import {
   AssistantAgentMessage,
   AssistantTextPart,
   AudioPart,
+  capturedFileParts,
   DocumentPart,
+  FileStored,
   HostToolCallPart,
   ImagePart,
   TextPart,
@@ -232,6 +234,37 @@ for (const provider of providers) {
           })
       )
     }
+
+    it.effect('rejects a viewed stored file whose Ref the host left unresolved', () =>
+      Effect.gen(function* () {
+        const shot = {
+          fileId: 'file_JPGshot',
+          name: 'tab-1.jpg',
+          mimeType: 'image/jpeg',
+          size: 2048
+        }
+
+        // What capture answers for a viewed `FileStored` it verified: an Image `Ref`, its File.
+        const viewed = ToolResultMessage.make({
+          toolCallId: 'call-1',
+          createdAtMs: 0,
+          content: [...capturedFileParts(new FileStored({ ...shot, view: true }), shot)]
+        })
+
+        const error = yield* provider.lower(request([hostCall, viewed])).pipe(Effect.flip)
+
+        expect(error._tag).toBe('LLMError')
+        expect(error).toMatchObject({ retryable: false })
+        expect(error.message).toContain('Unresolved image source')
+
+        // Resolved by the host, the same pair lowers.
+        const resolved = yield* resolveMessagesAttachmentSources([hostCall, viewed], part =>
+          Effect.succeed(urlAttachmentSource(`https://example.com/${part.filename ?? ''}`))
+        )
+
+        yield* provider.lower(request(resolved))
+      })
+    )
 
     it.effect('does not imply assistant media support merely because sources were resolved', () =>
       Effect.gen(function* () {

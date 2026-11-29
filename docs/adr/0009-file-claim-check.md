@@ -93,8 +93,8 @@ subagent, they give it a store bound to the same scope.
 
 Interaction tool results are captured before the host stores the settled receipt. When the ledger
 reduces a stored result, a `File` part stays a `File` part (only inline media bytes become
-placeholders), so replays keep the `fileId` visible and its label never becomes script text (ADR
-0013).
+placeholders; a media part with a `Ref` source stays too, ADR 0013), so replays keep the `fileId`
+visible and its label never becomes script text (ADR 0013).
 
 ## 3. Scripts
 
