@@ -126,7 +126,9 @@ as a stream beside the call, never as one JSON string your Worker holds (`stream
 0022): the call's arguments, its ledger entry and its `nestedCalls` record hold a placeholder.
 `file_save` stores it through your store's optional `FileStoreApi.putStream` (the same `fileId`
 `put` answers for the same bytes) when it has one, a chunk held at a time and no bound but your
-store's; otherwise it reads the content whole within `maxTransferBytes`. A content cut short (the
+store's: implementing `putStream` opts that path out of `maxTransferBytes`, so your store (and the
+script's own memory and CPU limit) bound it. Otherwise it reads the content whole within
+`maxTransferBytes`. A content cut short (the
 script hit its CPU limit) saves nothing.
 
 ## From a code mode script

@@ -11,6 +11,7 @@ import {
   type JsonSchema
 } from 'effect'
 import * as Schema from 'effect/Schema'
+import * as SchemaAST from 'effect/SchemaAST'
 import {
   ToolError,
   ToolExecutor,
@@ -376,7 +377,10 @@ export type ToolRegistration<Context> = {
    * code mode's Dynamic Worker executor sends a script's long value of it so (ADR 0022). Its params
    * then hold `streamedToolArgumentPlaceholder(size)` there, which validation, the tool ledger and
    * every record of the call see, and the tool reads the bytes with `toolStreamedArgument`. Never
-   * model-visible; `resolveTools` copies it to `NestedTool.streamedArgument`.
+   * model-visible; `resolveTools` copies it to `NestedTool.streamedArgument`. Only the placeholder
+   * is validated, so the parameter's schema must be a plain string (no length, pattern or other
+   * check, no transformation) in a struct without checks of its own: `makeTool` throws otherwise,
+   * and a tool that needs more checks the bytes as it reads them.
    */
   readonly streamedArgument?: string
   /** Receive a `nested` executor over the other code-mode-callable tools of the resolution. */
@@ -554,6 +558,38 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
   readonly invalidParamsMessage?: (error: Schema.SchemaError) => string
 } & ToolExposure
+
+/**
+ * A streamed parameter is validated as its placeholder only (`streamedToolArgumentPlaceholder`),
+ * never as the bytes that stream: its schema must say no more than "string" (no checks such as a
+ * length, pattern or non-empty, no transformation, no literal or union), and the parameters
+ * schema must be a struct with no checks or transformation of its own, which would see the
+ * placeholder too. Anything else would look validated and never be: a tool bug, thrown when the
+ * tool is made. A brand adds no runtime check in Effect's schemas, so it cannot be refused here
+ * and validates nothing either way.
+ */
+const assertStreamableParameter = (tool: string, parameters: Schema.Top, field: string) => {
+  const ast = parameters.ast
+
+  const property = SchemaAST.isObjects(ast)
+    ? ast.propertySignatures.find(signature => signature.name === field)
+    : undefined
+
+  const plainStruct =
+    SchemaAST.isObjects(ast) && ast.checks === undefined && ast.encoding === undefined
+
+  const plainString =
+    property !== undefined &&
+    SchemaAST.isString(property.type) &&
+    property.type.checks === undefined &&
+    property.type.encoding === undefined
+
+  if (!plainStruct || !plainString) {
+    throw new Error(
+      `Tool ${tool} streams its parameter ${field}: its schema must be a plain string in a struct without checks of its own, since only the placeholder is validated (ADR 0022).`
+    )
+  }
+}
 
 /** The names of a parameters type's string-valued properties. */
 type StringParameterName<Params> = Params extends object
@@ -1199,6 +1235,10 @@ export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
     throw new Error(
       `Tool ${options.name} has a ToolFile in its parameters: ToolFile belongs only in output schemas; take a fileId instead.`
     )
+  }
+
+  if (options.streamedArgument !== undefined) {
+    assertStreamableParameter(options.name, options.parameters, options.streamedArgument)
   }
 
   // Decode what `def.parameters` advertises: the JSON codec, not the type-side schema.

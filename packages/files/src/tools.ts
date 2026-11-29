@@ -114,7 +114,9 @@ export type FileToolModuleOptions<Context> = {
   readonly sandbox?: FileSandboxApi
   /** Largest file `file_upload` and the sandbox tools read into memory, and largest content
    * (UTF-8 bytes) `file_save` stores. Default 50 MiB. A streamed `file_upload` (a store with
-   * `stream` and a transport with `putStream`) holds no file and is not bound by it. */
+   * `stream` and a transport with `putStream`) holds no file and is not bound by it, nor is a
+   * streamed `file_save` content (a script's, ADR 0022) into a store with `putStream`: that store
+   * opts out of it, bound only by itself. */
   readonly maxTransferBytes?: number
   /** Default lifetime of `file_url` links, clamped to one minute to seven days. Default one
    * hour. */

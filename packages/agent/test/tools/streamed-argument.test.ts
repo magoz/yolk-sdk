@@ -148,4 +148,46 @@ describe('toolStreamedArgument', () => {
       ).toEqual(['content'])
     })
   )
+
+  it('refuses a streamed parameter whose schema says more than "string"', () => {
+    // Any parameters whose `content` is a string (the type side already refuses other types).
+    type Params = Schema.Schema<{ readonly content: string }> & {
+      readonly DecodingServices: never
+    }
+
+    const make = (parameters: Params) =>
+      makeTool<undefined, Params>({
+        name: 'save',
+        description: 'Save',
+        parameters,
+        access: 'write',
+        callableBy: 'codemode',
+        streamedArgument: 'content',
+        execute: () => Effect.succeed({ content: 'saved' })
+      })
+
+    // A plain string (annotated or not) is fine: only the placeholder is validated.
+    for (const content of [Schema.String, Schema.String.annotate({ description: 'The text' })])
+      expect(make(Schema.Struct({ content })).streamedArgument).toBe('content')
+
+    // Checks the placeholder would pass or fail in place of the bytes: a tool bug, refused.
+    for (const content of [
+      Schema.String.check(Schema.isMaxLength(1000)),
+      Schema.NonEmptyString,
+      Schema.Trimmed,
+      Schema.String.check(Schema.isPattern(/^[a-z]*$/u)),
+      Schema.Literal('fixed'),
+      Schema.Union([Schema.Literal('a'), Schema.Literal('b')])
+    ])
+      expect(() => make(Schema.Struct({ content }))).toThrow(/only the placeholder is validated/u)
+
+    // A struct-level check would see the placeholder too.
+    expect(() =>
+      make(
+        Schema.Struct({ content: Schema.String }).check(
+          Schema.makeFilter(params => params.content.length > 0)
+        )
+      )
+    ).toThrow(/only the placeholder is validated/u)
+  })
 })

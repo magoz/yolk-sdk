@@ -61,3 +61,9 @@ isolate produces it.
   no approval, so it is never staged.
 - A host that wraps registrations keeps `streamedArgument` (it is a field of the registration) and
   must keep the call's Effect context around `execute`, where the stream is provided.
+- A streamed parameter is validated as its placeholder only, never as the bytes: its schema can say
+  nothing beyond "string". `makeTool` refuses (throws, a tool bug) a streamed parameter whose schema
+  has a check (a length, a pattern, non-empty), a transformation, a literal or a union, or whose
+  parameters struct has checks of its own (they would see the placeholder). A brand adds no runtime
+  check, so it is neither refused nor enforced. A tool that needs more checks the bytes as it reads
+  the stream.
