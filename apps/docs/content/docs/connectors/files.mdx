@@ -203,6 +203,15 @@ const overwriteDrive = updateOneDriveFile(
 )
 ```
 
+Each also takes `body: { size, stream }` (`ConnectorUploadBody`) as an alternative to `bytes`
+(callers passing `bytes` are unaffected; the input types are now generic type aliases, no longer
+interfaces; the other upload helpers take `bytes` only): a stored file goes to the provider as it is
+read, in the same one request (the same single-upload caps, checked
+against `size` first), held to exactly `size` (`partial_content` otherwise). A body that fails fails
+the write with its own error. Hosts send it through the optional
+`ConnectorBinaryWriteHttpClient.requestStream` (`content-length: size`, never chunked); without it
+the body is collected and sent through `request`.
+
 - **Dropbox:** create uses `mode: 'add'`; update uses a stable `id:` and concrete expected `rev`.
   Both send `strict_conflict: true` and `autorename: false`. Missing/deleted targets and stale
   revisions cannot silently turn an update into a create. Permission hint: `files.content.write`.
@@ -446,7 +455,11 @@ allowlist (Outlook:
 `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)`), the URL sent
 unchanged, no Authorization or ambient credentials, no redirects or retries, no URL
 logging/tracing/persistence, and response headers (including `Location`) returned intact. Existing
-adapters without it keep compiling. `addOutlookAttachment` uses this port only for `uploadSession`;
+adapters without it keep compiling. The optional `requestStream` takes a
+`ConnectorBinaryWriteStreamRequest` (the write request with `body: { size, stream }` for `bytes`):
+declare `content-length: size`, send the body as it arrives, abort on a body of another length or
+one that fails (failing with that body's error). `addOutlookAttachment` uses this port only for
+`uploadSession`;
 its authenticated Graph JSON POSTs use `ConnectorHttpClient`. Host adapters must enforce limits
 while consuming streams, including decompression, cap headers independently, close/cancel I/O,
 verify TLS, implement timeouts/cancellation, and enforce public DNS **and socket IP** policy on

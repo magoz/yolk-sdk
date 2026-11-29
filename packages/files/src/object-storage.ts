@@ -1,4 +1,5 @@
-import { Effect, Option, Result } from 'effect'
+import { Effect, Option, Ref, Result, Stream } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   FileDescriptor,
@@ -28,7 +29,7 @@ export type ObjectStorageHead = {
  * Private object storage the host implements (for example R2 or S3 over its own client). Keys are
  * built by the package from the host scope; the model never supplies them. Metadata values are
  * ASCII (the package URI-encodes names). `signGet` returns a read link that downloads as
- * `filename`.
+ * `filename`. The optional `getStream` lets the store stream (`FileStoreApi.stream`).
  */
 export type ObjectStorageApi = {
   readonly put: (input: {
@@ -44,6 +45,18 @@ export type ObjectStorageApi = {
     readonly key: string
     readonly maxBytes: number
   }) => Effect.Effect<Uint8Array, ObjectStorageError>
+  /**
+   * Optional: the object's bytes as a stream, valid only inside the scope (closing it cancels the
+   * read, for example the response body of an R2 or S3 `GET`). With it the store has `stream`, so
+   * `file_upload` sends a file a chunk at a time; without it the store reads files whole (`get`).
+   */
+  readonly getStream?: (input: {
+    readonly key: string
+  }) => Effect.Effect<
+    Stream.Stream<Uint8Array, ObjectStorageError>,
+    ObjectStorageError,
+    Scope.Scope
+  >
   readonly signGet: (input: {
     readonly key: string
     readonly ttlSeconds: number
@@ -111,6 +124,40 @@ export const fileIdFor = (input: { readonly scope: string; readonly sha256Hex: s
 const toFileStoreError = (error: ObjectStorageError) =>
   new FileStoreError({ reason: error.reason, message: error.message })
 
+// `body` held to the stored `size`: a byte past it, or an end before it, fails (`unavailable`), so
+// a streamed file never ends short as if complete (`FileStoreStream`).
+const exactBody = (
+  body: Stream.Stream<Uint8Array, FileStoreError>,
+  file: FileDescriptor
+): Stream.Stream<Uint8Array, FileStoreError> => {
+  const changed = () =>
+    new FileStoreError({
+      reason: 'unavailable',
+      message: `File ${file.fileId} did not read back as its ${file.size} stored bytes`
+    })
+
+  return Stream.unwrap(
+    Ref.make(0).pipe(
+      Effect.map(received =>
+        body.pipe(
+          Stream.mapEffect(chunk =>
+            Ref.updateAndGet(received, n => n + chunk.byteLength).pipe(
+              Effect.flatMap(n => (n > file.size ? Effect.fail(changed()) : Effect.succeed(chunk)))
+            )
+          ),
+          Stream.concat(
+            Stream.fromEffectDrain(
+              Ref.get(received).pipe(
+                Effect.flatMap(n => (n === file.size ? Effect.void : Effect.fail(changed())))
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+}
+
 const decodeName = (value: string | undefined) => {
   if (value === undefined) return 'file'
 
@@ -125,7 +172,8 @@ const decodeName = (value: string | undefined) => {
  * sha256 in object metadata, no database. `put` is idempotent: the same bytes in the same scope
  * resolve to the existing object. A `fileId` from another scope never resolves, because keys are
  * always built from this store's scope, and a malformed one reads as missing without touching
- * storage. Throws for an invalid scope (a host bug).
+ * storage. It has `stream` when the storage has `getStream`, each stream held to the stored size.
+ * Throws for an invalid scope (a host bug).
  */
 export const makeObjectStorageFileStore = (
   options: ObjectStorageFileStoreOptions
@@ -167,7 +215,10 @@ export const makeObjectStorageFileStore = (
       )
     )
 
-  return {
+  // Bound so class-based host storage keeps its receiver.
+  const getStream = storage.getStream?.bind(storage)
+
+  const store: FileStoreApi = {
     put: ({ bytes, name: rawName, mimeType: rawMimeType }) =>
       Effect.gen(function* () {
         const name = replaceLoneSurrogates(rawName)
@@ -214,6 +265,24 @@ export const makeObjectStorageFileStore = (
               contentType: file.mimeType
             })
             .pipe(Effect.mapError(toFileStoreError))
+        )
+      )
+  }
+
+  if (getStream === undefined) return store
+
+  return {
+    ...store,
+    stream: fileId =>
+      existing(fileId).pipe(
+        Effect.flatMap(file =>
+          getStream({ key: keyOf(fileId) }).pipe(
+            Effect.mapError(toFileStoreError),
+            Effect.map(body => ({
+              size: file.size,
+              body: exactBody(body.pipe(Stream.mapError(toFileStoreError)), file)
+            }))
+          )
         )
       )
   }

@@ -27,5 +27,7 @@ export type {
   FileSandboxApi,
   FileSandboxError,
   FileToolModuleOptions,
+  FileUploadResponse,
+  FileUploadStreamBody,
   FileUploadTransportApi
 } from './tools.ts'

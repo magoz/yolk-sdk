@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import * as Schema from 'effect/Schema'
 import type { ConnectorIntegration } from '../integration.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorFileTransferBudget, ConnectorUploadContent } from '../file-transfer.ts'
 import {
   ByteLimit,
   OpaqueId,
@@ -11,28 +11,28 @@ import {
   decodeMetadata,
   failTransfer,
   safeToken,
+  uploadSize,
   validateTransfer,
-  validateUpload,
-  writeBytes
+  validateUploadSize,
+  writeContent
 } from '../transfer-internal.ts'
 import { oneDriveWriteSlot } from './drive.ts'
 import { resolveMicrosoftAccessToken } from './shared.ts'
 
 export const oneDriveSingleUploadMaxBytes = 250_000_000
 
-export interface OneDriveCreateFileInput {
+/** The file's bytes: in hand (`bytes`), or streamed (`body`, through `requestStream`). */
+export type OneDriveCreateFileInput<E = never> = {
   readonly driveId?: string
   readonly parentItemId: string
   readonly name: string
-  readonly bytes: Uint8Array
-}
+} & ConnectorUploadContent<E>
 
-export interface OneDriveUpdateFileInput {
+export type OneDriveUpdateFileInput<E = never> = {
   readonly driveId?: string
   readonly itemId: string
-  readonly bytes: Uint8Array
   readonly acknowledgeOverwrite: true
-}
+} & ConnectorUploadContent<E>
 
 const Name = SafeText.check(
   Schema.makeFilter(
@@ -61,16 +61,17 @@ const Metadata = Schema.Struct({
   file: Schema.Struct({ mimeType: Schema.optional(SafeText) })
 })
 
-const upload = (
+const upload = <E>(
   integration: ConnectorIntegration,
-  input: OneDriveCreateFileInput | OneDriveUpdateFileInput,
+  input: OneDriveCreateFileInput<E> | OneDriveUpdateFileInput<E>,
   budget: ConnectorFileTransferBudget,
   updating: boolean
 ) =>
   Effect.gen(function* () {
     const limits = yield* validateTransfer(integration, 'microsoft', budget)
     yield* decodeInput(Schema.Record(Schema.String, Schema.Unknown), input)
-    yield* validateUpload(input.bytes, limits, oneDriveSingleUploadMaxBytes)
+    const size = yield* uploadSize(input)
+    yield* validateUploadSize(size, limits, oneDriveSingleUploadMaxBytes)
     const target = updating ? yield* decodeInput(Update, input) : yield* decodeInput(Create, input)
 
     const slot = yield* oneDriveWriteSlot(integration, target.driveId).pipe(
@@ -90,23 +91,25 @@ const upload = (
         ? `/items/${encodeURIComponent(target.itemId)}/content`
         : `/items/${encodeURIComponent(target.parentItemId)}:/${encodeURIComponent(target.name)}:/content?@microsoft.graph.conflictBehavior=fail`
 
-    const response = yield* writeBytes({
-      method: 'PUT',
-      url: `https://graph.microsoft.com/v1.0${root}${path}`,
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
-      bytes: input.bytes,
-      maxUploadBytes: Math.min(limits.maxBytes, oneDriveSingleUploadMaxBytes),
-      maxBytes: limits.maxMetadataBytes,
-      maxErrorBodyBytes: limits.maxErrorBodyBytes,
-      successStatuses: [200, 201],
-      redirect: 'manual',
-      credentials: 'omit'
-    })
+    const response = yield* writeContent(
+      {
+        method: 'PUT',
+        url: `https://graph.microsoft.com/v1.0${root}${path}`,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+        maxUploadBytes: Math.min(limits.maxBytes, oneDriveSingleUploadMaxBytes),
+        maxBytes: limits.maxMetadataBytes,
+        maxErrorBodyBytes: limits.maxErrorBodyBytes,
+        successStatuses: [200, 201],
+        redirect: 'manual',
+        credentials: 'omit'
+      },
+      input
+    )
 
     const metadata = yield* decodeMetadata(Metadata, response.bytes)
 
     if (
-      metadata.size !== input.bytes.byteLength ||
+      metadata.size !== size ||
       ('itemId' in target && metadata.id !== target.itemId) ||
       ('name' in target && metadata.name !== target.name)
     )
@@ -121,16 +124,19 @@ const upload = (
     }
   })
 
-/** Conflict-failing creation, never the provider's default replacement behavior. */
-export const createOneDriveFile = (
+/**
+ * Conflict-failing creation, never the provider's default replacement behavior. One request, so a
+ * body that fails midway (its own error) or a cut connection writes nothing.
+ */
+export const createOneDriveFile = <E = never>(
   integration: ConnectorIntegration,
-  input: OneDriveCreateFileInput,
+  input: OneDriveCreateFileInput<E>,
   budget: ConnectorFileTransferBudget
 ) => upload(integration, input, budget, false)
 
 /** Unconditional replacement by stable ID. Explicit acknowledgement is NOT atomic CAS. */
-export const updateOneDriveFile = (
+export const updateOneDriveFile = <E = never>(
   integration: ConnectorIntegration,
-  input: OneDriveUpdateFileInput,
+  input: OneDriveUpdateFileInput<E>,
   budget: ConnectorFileTransferBudget
 ) => upload(integration, input, budget, true)

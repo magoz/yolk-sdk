@@ -84,7 +84,8 @@ export { ConnectorBinaryWriteHttpClient } from './binary-write-http.ts'
 export type {
   ConnectorBinaryUploadSessionRequest,
   ConnectorBinaryWriteHttpClientApi,
-  ConnectorBinaryWriteHttpRequest
+  ConnectorBinaryWriteHttpRequest,
+  ConnectorBinaryWriteStreamRequest
 } from './binary-write-http.ts'
 
 export { ConnectorFileTransferError, connectorLinkExpiryMarginMs } from './file-transfer.ts'
@@ -92,5 +93,7 @@ export { ConnectorFileTransferError, connectorLinkExpiryMarginMs } from './file-
 export type {
   ConnectorFileTransferBudget,
   ConnectorFileBytes,
-  ConnectorFileStream
+  ConnectorFileStream,
+  ConnectorUploadBody,
+  ConnectorUploadContent
 } from './file-transfer.ts'

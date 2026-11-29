@@ -1934,23 +1934,50 @@ const download = downloadGoogleDriveFile(googleIntegration, { fileId: driveFileI
 // Provide host services, run the Effect, then store/scan/extract bytes outside model/tool JSON.
 ```
 
+`createDropboxFile`, `updateDropboxFile`, `createOneDriveFile` and `updateOneDriveFile` also take
+their bytes as a stream, `body: { size, stream }` (`ConnectorUploadBody<E>`), as an alternative to
+`bytes` (`ConnectorUploadContent<E>` is either; callers passing `bytes` are unaffected): a host's
+stored file goes to the provider as it is read, so the write holds a chunk, never the file. Their
+input types (`DropboxCreateFileInput<E>`, `DropboxUpdateFileInput<E>`, `OneDriveCreateFileInput<E>`,
+`OneDriveUpdateFileInput<E>`) are now generic type aliases (`E` defaults to `never`), no longer
+interfaces, so host code that extends or merges them uses an intersection. The other upload helpers
+(`createR2Object`, `updateR2Object`, `addOutlookAttachment`, Fortnox, GitHub) take `bytes` only. It
+is still one request (the single-upload caps apply, `upload_session_required` past them,
+`response_too_large` past `maxBytes`, both checked against `size` before anything is read). The body
+is held to exactly `size` (more or fewer bytes fail `partial_content`, the request aborted) and a
+body that fails fails the write with its own `E`, so the host can tell its storage failing from the
+provider's answer. Through `ConnectorBinaryWriteHttpClient.requestStream` when the host has it;
+otherwise the body is collected (at most `size` bytes) and sent through `request`.
+
+```ts
+const streamed = createDropboxFile(
+  dropboxIntegration,
+  { path: '/large.mp4', body: { size: stored.size, stream: stored.body } },
+  { ...budget, maxBytes: dropboxSingleUploadMaxBytes }
+)
+```
+
 ### Write guarantees and limits
 
 `ConnectorBinaryWriteHttpClient` is a new optional root service, independent of the unchanged
 GET-only `ConnectorBinaryHttpClient`. Requests carry `Uint8Array`, `maxUploadBytes`, successful
 metadata `maxBytes`, `maxErrorBodyBytes`, `successStatuses: [200, 201]`, `redirect: 'manual'` and
 `credentials: 'omit'`. Only complete HTTP 200/201 metadata is accepted; redirects never replay
-writes. The optional `uploadSession` method (request type `ConnectorBinaryUploadSessionRequest`)
-sends `PUT` ranges or a `DELETE` cancellation to a provider-issued, pre-authenticated upload-session
-URL. Existing adapters without it still compile; helpers that need it fail `upload_session_required`
-before credentials or network, including when no binary write port is provided at all. Outlook draft
-attachments use this port only for session ranges: their authenticated Graph JSON POSTs
-(`fileAttachment`, `createUploadSession`) travel over `ConnectorHttpClient`, whose host adapter must
-allow those Graph POSTs and a success body of `maxMetadataBytes` plus the echoed base64 content
-(about 4 MiB for a file just under 3 MiB), and must not log, trace or persist those request or
-response bodies (file content and the token-bearing `uploadUrl`). The helper never reads their error
-bodies; cap oversized ones without failing so the status still maps. Hosts implementing
-`uploadSession` must allowlist the origin and path shape (Outlook:
+writes. The optional `requestStream` method (request type `ConnectorBinaryWriteStreamRequest<E>`) is
+`request` with its body streamed: it declares `content-length: body.size` (never chunked) and sends
+the body as it arrives; a body of another length aborts the request (`transport_failed`), and one
+that fails aborts it and fails the call with the body's own error. The optional `uploadSession`
+method (request type `ConnectorBinaryUploadSessionRequest`) sends `PUT` ranges or a `DELETE`
+cancellation to a provider-issued, pre-authenticated upload-session URL. Existing adapters without
+it still compile; helpers that need it fail `upload_session_required` before credentials or network,
+including when no binary write port is provided at all. Outlook draft attachments use this port only
+for session ranges: their authenticated Graph JSON POSTs (`fileAttachment`, `createUploadSession`)
+travel over `ConnectorHttpClient`, whose host adapter must allow those Graph POSTs and a success
+body of `maxMetadataBytes` plus the echoed base64 content (about 4 MiB for a file just under 3 MiB),
+and must not log, trace or persist those request or response bodies (file content and the
+token-bearing `uploadUrl`). The helper never reads their error bodies; cap oversized ones without
+failing so the status still maps. Hosts implementing `uploadSession` must allowlist the origin and
+path shape (Outlook:
 `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only), send the
 URL unchanged with no Authorization/cookies/ambient credentials, never log/trace/persist the URL (it
 embeds an auth token) or bodies, follow no redirects, never retry, apply the same TLS, DNS/socket,

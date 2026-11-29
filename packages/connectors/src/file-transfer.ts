@@ -37,6 +37,23 @@ export interface ConnectorFileTransferBudget {
   readonly maxErrorBodyBytes: number
 }
 
+/**
+ * Bytes to upload as a stream (a host's stored file), so a write holds a chunk or one provider
+ * range at a time, never the file: exactly `size` bytes, or a failure with the host's own `E`
+ * (the SDK fails the upload with that error, the request aborted). `createDropboxFile`,
+ * `updateDropboxFile`, `createOneDriveFile` and `updateOneDriveFile` take it as `body`, an
+ * alternative to `bytes` (`ConnectorUploadContent`); the other upload helpers take `bytes` only.
+ */
+export interface ConnectorUploadBody<E> {
+  readonly size: number
+  readonly stream: Stream.Stream<Uint8Array, E>
+}
+
+/** What an upload helper sends: bytes in hand, or a streamed body of known size. */
+export type ConnectorUploadContent<E = never> =
+  | { readonly bytes: Uint8Array }
+  | { readonly body: ConnectorUploadBody<E> }
+
 export interface ConnectorFileBytes {
   readonly bytes: Uint8Array
   readonly byteLength: number

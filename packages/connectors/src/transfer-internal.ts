@@ -8,9 +8,17 @@ import type {
   ConnectorBinaryHttpResponse
 } from './binary-http.ts'
 import { ConnectorBinaryWriteHttpClient } from './binary-write-http.ts'
-import type { ConnectorBinaryWriteHttpRequest } from './binary-write-http.ts'
+import type {
+  ConnectorBinaryWriteHttpRequest,
+  ConnectorBinaryWriteStreamRequest
+} from './binary-write-http.ts'
 import { ConnectorFileTransferError } from './file-transfer.ts'
-import type { ConnectorFileStream, ConnectorFileTransferBudget } from './file-transfer.ts'
+import type {
+  ConnectorFileStream,
+  ConnectorFileTransferBudget,
+  ConnectorUploadBody,
+  ConnectorUploadContent
+} from './file-transfer.ts'
 import type { ConnectorIntegration } from './integration.ts'
 
 export const failTransfer = (code: ConnectorFileTransferError['code'], status?: number) =>
@@ -427,19 +435,114 @@ export const writeBytes = (request: ConnectorBinaryWriteHttpRequest) =>
     return yield* checkResponse(response, request.maxBytes, request.maxErrorBodyBytes, true)
   })
 
+/** The byte count of `content`, refusing a value that is neither bytes nor a sized stream. */
+export const uploadSize = <E>(content: ConnectorUploadContent<E>) => {
+  if ('bytes' in content)
+    return isBytes(content.bytes)
+      ? Effect.succeed(content.bytes.byteLength)
+      : failTransfer('invalid_input')
+
+  const size: unknown = content.body.size
+
+  return Predicate.isNumber(size) && isByteCount(size) && Stream.isStream(content.body.stream)
+    ? Effect.succeed(size)
+    : failTransfer('invalid_input')
+}
+
+/** `upload_session_required` past the provider's single-request limit, then the budget. */
+export const validateUploadSize = (
+  size: number,
+  budget: ConnectorFileTransferBudget,
+  providerLimit: number
+) => {
+  if (size > providerLimit) return failTransfer('upload_session_required')
+
+  if (size > budget.maxBytes) return failTransfer('response_too_large')
+
+  return Effect.void
+}
+
 export const validateUpload = (
   bytes: Uint8Array,
   budget: ConnectorFileTransferBudget,
   providerLimit: number
-) => {
-  if (!(ArrayBuffer.isView(bytes) && isUint8ArrayView(bytes))) return failTransfer('invalid_input')
+) =>
+  ArrayBuffer.isView(bytes) && isUint8ArrayView(bytes)
+    ? validateUploadSize(bytes.byteLength, budget, providerLimit)
+    : failTransfer('invalid_input')
 
-  if (bytes.byteLength > providerLimit) return failTransfer('upload_session_required')
+/**
+ * `body` held to exactly its `size`: a byte past it, or an end before it, fails with
+ * partial_content (the request is aborted, so the provider never gets a different file).
+ */
+export const exactUploadBody = <E>(
+  body: ConnectorUploadBody<E>
+): Stream.Stream<Uint8Array, E | ConnectorFileTransferError> =>
+  checkedBody<E | ConnectorFileTransferError>(
+    body.stream,
+    { maxBytes: body.size, length: body.size },
+    code =>
+      new ConnectorFileTransferError({
+        code: code === 'response_too_large' ? 'partial_content' : code
+      })
+  )
 
-  if (bytes.byteLength > budget.maxBytes) return failTransfer('response_too_large')
+/** A streamed body collected into one buffer of its size, for hosts without `requestStream`. */
+const collectUploadBody = <E>(body: ConnectorUploadBody<E>) =>
+  exactUploadBody(body).pipe(
+    Stream.runFold(
+      () => ({ bytes: new Uint8Array(body.size), offset: 0 }),
+      (held, chunk) => {
+        held.bytes.set(chunk, held.offset)
 
-  return Effect.void
-}
+        return { bytes: held.bytes, offset: held.offset + chunk.byteLength }
+      }
+    ),
+    Effect.map(held => held.bytes)
+  )
+
+const isPortError = (error: unknown): error is ConnectorBinaryHttpError =>
+  Predicate.isTagged(error, 'ConnectorBinaryHttpError')
+
+const portFailure = (error: ConnectorBinaryHttpError) =>
+  new ConnectorFileTransferError({ code: error.code })
+
+/**
+ * `writeBytes` for either content: bytes as before, a streamed body through the port's
+ * `requestStream` (held to its size), or collected and sent through `request` when the host has
+ * none. A body that fails fails the write with its own error.
+ */
+export const writeContent = <E>(
+  request: Omit<ConnectorBinaryWriteHttpRequest, 'bytes'>,
+  content: ConnectorUploadContent<E>
+): Effect.Effect<
+  ConnectorBinaryHttpResponse,
+  ConnectorFileTransferError | E,
+  ConnectorBinaryWriteHttpClient
+> =>
+  Effect.gen(function* () {
+    if ('bytes' in content) return yield* writeBytes({ ...request, bytes: content.bytes })
+
+    const http = yield* ConnectorBinaryWriteHttpClient
+
+    if (http.requestStream === undefined) {
+      const bytes = yield* collectUploadBody(content.body)
+
+      return yield* writeBytes({ ...request, bytes })
+    }
+
+    const streamed: ConnectorBinaryWriteStreamRequest<E | ConnectorFileTransferError> = {
+      ...request,
+      body: { size: content.body.size, stream: exactUploadBody(content.body) }
+    }
+
+    // Called as a method so class-based host ports keep their receiver.
+    const response = yield* http
+      .requestStream(streamed)
+      .pipe(Effect.mapError(error => (isPortError(error) ? portFailure(error) : error)))
+
+    return yield* checkResponse(response, request.maxBytes, request.maxErrorBodyBytes, true)
+  })
 
 export const fileBytes = (bytes: Uint8Array) => ({ bytes, byteLength: bytes.byteLength })
 
