@@ -1,25 +1,18 @@
 import '@/lib/dotenv'
-import { Config, Data, Effect } from 'effect'
-import { neon } from '@neondatabase/serverless'
-import { drizzle } from 'drizzle-orm/neon-http'
-import { reset } from 'drizzle-seed'
+import { Effect } from 'effect'
 
 import * as schema from '@/lib/services/db/schema'
 import { Db } from '@/lib/services/db/live-layer'
+import { cleanupTestData } from './utils/cleanup'
 import { createTestAuthSession } from './utils/create-test-auth-session'
 import { ensureTestEnv } from './utils/ensure-test-env'
 import { TestDbLayer } from './utils/test-db'
 import { TEST_USER_ID } from './test-ids'
 
-class DatabaseResetError extends Data.TaggedError('DatabaseResetError')<{
-  readonly message: string
-  readonly cause: unknown
-}> {}
-
 /**
  * Global setup runs once before all Playwright tests.
  *
- * 1. Resets database via drizzle-seed (truncate + reseed)
+ * 1. Truncates every table in the Drizzle schema (the one `test:db:push` just pushed)
  * 2. Seeds shared test data: user → auth session
  * 3. Shares signed session token via process.env for test workers
  */
@@ -28,14 +21,7 @@ const globalSetup = async () => {
     yield* ensureTestEnv('Global Setup')
 
     yield* Effect.log('Resetting database')
-    const databaseUrl = yield* Config.String('DATABASE_URL')
-    const sql = neon(databaseUrl)
-    const resetDb = drizzle({ client: sql, relations: schema.relations })
-
-    yield* Effect.tryPromise({
-      try: () => reset(resetDb, schema),
-      catch: cause => new DatabaseResetError({ message: 'Failed to reset database', cause })
-    })
+    yield* cleanupTestData
     yield* Effect.log('Database reset complete')
 
     // Seed shared test data and create auth session

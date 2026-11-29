@@ -24,7 +24,7 @@ redirect, and gotcha guidance.
 | Path                     | Role                                                              |
 | ------------------------ | ----------------------------------------------------------------- |
 | `playwright.config.ts`   | App-local runner; loads `.env.test`; starts fixed-port app server |
-| `e2e/global-setup.ts`    | Reset DB, seed test user, create signed session                   |
+| `e2e/global-setup.ts`    | Truncate every table, seed test user, create signed session       |
 | `e2e/global-teardown.ts` | TRUNCATE CASCADE cleanup                                          |
 | `e2e/fixtures.ts`        | `authedContext`, `authedPage`, `apiContext`                       |
 | `e2e/test-ids.ts`        | Deterministic IDs shared by setup/specs                           |
@@ -42,8 +42,17 @@ redirect, and gotcha guidance.
 ## Commands
 
 - Run all E2E: `pnpm test:e2e`
+- Run the specs a change affects: `pnpm test:e2e e2e/ui/knowledge.spec.ts` (Playwright filters)
 - UI/debug: `pnpm test:e2e:ui`, `pnpm test:e2e:debug`
 - Override port: `E2E_PORT=41774 pnpm test:e2e`
+
+While iterating, agents run only the specs their change affects; the full suite runs once per wave
+of changes (before a PR is ready), not after every edit. Every run resets `.env.test`'s database. It
+cannot yet run on `pnpm test:pg`'s local container: three users of the database reach it through
+Neon's HTTP driver (`@neondatabase/serverless`), which reaches only Neon: Better Auth's adapter
+(`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s schema reset) and
+`scripts/setup-db.ts` (the `vector` extension). The follow-up that runs e2e locally gives all three
+a TCP driver (`pg`) for local URLs.
 
 ## Anti-Patterns
 

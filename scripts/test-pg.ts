@@ -1,6 +1,6 @@
 /**
  * `pnpm test:pg`: the checkout's own disposable PostgreSQL for the DB suites
- * (`docs/adr/0018-local-test-database.md`).
+ * (`docs/adr/0018-local-test-database.md`); e2e: not yet (`examples/next/e2e/AGENTS.md`).
  *
  * One container per checkout, named and labelled by the checkout's path, so worktrees side by side
  * each get their own and `down` never removes another's. Its data directory is tmpfs and
