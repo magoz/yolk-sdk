@@ -8,7 +8,8 @@
  * number and size of the modules evaluated, and the heaviest third-party packages. Times include
  * the hooks' own overhead, so compare them with each other, not with production numbers.
  *
- * Filters keep the subpaths whose specifier contains any of them (`knowledge/chunking`, `codemode`).
+ * Filters keep the subpaths whose specifier contains any of them (`knowledge/chunking`,
+ * `codemode`).
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'

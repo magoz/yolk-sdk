@@ -813,7 +813,7 @@ describe('run-mcp-conformance withholds encoded fragments a report cap cut short
       expect(textContainsAccessToken(failureLine, hexKey)).toBe(false)
       expect(failureLine).not.toContain(hexRemainder.slice(0, 16))
       // Cut mid-escape: an incomplete `\u006` or `%6` right before the cap's `...`.
-      expect(/(?:\\u00[0-9a-f]{0,2}|%[0-9a-f])\.\.\.  /.test(failureLine), failureLine).toBe(true)
+      expect(/(?:\\u00[0-9a-f]{0,2}|%[0-9a-f])\.\.\. {2}/.test(failureLine), failureLine).toBe(true)
 
       const printed: Array<string> = []
 

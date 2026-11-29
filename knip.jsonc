@@ -3,6 +3,8 @@
   // `scripts/check-formal-models.ts` runs everystate's launcher by path (its `exports` map hides
   // it from module resolution), which knip cannot see.
   "ignoreDependencies": ["everystate"],
+  // The local lint rules' corpus: files Oxlint reads, never imported.
+  "ignore": ["eslint-local-rules/test/fixtures/**"],
   "workspaces": {
     "apps/docs": {
       // Loading next.config.ts runs fumadocs-mdx's createMDX, whose esbuild bundle of

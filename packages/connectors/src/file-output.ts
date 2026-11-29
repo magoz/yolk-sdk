@@ -1,3 +1,4 @@
+import { Result } from 'effect'
 import type { ConnectorActionFile } from './action.ts'
 
 const mimeTypePattern = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u
@@ -37,15 +38,13 @@ const signatures: ReadonlyArray<ReadonlyArray<Signature>> = [
   [{ offset: 0, bytes: [0x50, 0x4b, 0x03, 0x04], mimeType: 'application/zip' }]
 ]
 
-const headBytes = (base64: string) => {
-  try {
-    return Uint8Array.from(globalThis.atob(base64.slice(0, 16)), character =>
-      character.charCodeAt(0)
-    )
-  } catch {
-    return new Uint8Array(0)
-  }
-}
+const headBytes = (base64: string) =>
+  Result.getOrElse(
+    Result.try(() =>
+      Uint8Array.from(globalThis.atob(base64.slice(0, 16)), character => character.charCodeAt(0))
+    ),
+    () => new Uint8Array(0)
+  )
 
 /** The MIME type of standard base64 bytes with a well-known signature, if any. */
 export const sniffBase64MimeType = (base64: string) => {

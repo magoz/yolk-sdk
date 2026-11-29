@@ -25,7 +25,10 @@ import { FortnoxFinancialYearId } from './bookkeeping.ts'
 import { FortnoxBookkeepingOAuthCredentialSlot } from './oauth.ts'
 import { fortnoxApiBaseUrl, providerFailure, resolveFortnoxAccessToken } from './shared.ts'
 
-/** SIE file types Fortnox exports: 1 year balances, 2 period balances, 3 object balances, 4 transactions. */
+/**
+ * SIE file types Fortnox exports: 1 year balances, 2 period balances, 3 object balances, 4
+ * transactions.
+ */
 export const FortnoxSieType = Schema.Literals([1, 2, 3, 4])
 
 export type FortnoxSieType = typeof FortnoxSieType.Type

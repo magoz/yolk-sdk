@@ -1,7 +1,10 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed plain-text answer from OpenCode Go Messages: `message_start` (input usage), one text block (`content_block_start`, a `ping`, `text_delta` events with one event split across two network chunks, `content_block_stop`), `message_delta` with `stop_reason: end_turn` and usage, and `message_stop`.
+ * Streamed plain-text answer from OpenCode Go Messages: `message_start` (input usage), one text
+ * block (`content_block_start`, a `ping`, `text_delta` events with one event split across two
+ * network chunks, `content_block_stop`), `message_delta` with `stop_reason: end_turn` and usage,
+ * and `message_stop`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
  * with `pnpm conformance:opencode --live --owner-approved --account <label>` and the model flags.

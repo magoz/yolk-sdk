@@ -120,7 +120,9 @@ const threadRequest = { method: 'GET', url: `${gmailSyntheticApi}/threads/${thre
 
 const deleteRequest = { method: 'DELETE', url: `${gmailSyntheticApi}/drafts/${draftId}` }
 
-/** The draft message as `format=metadata` answers it: the DRAFT label, the subject, no recipient. */
+/**
+ * The draft message as `format=metadata` answers it: the DRAFT label, the subject, no recipient.
+ */
 const draftMetadata = googleJson(200, {
   id: firstMessageId,
   threadId,
@@ -148,8 +150,8 @@ const updatedMessageRequest = {
 
 /**
  * A draft without recipients composed with a UTF-8 body, its message read (`format=metadata`) to
- * prove it is the run's own, read back through `get_thread`, updated, read back again, deleted by id
- * (204, empty body), its message gone (404), deleted again (404), and its message still gone.
+ * prove it is the run's own, read back through `get_thread`, updated, read back again, deleted by
+ * id (204, empty body), its message gone (404), deleted again (404), and its message still gone.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it.
  * `pnpm conformance:google --live --owner-approved --account <label> --record` stages a

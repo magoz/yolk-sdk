@@ -1,7 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Non-2xx JSON error envelope (`{ error: { message, type, param, code } }`, 400 `model_not_found`) from the xAI Grok CLI proxy for a request with an unknown model id.
+ * Non-2xx JSON error envelope (`{ error: { message, type, param, code } }`, 400 `model_not_found`)
+ * from the xAI Grok CLI proxy for a request with an unknown model id.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording
  * replaces it. Regenerate with

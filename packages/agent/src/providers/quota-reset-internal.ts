@@ -56,7 +56,8 @@ type ClaudeWindowStatuses = {
 
 /**
  * A rejection caused only by overage or a model-scoped weekly window while the shared windows still
- * allow requests: the account itself is not exhausted (CLIProxyAPI `isOverageOrFableOnlyRejection`).
+ * allow requests: the account itself is not exhausted (CLIProxyAPI
+ * `isOverageOrFableOnlyRejection`).
  */
 const isOverageOnlyRejection = (headers: HeaderMap, statuses: ClaudeWindowStatuses) => {
   if (statuses.fiveHour === 'rejected' || statuses.sevenDay === 'rejected') {

@@ -36,16 +36,16 @@ A seam is where a test enters the system: browser UI, HTTP route, server action,
 Effect service/layer, pure function, or simulation harness. Prefer the fewest stable seams that
 prove behavior.
 
-| Seam                    | Use for                                         | Coupling risk |
-| ----------------------- | ----------------------------------------------- | ------------- |
-| Browser/UI              | critical user/admin flows                       | lowest        |
-| HTTP route/transport    | API, protocol, stream, webhook contracts        | low           |
-| Server action           | parse/auth/revalidate/client union behavior     | medium        |
-| Package public API      | SDK contracts and provider compatibility        | medium-low    |
-| Effect service + layer  | business behavior over services/DB              | medium        |
-| Pure function/model     | dense domain rules/invariants                   | medium-low    |
-| Simulation harness      | state machines, retries, HITL/session workflows | medium        |
-| Mocked module internals | external IO/framework seams only                | highest       |
+| Seam                   | Use for                                         | Coupling risk |
+| ---------------------- | ----------------------------------------------- | ------------- |
+| Browser/UI             | critical user/admin flows                       | lowest        |
+| HTTP route/transport   | API, protocol, stream, webhook contracts        | low           |
+| Server action          | parse/auth/revalidate/client union behavior     | medium        |
+| Package public API     | SDK contracts and provider compatibility        | medium-low    |
+| Effect service + layer | business behavior over services/DB              | medium        |
+| Pure function/model    | dense domain rules/invariants                   | medium-low    |
+| Simulation harness     | state machines, retries, HITL/session workflows | medium        |
+| Typed fake port/layer  | external IO/framework seams                     | low           |
 
 Rules:
 
@@ -107,9 +107,9 @@ rules into pure model/service tests before adding many route/action edge cases.
 
 - Test successful call/revalidation and recoverable failure contracts.
 - Do not duplicate every Schema invalid-input case across every action.
-- Mock only external framework/protocol seams: cookies/cache, workflow runtime, provider IO, webhooks.
-- Avoid mocking several own modules to test one action; that means the seam is too internal.
-- Standard `*.test.*` / `*.spec.*` files may use independent raw/negative wire `_tag` fixtures and faithful external framework module doubles (`vi.mock` / `jest.mock`). That is an explicit test-policy boundary, not a claim that every literal or mock is good. Prefer dependency injection; do not mock own-domain facades. Positive typed fixtures still use actual constructors, not success constructors for invalid tags.
+- Fake only external framework/protocol seams: cookies/cache, workflow runtime, provider IO, webhooks.
+- No `vi.mock` / `vi.doMock` (`anti-slop/no-module-mocking`, an error in tests too): fake services with typed layers or ports the code under test is handed (`patterns/EFFECT_TESTING.md`), such as a reader function or a `Layer`. When code imports what a test must replace, give it a parameter or a service instead. Two exceptions remain (`tools/oxlint/AGENTS.md`): `packages/vercel-workflows/test/testing-workflow-mock.test.ts`, which tests the `vi.mock('workflow')` host pattern that package documents, and, pending #474, `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`, whose Workflow steps need a host port before its mocks can go.
+- Standard `*.test.*` / `*.spec.*` files may use independent raw/negative wire `_tag` fixtures. That is an explicit test-policy boundary, not a claim that every literal is good. Positive typed fixtures still use actual constructors, not success constructors for invalid tags.
 
 ### Property and simulation tests
 

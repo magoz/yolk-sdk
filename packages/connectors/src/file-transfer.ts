@@ -1,7 +1,10 @@
 import type { Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 
-/** Code and optional HTTP status host boundary. Never attach provider bodies, URLs, credentials or causes: status number only. */
+/**
+ * Code and optional HTTP status host boundary. Never attach provider bodies, URLs, credentials or
+ * causes: status number only.
+ */
 export class ConnectorFileTransferError extends Schema.TaggedError<ConnectorFileTransferError>()(
   'ConnectorFileTransferError',
   {

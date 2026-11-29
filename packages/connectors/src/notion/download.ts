@@ -26,7 +26,10 @@ export type NotionDownloadFile =
     }
   | { readonly type: 'external'; readonly external: { readonly url: string } }
 
-/** Trusted host policy; not model parameters. Apply destination allowlists here and enforce DNS/socket policy in the transport. */
+/**
+ * Trusted host policy; not model parameters. Apply destination allowlists here and enforce
+ * DNS/socket policy in the transport.
+ */
 export interface NotionFileDownloadPolicy {
   readonly allowHostedUrl: (url: URL) => boolean
   /** External attachments are denied unless explicitly authorized by host policy. */
@@ -68,7 +71,11 @@ const fileUrl = (
     return { limits, url }
   })
 
-/** Read provider file objects from pages/properties/blocks. No Notion bearer token ever reaches download origins. Refresh expired URLs by rereading the owning object. file_upload IDs are not download URLs. */
+/**
+ * Read provider file objects from pages/properties/blocks. No Notion bearer token ever reaches
+ * download origins. Refresh expired URLs by rereading the owning object. file_upload IDs are not
+ * download URLs.
+ */
 export const downloadNotionFile = (
   integration: ConnectorIntegration,
   input: NotionDownloadFile,

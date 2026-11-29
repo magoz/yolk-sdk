@@ -449,7 +449,10 @@ const manageSkillsForAgent = (action: SkillManagerAction) =>
       )
     )
 
-/** App-owned `ToolModule.description` of the Workflow `subagent` module (the package builder sets none). */
+/**
+ * App-owned `ToolModule.description` of the Workflow `subagent` module (the package builder sets
+ * none).
+ */
 export const subagentToolModuleDescription =
   'Delegate a focused task to a general or explore child agent and get its summary.'
 

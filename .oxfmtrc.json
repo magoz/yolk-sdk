@@ -15,6 +15,7 @@
     ".conformance-recordings/",
     ".claude/",
     "**/.source/",
-    "tools/oxlint/anti-slop/"
+    "tools/oxlint/anti-slop/",
+    "eslint-local-rules/test/fixtures/"
   ]
 }

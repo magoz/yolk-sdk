@@ -18,6 +18,8 @@
     "local/no-schema-decode-sync": "error",
     "local/no-node-deps-in-agent-tools": "error",
     "local/prefer-option-from-nullable": "warn",
-    "local/no-stacked-jsdoc": "error"
+    "local/no-stacked-jsdoc": "error",
+    "local/max-comment-width": "error",
+    "local/effect-native-control-flow": "error"
   }
 }

@@ -1115,7 +1115,8 @@ describe('Fortnox conformance disagreement drills', () => {
 
   it.effect('reports a failed restore instead of swallowing it', () =>
     Effect.gen(function* () {
-      // Exchange 8 verifies the restore: each tampering leaves a written field or a total unrestored.
+      // Exchange 8 verifies the restore: each tampering leaves a written field or a total
+      // unrestored.
       for (const [from, to, reason] of [
         [
           '"Discount":5,',

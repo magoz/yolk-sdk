@@ -1,4 +1,10 @@
 // @vitest-environment node
+// Pending #474, the second of the two module-mocking exceptions (`tools/oxlint/AGENTS.md`): this
+// suite still mocks `workflow`, `workflow/api` (the host pattern
+// `packages/vercel-workflows/README.md` documents), `@/lib/layers` and `./text-response`. The
+// Workflow steps import those modules directly, so typed fakes need a host port the example's
+// Workflow runtime does not have yet. Remove this once the suite injects them.
+/* oxlint-disable anti-slop/no-module-mocking */
 import { Effect, Layer, Predicate, Result, Stream, type LogLevel, type References } from 'effect'
 import { EffectDrizzleQueryError } from 'drizzle-orm/effect-core/errors'
 import { getWorkflowMetadata, type sleep as workflowSleep } from 'workflow'

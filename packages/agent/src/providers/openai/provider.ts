@@ -221,7 +221,9 @@ const openAiCanonicalRequestKeys = new Set([
 export type OpenAiProviderConfig = {
   readonly chatCompletionsUrl?: string
   readonly maxCompletionTokens: number
-  /** Selects the compatible endpoint's output-limit parameter. Defaults to `max_completion_tokens`. */
+  /**
+   * Selects the compatible endpoint's output-limit parameter. Defaults to `max_completion_tokens`.
+   */
   readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens'
   readonly extraHeaders?: Readonly<Record<string, string>>
   /**
@@ -854,10 +856,12 @@ const toolResultToOpenAi = (
         ),
         Match.tag('Image', 'Document', current =>
           contentPartToUserPart(current, providerName, supportsPdfAttachments, resolvePdfUrl).pipe(
-            Effect.map(attachment => {
-              textSegments.push(toolResultAttachmentPlaceholder(current, toolCallId))
-              attachments.push(attachment)
-            })
+            Effect.andThen(attachment =>
+              Effect.sync(() => {
+                textSegments.push(toolResultAttachmentPlaceholder(current, toolCallId))
+                attachments.push(attachment)
+              })
+            )
           )
         ),
         Match.exhaustive

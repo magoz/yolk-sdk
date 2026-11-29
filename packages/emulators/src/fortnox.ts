@@ -123,7 +123,9 @@ export const fortnoxEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence> = fortn
 
 const FaultCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const FortnoxFaultMatch = Schema.Struct({
   method: Schema.optionalKey(Schema.String),
   path: Schema.optionalKey(Schema.String)

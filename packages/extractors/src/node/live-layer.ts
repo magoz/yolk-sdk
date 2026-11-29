@@ -14,6 +14,8 @@ import {
   WorkerIsolationSettings
 } from './extraction-isolation.ts'
 import type { FileExtractorIsolation, WorkerExtractor } from './extraction-isolation.ts'
+import { defaultMammothLoader } from './docx-text.ts'
+import type { MammothLoader } from './docx-text.ts'
 import { defaultSheetJsLoader } from './sheetjs.ts'
 import type { SheetJsLoader } from './sheetjs.ts'
 
@@ -23,8 +25,8 @@ export type FileExtractorOptions = {
   /**
    * Where parsers run (default `'worker'`): each PDF, DOCX, XLSX, and PPTX extraction runs in a
    * fresh worker thread with V8 heap, stack, and time limits, admitted through a pool of 4 workers
-   * per JavaScript realm; pass an object to change them. `'none'` parses in the calling thread and is
-   * unsafe for untrusted input.
+   * per JavaScript realm; pass an object to change them. `'none'` parses in the calling thread and
+   * is unsafe for untrusted input.
    */
   readonly isolation?: FileExtractorIsolation
   /**
@@ -34,6 +36,13 @@ export type FileExtractorOptions = {
    * pre-0.20.3 modules fail with `SheetJsUnavailableError`.
    */
   readonly loadSheetJs?: SheetJsLoader
+  /**
+   * Load mammoth in the calling thread, for DOCX. Only with `isolation: 'none'`, as `loadSheetJs`;
+   * any other isolation is a defect when the layer is built. Defaults to a lazy
+   * `import('mammoth')`. A host can pass mammoth's browser build (`mammoth/mammoth.browser.js`),
+   * which reads the archive from `arrayBuffer` only.
+   */
+  readonly loadMammoth?: MammothLoader
 }
 
 const decodeText = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: false }).decode(bytes)
@@ -77,10 +86,13 @@ const parsedFileExtractor = (
   const isolation = options.isolation ?? 'worker'
 
   if (isolation === 'none') {
-    const loader = options.loadSheetJs ?? defaultSheetJsLoader
+    const loaders = {
+      sheetJs: options.loadSheetJs ?? defaultSheetJsLoader,
+      mammoth: options.loadMammoth ?? defaultMammothLoader
+    }
 
     return Effect.succeed((input, format: ParsedFileFormat, limits) =>
-      extractParsedFile(input, format, limits, loader)
+      extractParsedFile(input, format, limits, loaders)
     )
   }
 
@@ -88,6 +100,13 @@ const parsedFileExtractor = (
     return Effect.die(
       new Error(
         'FileExtractorOptions.loadSheetJs runs SheetJS in the calling thread and needs isolation: "none"'
+      )
+    )
+
+  if (options.loadMammoth !== undefined)
+    return Effect.die(
+      new Error(
+        'FileExtractorOptions.loadMammoth runs mammoth in the calling thread and needs isolation: "none"'
       )
     )
 

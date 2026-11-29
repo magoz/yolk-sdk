@@ -750,7 +750,8 @@ describe('repo emulator manifests', () => {
       'mcp',
       'kie'
     ])
-    // The Gateway route is verified (aligned with the live recordings), backed by verified fixtures.
+    // The Gateway route is verified (aligned with the live recordings), backed by verified
+    // fixtures.
     expect(emulatorManifests[0]?.routes.map(route => [route.evidence, route.observedAt])).toEqual([
       ['verified', '2026-09-30']
     ])

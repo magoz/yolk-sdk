@@ -1,8 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * `telegram.validate` for the seeded chat: one POST `getChat`, answered with `{ ok: true, result }`.
- * The URL carries the synthetic replay bot token, never a real one.
+ * `telegram.validate` for the seeded chat: one POST `getChat`, answered with
+ * `{ ok: true, result }`. The URL carries the synthetic replay bot token, never a real one.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it.
  * `pnpm conformance:telegram --live --owner-approved --account <label> --record` stages a

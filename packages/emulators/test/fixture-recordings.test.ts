@@ -1,12 +1,13 @@
 /**
  * Recordings parity for the fixture-only routes: for every OpenCode Go fixture, every
- * subscription-usage fixture, and every Gateway classifier (`/v1/evaluate`) fixture, the fixture's recorded request (plus the credential and headers the
- * SDK sends, which recordings never keep) is sent to the emulator and the response is compared
- * with the recording: the status, the `content-type`, the SSE event kinds in order (event name and
- * payload `type`), each event's and body's field names and value types (its outline), and the
- * error-free envelope keys; the default content must also equal the fixture byte for byte (the
- * emulator copies it as data). A disagreement drill proves the comparison catches drift. Tests may
- * import SDK packages; the emulator source never does.
+ * subscription-usage fixture, and every Gateway classifier (`/v1/evaluate`) fixture, the fixture's
+ * recorded request (plus the credential and headers the SDK sends, which recordings never keep) is
+ * sent to the emulator and the response is compared with the recording: the status, the
+ * `content-type`, the SSE event kinds in order (event name and payload `type`), each event's and
+ * body's field names and value types (its outline), and the error-free envelope keys; the default
+ * content must also equal the fixture byte for byte (the emulator copies it as data). A
+ * disagreement drill proves the comparison catches drift. Tests may import SDK packages; the
+ * emulator source never does.
  */
 import { Predicate } from 'effect'
 import type * as Schema from 'effect/Schema'

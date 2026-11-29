@@ -222,7 +222,8 @@ describe('MCP tool server approvals', () => {
         isError: true
       })
 
-      // What a client that auto-accepts an empty form would send: not an approval, so it asks again.
+      // What a client that auto-accepts an empty form would send: not an approval, so it asks
+      // again.
       const again = yield* answer({ action: 'accept', content: {} }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(InputRequired))
       )

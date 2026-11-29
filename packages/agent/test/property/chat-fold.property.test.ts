@@ -57,10 +57,10 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * or applies an owner's edit (delete, edit, regenerate) to the real chat state, and the invariants
  * below are checked after every step.
  *
- * The reference is the transcript a host stores, derived from the documented protocol, not from
- * the fold: a user message when it arrives, and a steer when the host promotes it (`UserMessageEvent`,
- * `packages/agent/AGENTS.md` and the README); each model turn's committed answer when the turn ends,
- * the superseded executions removed (the 0.1.0-canary CHANGELOG entry on `executionId`, the
+ * The reference is the transcript a host stores, derived from the documented protocol, not from the
+ * fold: a user message when it arrives, and a steer when the host promotes it (`UserMessageEvent`,
+ * `packages/agent/AGENTS.md` and the README); each model turn's committed answer when the turn
+ * ends, the superseded executions removed (the 0.1.0-canary CHANGELOG entry on `executionId`, the
  * vercel-workflows README "One step, several executions"); each tool result when its batch
  * completes, a resumed run settling the paused batch before its first model turn (`run` in
  * `loop/run.ts`: `AgentStart`, then `makePendingToolResumeStream`). Edits apply to it by turn, a

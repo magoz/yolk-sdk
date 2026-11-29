@@ -140,7 +140,9 @@ export const gatewayEvaluateEmulatorRoutes: ReadonlyArray<EmulatorRouteEvidence>
   }
 ]
 
-/** Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix. */
+/**
+ * Optional fault filter; an omitted field matches every request. `path` ending in `*` is a prefix.
+ */
 export const GatewayFaultMatch = ChatFaultMatch
 
 export type GatewayFaultMatch = ChatFaultMatch
@@ -364,7 +366,10 @@ const gatewayRoutingMetadata = (identity: ChatResponseIdentity): Schema.JsonObje
   }
 }
 
-/** `provider_metadata`: the upstream provider's entry first (when its family has one), then `gateway`. */
+/**
+ * `provider_metadata`: the upstream provider's entry first (when its family has one), then
+ * `gateway`.
+ */
 const gatewayProviderMetadata = (identity: ChatResponseIdentity): Schema.JsonObject => {
   const metadata: Record<string, Schema.Json> = {}
   const upstream = upstreamOf(identity)
@@ -455,11 +460,10 @@ const validEventsPerChunk = (eventsPerChunk: number | undefined): number => {
  * envelope; unknown routes get a 404 JSON error. The ledger records the
  * `max_tokens` limit as `maxCompletionTokens`.
  *
- * Precedence per chat request: authentication and JSON validation, then the
- * first matching fault if it is a `status` fault, then the next scripted
- * turn, then model validation and defaults; a first matching chunk fault then
- * shapes the body. Only the first matching fault (in insertion order) applies. Credential headers are never
- * recorded, and the bearer value is never checked or stored.
+ * Precedence per chat request: authentication and JSON validation, then the first matching fault if
+ * it is a `status` fault, then the next scripted turn, then model validation and defaults; a first
+ * matching chunk fault then shapes the body. Only the first matching fault (in insertion order)
+ * applies. Credential headers are never recorded, and the bearer value is never checked or stored.
  *
  * `POST /v1/evaluate` is fixture-only: a request with a non-empty bearer credential (never checked
  * or stored), the recorded `accept` and `content-type`, no query, and a body matching one of the

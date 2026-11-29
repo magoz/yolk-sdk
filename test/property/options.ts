@@ -1,6 +1,6 @@
 /**
- * Property runs: `PROPERTY_RUNS` is a floor, never a ceiling. A suite runs the larger of its default
- * (50) and `PROPERTY_RUNS` when that is a positive integer; the publish workflow sets 500.
+ * Property runs: `PROPERTY_RUNS` is a floor, never a ceiling. A suite runs the larger of its
+ * default (50) and `PROPERTY_RUNS` when that is a positive integer; the publish workflow sets 500.
  */
 const defaultPropertyRuns = 50
 

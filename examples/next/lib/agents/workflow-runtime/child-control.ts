@@ -605,7 +605,8 @@ export async function childToolResultStep(input: {
 
       if (!input.lookup && input.child.done && !input.child.uncertain) return input.child.result
 
-      // Lookup results deliberately nest the original result. They are observations, not new usage deltas.
+      // Lookup results deliberately nest the original result. They are observations, not new usage
+      // deltas.
       const terminal = input.child.done
         ? yield* Schema.decodeUnknownEffect(ToolResult)(input.child.result)
         : undefined

@@ -174,12 +174,12 @@ export const makeFakeWorkflowRuns = () => {
       if (instance !== undefined) instance.object = undefined
     },
     /**
-     * Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). A firing
-     * alarm is no longer set: "If `getAlarm` is called while an `alarm` is already running, it
-     * returns `null` unless `setAlarm` has also been called since the alarm handler started
-     * running" (https://developers.cloudflare.com/durable-objects/api/alarms/, `getAlarm`), and the
-     * handler may set the next one. The promise rejects when the handler throws, which Cloudflare
-     * retries.
+     * Fires the instance's alarm, as Cloudflare does once it is due (or after an eviction). A
+     * firing alarm is no longer set: "If `getAlarm` is called while an `alarm` is already
+     * running, it returns `null` unless `setAlarm` has also been called since the alarm handler
+     * started running" (https://developers.cloudflare.com/durable-objects/api/alarms/,
+     * `getAlarm`), and the handler may set the next one. The promise rejects when the handler
+     * throws, which Cloudflare retries.
      */
     fireAlarm: (name: string) => {
       instanceNamed(name).alarm = null

@@ -68,7 +68,10 @@ export type ConformanceWarning =
   | { readonly kind: 'unverified-case' }
   /** `observed.date` is older than the max age (`ageDays` absent when unreadable). */
   | { readonly kind: 'stale-observation'; readonly ageDays?: number }
-  /** A referenced fixture is a synthetic placeholder (`evidence: 'unverified'`, or a `PortFixture` without `observed`). */
+  /**
+   * A referenced fixture is a synthetic placeholder (`evidence: 'unverified'`, or a `PortFixture`
+   * without `observed`).
+   */
   | { readonly kind: 'unverified-fixture'; readonly fixtureId: string }
   /** A referenced fixture is older than the max age (`ageDays` absent when unreadable). */
   | { readonly kind: 'stale-fixture'; readonly fixtureId: string; readonly ageDays?: number }

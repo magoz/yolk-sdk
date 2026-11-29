@@ -399,10 +399,10 @@ export const portFixtureEvidence = (
   )
 
 /**
- * Evidence of every committed Gateway (chat and classifier), OpenAI chat, Codex Responses, Anthropic Messages, Grok
- * Responses, OpenCode Go, subscription-usage (Claude, Codex, Grok), Fortnox, Microsoft, Dropbox,
- * Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, MCP (synthetic, Afloat, Figma), Kie,
- * email port, and R2 port fixture, by case id.
+ * Evidence of every committed Gateway (chat and classifier), OpenAI chat, Codex Responses,
+ * Anthropic Messages, Grok Responses, OpenCode Go, subscription-usage (Claude, Codex, Grok),
+ * Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, MCP
+ * (synthetic, Afloat, Figma), Kie, email port, and R2 port fixture, by case id.
  */
 export const repoFixtureEvidenceByCase: ReadonlyMap<
   string,

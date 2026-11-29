@@ -141,7 +141,9 @@ export type MakeInteractionToolOptions<
   readonly access: ToolAccess
   /** Model-facing call params (proposal/context). Defaults to no params. */
   readonly callParameters?: CallSchema
-  /** Original server Effect Schema validating JSON submitted values. Never lowered for execution. */
+  /**
+   * Original server Effect Schema validating JSON submitted values. Never lowered for execution.
+   */
   readonly response: ResponseSchema
   /** Stable app-owned renderer key. Defaults to 'custom'. */
   readonly renderer?: string

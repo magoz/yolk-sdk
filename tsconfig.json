@@ -63,6 +63,7 @@
     ".conformance-recordings",
     "apps/*/.next",
     "apps/docs",
+    "eslint-local-rules/test/fixtures",
     "packages/sandbox/src/cloudflare/cloudflare-workers.d.ts"
   ]
 }

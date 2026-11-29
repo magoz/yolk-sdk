@@ -366,7 +366,9 @@ const contractMerges: ReadonlyArray<{
   }
 ]
 
-/** The `PoolStoreApi` contract. Hosts run every case against a fresh store of their implementation. */
+/**
+ * The `PoolStoreApi` contract. Hosts run every case against a fresh store of their implementation.
+ */
 export const poolStoreContract: ReadonlyArray<PoolStoreContractCase> = [
   contractCase('pins are created once and moved by compare-and-set', (store, expect) =>
     Effect.gen(function* () {

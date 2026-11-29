@@ -8,15 +8,15 @@ import { calendarListUrl, calendarSyntheticPage } from './synthetic.ts'
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. The shape
  * follows the Calendar API reference for `events.list`, fetched 2026-11-20 (`q` free-text search
- * terms matched in the summary, description, location, attendee and organizer names and
- * addresses, and working-location labels; cancelled events left out unless `showDeleted`; an
- * `Events` page with `kind` `calendar#events`, `summary`, `timeZone`, `accessRole`, `items`, and
- * `nextPageToken` while more remain;
+ * terms matched in the summary, description, location, attendee and organizer names and addresses,
+ * and working-location labels; cancelled events left out unless `showDeleted`; an `Events` page
+ * with `kind` `calendar#events`, `summary`, `timeZone`, `accessRole`, `items`, and `nextPageToken`
+ * while more remain;
  * https://developers.google.com/workspace/calendar/api/v3/reference/events/list), with the page
- * shape of the range fixture, which omits the documented `etag`, `updated`, `defaultReminders`,
- * and `nextSyncToken`. The reference does not say how the terms are tokenized. `pnpm conformance:google --live --owner-approved --account <label>
- * --record` stages a replacement in a gitignored directory; see the script header for the manual
- * scrub-and-promote step.
+ * shape of the range fixture, which omits the documented `etag`, `updated`, `defaultReminders`, and
+ * `nextSyncToken`. The reference does not say how the terms are tokenized.
+ * `pnpm conformance:google --live --owner-approved --account <label> --record` stages a replacement
+ * in a gitignored directory; see the script header for the manual scrub-and-promote step.
  */
 export const calendarQueryFixture: WireFixture = {
   id: 'google.calendar.free-text-query.synthetic',

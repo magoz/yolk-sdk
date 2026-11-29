@@ -13,7 +13,9 @@ export class ConnectorHttpRequest extends Schema.Class<ConnectorHttpRequest>(
   url: Schema.String,
   headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   body: Schema.optional(Schema.String),
-  /** Hosts must honor manual redirects when requested instead of following Location automatically. */
+  /**
+   * Hosts must honor manual redirects when requested instead of following Location automatically.
+   */
   redirect: Schema.optional(Schema.Literal('manual')),
   /** Hosts must omit cookie jars and ambient credentials when requested. */
   credentials: Schema.optional(Schema.Literal('omit'))

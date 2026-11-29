@@ -406,8 +406,8 @@ describe('makePool', () => {
 
   // Issue #301: a longer cooldown absorbs a newer, shorter failure; a reading taken between the two
   // must not clear the cooldown, or the next request goes straight back to the failed account. A
-  // reading taken after a newer quota failure may clear it; an absorbed auth failure blocks readings
-  // until it ends, since a reading proves nothing about the rejected credential.
+  // reading taken after a newer quota failure may clear it; an absorbed auth failure blocks
+  // readings until it ends, since a reading proves nothing about the rejected credential.
   it.effect.each([
     {
       failure: 'quota',

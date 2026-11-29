@@ -52,7 +52,8 @@ export const listPath = (
     readonly fromDate?: string
     readonly toDate?: string
   },
-  // Resource-specific query parameters (already Fortnox-spelled keys); undefined values are omitted.
+  // Resource-specific query parameters (already Fortnox-spelled keys); undefined values are
+  // omitted.
   extra: Readonly<Record<string, string | undefined>> = {}
 ) => {
   const query = new URLSearchParams()
@@ -127,7 +128,9 @@ type FortnoxProviderFailureFields = {
   underlying?: { readonly providerCode: number | string }
 }
 
-/** The `ActionResult` failure for a non-2xx Fortnox answer (status code plus `ErrorInformation`). */
+/**
+ * The `ActionResult` failure for a non-2xx Fortnox answer (status code plus `ErrorInformation`).
+ */
 export const providerFailure = (response: ConnectorHttpResponse) =>
   Effect.gen(function* () {
     const parsed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(

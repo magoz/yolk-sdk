@@ -62,7 +62,10 @@ const gmailAttachmentRequest = (
     }
   })
 
-/** Gmail returns JSON/base64url, not raw HTTP bytes. Decode internally; preserve existing base64 actions. */
+/**
+ * Gmail returns JSON/base64url, not raw HTTP bytes. Decode internally; preserve existing base64
+ * actions.
+ */
 export const downloadGmailAttachment = (
   integration: ConnectorIntegration,
   input: GmailDownloadAttachmentInput,

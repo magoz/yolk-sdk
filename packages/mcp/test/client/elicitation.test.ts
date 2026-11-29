@@ -52,7 +52,10 @@ const legacyOptions = (options: McpClientOptions): McpClientOptions => ({
   sdk: { versionNegotiation: { mode: 'legacy' } }
 })
 
-/** Shaped like Afloat's confirmation form: `const` and `additionalProperties` sit outside the spec subset. */
+/**
+ * Shaped like Afloat's confirmation form: `const` and `additionalProperties` sit outside the spec
+ * subset.
+ */
 type ConfirmationSchema = {
   type: 'object'
   properties: { confirm: { type: 'boolean'; const: true; title: string } }

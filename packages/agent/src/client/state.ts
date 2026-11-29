@@ -143,8 +143,8 @@ export type AgentClientState = {
   readonly text: string
   readonly reasoning: string
   /**
-   * Tool runs in the order their calls appeared. Providers reuse call ids across turns, so a call id
-   * can have one run per turn (see `turnStart`); reading them by id, the last run is the latest.
+   * Tool runs in the order their calls appeared. Providers reuse call ids across turns, so a call
+   * id can have one run per turn (see `turnStart`); reading them by id, the last run is the latest.
    */
   readonly toolRuns: ReadonlyArray<AgentToolRun>
   readonly seenEventIds: ReadonlyArray<string>
@@ -404,9 +404,9 @@ const toolRunAt = (state: AgentClientState, index: number): AgentToolRun | undef
   index < 0 ? undefined : state.toolRuns[index]
 
 /**
- * The call a run holds, its own or its request's, when it holds one (`InputStreaming` holds only its
- * id, an answer without its request only its response). Package-internal: `buildAgentChatMessages`
- * reads it too.
+ * The call a run holds, its own or its request's, when it holds one (`InputStreaming` holds only
+ * its id, an answer without its request only its response). Package-internal:
+ * `buildAgentChatMessages` reads it too.
  */
 export const toolRunCall = (run: AgentToolRun): ToolCall | undefined =>
   Match.value(run).pipe(
@@ -441,8 +441,8 @@ export const toolRunCall = (run: AgentToolRun): ToolCall | undefined =>
   )
 
 /**
- * The request a run carries (pending or answered), if any. Package-internal: `buildAgentChatMessages`
- * reads it too.
+ * The request a run carries (pending or answered), if any. Package-internal:
+ * `buildAgentChatMessages` reads it too.
  */
 export const toolRunRequestId = (run: AgentToolRun): string | undefined =>
   Match.value(run).pipe(
@@ -1050,8 +1050,8 @@ const nextTurnStart = (
 
 /**
  * What an execution's event produced: its `AssistantMessage`, and each tool run of its turn it
- * touched first, with the run it replaced (a provider can reuse a call id within a turn), so removal
- * can restore it.
+ * touched first, with the run it replaced (a provider can reuse a call id within a turn), so
+ * removal can restore it.
  */
 const executionOutput = (
   execution: AgentExecution<AgentClientExecutionOutput>,

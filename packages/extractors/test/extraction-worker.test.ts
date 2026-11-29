@@ -99,7 +99,9 @@ const openHeldWorkers = (name: string) => {
   }
 }
 
-/** `openHeldWorkers` whose channel is closed with the test's scope, even when an assertion fails. */
+/**
+ * `openHeldWorkers` whose channel is closed with the test's scope, even when an assertion fails.
+ */
 const heldWorkers = (name: string) =>
   Effect.acquireRelease(
     Effect.sync(() => openHeldWorkers(name)),
@@ -540,7 +542,8 @@ describe('isolated extraction in a worker thread', { timeout: 30_000 }, () => {
             { maxConcurrentWorkers: 5 },
             { maxQueueWaitMs: 0 },
             // Above Node's largest timer delay, `setTimeout` would fire after 1 ms.
-            // (`maxQueueWaitMs` defaults to `timeoutMs`, so it is set to isolate the `timeoutMs` cap.)
+            // (`maxQueueWaitMs` defaults to `timeoutMs`, so it is set to isolate the `timeoutMs`
+            // cap.)
             { timeoutMs: 2 ** 31, maxQueueWaitMs: 1_000 },
             { maxQueueWaitMs: 2 ** 31 }
           ],

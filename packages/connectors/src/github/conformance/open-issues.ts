@@ -31,11 +31,11 @@ const workIssue = githubSyntheticIssue({
  * https://docs.github.com/rest/issues/issues#list-repository-issues), "List issue comments" (an
  * array of comment objects; https://docs.github.com/rest/issues/comments#list-issue-comments), and
  * "Using pagination in the REST API" (the `link` header and its `rel="next"`;
- * https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api), with the
- * issue shape of the other GitHub fixtures, a subset of the documented issue fields (no
- * `events_url`, `labels_url`, `closed_by`, ...). `pnpm conformance:github --live --owner-approved --account <label>
- * --record` stages a replacement in a gitignored directory; see the script header for the manual
- * scrub-and-promote step.
+ * https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api), with the issue
+ * shape of the other GitHub fixtures, a subset of the documented issue fields (no `events_url`,
+ * `labels_url`, `closed_by`, ...).
+ * `pnpm conformance:github --live --owner-approved --account <label> --record` stages a replacement
+ * in a gitignored directory; see the script header for the manual scrub-and-promote step.
  */
 export const githubOpenIssuesFixture: WireFixture = {
   id: 'github.issues.open-listing.synthetic',

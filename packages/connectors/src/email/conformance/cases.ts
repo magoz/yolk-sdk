@@ -403,8 +403,8 @@ const expectValidationRejection = <A, E, R>(label: string, effect: Effect.Effect
     )
   })
 
-// Port-level shims. They wrap the host's own `EmailClient` for one claim; `method.call(client, ...)`
-// keeps adapters that rely on `this` working.
+// Port-level shims. They wrap the host's own `EmailClient` for one claim;
+// `method.call(client, ...)` keeps adapters that rely on `this` working.
 
 type CallLog = Ref.Ref<ReadonlyArray<string>>
 

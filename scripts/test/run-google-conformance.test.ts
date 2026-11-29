@@ -995,9 +995,9 @@ describe('run-google-conformance printed output redacts the live token', () => {
 
       const printed = [...runLines, ...cliLines].join('\n')
 
-      // The case reported its refusal as a WARN line (withheld whole when the token is folded across
-      // lines); Effect drops the refusal the interruption kept from its handler, so the run ended
-      // interrupt-only.
+      // The case reported its refusal as a WARN line (withheld whole when the token is folded
+      // across lines); Effect drops the refusal the interruption kept from its handler, so the run
+      // ended interrupt-only.
       expect(
         runLines.some(
           line => line.startsWith(`WARN ${labelId}: cleanup refused`) || line === withheldTokenLine

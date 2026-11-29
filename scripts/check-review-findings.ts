@@ -59,6 +59,8 @@ const isError = (setting: typeof RuleSetting.Type) => {
 
 const decoded = <S extends Schema.Codec<unknown, unknown>>(schema: S, path: string) =>
   readText(join(repositoryRoot, path)).pipe(
+    // `.oxlintrc.json` is JSONC: Oxlint reads whole-line `//` comments, which give reasons.
+    Effect.map(text => text.replaceAll(/^\s*\/\/.*$/gm, '')),
     Effect.flatMap(text => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text)),
     Effect.mapError(() => new FindingsCheckReadError({ message: `could not decode ${path}` }))
   )

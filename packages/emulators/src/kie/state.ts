@@ -28,7 +28,9 @@ export const kieEmulatorOrigin = 'https://api.kie.ai'
 /** The minted created-task id form: this prefix and a counter of four digits. */
 export const kieEmulatorCreatedIdPrefix = 'yolk_synthetic_task_created_'
 
-/** The largest created-task counter (`..._9999`); a create beyond it is refused before any fault. */
+/**
+ * The largest created-task counter (`..._9999`); a create beyond it is refused before any fault.
+ */
 export const kieEmulatorMaxCreated = 9999
 
 /** A created task id from its counter value (`yolk_synthetic_task_created_0001`). */

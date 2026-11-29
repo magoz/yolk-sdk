@@ -73,7 +73,10 @@ export const AgentErrorCode = Schema.Literals([
 
 export type AgentErrorCode = typeof AgentErrorCode.Type
 
-/** Why an `aborted` run stopped: `user` cancelled it, the `system` stopped it, or it hit `max_turns`. */
+/**
+ * Why an `aborted` run stopped: `user` cancelled it, the `system` stopped it, or it hit
+ * `max_turns`.
+ */
 export const AgentAbortReason = Schema.Literals(['user', 'system', 'max_turns'])
 
 export type AgentAbortReason = typeof AgentAbortReason.Type

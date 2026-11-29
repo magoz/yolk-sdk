@@ -42,7 +42,8 @@ export type PiCodeModeExecutorOptions = {
    * (`new CodemodeSandbox` threw; `Could not create the sandbox.`) with the thrown error, and
    * `isolate` (pi's worker or QuickJS VM failed; `The script sandbox failed.`) with pi's `sandbox`
    * error record. Called once per failure, never for script errors, timeouts or aborts; what it
-   * throws is ignored. For host logs: the cause may carry host details and must not reach the model.
+   * throws is ignored. For host logs: the cause may carry host details and must not reach the
+   * model.
    */
   readonly onInternalError?: CodeModeInternalErrorObserver
 }
@@ -280,7 +281,8 @@ const fromPiResult = (
     return converted
   }
 
-  // pi's own failures (QuickJS load, worker start, crash, exit) carry runtime text, not the script's.
+  // pi's own failures (QuickJS load, worker start, crash, exit) carry runtime text, not the
+  // script's.
   if (result.error.kind === 'sandbox') {
     reportInternalError(onInternalError, { stage: 'isolate', cause: result.error })
 
@@ -306,11 +308,11 @@ const fromPiResult = (
 
 /**
  * A `CodeModeExecutor` on `@earendil-works/pi-codemode`: every execution gets a fresh QuickJS VM
- * (WebAssembly) in a fresh worker thread, closed when the execution ends. Applies the timeout,
- * heap cap, abort signal, and store, strips TypeScript annotations first, rejects tool arguments
- * that JSON would silently change inside the script (see `CodeModeExecutorTool`), and caps concurrent
- * executions per executor; create one executor per process (module scope) so the cap is
- * per process.
+ * (WebAssembly) in a fresh worker thread, closed when the execution ends. Applies the timeout, heap
+ * cap, abort signal, and store, strips TypeScript annotations first, rejects tool arguments that
+ * JSON would silently change inside the script (see `CodeModeExecutorTool`), and caps concurrent
+ * executions per executor; create one executor per process (module scope) so the cap is per
+ * process.
  *
  * Errors: what the script controls reaches the caller (its thrown error's name, message and stack,
  * parse errors, tool and global rejections). Failures of the sandbox itself become fixed messages

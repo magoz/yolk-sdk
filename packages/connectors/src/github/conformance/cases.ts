@@ -11,8 +11,8 @@
  * "(unverified: ...)" in their `wire`.
  *
  * Write ownership. Every write names the per-invocation `runId` seed (`run-<hex>`; fixtures replay
- * with `run-synthetic`, the live runner generates a fresh one each time) or works only on the seeded
- * work issue and label:
+ * with `run-synthetic`, the live runner generates a fresh one each time) or works only on the
+ * seeded work issue and label:
  *
  * - The comment case posts a `yolk-conformance <runId> comment` on the seeded work issue and
  *   deletes it again by id (write-reversible).
@@ -27,15 +27,15 @@
  *
  * The create request (comment create, label add, issue create), its decoding, its classification,
  * and the registration of what it created run uninterruptibly together. A definitive rejection
- * (HTTP 4xx other than 408) changed nothing: the case fails and undoes NOTHING. An ambiguous outcome
- * (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may have written anyway
- * without the case learning what: it fails with `GithubConformanceActionFailed`
+ * (HTTP 4xx other than 408) changed nothing: the case fails and undoes NOTHING. An ambiguous
+ * outcome (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may have written
+ * anyway without the case learning what: it fails with `GithubConformanceActionFailed`
  * (`writeOutcome: 'unknown'`) naming the exact item to check by hand, and undoes nothing. A create
  * that answers an item outside the run namespace (a comment without the requested body, an issue
  * without the requested title, a pull request, or the seeded work issue) is never adopted:
  * `GithubConformanceCleanupRefused`. Every later write is masked too, so an aborted request cannot
- * land after the cleanup. The cleanup undoes by id (comment id, issue number, or the seeded issue and
- * label) and then verifies the result; a failed cleanup is reported as
+ * land after the cleanup. The cleanup undoes by id (comment id, issue number, or the seeded issue
+ * and label) and then verifies the result; a failed cleanup is reported as
  * `GithubConformanceRestoreFailed` naming the item (never swallowed), also through the
  * `ConformanceCleanupReporter` when the case is being interrupted. Neither the runner nor the
  * bridges set a request timeout, so a hanging request delays an interruption until it answers.
@@ -142,7 +142,8 @@ export const GithubConformanceSeeds = Schema.Struct({
   filePath: Schema.optionalKey(FilePath),
   /**
    * Invocation-unique segment of every comment body and issue title a case writes. Replay uses the
-   * fixed synthetic id of the fixtures; the live runner generates a fresh random one per invocation.
+   * fixed synthetic id of the fixtures; the live runner generates a fresh random one per
+   * invocation.
    */
   runId: Schema.optionalKey(RunId)
 })

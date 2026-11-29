@@ -1180,7 +1180,8 @@ const getThread: GoogleRoute = statefulRoute(
 
     if (isNotEmulated(read)) return read
 
-    // Recorded: a full read of a draft thread, and a metadata read with a metadataHeaders selection.
+    // Recorded: a full read of a draft thread, and a metadata read with a metadataHeaders
+    // selection.
     if (
       read.format === 'minimal' ||
       (read.format === 'metadata') !== (read.metadataHeaders !== undefined)

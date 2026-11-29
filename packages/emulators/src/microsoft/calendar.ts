@@ -5,10 +5,11 @@
  * Event times are stored in UTC with seven fractional digits and answered in UTC. Every calendar
  * fixture sends `Prefer: outlook.timezone="UTC"`, so every calendar route needs it; without it, or
  * with another time zone, a request is refused (fail closed). Calendar views need `$top` and answer
- * one page (no `$skip`, no `@odata.nextLink`), as the fixtures record them. Events are answered with
- * the fixture fields only (`@odata.etag`, `id`, `subject`, `start`, `end`, `isCancelled`); a create
- * takes the fixture's fields (`subject`, a text `body`, `start`, `end`, `isReminderOn`, `showAs`)
- * and an update only `subject`; anything else, including unknown nested keys, fails closed.
+ * one page (no `$skip`, no `@odata.nextLink`), as the fixtures record them. Events are answered
+ * with the fixture fields only (`@odata.etag`, `id`, `subject`, `start`, `end`, `isCancelled`); a
+ * create takes the fixture's fields (`subject`, a text `body`, `start`, `end`, `isReminderOn`,
+ * `showAs`) and an update only `subject`; anything else, including unknown nested keys, fails
+ * closed.
  *
  * @experimental
  */

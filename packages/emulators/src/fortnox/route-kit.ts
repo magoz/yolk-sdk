@@ -48,7 +48,9 @@ export const fortnoxEmulatorErrorCodes = {
   unsupportedQuery: 2999008,
   rateLimited: 2999009,
   upstreamError: 2999010,
-  /** Any read-only resource (article, price, offer, register entry, ...) the state does not hold. */
+  /**
+   * Any read-only resource (article, price, offer, register entry, ...) the state does not hold.
+   */
   resourceNotFound: 2999011
 } as const
 
@@ -207,7 +209,9 @@ const defaultLimit = 100
 
 const maxLimit = 500
 
-/** One page plus `MetaInformation` (`@TotalPages` is at least 1, as the empty-list fixture shows). */
+/**
+ * One page plus `MetaInformation` (`@TotalPages` is at least 1, as the empty-list fixture shows).
+ */
 export const paginate = <A>(
   items: ReadonlyArray<A>,
   query: URLSearchParams

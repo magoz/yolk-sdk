@@ -41,7 +41,9 @@ export type ProbeEnv = Readonly<Record<string, string | undefined>>
  */
 export const isCiEnvironment = (env: ProbeEnv): boolean => env.CI !== undefined && env.CI.length > 0
 
-/** What a probe redacts: JSON string fields, their placeholder, and the permitted non-JSON payloads. */
+/**
+ * What a probe redacts: JSON string fields, their placeholder, and the permitted non-JSON payloads.
+ */
 export type RedactionSpec = {
   readonly fields: ReadonlyArray<string>
   readonly placeholder: string
@@ -247,7 +249,9 @@ const scanExchanges = (
   return scan
 }
 
-/** Redacted fields still carrying a real value (or repeated) somewhere in the recorded responses. */
+/**
+ * Redacted fields still carrying a real value (or repeated) somewhere in the recorded responses.
+ */
 export const unredactedFields = (
   exchanges: ReadonlyArray<WireExchange>,
   spec: RedactionSpec

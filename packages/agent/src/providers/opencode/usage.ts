@@ -121,7 +121,10 @@ export const parseOpenCodeGoSubscriptionUsage = (
   )
 }
 
-/** Best-effort endpoint (overridable via `url`); API key belongs to the Go subscription's user/workspace. */
+/**
+ * Best-effort endpoint (overridable via `url`); API key belongs to the Go subscription's
+ * user/workspace.
+ */
 export const fetchOpenCodeGoSubscriptionUsage = (
   apiKey: Redacted.Redacted<string>,
   options: OpenCodeGoSubscriptionUsageOptions = {}

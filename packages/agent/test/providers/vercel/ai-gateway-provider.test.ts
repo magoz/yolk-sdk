@@ -1259,8 +1259,8 @@ describe('Vercel AI Gateway streaming over replayed fixtures', () => {
 // finish event itself, but OpenAI-compatible APIs with `stream_options.include_usage` may send it
 // as a separate usage-only event (`choices: []`) after the finish. This moves the recorded `usage`
 // out of the finish event into such an event before `[DONE]`; all other events keep their recorded
-// bytes, one per network chunk. It pins the #109 behaviour: a cut after the finish loses that usage,
-// and the Done says so.
+// bytes, one per network chunk. It pins the #109 behaviour: a cut after the finish loses that
+// usage, and the Done says so.
 const usageAfterFinishFixture = (): WireFixture => {
   const base = vercelAiGatewayPlainTextFixture
   const events = recordedSseEvents(base)
@@ -1511,8 +1511,8 @@ describe('Vercel AI Gateway streaming under wire faults', () => {
 
   // When usage arrives as its own event after the finish, a cut between the two still completes
   // with Done(stop) (the answer is whole; failing would re-run and re-bill the model), and the Done
-  // says the requested usage never arrived (#109). Uses the semi-synthetic `usageAfterFinishFixture`
-  // above; the live Gateway recording has no such gap.
+  // says the requested usage never arrived (#109). Uses the semi-synthetic
+  // `usageAfterFinishFixture` above; the live Gateway recording has no such gap.
   it.effect(
     'completes a stream truncated between the finish and a later usage event, marking usage unavailable',
     () => {

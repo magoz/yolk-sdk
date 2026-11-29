@@ -284,7 +284,10 @@ const realtimeToolResult = (
   })
 }
 
-/** Throws VoiceToolBridgeError for activated background definitions; prefer the Effect variant in Effect programs. */
+/**
+ * Throws VoiceToolBridgeError for activated background definitions; prefer the Effect variant in
+ * Effect programs.
+ */
 export const toOpenAiRealtimeTool = (tool: ToolDef): OpenAiRealtimeFunctionTool =>
   Result.match(realtimeToolResult(tool), {
     onFailure: error => {

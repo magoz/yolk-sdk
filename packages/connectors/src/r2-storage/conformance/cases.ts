@@ -9,19 +9,19 @@
  * in `R2ObjectClientApi`, or what a presigned PUT URL must carry). Port calls are observed by
  * wrapping the ports the host provides. The same cases run against replayed `PortFixture`s (through
  * `makeR2ReplayBackend` and `r2PortsLayerFromBackend`), any structural backend, or, by hand, a host
- * implementation of both ports connected to a practice bucket. None is observed live yet (`observed`
- * absent = unverified); sub-claims no live run has settled are marked "(unverified: ...)" in their
- * `wire`.
+ * implementation of both ports connected to a practice bucket. None is observed live yet
+ * (`observed` absent = unverified); sub-claims no live run has settled are marked "(unverified:
+ * ...)" in their `wire`.
  *
  * Irreversible writes. The connector has NO delete for R2 objects, so an object a case writes
  * cannot be removed through it: both write cases are `write-irreversible` and run only when a
  * person names their exact id. They write only keys under `yolk-conformance/<runId>/` (the `runId`
  * seed is a per-invocation `run-<hex>`; fixtures replay with `run-synthetic`), never a seeded key.
- * Each put, the decoding of its answer, and its classification run uninterruptibly together.
- * Port failures carry no HTTP status (the connector keeps only the code), so a put is classified
- * through `classifyWriteExit` as follows: a failure before the port was called (the connector
- * refused the input) and a port `conflict` (the condition failed: HTTP 412, or a binding `null`)
- * are definitive, nothing was written; any other port failure is ambiguous: the object may have been
+ * Each put, the decoding of its answer, and its classification run uninterruptibly together. Port
+ * failures carry no HTTP status (the connector keeps only the code), so a put is classified through
+ * `classifyWriteExit` as follows: a failure before the port was called (the connector refused the
+ * input) and a port `conflict` (the condition failed: HTTP 412, or a binding `null`) are
+ * definitive, nothing was written; any other port failure is ambiguous: the object may have been
  * written anyway, and the case fails with `R2ConformanceActionFailed` (`writeOutcome: 'unknown'`)
  * naming the exact bucket and key to check by hand, also through the `ConformanceCleanupReporter`
  * when the case is being interrupted. There is nothing to clean up and no leftover lookup
@@ -131,7 +131,9 @@ export const r2ConformanceCredentialRefs = {
   secretAccessKey: 'r2-storage.conformance.secret_access_key'
 } as const
 
-/** Synthetic `publicUrl` config the presign case sets (the connector only joins it with the key). */
+/**
+ * Synthetic `publicUrl` config the presign case sets (the connector only joins it with the key).
+ */
 export const r2ConformancePublicUrl = 'https://files.example.test'
 
 /** The integration an R2 conformance case invokes the connector with. */
@@ -364,13 +366,8 @@ type ObservedPresign = {
   readonly signedWithPassedKey: boolean
 }
 
-const parsedUrl = (text: string): URL | undefined => {
-  try {
-    return new URL(text)
-  } catch {
-    return undefined
-  }
-}
+const parsedUrl = (text: string): URL | undefined =>
+  URL.canParse(text) ? new URL(text) : undefined
 
 export const r2PresignUploadUrlCase: R2ConformanceCase = defineConformanceCase({
   id: 'r2.presign.put-upload-url',

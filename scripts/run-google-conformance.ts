@@ -331,8 +331,9 @@ export const googleRunner = {
   tokenEnv: 'GOOGLE_ACCESS_TOKEN',
   tokenScopes:
     'an OAuth access token for the practice account only, with the scopes of the cases that will run (gmail.readonly, gmail.modify, gmail.compose, gmail.send, calendar.readonly, calendar.events, drive.metadata.readonly, drive.file)',
-  // Recorded as each fixture `endpoint`; promotion sets the Calendar and Drive fixtures to their own
-  // API base URL (`https://www.googleapis.com/calendar/v3`, `https://www.googleapis.com/drive/v3`).
+  // Recorded as each fixture `endpoint`; promotion sets the Calendar and Drive fixtures to their
+  // own API base URL (`https://www.googleapis.com/calendar/v3`,
+  // `https://www.googleapis.com/drive/v3`).
   endpoint: googleGmailApiBaseUrl,
   writeNote:
     'create a yolk-conformance <run id> label, apply it to --work-message, and delete it by id; compose, update, and delete a draft without recipients; trash and untrash --work-message (refused while it is in Trash) and restore its labels; create two events without attendees in --calendar (so no invitation is sent) and delete them by id; and create a folder in --drive-folder, trash it, and delete it permanently by id (a fresh random run id per invocation)',

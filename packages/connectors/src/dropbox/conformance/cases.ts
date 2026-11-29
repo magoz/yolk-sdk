@@ -17,12 +17,12 @@
  *
  * - A definitive rejection (HTTP 4xx other than 408, for example `path/conflict`) proves the case
  *   created nothing: it fails with `DropboxConformanceActionFailed` and deletes NOTHING.
- * - An ambiguous outcome (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may
- *   or may not have created the folder, possibly later: the case makes one best-effort delete of
- *   its own path, but always fails with `DropboxConformanceActionFailed` (`createOutcome:
- *   'unknown'`) whose advice names the exact path; one absence check is never treated as
- *   reconciliation. The conflict case's duplicate creates are classified the same way: after the known original is cleaned up,
- *   an ambiguous duplicate is reported as an unknown create naming the attempted path.
+ * - An ambiguous outcome (a transport or decoding failure, no status, HTTP 408, or HTTP 5xx) may or
+ *   may not have created the folder, possibly later: the case makes one best-effort delete of its
+ *   own path, but always fails with `DropboxConformanceActionFailed` (`createOutcome: 'unknown'`)
+ *   whose advice names the exact path; one absence check is never treated as reconciliation. The
+ *   conflict case's duplicate creates are classified the same way: after the known original is
+ *   cleaned up, an ambiguous duplicate is reported as an unknown create naming the attempted path.
  * - A success registers the created entry. The cleanup deletes it by id and verifies that
  *   `get_metadata` of the owned path answers not-found; a not-found answer to the id delete proves
  *   the entry gone, and any other failure of it (a rejected `id:` form, a transport failure) falls
@@ -488,13 +488,15 @@ type CreateOutcome =
       readonly result: ActionResult<DropboxFolderMetadata>
       readonly error: DropboxConformanceActionFailed
     }
-  /** A transport/decoding failure, no status, HTTP 408, or 5xx: Dropbox may still create it later. */
+  /**
+   * A transport/decoding failure, no status, HTTP 408, or 5xx: Dropbox may still create it later.
+   */
   | { readonly kind: 'ambiguous'; readonly error: DropboxConformanceActionFailed }
 
 /**
  * Classify a create of `attempted` for the case folder `owned`: a 4xx is a definitive rejection; no
- * status, a 408 or 5xx, or a transport or decoding failure is ambiguous (its error names `attempted` for
- * manual recovery); a success is inside or outside the case folder.
+ * status, a 408 or 5xx, or a transport or decoding failure is ambiguous (its error names
+ * `attempted` for manual recovery); a success is inside or outside the case folder.
  */
 const classifyCreate = (owned: string, attempted: string, exit: CreateExit): CreateOutcome => {
   const actionId = dropboxCreateFolderAction.id
@@ -563,7 +565,8 @@ const withOwnFolder = <A, E, R>(
               new DropboxConformanceCleanupRefused({ caseId, path: created.path })
             )
           case 'ambiguous':
-            // Best effort only: a deferred create may still land later, so the outcome stays unknown.
+            // Best effort only: a deferred create may still land later, so the outcome stays
+            // unknown.
             yield* Effect.exit(ensureAbsent({ path }))
 
             return yield* failReporting(unmask, created.error)
@@ -1023,8 +1026,8 @@ export const dropboxCopyMoveMetadataCase: DropboxConformanceCase = defineConform
         const copyPath = `${path}/${dropboxConformanceMarker}-copied`
         const movePath = `${path}/${dropboxConformanceMarker}-moved`
 
-        // Every write inside the case folder is masked: an aborted request could still land after the
-        // cleanup and recreate the folder.
+        // Every write inside the case folder is masked: an aborted request could still land after
+        // the cleanup and recreate the folder.
         const copied = yield* dropboxCopyAction
           .executeTyped({
             integration,
@@ -1116,7 +1119,10 @@ const transferFailed = (actionId: string) => (error: ConnectorFileTransferError)
     ? new DropboxConformanceActionFailed({ actionId, code: error.code })
     : new DropboxConformanceActionFailed({ actionId, code: error.code, status: error.status })
 
-/** The outcome of an upload that must be rejected (masked like every write): `code status`, or `success`. */
+/**
+ * The outcome of an upload that must be rejected (masked like every write): `code status`, or
+ * `success`.
+ */
 const rejectedUpload = <A, R>(upload: Effect.Effect<A, ConnectorFileTransferError, R>) =>
   upload.pipe(
     Effect.map(() => 'success'),

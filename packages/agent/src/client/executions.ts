@@ -448,7 +448,9 @@ const releaseRuns = <Output>(
 ): AgentExecutions<Output> =>
   runs.map(run => (!run.retired && closing.includes(run.streamId) ? releaseRun(run) : run))
 
-/** `AgentStart` retires its run (no `streamId`: every run), so a reused `streamId` starts afresh. */
+/**
+ * `AgentStart` retires its run (no `streamId`: every run), so a reused `streamId` starts afresh.
+ */
 const retireRuns = <Output>(
   runs: AgentExecutions<Output>,
   event: AgentEvent

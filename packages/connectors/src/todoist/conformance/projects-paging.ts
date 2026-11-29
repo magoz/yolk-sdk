@@ -42,7 +42,8 @@ const pagingProject = project('6XSyntheticPage0', 'Synthetic paging project', 2)
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. The shapes
  * follow the Todoist API v1 reference for `GET /api/v1/projects` (fetched 2026-11-20: a required
  * `{ results, next_cursor }` page of project objects, `limit` up to 200, `cursor` from the previous
- * page; https://developer.todoist.com/api/v1/#tag/Projects/operation/get_projects_api_v1_projects_get),
+ * page;
+ * https://developer.todoist.com/api/v1/#tag/Projects/operation/get_projects_api_v1_projects_get),
  * with the project fields the other Todoist fixtures answer. Two gaps against that reference: the
  * project objects keep only that subset of the documented fields (no `access`, `creator_uid`,
  * `icon`, `order_key`, `role`, ...), and the cursor keeps the other fixtures' synthetic form, not

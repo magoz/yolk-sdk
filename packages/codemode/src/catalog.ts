@@ -488,7 +488,9 @@ export const renderCodeModeDescription = (input: CodeModeDescriptionInput): stri
   ].join('\n\n')
 }
 
-/** Longest `searchTools` signature, cut marker included (`describeTool` has the whole declaration). */
+/**
+ * Longest `searchTools` signature, cut marker included (`describeTool` has the whole declaration).
+ */
 export const maxCodeModeSearchSignatureChars = 800
 
 const signatureCutMarker = '… (describeTool for the full declaration)'
@@ -666,7 +668,8 @@ export const renderCodeModeCatalog = (summary: CodeModeCatalogSummary): string =
 
 /**
  * The host instruction of the code mode catalog: its state is the encoded summary, and its render
- * the full catalog (every change renders it whole, see `RunInstruction.render`) or a removal notice.
+ * the full catalog (every change renders it whole, see `RunInstruction.render`) or a removal
+ * notice.
  */
 export const codeModeCatalogInstruction = (input: {
   readonly tools: ReadonlyArray<NestedTool>

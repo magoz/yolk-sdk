@@ -77,7 +77,9 @@ export const FortnoxEmulatorPriceList = Schema.Struct({
 
 export type FortnoxEmulatorPriceList = typeof FortnoxEmulatorPriceList.Type
 
-/** The connector puts `FromQuantity` in a URL path: only plain decimals (no exponent) round-trip. */
+/**
+ * The connector puts `FromQuantity` in a URL path: only plain decimals (no exponent) round-trip.
+ */
 const FromQuantity = Schema.Finite.check(
   Schema.isGreaterThanOrEqualTo(0),
   Schema.makeFilter((value: number) =>
@@ -467,7 +469,9 @@ const readSeedFields = {
   inboxFiles: Schema.Array(FortnoxEmulatorInboxFileSeed)
 }
 
-/** The read-only seed keys (spread into `FortnoxEmulatorSeed`); each replaces the profile's part. */
+/**
+ * The read-only seed keys (spread into `FortnoxEmulatorSeed`); each replaces the profile's part.
+ */
 export const fortnoxReadSeedFields = Struct.map(readSeedFields, Schema.optionalKey)
 
 const FortnoxReadEntities = Schema.Struct(readSeedFields)

@@ -23,9 +23,10 @@
  * - A success registers the created project by id. The cleanup deletes it by id (a not-found answer
  *   proves it gone) and verifies that `todoist.get_project` then answers not-found. A create that
  *   answers a project without the requested run-scoped name, or with a seeded project's id, is
- *   never adopted for cleanup: the case fails with `TodoistConformanceCleanupRefused` naming it. Tasks the case creates must answer the case
- *   project as their `project_id`, or the case refuses them the same way. The cleanup verifies only
- *   that the project is gone; that its tasks go with it is the delete case's unverified claim.
+ *   never adopted for cleanup: the case fails with `TodoistConformanceCleanupRefused` naming it.
+ *   Tasks the case creates must answer the case project as their `project_id`, or the case refuses
+ *   them the same way. The cleanup verifies only that the project is gone; that its tasks go with
+ *   it is the delete case's unverified claim.
  * - Every later write inside the case project (task create, update, close, project delete) is
  *   masked too, so an aborted request cannot land after the cleanup.
  *
@@ -474,9 +475,9 @@ const withOwnProject = <A, E, R>(
         const project = created.value
         const seeds = yield* TodoistConformanceConfig
 
-        // Adopt only the run-scoped project, and never a seeded project. The parent is a claim of the
-        // parent-id case, not an ownership rule: a fresh project under another parent is still ours
-        // to delete by id.
+        // Adopt only the run-scoped project, and never a seeded project. The parent is a claim of
+        // the parent-id case, not an ownership rule: a fresh project under another parent is still
+        // ours to delete by id.
         if (
           project.name !== name ||
           project.id === seeds.workProjectId ||
@@ -931,7 +932,9 @@ const dueCaseId = 'todoist.tasks.due-dates'
 /** A fixed synthetic day far in the future. */
 const dueDate = '2030-01-15'
 
-/** Noon UTC: the instant stays on 2030-01-15 in time zones from UTC-12 to UTC+11 (not +12 to +14). */
+/**
+ * Noon UTC: the instant stays on 2030-01-15 in time zones from UTC-12 to UTC+11 (not +12 to +14).
+ */
 const dueDatetime = '2030-01-15T12:00:00Z'
 
 /** A due the answer carries: an object with a `date` string (its other fields are unchecked). */

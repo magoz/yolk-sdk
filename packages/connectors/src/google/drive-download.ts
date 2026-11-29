@@ -293,7 +293,9 @@ const exportAs =
   (mimeType: string): ExportChoice =>
   () => ({ kind: 'export', mimeType })
 
-/** Blob bytes only; metadata checked before content. No abuse acknowledgement or shortcut chasing. */
+/**
+ * Blob bytes only; metadata checked before content. No abuse acknowledgement or shortcut chasing.
+ */
 export const downloadGoogleDriveFile = (
   integration: ConnectorIntegration,
   input: GoogleDriveDownloadInput,

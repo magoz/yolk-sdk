@@ -156,7 +156,9 @@ export type ReplayLedgerEntry = {
   /** 1-based attempt number for this method + URL. */
   readonly attempt: number
   readonly match: ReplayLedgerMatch
-  /** Tag of the fault that shaped this response, if any (never set for a fault that did not apply). */
+  /**
+   * Tag of the fault that shaped this response, if any (never set for a fault that did not apply).
+   */
   readonly fault?: WireFaultTag
 }
 
@@ -352,8 +354,9 @@ const bodyReadable = (
             controller.error(new WireTransportFault({ afterChunks })),
           TruncateAfterChunks: () => controller.close(),
           HoldAfterChunks: ({ release }) => {
-            // Keep the release fiber so cancelling the body interrupts it (and runs its finalizers).
-            // `runFork` starts `release` synchronously, so a cancel can land before `held` is set.
+            // Keep the release fiber so cancelling the body interrupts it (and runs its
+            // finalizers). `runFork` starts `release` synchronously, so a cancel can land before
+            // `held` is set.
             const fiber = Effect.runFork(release)
             held = fiber
 

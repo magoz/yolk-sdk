@@ -6,10 +6,10 @@
  * `https://opencode.ai/inference/go/v1` base) from `OpenCodeGoConformanceConfig`, sends one request
  * through `LLMProvider`, and asserts one wire claim from the events it sees (the commentary-replay
  * case also reads the request it sends at its own `HttpClient` boundary). The usage case calls the
- * public `fetchOpenCodeGoSubscriptionUsage` (default `https://opencode.ai/inference/go/v1/usage`, Bearer
- * API key) and shares its shape with the Claude, Codex, and Grok usage cases. Cases need only
- * `HttpClient.HttpClient` and the config service, so the same case runs against replayed fixtures
- * (`ReplayHttpClient`), the `@yolk-sdk/emulators/opencode` emulator, or a host's live
+ * public `fetchOpenCodeGoSubscriptionUsage` (default `https://opencode.ai/inference/go/v1/usage`,
+ * Bearer API key) and shares its shape with the Claude, Codex, and Grok usage cases. Cases need
+ * only `HttpClient.HttpClient` and the config service, so the same case runs against replayed
+ * fixtures (`ReplayHttpClient`), the `@yolk-sdk/emulators/opencode` emulator, or a host's live
  * `HttpClient`. All five are `read` cases; none is observed live yet (`observed` absent =
  * unverified).
  */

@@ -1,7 +1,9 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed plain-text answer from OpenCode Go Responses: `response.created`, `response.in_progress`, a `message` item (`response.output_text.delta` events, one split across two network chunks), and `response.completed` with the output and usage.
+ * Streamed plain-text answer from OpenCode Go Responses: `response.created`,
+ * `response.in_progress`, a `message` item (`response.output_text.delta` events, one split across
+ * two network chunks), and `response.completed` with the output and usage.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
  * with `pnpm conformance:opencode --live --owner-approved --account <label>` and the model flags.

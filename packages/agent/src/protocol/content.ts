@@ -60,7 +60,9 @@ export class OmittedFileSource extends Schema.TaggedClass<OmittedFileSource>()('
   reason: Schema.String
 }) {}
 
-/** Where a `FilePart`'s bytes are: the attachment sources, or `Omitted` when capture dropped them. */
+/**
+ * Where a `FilePart`'s bytes are: the attachment sources, or `Omitted` when capture dropped them.
+ */
 export const FileSource = Schema.Union([
   InlineBase64AttachmentSource,
   UrlAttachmentSource,

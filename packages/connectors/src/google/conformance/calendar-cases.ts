@@ -371,7 +371,9 @@ const ensureEventGone = (calendarId: string, eventId: string) =>
     )
   })
 
-/** Create one owned event (no attendees, so no invitation) and run `use`; the cleanup deletes it. */
+/**
+ * Create one owned event (no attendees, so no invitation) and run `use`; the cleanup deletes it.
+ */
 const withOwnEvent = <A, E, R>(
   caseId: string,
   kind: string,

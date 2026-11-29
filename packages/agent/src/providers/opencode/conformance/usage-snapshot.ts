@@ -1,7 +1,8 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * OpenCode Go subscription-usage snapshot: `GET /inference/go/v1/usage` answering `usage.rolling`, `usage.weekly`, and `usage.monthly` as `{ percent, resetsAt }`.
+ * OpenCode Go subscription-usage snapshot: `GET /inference/go/v1/usage` answering `usage.rolling`,
+ * `usage.weekly`, and `usage.monthly` as `{ percent, resetsAt }`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
  * with `pnpm conformance:opencode --live --owner-approved --account <label>` and the model flags.

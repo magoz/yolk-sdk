@@ -529,7 +529,8 @@ describe('TestWorkflowWorld step executor', () => {
       async () => {
         attempts += 1
 
-        // oxlint-disable-next-line no-throw-literal -- a malformed abort shape is the case under test
+        // a malformed abort shape is the case under test
+        // oxlint-disable-next-line no-throw-literal
         if (attempts === 1) throw { name: 'AbortError', message: 'retry', stack: null }
 
         return 'ok'

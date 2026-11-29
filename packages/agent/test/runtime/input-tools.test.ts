@@ -84,9 +84,9 @@ describe('runtime prompt cache key', () => {
     ).pipe(
       Stream.runCollect,
       Effect.provide(makeLayer(requests, [Reply.text('hi')])),
-      Effect.map(() => {
+      Effect.map(() =>
         expect(requests.map(request => request.cacheKey)).toEqual(['conversation_key'])
-      })
+      )
     )
   })
 })

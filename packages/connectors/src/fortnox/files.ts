@@ -170,7 +170,9 @@ export const streamFortnoxInvoicePreview = (
     Effect.flatMap(target => streamed(integration, target.documentNumber, budget, true))
   )
 
-/** `downloadFortnoxArchiveFile` without holding the file. Closing the scope closes the connection. */
+/**
+ * `downloadFortnoxArchiveFile` without holding the file. Closing the scope closes the connection.
+ */
 export const streamFortnoxArchiveFile = (
   integration: ConnectorIntegration,
   input: { readonly fileId: string },

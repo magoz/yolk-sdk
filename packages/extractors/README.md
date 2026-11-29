@@ -123,8 +123,9 @@ lowering `timeoutMs`, measure extraction with representative files from your own
 `isolation: 'none'` parses in the calling thread, for runtimes without worker threads. It is
 **unsafe for untrusted input**: a crafted file can then exhaust the process heap or block the
 event loop. It is also the only mode that accepts a `loadSheetJs` function (tests use it to
-observe SheetJS). A worker always imports the installed `xlsx` itself, so passing `loadSheetJs`
-with worker isolation is a defect when the layer is built.
+observe SheetJS) or a `loadMammoth` function (mammoth's browser build, for one). A worker always
+imports the installed `xlsx` and `mammoth` itself, so passing either with worker isolation is a
+defect when the layer is built.
 
 Knowledge ingestion:
 

@@ -1,7 +1,9 @@
 import type { WireFixture } from '@yolk-sdk/conformance/fixture'
 
 /**
- * Streamed plain-text answer from OpenCode Go Chat Completions: an opening delta, text deltas (one event split across two network chunks), a `stop` finish chunk, a usage-only chunk (`stream_options.include_usage`), and `data: [DONE]`.
+ * Streamed plain-text answer from OpenCode Go Chat Completions: an opening delta, text deltas (one
+ * event split across two network chunks), a `stop` finish chunk, a usage-only chunk
+ * (`stream_options.include_usage`), and `data: [DONE]`.
  *
  * Synthetic placeholder (`evidence: 'unverified'`) until a live recording replaces it. Regenerate
  * with `pnpm conformance:opencode --live --owner-approved --account <label>` and the model flags.

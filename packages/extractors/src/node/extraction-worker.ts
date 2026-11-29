@@ -16,6 +16,7 @@ import {
   WorkerStarted,
   WorkerSucceeded
 } from './extraction-worker-protocol.ts'
+import { defaultMammothLoader } from './docx-text.ts'
 import { defaultSheetJsLoader } from './sheetjs.ts'
 
 const run = (port: NonNullable<typeof parentPort>) =>
@@ -36,8 +37,8 @@ const run = (port: NonNullable<typeof parentPort>) =>
             { filename: request.filename, mediaType: request.mediaType, bytes: request.bytes },
             request.format,
             request.limits,
-            // The worker always loads the installed SheetJS itself, with the version check.
-            defaultSheetJsLoader
+            // The worker always loads the installed SheetJS (with the version check) and mammoth.
+            { sheetJs: defaultSheetJsLoader, mammoth: defaultMammothLoader }
           )
         )
       )

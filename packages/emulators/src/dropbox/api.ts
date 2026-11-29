@@ -4,12 +4,13 @@
  * re-exported by `src/dropbox.ts`).
  *
  * Only the RPC and upload routes the eight Dropbox conformance cases (and their cleanup) send are
- * emulated, with the wire shapes of their synthetic fixtures. Every route is a `POST` under `/2`: the RPC routes on `api.dropboxapi.com` with a JSON body, the
- * upload on `content.dropboxapi.com` with an `application/octet-stream` body and a
- * `Dropbox-API-Arg` header, each only on the origin its fixtures record. Route errors are the
- * fixtures' HTTP 409 `error_summary` envelopes, copied byte for byte. Every route plans first
- * (reading the state, writing nothing) and commits only an eligible request: anything no fixture
- * shows is not emulated (400, nothing written, no fault used up).
+ * emulated, with the wire shapes of their synthetic fixtures. Every route is a `POST` under `/2`:
+ * the RPC routes on `api.dropboxapi.com` with a JSON body, the upload on `content.dropboxapi.com`
+ * with an `application/octet-stream` body and a `Dropbox-API-Arg` header, each only on the origin
+ * its fixtures record. Route errors are the fixtures' HTTP 409 `error_summary` envelopes, copied
+ * byte for byte. Every route plans first (reading the state, writing nothing) and commits only an
+ * eligible request: anything no fixture shows is not emulated (400, nothing written, no fault used
+ * up).
  *
  * @experimental
  */

@@ -323,7 +323,8 @@ export const mcpToolOutputSchema = (outputSchema: unknown): JsonSchemaObject => 
 
 /** Adapts one listed MCP tool. Its `ToolDef.outputSchema` is `mcpToolOutputSchema`: a present
  * `outputSchema` that is a plain JSON Schema object declares `value`; any other value leaves it
- * unknown. `exposure` (host policy) sets `callableBy`/`discovery`/`loading`; without it none is set.
+ * unknown. `exposure` (host policy) sets `callableBy`/`discovery`/`loading`; without it none is
+ * set.
  */
 export const mcpToolToToolDef = (input: {
   readonly serverName: string

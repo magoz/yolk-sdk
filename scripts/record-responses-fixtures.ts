@@ -85,6 +85,7 @@ import {
   type ConformanceTarget
 } from '../packages/conformance/src/runner.ts'
 import { unredactedMembers } from './json-members.ts'
+import { jsDocLines } from './comment-lines.ts'
 
 export type ResponsesFamily = 'codex' | 'grok'
 
@@ -917,7 +918,7 @@ export const renderFixtureModule = (
     "import type { WireFixture } from '@yolk-sdk/conformance/fixture'",
     '',
     '/**',
-    ` * ${fixtureModule.doc}`,
+    ...jsDocLines(fixtureModule.doc),
     ' *',
     ` * Verified recording (${fixture.recordedAt}). Regenerate with`,
     ` * \`${familySpecOf(options).regenerateCommand}\`.`,

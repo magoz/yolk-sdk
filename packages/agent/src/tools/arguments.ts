@@ -5,20 +5,21 @@ import * as SchemaIssue from 'effect/SchemaIssue'
 import { ToolCall, type ToolJsonSchema } from '@yolk-sdk/agent/protocol'
 import { recordToolArgumentsInput } from '../protocol/tool-argument-hints.ts'
 
-// Model tool-call arguments are JSON that the model produced from the advertised `ToolDef.parameters`.
-// That advertisement is `Schema.toJsonSchemaDocument(schema)`, which describes the canonical JSON
-// codec of the schema, not its type side: the JSON codec encodes `undefined` as `null`, so every
-// `Schema.optional(X)` is advertised as `X | null`, and objects as closed
-// (`additionalProperties: false`). Execution accepts exactly what the model was shown, without
-// changing the advertisement. Policy: normalize what is unambiguous (`null` means "not sent"), and
-// reject what would otherwise be silently lost (an unknown key the model believes it set), so the
-// model gets a precise, recoverable validation error instead of a call that quietly did less.
+// Model tool-call arguments are JSON that the model produced from the advertised
+// `ToolDef.parameters`. That advertisement is `Schema.toJsonSchemaDocument(schema)`, which
+// describes the canonical JSON codec of the schema, not its type side: the JSON codec encodes
+// `undefined` as `null`, so every `Schema.optional(X)` is advertised as `X | null`, and objects as
+// closed (`additionalProperties: false`). Execution accepts exactly what the model was shown,
+// without changing the advertisement. Policy: normalize what is unambiguous (`null` means "not
+// sent"), and reject what would otherwise be silently lost (an unknown key the model believes it
+// set), so the model gets a precise, recoverable validation error instead of a call that quietly
+// did less.
 //
-// 1. `decodeToolArguments` decodes with `Schema.toCodecJson(schema)` and `onExcessProperty: 'error'`.
-//    `null` on `Schema.optional(X)` becomes `undefined` (and `withDecodingDefault` applies), while
-//    `Schema.optional(Schema.NullOr(X))` keeps `null` as a meaningful value. Required non-nullable
-//    fields still reject `null`; unknown keys are rejected at any depth, also through declarations
-//    whose JSON codec bypasses their own parser.
+// 1. `decodeToolArguments` decodes with `Schema.toCodecJson(schema)` and
+//    `onExcessProperty: 'error'`. `null` on `Schema.optional(X)` becomes `undefined` (and
+//    `withDecodingDefault` applies), while `Schema.optional(Schema.NullOr(X))` keeps `null` as a
+//    meaningful value. Required non-nullable fields still reject `null`; unknown keys are rejected
+//    at any depth, also through declarations whose JSON codec bypasses their own parser.
 // 2. `omitNullOptionalToolArguments` covers properties advertised as optional WITHOUT `null`
 //    (`Schema.optionalKey(X)`, raw/MCP JSON Schemas). Strict-mode models still fill those with
 //    `null`; the registry drops such a `null` before any registration decodes or forwards the

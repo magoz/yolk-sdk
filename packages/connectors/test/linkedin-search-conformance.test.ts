@@ -157,9 +157,9 @@ function textBody(response: WireResponse): string {
 //   all (a synthetic sequence number such as `01`), so phone numbers in short groups and dates
 //   fail.
 // - URLs: no username or password, no `.` or `..` path segment and no backslash (encoded forms
-//   included, since parsing would hide them); the host is an example domain (`example.com`, `example.test`)
-//   whose subdomain labels pass the word check, or one of the two provider API origins; the path,
-//   query, and fragment pass the word check (together, with one digit budget).
+//   included, since parsing would hide them); the host is an example domain (`example.com`,
+//   `example.test`) whose subdomain labels pass the word check, or one of the two provider API
+//   origins; the path, query, and fragment pass the word check (together, with one digit budget).
 // - Emails: a whole string only; the domain is an example domain whose subdomain labels pass the
 //   word check, and the local part passes the word check. An `@` anywhere else (a display-name
 //   address such as `Name <a@b.co>`) is refused. `linkedin` is allowed only as the

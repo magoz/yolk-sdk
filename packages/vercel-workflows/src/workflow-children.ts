@@ -20,7 +20,8 @@ export async function awaitWorkflowChild<A>(input: {
 }
 
 /** Preflight fences the entire batch. On rejection, stop dispatching new work, settle already
- * active siblings, and return their ordered progress alongside failures. Hosts must handle failures.
+ * active siblings, and return their ordered progress alongside failures. Hosts must handle
+ * failures.
  */
 export async function orchestrateWorkflowToolBatch<Call, Result, Pause>(input: {
   readonly calls: ReadonlyArray<Call>

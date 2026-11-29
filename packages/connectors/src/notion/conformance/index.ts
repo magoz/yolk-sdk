@@ -3,12 +3,12 @@
  * their replay (`@yolk-sdk/conformance/replay`).
  *
  * Every case runs the real connector actions over the connector ports; the pinned-version case
- * observes the outgoing `Notion-Version` at the `ConnectorHttpClient` port. The current fixtures are
- * synthetic placeholders (`evidence: 'unverified'`) shaped like the Notion wire at API version
+ * observes the outgoing `Notion-Version` at the `ConnectorHttpClient` port. The current fixtures
+ * are synthetic placeholders (`evidence: 'unverified'`) shaped like the Notion wire at API version
  * 2025-09-03. `pnpm conformance:notion --live --owner-approved --account <label> --record` stages
- * verified recordings from a practice workspace in a gitignored directory; a person scrubs them
- * and promotes them here, updating the tests together with them (fixture ids, `evidence`, and
- * `account` change).
+ * verified recordings from a practice workspace in a gitignored directory; a person scrubs them and
+ * promotes them here, updating the tests together with them (fixture ids, `evidence`, and `account`
+ * change).
  *
  * @experimental
  */

@@ -465,13 +465,13 @@ const sendBinaryWrite = (
  * a pre-authenticated upload-session URL. Before any network contact, both fail with
  * `transport_failed` (sending nothing) on an unexpected method or success-status list, invalid
  * limits, or more bytes than `maxUploadBytes`; `uploadSession` also refuses any `authorization`,
- * `cookie`, or `proxy-authorization` header and a DELETE with bytes. Responses are buffered, then
- * a success status (`successStatuses`) larger than `maxBytes` fails with `response_too_large`, and
+ * `cookie`, or `proxy-authorization` header and a DELETE with bytes. Responses are buffered, then a
+ * success status (`successStatuses`) larger than `maxBytes` fails with `response_too_large`, and
  * any other status keeps at most `maxErrorBodyBytes` bytes (`bodyComplete: false` when truncated).
  * `redirect: 'manual'` and `credentials: 'omit'` are forwarded as `FetchHttpClient.RequestInit`
- * options. Session requests are never traced (`HttpClient.TracerDisabledWhen`), so no span
- * records the session URL. Errors are code-only `ConnectorBinaryHttpError`s: never the URL (a
- * session URL is a secret capability), headers, or bodies. Enforces NO streamed byte limit, redirect, DNS/IP,
+ * options. Session requests are never traced (`HttpClient.TracerDisabledWhen`), so no span records
+ * the session URL. Errors are code-only `ConnectorBinaryHttpError`s: never the URL (a session URL
+ * is a secret capability), headers, or bodies. Enforces NO streamed byte limit, redirect, DNS/IP,
  * timeout, or TLS policy beyond the wrapped client, never retries, and is not for production.
  */
 export const connectorBinaryWriteHttpClientFromEffectHttpClientLayer: Layer.Layer<

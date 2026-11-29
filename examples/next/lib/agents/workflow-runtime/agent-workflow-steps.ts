@@ -71,7 +71,9 @@ type IndexedToolResultMessage = {
   readonly message: ToolResultMessage
 }
 
-/** Model-visible rejection for dispatch after Stop, shared by tool calls and code mode nested calls. */
+/**
+ * Model-visible rejection for dispatch after Stop, shared by tool calls and code mode nested calls.
+ */
 const workflowStoppedMessage = 'Workflow execution is stopped or unavailable'
 
 const workflowEventStreamId = (workflowRunId: string) => `workflow:${workflowRunId}`

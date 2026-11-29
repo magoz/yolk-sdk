@@ -3,8 +3,8 @@
  *
  * An `EmailBackend` answers one port call at a time: a method name and the request as plain JSON
  * without credential fields, answered with a `response` value, a `failure`, or a fail-closed
- * `notEmulated`. The bridge (`emailClientFromBackend` / `emailClientLayerFromBackend`) lets the email
- * conformance cases run the real connector actions against replayed `PortFixture`s
+ * `notEmulated`. The bridge (`emailClientFromBackend` / `emailClientLayerFromBackend`) lets the
+ * email conformance cases run the real connector actions against replayed `PortFixture`s
  * (`makeEmailReplayBackend`) or against any structural backend, such as the fixture-driven fake in
  * `@yolk-sdk/emulators/email` (the connectors package never depends on the emulators package).
  *
@@ -188,8 +188,8 @@ const bridged =
 /**
  * An `EmailClient` over a plain-JSON backend. Each call sends the credential-free JSON request,
  * then maps the reply: a `response` is schema-decoded with the method's output schema (invalid
- * output fails `validation_failed`), a `failure` becomes an `ActionResult.failure` (`expected`) or a
- * `ConnectorError` (`error`; an unknown cause becomes `transport_failed`), and `notEmulated`
+ * output fails `validation_failed`), a `failure` becomes an `ActionResult.failure` (`expected`) or
+ * a `ConnectorError` (`error`; an unknown cause becomes `transport_failed`), and `notEmulated`
  * fails `transport_failed`. `getAttachmentBytes` is not bridged. Conformance and tests only.
  */
 export const emailClientFromBackend = (backend: EmailBackend): EmailClientApi => ({

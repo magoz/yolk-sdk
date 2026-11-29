@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["import", "jsx-a11y", "nextjs", "react", "typescript", "oxc"],
+  "plugins": ["import", "jsx-a11y", "nextjs", "react", "typescript", "oxc", "vitest"],
   "jsPlugins": [
     "./eslint-local-rules/index.js",
     {
@@ -64,7 +64,9 @@
     ".conformance-recordings/**",
     ".agents/**",
     "**/next-env.d.ts",
-    "tools/oxlint/anti-slop/**"
+    "tools/oxlint/anti-slop/**",
+    // The local rules' committed corpus (`eslint-local-rules/test/rules.test.js` lints it).
+    "eslint-local-rules/test/fixtures/**"
   ],
   "rules": {
     "no-array-constructor": "error",
@@ -182,7 +184,98 @@
     "anti-slop-effect/no-manual-tag-comparison": "error",
     "anti-slop-effect/no-manual-tagged-construction": "error",
     "anti-slop-effect/no-service-constructor-imports": "off",
-    "anti-slop-effect/prefer-effect-match": "error"
+    "anti-slop-effect/prefer-effect-match": "error",
+    "array-callback-return": "error",
+    "no-useless-assignment": "error",
+    "object-shorthand": "error",
+    "preserve-caught-error": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/no-non-null-assertion": "error",
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "for-direction": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-else-if": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-bind": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-global-assign": "error",
+    "no-implied-eval": "error",
+    "no-invalid-regexp": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-new-wrappers": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-self-compare": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-rename": "error",
+    "prefer-promise-reject-errors": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "oxc/approx-constant": "error",
+    "oxc/bad-array-method-on-arguments": "error",
+    "oxc/bad-bitwise-operator": "error",
+    "oxc/bad-char-at-comparison": "error",
+    "oxc/bad-comparison-sequence": "error",
+    "oxc/bad-match-all-arg": "error",
+    "oxc/bad-min-max-func": "error",
+    "oxc/bad-object-literal-comparison": "error",
+    "oxc/bad-replace-all-arg": "error",
+    "oxc/const-comparisons": "error",
+    "oxc/double-comparisons": "error",
+    "oxc/erasing-op": "error",
+    "oxc/misrefactored-assign-op": "error",
+    "oxc/missing-throw": "error",
+    "oxc/no-barrel-file": [
+      "error",
+      {
+        "threshold": 0
+      }
+    ],
+    "oxc/no-this-in-exported-function": "error",
+    "oxc/number-arg-out-of-range": "error",
+    "oxc/only-used-in-recursion": "error",
+    "oxc/uninvoked-array-callback": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-unnecessary-parameter-property-assignment": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/no-identical-title": "error",
+    "vitest/require-awaited-expect-poll": "error",
+    "vitest/valid-describe-callback": "error",
+    "vitest/valid-expect": [
+      "error",
+      {
+        "maxArgs": 2
+      }
+    ],
+    "local/max-comment-width": "error",
+    "local/effect-native-control-flow": "error"
   },
   "overrides": [
     {
@@ -226,8 +319,36 @@
         "**/*.spec.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
       ],
       "rules": {
-        "anti-slop/no-module-mocking": "off",
         "anti-slop-effect/no-manual-tagged-construction": "off"
+      }
+    },
+    // The public subpath entry modules: `export *` by design (`patterns/TYPESCRIPT_CONVENTIONS.md`
+    // keeps package entry points); every other barrel fails `oxc/no-barrel-file`.
+    {
+      "files": [
+        "packages/agent/src/react/index.ts",
+        "packages/connectors/src/fortnox/index.ts",
+        "packages/connectors/src/github/index.ts",
+        "packages/mcp/src/core.ts",
+        "packages/mcp/src/client/index.ts",
+        "packages/mcp/src/client/node.ts",
+        "packages/mcp/src/server/index.ts",
+        "packages/mcp/src/server/node.ts"
+      ],
+      "rules": {
+        "oxc/no-barrel-file": "off"
+      }
+    },
+    // Module mocking has two exceptions. This override: the test of the host pattern the
+    // package documents, `vi.mock('workflow', () => testWorkflowModule)`
+    // (`packages/vercel-workflows/README.md`). The second, pending #474, is a file-level
+    // directive in `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts` until the
+    // example's Workflow steps get a host port. Every other test fakes services with typed layers
+    // or ports.
+    {
+      "files": ["packages/vercel-workflows/test/testing-workflow-mock.test.ts"],
+      "rules": {
+        "anti-slop/no-module-mocking": "off"
       }
     }
   ]

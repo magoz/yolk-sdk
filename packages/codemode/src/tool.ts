@@ -112,7 +112,9 @@ export type MakeCodeModeToolOptions<Context> = {
   readonly catalog?: 'description' | 'instructions'
 }
 
-/** What the code mode tool's `beforeNestedCall` sees: the call, its tool and access, the context. */
+/**
+ * What the code mode tool's `beforeNestedCall` sees: the call, its tool and access, the context.
+ */
 export type CodeModeToolBeforeNestedCallInput<Context> = CodeModeBeforeNestedCallInput & {
   readonly context: Context
 }

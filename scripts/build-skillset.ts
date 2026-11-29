@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Effect } from 'effect'
-import { type MergedSkillset, type SkillsetManifest } from '@yolk-sdk/agent/skillset'
+import type { MergedSkillset, SkillsetManifest } from '@yolk-sdk/agent/skillset'
 import { loadProjectSkillset } from '../examples/next/lib/agents/skillset/project-source'
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))

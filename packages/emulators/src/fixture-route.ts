@@ -22,10 +22,10 @@
  * extra request headers; key order; every string value except the discriminators `model`, `role`,
  * `type`, and `phase` (which must equal the recording); any positive integer where the recording
  * has a number (the output-token limit). Array lengths, object keys, booleans (`stream`, `store`,
- * `include_usage`, `parallel_tool_calls`, `additionalProperties`), the recorded `accept` value,
- * the `content-type` media type, and the query string (exactly, byte for byte; a bare `?` counts as no query) must equal the
- * recording. Route-specific header values (for example Grok's `x-grok-client-version`) are
- * documented by the route that declares them.
+ * `include_usage`, `parallel_tool_calls`, `additionalProperties`), the recorded `accept` value, the
+ * `content-type` media type, and the query string (exactly, byte for byte; a bare `?` counts as no
+ * query) must equal the recording. Route-specific header values (for example Grok's
+ * `x-grok-client-version`) are documented by the route that declares them.
  *
  * Runtime-portable Web APIs only; no Node builtins and no SDK imports.
  */
@@ -106,7 +106,9 @@ export type FixtureRouteFault = typeof FixtureRouteFault.Type
 
 export type FixtureRouteFaultKind = FixtureRouteFault['kind']
 
-/** A scripted replacement body (replaceable-body routes only), shape-checked against the recording. */
+/**
+ * A scripted replacement body (replaceable-body routes only), shape-checked against the recording.
+ */
 export type FixtureRouteScriptedBody = { readonly usage: Schema.Json }
 
 /** A scripted turn: an error response, or (replaceable-body routes only) a replacement body. */
