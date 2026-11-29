@@ -231,6 +231,6 @@ export type {
   GoogleDriveTextExport
 } from './drive-download.ts'
 
-export { downloadGmailAttachment } from './gmail-download.ts'
+export { downloadGmailAttachment, streamGmailAttachment } from './gmail-download.ts'
 
-export type { GmailDownloadAttachmentInput } from './gmail-download.ts'
+export type { GmailAttachmentStream, GmailDownloadAttachmentInput } from './gmail-download.ts'

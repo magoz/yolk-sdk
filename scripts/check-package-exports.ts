@@ -23,6 +23,7 @@ import {
   createOneDriveFile,
   updateOneDriveFile,
   downloadOutlookAttachment,
+  streamOutlookAttachment,
   downloadOneDriveItem,
   OneDriveDownloadError,
   OneDriveDownloadErrorCode,
@@ -38,21 +39,29 @@ import {
   streamGoogleDriveExport,
   streamGoogleDriveFile,
   downloadGmailAttachment,
+  streamGmailAttachment,
   GoogleDriveReadonlyOAuthCredentialSlot
 } from '../packages/connectors/src/google/index.ts'
 import {
   downloadFortnoxInvoicePreview,
+  streamFortnoxInvoicePreview,
+  streamFortnoxArchiveFile,
   downloadFortnoxArchiveFile,
   downloadFortnoxInboxFile,
   downloadFortnoxOfferPreview,
+  streamFortnoxInboxFile,
+  streamFortnoxOfferPreview,
   fortnoxBookkeepInvoicePaymentAction,
   fortnoxEmailOfferAction,
   fortnoxListSupplierInvoiceFilesAction,
   uploadFortnoxInboxFile
 } from '../packages/connectors/src/fortnox/index.ts'
-import { downloadNotionFile } from '../packages/connectors/src/notion/index.ts'
+import { downloadNotionFile, streamNotionFile } from '../packages/connectors/src/notion/index.ts'
 import { downloadEmailAttachment } from '../packages/connectors/src/email/index.ts'
-import { downloadTelegramFile } from '../packages/connectors/src/telegram/index.ts'
+import {
+  downloadTelegramFile,
+  streamTelegramFile
+} from '../packages/connectors/src/telegram/index.ts'
 import {
   downloadTodoistAttachment,
   streamTodoistAttachment,
@@ -453,13 +462,19 @@ if (
     createOneDriveFile,
     updateOneDriveFile,
     downloadOutlookAttachment,
+    streamOutlookAttachment,
     downloadGoogleDriveFile,
     exportGoogleDriveFile,
     downloadGmailAttachment,
+    streamGmailAttachment,
     downloadFortnoxInvoicePreview,
+    streamFortnoxInvoicePreview,
+    streamFortnoxArchiveFile,
     downloadFortnoxArchiveFile,
     downloadFortnoxOfferPreview,
+    streamFortnoxOfferPreview,
     downloadFortnoxInboxFile,
+    streamFortnoxInboxFile,
     uploadFortnoxInboxFile,
     downloadNotionFile,
     downloadEmailAttachment,
@@ -473,6 +488,8 @@ if (
     streamGoogleDriveExport,
     exportGoogleDriveText,
     streamTodoistAttachment,
+    streamNotionFile,
+    streamTelegramFile,
     ConnectorBinaryHttpStreamResponse.Stream,
     ConnectorBinaryHttpStreamResponse.Bytes,
     createGithubAppInstallationToken,

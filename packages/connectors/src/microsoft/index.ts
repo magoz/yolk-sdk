@@ -329,9 +329,13 @@ export { createOneDriveFile, updateOneDriveFile, oneDriveSingleUploadMaxBytes } 
 
 export type { OneDriveCreateFileInput, OneDriveUpdateFileInput } from './write.ts'
 
-export { downloadOutlookAttachment } from './mail-download.ts'
+export { downloadOutlookAttachment, streamOutlookAttachment } from './mail-download.ts'
 
-export type { OutlookDownloadAttachmentInput } from './mail-download.ts'
+export type {
+  OutlookAttachmentSource,
+  OutlookAttachmentStream,
+  OutlookDownloadAttachmentInput
+} from './mail-download.ts'
 
 export {
   addOutlookAttachment,

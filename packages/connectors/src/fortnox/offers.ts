@@ -1,7 +1,10 @@
 import { Chunk, Effect, SchemaTransformation } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorBinaryHttpClient } from '../binary-http.ts'
+import type { CredentialResolver } from '../credential.ts'
+import type { ConnectorFileTransferBudget, ConnectorFileTransferError } from '../file-transfer.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import { decodeInput, fileBytes } from '../transfer-internal.ts'
 import {
@@ -28,7 +31,9 @@ import {
   readFortnox,
   writeFortnox
 } from './shared.ts'
-import { downloadFortnoxBytes } from './transfer.ts'
+import type { FortnoxFileStream } from './files.ts'
+import { downloadFortnoxBytes, streamFortnoxBytes } from './transfer.ts'
+import type { FortnoxDownloadTarget } from './transfer.ts'
 import { WireNullableAmountString, WireNullableNumber } from './wire.ts'
 
 // Offers (Swedish "Offert") use their own DocumentNumber series. They reuse
@@ -525,6 +530,12 @@ export const fortnoxOfferActions = [
 
 const FortnoxOfferPreviewInput = Schema.Struct({ documentNumber: FortnoxDocumentNumber })
 
+const offerPreviewTarget = (documentNumber: string): FortnoxDownloadTarget => ({
+  slot: FortnoxOfferOAuthCredentialSlot,
+  path: offerPath(documentNumber, 'preview'),
+  kind: 'pdf'
+})
+
 /**
  * Host-only: the generated offer PDF from GET /offers/{DocumentNumber}/preview. Unlike /print,
  * /preview does not mark the offer Sent (Fortnox docs). Not an action.
@@ -539,14 +550,37 @@ export const downloadFortnoxOfferPreview = (
 
     const response = yield* downloadFortnoxBytes(
       integration,
-      FortnoxOfferOAuthCredentialSlot,
-      offerPath(target.documentNumber, 'preview'),
-      budget,
-      'pdf'
+      offerPreviewTarget(target.documentNumber),
+      budget
     )
 
     return {
       ...fileBytes(response.bytes),
       source: { id: target.documentNumber, generatedPreview: true }
     }
+  })
+
+/**
+ * `downloadFortnoxOfferPreview` without holding the PDF (`streamFortnoxBytes`: its magic bytes
+ * checked as it streams). Closing the scope closes the connection.
+ */
+export const streamFortnoxOfferPreview = (
+  integration: ConnectorIntegration,
+  input: { readonly documentNumber: FortnoxDocumentNumber },
+  budget: ConnectorFileTransferBudget
+): Effect.Effect<
+  FortnoxFileStream,
+  ConnectorFileTransferError,
+  ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const target = yield* decodeInput(FortnoxOfferPreviewInput, input)
+
+    const opened = yield* streamFortnoxBytes(
+      integration,
+      offerPreviewTarget(target.documentNumber),
+      budget
+    )
+
+    return { ...opened, source: { id: target.documentNumber, generatedPreview: true } }
   })

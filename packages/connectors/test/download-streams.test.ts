@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Layer, Redacted, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Predicate, Redacted, Schema, Stream } from 'effect'
 import type { Scope } from 'effect'
 import {
   ConnectorBinaryHttpClient,
@@ -25,18 +26,35 @@ import {
   streamDropboxFile
 } from '@yolk-sdk/connectors/dropbox'
 import {
+  downloadFortnoxArchiveFile,
+  downloadFortnoxInboxFile,
+  downloadFortnoxInvoicePreview,
+  downloadFortnoxOfferPreview,
+  FortnoxDocumentNumber,
+  streamFortnoxArchiveFile,
+  streamFortnoxInboxFile,
+  streamFortnoxInvoicePreview,
+  streamFortnoxOfferPreview
+} from '@yolk-sdk/connectors/fortnox'
+import {
+  downloadGmailAttachment,
   downloadGoogleDriveFile,
   exportGoogleDriveFile,
   exportGoogleDriveText,
+  streamGmailAttachment,
   streamGoogleDriveExport,
   streamGoogleDriveFile
 } from '@yolk-sdk/connectors/google'
 import {
   downloadOneDriveItem,
+  downloadOutlookAttachment,
   getOneDriveDownloadUrl,
   oneDriveDownloadUrlLifetimeMs,
-  streamOneDriveItem
+  streamOneDriveItem,
+  streamOutlookAttachment
 } from '@yolk-sdk/connectors/microsoft'
+import { downloadNotionFile, streamNotionFile } from '@yolk-sdk/connectors/notion'
+import { downloadTelegramFile, streamTelegramFile } from '@yolk-sdk/connectors/telegram'
 import { downloadTodoistAttachment, streamTodoistAttachment } from '@yolk-sdk/connectors/todoist'
 
 /**
@@ -52,12 +70,23 @@ const original = new Uint8Array([0x50, 0x4b, 3, 4, 0xff, 0xfe, 0x80, 0, 0xc0])
 
 const halves = [original.slice(0, 4), original.slice(4)]
 
+// A generated PDF: its magic bytes, then non-UTF-8 bytes. Split inside the magic.
+const pdfFile = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0xff, 0, 0xc0])
+
+const pdfHalves = [pdfFile.slice(0, 2), pdfFile.slice(2)]
+
+/** Slots that are not `<connector>.oauth`. */
+const tokenSlots = new Map([
+  ['todoist', 'todoist.api_token'],
+  ['telegram', 'telegram.bot_token']
+])
+
 const integration = (connectorId: string) =>
   makeIntegration({
     connectorId,
     credentialBindings: [
       makeCredentialBinding({
-        slotId: connectorId === 'todoist' ? 'todoist.api_token' : `${connectorId}.oauth`,
+        slotId: tokenSlots.get(connectorId) ?? `${connectorId}.oauth`,
         credentialRef: 'ref'
       })
     ]
@@ -181,7 +210,11 @@ const scriptedHost = (answers: ReadonlyArray<Answer>, mode: Mode) => {
         Effect.succeed(
           OAuthCredential.make({
             provider: req.integration.connectorId,
-            accessToken: 'FAKE-BEARER-SECRET',
+            // A Telegram bot token's shape (`<bot id>:<secret>`), a bearer token's elsewhere.
+            accessToken:
+              req.integration.connectorId === 'telegram'
+                ? '12345:FAKE-SECRET'
+                : 'FAKE-BEARER-SECRET',
             expiresAt: 4e12
           })
         )
@@ -260,8 +293,28 @@ const todoistComment = {
   }
 }
 
+const outlookAttachment = {
+  id: 'attachment-1',
+  '@odata.type': '#microsoft.graph.fileAttachment',
+  name: 'scan.pdf',
+  contentType: 'application/pdf',
+  size: 400,
+  isInline: false
+}
+
+const notionFile = { type: 'file' as const, file: { url: 'https://files.notion.so/scan.pdf' } }
+
+const notionPolicy = { allowHostedUrl: (url: URL) => url.hostname === 'files.notion.so' }
+
+const telegramFile = {
+  ok: true,
+  result: { file_id: 'file-1', file_size: original.byteLength, file_path: 'documents/file_1.bin' }
+}
+
 type HelperCase = {
   readonly name: string
+  /** The exported streamed helper the case runs. */
+  readonly helper: unknown
   readonly answers: ReadonlyArray<Answer>
   readonly buffered: Effect.Effect<
     { readonly bytes: Uint8Array; readonly source: unknown },
@@ -278,11 +331,16 @@ type HelperCase = {
     ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
   >
   readonly contentLength: number | undefined
+  /** The bytes both helpers answer; `original` when omitted. */
+  readonly file?: Uint8Array
 }
+
+const fortnoxPreviewInput = { documentNumber: FortnoxDocumentNumber.make('1001') }
 
 const helperCases: ReadonlyArray<HelperCase> = [
   {
     name: 'Dropbox',
+    helper: streamDropboxFile,
     answers: [dropboxContent()],
     buffered: downloadDropboxFile(integration('dropbox'), { path: dropboxFile.id }, budget),
     streamed: streamDropboxFile(integration('dropbox'), { path: dropboxFile.id }, budget),
@@ -290,6 +348,7 @@ const helperCases: ReadonlyArray<HelperCase> = [
   },
   {
     name: 'OneDrive (through one unauthenticated redirect)',
+    helper: streamOneDriveItem,
     answers: [
       json(oneDriveFile),
       { status: 302, headers: { Location: 'https://cdn.sharepoint-df.com/x?tempauth=SECRET' } },
@@ -302,6 +361,7 @@ const helperCases: ReadonlyArray<HelperCase> = [
   },
   {
     name: 'Google Drive blob',
+    helper: streamGoogleDriveFile,
     answers: [json(driveBlob), { status: 200, chunks: halves }],
     buffered: downloadGoogleDriveFile(integration('google'), { fileId: 'file' }, budget),
     streamed: streamGoogleDriveFile(integration('google'), { fileId: 'file' }, budget),
@@ -309,6 +369,7 @@ const helperCases: ReadonlyArray<HelperCase> = [
   },
   {
     name: 'Google Drive export',
+    helper: streamGoogleDriveExport,
     answers: [json(driveDoc), { status: 200, chunks: halves }],
     buffered: exportGoogleDriveFile(
       integration('google'),
@@ -324,9 +385,81 @@ const helperCases: ReadonlyArray<HelperCase> = [
   },
   {
     name: 'Todoist attachment',
+    helper: streamTodoistAttachment,
     answers: [json(todoistComment), { status: 200, chunks: halves }],
     buffered: downloadTodoistAttachment(integration('todoist'), { commentId: 'c' }, budget),
     streamed: streamTodoistAttachment(integration('todoist'), { commentId: 'c' }, budget),
+    contentLength: undefined
+  },
+  {
+    name: 'Outlook attachment (raw bytes, never contentBytes)',
+    helper: streamOutlookAttachment,
+    answers: [json(outlookAttachment), { status: 200, chunks: halves }],
+    buffered: downloadOutlookAttachment(
+      integration('microsoft'),
+      { messageId: 'message-1', attachmentId: outlookAttachment.id },
+      budget
+    ),
+    streamed: streamOutlookAttachment(
+      integration('microsoft'),
+      { messageId: 'message-1', attachmentId: outlookAttachment.id },
+      budget
+    ),
+    // Graph's size counts metadata too: only a declared length binds the body.
+    contentLength: undefined
+  },
+  {
+    name: 'Notion hosted file',
+    helper: streamNotionFile,
+    answers: [{ status: 200, chunks: halves }],
+    buffered: downloadNotionFile(integration('notion'), notionFile, budget, notionPolicy).pipe(
+      Effect.map(file => ({ ...file, source: undefined }))
+    ),
+    streamed: streamNotionFile(integration('notion'), notionFile, budget, notionPolicy).pipe(
+      Effect.map(file => ({ ...file, source: undefined }))
+    ),
+    contentLength: undefined
+  },
+  {
+    name: 'Telegram hosted file',
+    helper: streamTelegramFile,
+    answers: [json(telegramFile), { status: 200, chunks: halves }],
+    buffered: downloadTelegramFile(integration('telegram'), { fileId: 'file-1' }, budget),
+    streamed: streamTelegramFile(integration('telegram'), { fileId: 'file-1' }, budget),
+    contentLength: original.byteLength
+  },
+  {
+    name: 'Fortnox archive file',
+    helper: streamFortnoxArchiveFile,
+    answers: [{ status: 200, chunks: halves }],
+    buffered: downloadFortnoxArchiveFile(integration('fortnox'), { fileId: 'file-1' }, budget),
+    streamed: streamFortnoxArchiveFile(integration('fortnox'), { fileId: 'file-1' }, budget),
+    contentLength: undefined
+  },
+  {
+    name: 'Fortnox invoice preview (PDF magic checked as it streams)',
+    helper: streamFortnoxInvoicePreview,
+    answers: [{ status: 200, chunks: pdfHalves }],
+    buffered: downloadFortnoxInvoicePreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    streamed: streamFortnoxInvoicePreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    contentLength: undefined,
+    file: pdfFile
+  },
+  {
+    name: 'Fortnox offer preview (PDF magic checked as it streams)',
+    helper: streamFortnoxOfferPreview,
+    answers: [{ status: 200, chunks: pdfHalves }],
+    buffered: downloadFortnoxOfferPreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    streamed: streamFortnoxOfferPreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    contentLength: undefined,
+    file: pdfFile
+  },
+  {
+    name: 'Fortnox inbox file',
+    helper: streamFortnoxInboxFile,
+    answers: [{ status: 200, chunks: halves }],
+    buffered: downloadFortnoxInboxFile(integration('fortnox'), { fileId: 'file-1' }, budget),
+    streamed: streamFortnoxInboxFile(integration('fortnox'), { fileId: 'file-1' }, budget),
     contentLength: undefined
   }
 ]
@@ -345,13 +478,15 @@ describe('streamed downloads answer what their buffered twins answer', () => {
             Effect.provide(streamedHost.layer)
           )
 
-          expect(Array.from(bytes)).toEqual(Array.from(original))
-          expect(Array.from(buffered.bytes)).toEqual(Array.from(original))
+          const file = helper.file ?? original
+
+          expect(Array.from(bytes)).toEqual(Array.from(file))
+          expect(Array.from(buffered.bytes)).toEqual(Array.from(file))
           expect(result.source).toEqual(buffered.source)
 
           // The fallback knows the whole length; a streaming host declared none here.
           expect(result.contentLength).toBe(
-            mode === 'request' ? original.byteLength : helper.contentLength
+            mode === 'request' ? file.byteLength : helper.contentLength
           )
 
           // Same requests, in order; only the content request moves to `stream`.
@@ -365,6 +500,41 @@ describe('streamed downloads answer what their buffered twins answer', () => {
       )
     }
   }
+})
+
+const subpathOf = /^\.\/([a-z0-9-]+)$/u
+
+describe('the streamed downloads contract suite', () => {
+  it.effect('runs every exported stream helper against its buffered twin', () =>
+    Effect.gen(function* () {
+      const manifest = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Struct({ exports: Schema.Record(Schema.String, Schema.Json) }))
+      )(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+
+      const subpaths = Object.keys(manifest.exports).flatMap(key => {
+        const match = subpathOf.exec(key)
+
+        return match?.[1] === undefined ? [] : [match[1]]
+      })
+
+      // Gmail's twin runs in its own suite below: its answer is JSON, not the file.
+      const covered = new Set([...helperCases.map(helper => helper.helper), streamGmailAttachment])
+      const uncovered: Array<string> = []
+
+      for (const subpath of subpaths) {
+        const exported = yield* Effect.promise(
+          (): Promise<object> => import(`@yolk-sdk/connectors/${subpath}`)
+        )
+
+        for (const [name, value] of Object.entries(exported))
+          if (/^stream[A-Z]/u.test(name) && Predicate.isFunction(value) && !covered.has(value))
+            uncovered.push(`${subpath}: ${name}`)
+      }
+
+      expect(subpaths).toContain('fortnox')
+      expect(uncovered).toEqual([])
+    })
+  )
 })
 
 const dropboxStream = (answers: ReadonlyArray<Answer>, limits = budget) => {
@@ -1198,4 +1368,418 @@ describe('exportGoogleDriveText', () => {
       expect(yield* run.pipe(Effect.flip)).toMatchObject({ code: 'invalid_metadata' })
     })
   )
+})
+
+const binaryString = (bytes: Uint8Array) => {
+  let text = ''
+
+  for (let offset = 0; offset < bytes.byteLength; offset += 8192)
+    text += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+
+  return text
+}
+
+const base64Url = (bytes: Uint8Array) =>
+  btoa(binaryString(bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+
+const encoder = new TextEncoder()
+
+/** A Gmail attachment response, its JSON cut into chunks of `chunkBytes` (every boundary). */
+const gmailAnswer = (body: string, chunkBytes = 3): Answer => {
+  const bytes = encoder.encode(body)
+  const chunks: Array<Uint8Array> = []
+
+  for (let offset = 0; offset < bytes.byteLength; offset += chunkBytes)
+    chunks.push(bytes.slice(offset, offset + chunkBytes))
+
+  return { status: 200, chunks }
+}
+
+const gmailAttachment = { messageId: 'message-1', attachmentId: 'attachment-1' }
+
+const gmailStream = (answer: Answer, mode: Mode = 'stream', limits = budget) => {
+  const host = scriptedHost([answer], mode)
+
+  return {
+    host,
+    run: readAll(streamGmailAttachment(integration('google'), gmailAttachment, limits)).pipe(
+      Effect.provide(host.layer)
+    )
+  }
+}
+
+describe('a streamed Gmail attachment (base64url in JSON, decoded as it arrives)', () => {
+  const body = JSON.stringify({
+    attachmentId: 'attachment-1',
+    size: original.byteLength,
+    data: base64Url(original)
+  })
+
+  for (const mode of ['stream', 'request'] as const) {
+    it.effect(
+      `answers its buffered twin over a host ${mode === 'stream' ? 'with' : 'without'} stream`,
+      () =>
+        Effect.gen(function* () {
+          const bufferedHost = scriptedHost([gmailAnswer(body)], 'request')
+
+          const buffered = yield* downloadGmailAttachment(
+            integration('google'),
+            gmailAttachment,
+            budget
+          ).pipe(Effect.provide(bufferedHost.layer))
+
+          const { host, run } = gmailStream(gmailAnswer(body), mode)
+          const { result, bytes } = yield* run
+
+          expect(Array.from(bytes)).toEqual(Array.from(original))
+          expect(Array.from(bytes)).toEqual(Array.from(buffered.bytes))
+          expect(result.source).toEqual(buffered.source)
+          // The decoded length is known only at the end.
+          expect(result.contentLength).toBeUndefined()
+          expect(host.requests.at(-1)?.via).toBe(mode)
+          expect(host.state.closed).toBe(host.state.opened)
+          expect(JSON.stringify(result)).not.toContain('SECRET')
+
+          // The same request, but bound by the base64 of maxBytes plus maxMetadataBytes.
+          const { via: _via, maxBytes, ...request } = host.requests[0] ?? { via: mode }
+
+          const {
+            via: _buffered,
+            maxBytes: bufferedMax,
+            ...bufferedRequest
+          } = bufferedHost.requests[0] ?? { via: mode }
+
+          expect(host.requests).toHaveLength(1)
+          expect(request).toEqual(bufferedRequest)
+          expect(bufferedMax).toBe(budget.maxMetadataBytes)
+          expect(maxBytes).toBe(4 * Math.ceil(budget.maxBytes / 3) + budget.maxMetadataBytes)
+        })
+    )
+  }
+
+  it.effect('caps its request bound at the largest safe integer', () =>
+    Effect.gen(function* () {
+      const limits = { ...budget, maxBytes: Number.MAX_SAFE_INTEGER }
+      const { host, run } = gmailStream(gmailAnswer(body), 'stream', limits)
+
+      expect(Array.from((yield* run).bytes)).toEqual(Array.from(original))
+      expect(host.requests.at(-1)?.maxBytes).toBe(Number.MAX_SAFE_INTEGER)
+    })
+  )
+
+  it.effect('skips nested objects and strings that hold "data" of their own', () =>
+    Effect.gen(function* () {
+      const data = base64Url(original)
+      const size = original.byteLength
+
+      for (const json of [
+        `{"meta":{"data":"AAAA","list":[{"data":"BBBB"}]},"size":${size},"data":"${data}"}`,
+        `{"note":"\\"data\\":\\"AAAA\\"","size":${size},"data":"${data}"}`,
+        `{"size":${size},"data":"${data}","after":{"data":"AAAA"}}`
+      ]) {
+        const { run } = gmailStream(gmailAnswer(json, 2))
+
+        expect(Array.from((yield* run).bytes), json).toEqual(Array.from(original))
+      }
+    })
+  )
+
+  it.effect('fails metadata that is not UTF-8 with invalid_metadata', () =>
+    Effect.gen(function* () {
+      const data = base64Url(original)
+      const size = original.byteLength
+
+      for (const [before, after] of [
+        ['{"name":"', `","size":${size},"data":"${data}"}`],
+        ['{"', `":1,"size":${size},"data":"${data}"}`]
+      ]) {
+        // A lone 0xff: no UTF-8 text holds it (a lenient decoder makes it U+FFFD).
+        const bytes = concat([
+          encoder.encode(before ?? ''),
+          new Uint8Array([0xff]),
+          encoder.encode(after ?? '')
+        ])
+
+        const { run } = gmailStream({ status: 200, chunks: [bytes] })
+
+        expect(yield* run.pipe(Effect.flip), before).toMatchObject({ code: 'invalid_metadata' })
+      }
+    })
+  )
+
+  it.effect('counts every byte outside data against maxMetadataBytes, as the twin does', () =>
+    Effect.gen(function* () {
+      // A large maxBytes, so the request bound leaves room: only the metadata count can catch it.
+      const limits = { ...budget, maxBytes: 300, maxMetadataBytes: 64 }
+      const data = base64Url(original)
+      const size = original.byteLength
+
+      for (const json of [
+        `{"size":${size},${' '.repeat(80)}"data":"${data}"}`,
+        `{"size":${size},"data":"${data}"}${'\n'.repeat(80)}`,
+        `{"size":${size},"note":"${'x'.repeat(80)}","data":"${data}"}`
+      ]) {
+        const { run } = gmailStream(gmailAnswer(json, 7), 'stream', limits)
+
+        expect(yield* run.pipe(Effect.flip), json).toMatchObject({ code: 'response_too_large' })
+      }
+
+      // A body exactly at both limits passes; its request bound is exactly its length.
+      const file = new Uint8Array(budget.maxBytes).map((_, index) => index)
+      const unpadded = base64Url(file)
+      const padded = unpadded + '='.repeat((4 - (unpadded.length % 4)) % 4)
+      const exact = `{"size":${file.byteLength},"data":"${padded}"}`
+      const tight = { ...budget, maxMetadataBytes: exact.length - padded.length }
+      const fits = gmailStream(gmailAnswer(exact), 'stream', tight)
+
+      expect(Array.from((yield* fits.run).bytes)).toEqual(Array.from(file))
+      expect(fits.host.requests.at(-1)?.maxBytes).toBe(exact.length)
+
+      const over = gmailStream(gmailAnswer(`${exact} `), 'request', tight)
+      expect(yield* over.run.pipe(Effect.flip)).toMatchObject({ code: 'response_too_large' })
+    })
+  )
+
+  it.effect('checks a size read before data at once, and binds the decoding to it', () =>
+    Effect.gen(function* () {
+      const big = new Uint8Array(64)
+      const data = base64Url(big)
+
+      const emitted = (answer: Answer) => {
+        const host = scriptedHost([answer], 'stream')
+        const received: Array<number> = []
+
+        return Effect.scoped(
+          streamGmailAttachment(integration('google'), gmailAttachment, budget).pipe(
+            Effect.flatMap(opened =>
+              Stream.runForEach(opened.body, chunk =>
+                Effect.sync(() => received.push(chunk.byteLength))
+              )
+            ),
+            Effect.flip,
+            Effect.provide(host.layer),
+            Effect.map(error => ({ error, received: received.reduce((n, b) => n + b, 0), host }))
+          )
+        )
+      }
+
+      // A size past maxBytes fails before any byte, before the base64 is read.
+      const early = yield* emitted(
+        gmailAnswer(`{"size":${budget.maxBytes + 1},"data":"${data}"}`, 4)
+      )
+
+      expect(early.error).toMatchObject({ code: 'response_too_large' })
+      expect(early.received).toBe(0)
+      expect(early.host.state.pulled).toBeLessThan(10)
+
+      // More base64 than a size read before it: invalid_metadata, never past that size.
+      const capped = yield* emitted(gmailAnswer(`{"size":2,"data":"${base64Url(original)}"}`, 4))
+      expect(capped.error).toMatchObject({ code: 'invalid_metadata' })
+      expect(capped.received).toBeLessThanOrEqual(2)
+
+      // After data, the same size fails only at the end, as the twin does.
+      for (const [json, code] of [
+        [`{"data":"${base64Url(original)}","size":${budget.maxBytes + 1}}`, 'response_too_large'],
+        [`{"data":"${base64Url(original)}","size":2}`, 'invalid_metadata'],
+        [`{"data":"${base64Url(original)}","size":"9"}`, 'invalid_metadata'],
+        [`{"size":-1,"data":"${base64Url(original)}"}`, 'invalid_metadata']
+      ]) {
+        const late = yield* emitted(gmailAnswer(json ?? '', 4))
+        expect(late.error, json).toMatchObject({ code })
+
+        const twin = yield* downloadGmailAttachment(
+          integration('google'),
+          gmailAttachment,
+          budget
+        ).pipe(
+          Effect.provide(scriptedHost([gmailAnswer(json ?? '')], 'request').layer),
+          Effect.flip
+        )
+
+        expect(twin, json).toMatchObject({ code })
+      }
+    })
+  )
+
+  it.effect('ends the host body when the consumer stops partway', () =>
+    Effect.gen(function* () {
+      const file = new Uint8Array(budget.maxBytes)
+      const json = JSON.stringify({ size: file.byteLength, data: base64Url(file) })
+      const host = scriptedHost([gmailAnswer(json, 24)], 'stream')
+
+      yield* Effect.scoped(
+        streamGmailAttachment(integration('google'), gmailAttachment, budget).pipe(
+          Effect.flatMap(opened => Stream.runCollect(Stream.take(opened.body, 1))),
+          Effect.tap(() => Effect.sync(() => expect(host.state.bodyEnded).toBe(1)))
+        )
+      ).pipe(Effect.provide(host.layer))
+
+      expect(host.state.pulled).toBeLessThan(Math.ceil(json.length / 24))
+      expect(host.state.closed).toBe(1)
+    })
+  )
+
+  it.effect('decodes every padding, field order and chunk boundary as one decode would', () =>
+    Effect.gen(function* () {
+      for (const length of [1, 2, 3, 4, 5, 9]) {
+        const file = original.slice(0, length)
+        const unpadded = base64Url(file)
+        const padded = unpadded + '='.repeat((4 - (unpadded.length % 4)) % 4)
+
+        for (const data of [unpadded, padded]) {
+          for (const json of [
+            JSON.stringify({ size: length, data }),
+            JSON.stringify({ data, nested: { a: [1, '}\\"', null] }, size: length }),
+            `{ "data" : "${data}" , "size" : ${length} }`
+          ]) {
+            for (const chunkBytes of [1, 2, 7, 4096]) {
+              const { run } = gmailStream(gmailAnswer(json, chunkBytes))
+
+              expect(Array.from((yield* run).bytes), `${json} / ${chunkBytes}`).toEqual(
+                Array.from(file)
+              )
+            }
+          }
+        }
+      }
+
+      // base64url has no `/`: an escape in data, `\/` included, is no base64url character.
+      const { run } = gmailStream(gmailAnswer('{"size":1,"data":"QQ\\/="}'))
+      expect(yield* run.pipe(Effect.flip)).toMatchObject({ code: 'invalid_metadata' })
+    })
+  )
+
+  it.effect("fails JSON or base64 that is not Gmail's, or a length other than its size", () =>
+    Effect.gen(function* () {
+      const data = base64Url(original)
+      const size = original.byteLength
+
+      for (const json of [
+        `{"size":${size + 1},"data":"${data}"}`,
+        `{"size":${size},"data":"${data}A"}`,
+        `{"size":${size},"data":"${data}","data":"${data}"}`,
+        `{"size":${size},"data":"${data.slice(0, 4)}+${data.slice(5)}"}`,
+        `{"size":1,"data":"QQ=A"}`,
+        `{"size":1,"data":"QQ="}`,
+        `{"data":"${data}"}`,
+        `{"size":${size},"data":"${data}"`,
+        `{"size":${size},"data":"${data}"} x`,
+        `["${data}"]`,
+        `{"size":${size}}`
+      ]) {
+        const { run } = gmailStream(gmailAnswer(json))
+
+        expect(yield* run.pipe(Effect.flip), json).toMatchObject({ code: 'invalid_metadata' })
+      }
+    })
+  )
+
+  it.effect('fails past maxBytes decoded with response_too_large, never a shorter success', () =>
+    Effect.gen(function* () {
+      const big = new Uint8Array(budget.maxBytes + 1)
+      const json = JSON.stringify({ size: big.byteLength, data: base64Url(big) })
+      const { host, run } = gmailStream(gmailAnswer(json, 8))
+
+      expect(yield* run.pipe(Effect.flip)).toMatchObject({ code: 'response_too_large' })
+      expect(host.state.closed).toBe(1)
+    })
+  )
+
+  it.effect('fails a cut response with its transport error, never a shorter success', () =>
+    Effect.gen(function* () {
+      const json = JSON.stringify({ size: original.byteLength, data: base64Url(original) })
+
+      const { run } = gmailStream({
+        ...gmailAnswer(json.slice(0, 20)),
+        breaksWith: new ConnectorBinaryHttpError({ code: 'transport_failed' })
+      })
+
+      expect(yield* run.pipe(Effect.flip)).toMatchObject({ code: 'transport_failed' })
+    })
+  )
+
+  it.effect('holds one chunk at a time: the JSON, its base64 and the file are never whole', () =>
+    Effect.gen(function* () {
+      // 3 MiB decoded, read in 64 KiB chunks: each decoded chunk is at most three quarters of one.
+      const file = new Uint8Array(3 * 1024 * 1024).map((_, index) => index % 251)
+      const json = JSON.stringify({ size: file.byteLength, data: base64Url(file) })
+      const limits = { ...budget, maxBytes: file.byteLength }
+      const host = scriptedHost([gmailAnswer(json, 64 * 1024)], 'stream')
+
+      let largest = 0
+      let total = 0
+      // How many input chunks the host had handed over when each decoded chunk arrived.
+      const pulledAt: Array<number> = []
+
+      yield* Effect.scoped(
+        streamGmailAttachment(integration('google'), gmailAttachment, limits).pipe(
+          Effect.flatMap(opened =>
+            Stream.runForEach(opened.body, chunk =>
+              Effect.sync(() => {
+                largest = Math.max(largest, chunk.byteLength)
+                total += chunk.byteLength
+                pulledAt.push(host.state.pulled)
+              })
+            )
+          ),
+          Effect.provide(host.layer)
+        )
+      )
+
+      expect(total).toBe(file.byteLength)
+      expect(largest).toBeLessThanOrEqual((64 * 1024 * 3) / 4 + 3)
+      // Each input chunk is decoded before the next is pulled: the input is never accumulated.
+      expect(pulledAt.length).toBeGreaterThan(60)
+      pulledAt.forEach((pulled, index) => expect(pulled).toBeLessThanOrEqual(index + 1))
+    })
+  )
+})
+
+const fortnoxPreviews = [
+  {
+    name: 'invoice',
+    buffered: downloadFortnoxInvoicePreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    streamed: streamFortnoxInvoicePreview(integration('fortnox'), fortnoxPreviewInput, budget)
+  },
+  {
+    name: 'offer',
+    buffered: downloadFortnoxOfferPreview(integration('fortnox'), fortnoxPreviewInput, budget),
+    streamed: streamFortnoxOfferPreview(integration('fortnox'), fortnoxPreviewInput, budget)
+  }
+]
+
+describe('a streamed Fortnox preview', () => {
+  for (const preview of fortnoxPreviews) {
+    for (const mode of ['stream', 'request'] as const) {
+      it.effect(
+        `${preview.name}: fails a body that is not a PDF, or ends before its magic bytes, as buffered (${mode})`,
+        () =>
+          Effect.gen(function* () {
+            for (const chunks of [
+              [original],
+              [pdfFile.slice(0, 3)],
+              [pdfFile.slice(0, 4), original]
+            ]) {
+              const answers = [{ status: 200, chunks }]
+
+              const buffered = yield* preview.buffered.pipe(
+                Effect.provide(scriptedHost(answers, 'request').layer),
+                Effect.flip
+              )
+
+              const host = scriptedHost(answers, mode)
+
+              const streamed = yield* readAll(preview.streamed).pipe(
+                Effect.provide(host.layer),
+                Effect.flip
+              )
+
+              expect(buffered).toMatchObject({ code: 'invalid_metadata' })
+              expect(streamed).toMatchObject({ code: 'invalid_metadata' })
+              expect(host.state.closed).toBe(host.state.opened)
+            }
+          })
+      )
+    }
+  }
 })
