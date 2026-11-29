@@ -149,6 +149,13 @@ differs, so a pi upgrade re-copies it), `cloudflare-workers.d.ts` (type-check-on
   VM) per execution, closed in `finally`; the per-executor concurrency cap counts queue time against
   the timeout and holds a slot until the worker has exited (`onWorkerStarted`): pi settles a result
   and `close()` once it has asked the worker to stop.
+- Streamed arguments (ADR 0022): the tools guard takes a tool's `streamedArgument` of at least
+  `codeModeStreamedArgumentMinChars` out of its checked copy and calls the guard's `send` (only the
+  Dynamic Worker module passes one, `__yolkSendStreamed`), which counts its UTF-8 bytes and sends
+  `ToolHost.callStreamed` a byte stream of 16 Ki-character slices (a surrogate pair never split).
+  `runCodeModeScript` puts the placeholder in the nested call's params and provides the stream to
+  that call (`provideToolStreamedArgument`). The VM tests lend the host's `ReadableStream` and
+  `TextEncoder` as lexical bindings, out of the lockdown's reach.
 - The Dynamic Worker executor (`cloudflare.ts`) loads one Worker per execution (`load()`, one billed
   Dynamic Worker) with `globalOutbound: null` and `limits.cpuMs` (`cpuMs`, default 500): the CPU
   limit is the real ceiling, since the host timeout and abort only answer early and cannot stop a

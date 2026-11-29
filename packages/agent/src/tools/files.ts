@@ -70,6 +70,23 @@ export type FileStoreApi = {
    * present and `read` otherwise.
    */
   readonly stream?: (fileId: string) => Effect.Effect<FileStoreStream, FileStoreError, Scope.Scope>
+  /**
+   * Optional: `put` of bytes that arrive as a stream (a code mode script's `file_save` content),
+   * held a chunk at a time, never whole. It answers what `put` answers for the same bytes (the
+   * same `fileId`). `body.stream` yields exactly `body.size` bytes or fails; when it fails, or the
+   * call is interrupted, nothing is stored and the call fails with that error.
+   */
+  readonly putStream?: <E>(input: {
+    readonly name: string
+    readonly mimeType: string
+    readonly body: FileStoreStreamBody<E>
+  }) => Effect.Effect<FileDescriptor, FileStoreError | E>
+}
+
+/** Bytes `FileStoreApi.putStream` stores: exactly `size` of them, or a failure. */
+export type FileStoreStreamBody<E> = {
+  readonly size: number
+  readonly stream: Stream.Stream<Uint8Array, E>
 }
 
 /** Default bound of one captured file (100 MiB). */

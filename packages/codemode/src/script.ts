@@ -11,7 +11,8 @@ import {
   Option,
   Predicate,
   Result,
-  Scope
+  Scope,
+  Stream
 } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
@@ -30,13 +31,16 @@ import {
   type ToolInputRequiredRef
 } from '@yolk-sdk/agent/protocol'
 import { toCodemodeIdentifier } from '@earendil-works/pi-codemode/declarations'
-import type {
-  NestedTool,
-  NestedToolExecutor,
-  StagedCallReceipt,
-  ToolAccess,
-  ToolPlanBuilder,
-  ToolPlanStageError
+import {
+  provideToolStreamedArgument,
+  streamedToolArgumentPlaceholder,
+  ToolStreamedArgumentError,
+  type NestedTool,
+  type NestedToolExecutor,
+  type StagedCallReceipt,
+  type ToolAccess,
+  type ToolPlanBuilder,
+  type ToolPlanStageError
 } from '@yolk-sdk/agent/tools'
 import {
   codeModeCatalog,
@@ -53,7 +57,8 @@ import type {
   CodeModeExecutorTool,
   CodeModeOutputItem,
   CodeModeStore,
-  CodeModeStoreWrites
+  CodeModeStoreWrites,
+  CodeModeStreamedArgument
 } from './executor.ts'
 import {
   codeModeMissingError,
@@ -248,6 +253,10 @@ export type RunCodeModeScriptOptions = {
    * `stage(name, args)`. `false` turns it off; `maxCalls` may only lower the resolution's cap.
    */
   readonly staging?: CodeModeStagingOptions | false
+}
+
+type CodeModeExecutorToolFields = {
+  -readonly [Key in keyof CodeModeExecutorTool]: CodeModeExecutorTool[Key]
 }
 
 class CodeModeExecutorRejected extends Data.TaggedError('CodeModeExecutorRejected')<{
@@ -540,6 +549,47 @@ const stageOnlyRejections = (stageOnly: ReadonlyArray<CodeModeCatalogTool>) =>
         ]
   })
 
+/**
+ * A nested call's params: the script's arguments, and for a streamed argument its placeholder in
+ * its field (what validation, the ledger and the call's records see), or `undefined` when the
+ * executor streamed a field the tool does not take, or beside arguments that are no object.
+ */
+const nestedParams = (
+  args: unknown,
+  streamed: CodeModeStreamedArgument | undefined,
+  tool: NestedTool
+) => {
+  if (streamed === undefined) return args === undefined ? {} : args
+
+  if (tool.streamedArgument !== streamed.field || !Predicate.isObject(args)) return undefined
+
+  return Object.fromEntries([
+    ...Object.entries(args),
+    [streamed.field, streamedToolArgumentPlaceholder(streamed.size)]
+  ])
+}
+
+const streamedArgumentUnreadable = () =>
+  new ToolStreamedArgumentError({ message: 'The streamed argument could not be read.' })
+
+/** Runs one nested call with the stream the executor sent beside it, if any. */
+const withStreamedArgument =
+  (callId: string, streamed: CodeModeStreamedArgument | undefined) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    streamed === undefined
+      ? effect
+      : effect.pipe(
+          provideToolStreamedArgument({
+            callId,
+            field: streamed.field,
+            size: streamed.size,
+            stream: Stream.fromReadableStream({
+              evaluate: () => streamed.stream,
+              onError: streamedArgumentUnreadable
+            })
+          })
+        )
+
 const hasStoreWrites = (writes: CodeModeStoreWrites | undefined): writes is CodeModeStoreWrites =>
   writes !== undefined && (Object.keys(writes.set).length > 0 || writes.delete.length > 0)
 
@@ -616,9 +666,17 @@ export const runCodeModeScript = (
 
           const callTool =
             (tool: CodeModeCatalogTool, nestedTool: NestedTool): CodeModeExecutorTool['execute'] =>
-            (args, { signal }) => {
+            (args, { signal, streamed }) => {
               if (signal.aborted) {
                 return Promise.reject(new Error(`${tool.callLabel} was cancelled.`))
+              }
+
+              const params = nestedParams(args, streamed, nestedTool)
+
+              if (params === undefined) {
+                return Promise.reject(
+                  new Error(`${tool.callLabel}: this tool takes no streamed argument.`)
+                )
               }
 
               if (records.length >= limits.maxNestedCalls) {
@@ -628,8 +686,6 @@ export const runCodeModeScript = (
                   )
                 )
               }
-
-              const params = args === undefined ? {} : args
 
               const record: CallRecord = {
                 id: `${parentCallId}/${records.length + 1}`,
@@ -642,9 +698,12 @@ export const runCodeModeScript = (
               const nestedCall = ToolCall.make({ id: record.id, name: tool.name, params })
               const afterNestedCall = options.afterNestedCall
 
+              const executeNested = () =>
+                nested.execute(nestedCall).pipe(withStreamedArgument(nestedCall.id, streamed))
+
               const run =
                 afterNestedCall === undefined
-                  ? nested.execute(nestedCall)
+                  ? executeNested()
                   : Effect.gen(function* () {
                       const started = yield* Clock.currentTimeMillis
 
@@ -662,7 +721,7 @@ export const runCodeModeScript = (
                           )
                         )
 
-                      return yield* nested.execute(nestedCall).pipe(
+                      return yield* executeNested().pipe(
                         Effect.onExit(exit =>
                           Effect.flatMap(Clock.currentTimeMillis, finished =>
                             afterNestedCallSafely(
@@ -785,14 +844,22 @@ export const runCodeModeScript = (
               })
             }
 
-          const tools: ReadonlyArray<CodeModeExecutorTool> = catalog.map(([tool, nestedTool]) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            outputSchema: tool.outputSchema,
-            callLabel: tool.callLabel,
-            execute: callTool(tool, nestedTool)
-          }))
+          const tools: ReadonlyArray<CodeModeExecutorTool> = catalog.map(([tool, nestedTool]) => {
+            const executorTool: CodeModeExecutorToolFields = {
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+              outputSchema: tool.outputSchema,
+              callLabel: tool.callLabel,
+              execute: callTool(tool, nestedTool)
+            }
+
+            if (nestedTool.streamedArgument !== undefined) {
+              executorTool.streamedArgument = nestedTool.streamedArgument
+            }
+
+            return executorTool
+          })
 
           const catalogTools = catalog.map(([tool]) => tool)
 

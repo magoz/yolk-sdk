@@ -247,6 +247,8 @@ export type NestedTool = {
   readonly moduleDescription?: string
   /** Set when the registration calls a model when it runs (`ToolRegistration.invokesModel`). */
   readonly invokesModel?: true
+  /** The parameter a caller may stream beside the call (`ToolRegistration.streamedArgument`). */
+  readonly streamedArgument?: string
 }
 
 /** Nested tool access for registrations with `nestedToolAccess: true` (for example a code mode
@@ -288,6 +290,7 @@ type NestedToolFields = {
   moduleId: string
   moduleDescription?: string
   invokesModel?: true
+  streamedArgument?: string
 }
 
 type NestedToolExecutorFields = {
@@ -368,6 +371,14 @@ export type ToolRegistration<Context> = {
    * them.
    */
   readonly invokesModel?: boolean
+  /**
+   * A string parameter a caller may send as a stream beside the call instead of in its params:
+   * code mode's Dynamic Worker executor sends a script's long value of it so (ADR 0022). Its params
+   * then hold `streamedToolArgumentPlaceholder(size)` there, which validation, the tool ledger and
+   * every record of the call see, and the tool reads the bytes with `toolStreamedArgument`. Never
+   * model-visible; `resolveTools` copies it to `NestedTool.streamedArgument`.
+   */
+  readonly streamedArgument?: string
   /** Receive a `nested` executor over the other code-mode-callable tools of the resolution. */
   readonly nestedToolAccess?: boolean
   /** With `nestedToolAccess: true`, the resolved definition's description is computed from the
@@ -538,9 +549,16 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly isReadCall?: (params: ParamsSchema['Type']) => boolean
   /** See `ToolRegistration.invokesModel`. */
   readonly invokesModel?: boolean
+  /** See `ToolRegistration.streamedArgument`: a string parameter of the tool. */
+  readonly streamedArgument?: StringParameterName<ParamsSchema['Type']>
   readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
   readonly invalidParamsMessage?: (error: Schema.SchemaError) => string
 } & ToolExposure
+
+/** The names of a parameters type's string-valued properties. */
+type StringParameterName<Params> = Params extends object
+  ? { [Key in keyof Params]-?: Params[Key] extends string ? Key : never }[keyof Params] & string
+  : never
 
 type MakeToolExecute<Context, ParamsSchema extends ToolParamsSchema, A> = (
   input: SchemaToolExecutionInput<Context, ParamsSchema['Type']>
@@ -944,6 +962,7 @@ type MakeToolRegistrationFields<Context> = {
   def: ToolDef
   background?: boolean
   invokesModel?: boolean
+  streamedArgument?: string
   nestedToolAccess?: boolean
   describe?: NestedToolDescriber
   instruct?: NestedToolInstructor
@@ -1255,6 +1274,10 @@ export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
 
   if (options.invokesModel !== undefined) {
     registration.invokesModel = options.invokesModel
+  }
+
+  if (options.streamedArgument !== undefined) {
+    registration.streamedArgument = options.streamedArgument
   }
 
   if (options.nestedToolAccess !== undefined) {
@@ -2158,6 +2181,10 @@ export const resolveTools = <Context>(
       if (item.moduleDescription !== undefined) nested.moduleDescription = item.moduleDescription
 
       if (item.tool.invokesModel === true) nested.invokesModel = true
+
+      if (item.tool.streamedArgument !== undefined) {
+        nested.streamedArgument = item.tool.streamedArgument
+      }
 
       return nested
     }

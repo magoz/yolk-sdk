@@ -181,6 +181,35 @@ class ToolHost extends RpcTarget {
   }
 
   /**
+   * A tool call whose `field` (the tool's `streamedArgument`) the script sent as `stream`, `size`
+   * UTF-8 bytes it declared, beside the other arguments (`argsJson`, without it); see `call`. The
+   * tool reads the stream through `context.streamed`; it is cancelled once the call settles, read
+   * or not. A call of a tool that takes no such argument is refused, its stream unread.
+   */
+  async callStreamed(
+    name: string,
+    argsJson: string,
+    field: string,
+    size: unknown,
+    stream: unknown,
+    outputJson: unknown = null
+  ): Promise<CallReply> {
+    this.#receiveOutput(outputJson)
+
+    const body = isByteStream(stream) ? stream : undefined
+
+    try {
+      if (this.#signal.aborted) return ended('call')
+
+      const reply = this.#executeStreamed(name, argsJson, field, size, body)
+
+      return await Promise.race([reply, this.#ended.then(() => ended('call'))])
+    } finally {
+      cancelQuietly(body)
+    }
+  }
+
+  /**
    * The isolate reports a call whose RPC to the host failed (the script got the fixed
    * `hostCallFailedMessage`), with the error it saw, also after the execution ended. Bounded by
    * `maxDynamicWorkerHostCallFailureReports`, since the script shares the isolate.
@@ -240,20 +269,71 @@ class ToolHost extends RpcTarget {
 
     if (target === undefined) return { ok: false, message: `Unknown ${kind} ${name}` }
 
-    try {
+    return await replyOf(kind, () => {
       const args: unknown = argsJson === null ? undefined : JSON.parse(argsJson)
-      const result: unknown = await target.execute(args, { signal: this.#signal })
 
-      // `JSON.stringify` returns undefined for values JSON cannot carry (a function).
-      const payload: string | undefined = result === undefined ? undefined : JSON.stringify(result)
+      return target.execute(args, { signal: this.#signal })
+    })
+  }
 
-      return { ok: true, payload: payload === undefined ? null : payload }
-    } catch (error) {
-      // Tool rejections carry their code through the tools guard; globals keep pi's plain message.
-      const message = kind === 'global' ? describeError(error) : encodedRejection(error).message
+  async #executeStreamed(
+    name: string,
+    argsJson: string,
+    field: string,
+    size: unknown,
+    stream: ReadableStream<Uint8Array> | undefined
+  ): Promise<CallReply> {
+    const target = this.#tools.get(name)
 
-      return { ok: false, message }
-    }
+    if (target === undefined) return { ok: false, message: `Unknown call ${name}` }
+
+    return await replyOf('call', () => {
+      if (target.streamedArgument !== field || stream === undefined) {
+        throw new Error(`${name} takes no streamed argument ${String(field)}.`)
+      }
+
+      if (!Predicate.isNumber(size) || !Number.isSafeInteger(size) || size < 0) {
+        throw new Error(`The streamed ${field} declared no valid size.`)
+      }
+
+      const args: unknown = JSON.parse(argsJson)
+
+      if (!Predicate.isObject(args)) throw new Error('The arguments must be an object.')
+
+      return target.execute(args, { signal: this.#signal, streamed: { field, size, stream } })
+    })
+  }
+}
+
+/** A call's reply: its result as JSON, or its rejection (encoded for tools; see `call`). */
+const replyOf = async (kind: string, run: () => Promise<unknown>): Promise<CallReply> => {
+  try {
+    const result: unknown = await run()
+
+    // `JSON.stringify` returns undefined for values JSON cannot carry (a function).
+    const payload: string | undefined = result === undefined ? undefined : JSON.stringify(result)
+
+    return { ok: true, payload: payload === undefined ? null : payload }
+  } catch (error) {
+    // Tool rejections carry their code through the tools guard; globals keep pi's plain message.
+    const message = kind === 'global' ? describeError(error) : encodedRejection(error).message
+
+    return { ok: false, message }
+  }
+}
+
+// What crosses RPC as a stream is a `ReadableStream` of the host's runtime.
+const isByteStream = (value: unknown): value is ReadableStream<Uint8Array> =>
+  Predicate.hasProperty(value, 'getReader') && Predicate.isFunction(value.getReader)
+
+/** Cancels a stream nobody reads any more (a locked one rejects: its reader cancels it). */
+const cancelQuietly = (stream: ReadableStream<Uint8Array> | undefined) => {
+  if (stream === undefined) return
+
+  try {
+    stream.cancel().catch(() => undefined)
+  } catch {
+    // Best effort: the isolate's stream ends with it anyway.
   }
 }
 
@@ -311,6 +391,7 @@ const hostCallFailedMessage = 'The call could not reach the host.'
  */
 const scriptModule = (script: string) => `import { WorkerEntrypoint } from "cloudflare:workers";
 const createPrelude = ${prelude};
+${streamedArgumentSource}
 export default class CodeModeScript extends WorkerEntrypoint {
   async run(host, toolsJson, globalsJson, storeJson) {
     return await new Promise((resolve) => {
@@ -344,6 +425,28 @@ export default class CodeModeScript extends WorkerEntrypoint {
         }
         if (kind === "done") resolve({ ok: a, payload: b === undefined ? null : b, writes: c === undefined ? null : c, output });
       };
+      // The tools guard's \`send\` (\`guardSuffix\`): a tool's long streamed argument goes to the
+      // host as a byte stream beside the call, settled as \`bridge\` settles a call.
+      const ${streamedSendName} = (name, args, field, value) => new Promise((resolve, reject) => {
+        const size = utf8Size(value);
+        host.callStreamed(name, streamStringify(args), field, size, utf8Stream(value), unsent()).then(
+          (reply) => {
+            if (!reply.ok) {
+              reject(new Error(reply.message));
+              return;
+            }
+            try {
+              resolve(reply.payload === null ? undefined : streamParse(reply.payload));
+            } catch (error) {
+              reject(error);
+            }
+          },
+          (error) => {
+            Promise.resolve().then(() => host.reportCallFailure(error)).catch(() => {});
+            reject(new Error(${JSON.stringify(hostCallFailedMessage)}));
+          }
+        );
+      });
       api = createPrelude(bridge, toolsJson, globalsJson, storeJson);
       api.run(async (tools, console) => {${script}
 });
@@ -351,6 +454,56 @@ export default class CodeModeScript extends WorkerEntrypoint {
   }
 }
 `
+
+/** The in-VM name of the tools guard's \`send\` (see \`scriptModule\`). */
+const streamedSendName = '__yolkSendStreamed'
+
+/** Characters of a streamed argument each pull of its stream encodes. */
+const streamedSliceChars = 16 * 1024
+
+/**
+ * In-VM helpers of a streamed argument, evaluated before the prelude freezes the built-ins:
+ * \`utf8Size\`, a string's UTF-8 byte count as \`TextEncoder\` writes it (a lone surrogate is
+ * U+FFFD, 3 bytes), and \`utf8Stream\`, a byte stream encoding the next slice of the string on each
+ * pull, a surrogate pair never split across slices.
+ */
+const streamedArgumentSource = `const StreamCtor = ReadableStream;
+const streamEncoder = new TextEncoder();
+const streamStringify = JSON.stringify;
+const streamParse = JSON.parse;
+const utf8Size = (value) => {
+  let size = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 0x80) size += 1;
+    else if (code < 0x800) size += 2;
+    else if (code >= 0xd800 && code < 0xdc00 && index + 1 < value.length && (value.charCodeAt(index + 1) & 0xfc00) === 0xdc00) {
+      size += 4;
+      index++;
+    } else size += 3;
+  }
+  return size;
+};
+const utf8Stream = (value) => {
+  let offset = 0;
+  return new StreamCtor({
+    type: "bytes",
+    pull(controller) {
+      if (offset >= value.length) {
+        controller.close();
+        return;
+      }
+      let end = offset + ${streamedSliceChars} < value.length ? offset + ${streamedSliceChars} : value.length;
+      const last = value.charCodeAt(end - 1);
+      if (end < value.length && last >= 0xd800 && last < 0xdc00) end -= 1;
+      controller.enqueue(streamEncoder.encode(value.slice(offset, end)));
+      offset = end;
+    },
+    cancel() {
+      offset = value.length;
+    }
+  });
+};`
 
 const IsolateReply = Schema.Struct({
   ok: Schema.Boolean,
@@ -587,7 +740,7 @@ export const makeDynamicWorkerCodeModeExecutor = (
 
     execution.signal.addEventListener('abort', abort, { once: true })
 
-    const script = `${guardPrefix}${stripped.code}${guardSuffix(execution.tools, execution.unbound)}`
+    const script = `${guardPrefix}${stripped.code}${guardSuffix(execution.tools, execution.unbound, streamedSendName)}`
 
     const toolsJson = JSON.stringify(
       execution.tools.map(tool => ({

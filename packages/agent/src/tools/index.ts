@@ -26,7 +26,24 @@ export {
   makeToolFileCapture
 } from './files.ts'
 
-export type { FileStoreApi, FileStoreStream, ToolFileCaptureOptions } from './files.ts'
+export type {
+  FileStoreApi,
+  FileStoreStream,
+  FileStoreStreamBody,
+  ToolFileCaptureOptions
+} from './files.ts'
+
+export {
+  isStreamedToolArgumentPlaceholder,
+  provideToolStreamedArgument,
+  streamedToolArgumentPlaceholder,
+  streamedToolArgumentPrefix,
+  ToolStreamedArgumentError,
+  ToolStreamedArguments,
+  toolStreamedArgument
+} from './streamed-argument.ts'
+
+export type { ToolStreamedArgumentBody, ToolStreamedArgumentSource } from './streamed-argument.ts'
 
 export {
   boundToolChangePreview,

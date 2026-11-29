@@ -11,6 +11,22 @@ export type CodeModeStore = Readonly<Record<string, Schema.Json>>
 export type CodeModeToolContext = {
   /** Aborted when the script ends (unawaited calls), times out, or the execution is aborted. */
   readonly signal: AbortSignal
+  /**
+   * Present when the executor sent the tool's `streamedArgument` beside the call: `args` lacks
+   * that field, and its value arrives here as UTF-8 bytes.
+   */
+  readonly streamed?: CodeModeStreamedArgument
+}
+
+/**
+ * A string argument a script's call sent as a stream (`CodeModeExecutorTool.streamedArgument`):
+ * `size` UTF-8 bytes the script declared, which `stream` should yield (a consumer holds it to
+ * them). It is read once; the executor cancels it once the call settles.
+ */
+export type CodeModeStreamedArgument = {
+  readonly field: string
+  readonly size: number
+  readonly stream: ReadableStream<Uint8Array>
 }
 
 /**
@@ -43,14 +59,27 @@ export type CodeModeExecutorTool = {
    * the label only names it). `makeCodeModeTool` sets it; executors fall back to pi's binding rule.
    */
   readonly callLabel?: string
+  /**
+   * A string parameter an executor may send as a stream beside the call when a script passes a
+   * long value (at least `codeModeStreamedArgumentMinChars` characters): the Dynamic Worker
+   * executor does, so the host never holds it as one string; `execute` then gets
+   * `context.streamed`. Other executors send it in `args`, as any argument.
+   */
+  readonly streamedArgument?: string
   readonly execute: (args: unknown, context: CodeModeToolContext) => Promise<unknown>
 }
+
+/** Characters from which an executor that streams sends a `streamedArgument` as a stream. */
+export const codeModeStreamedArgumentMinChars = 64 * 1024
 
 /**
  * A top-level function (`name`) or namespace member (`namespace.member`) for scripts. Globals are
  * host helpers: they are not tools and are not recorded as nested calls.
  */
-export type CodeModeExecutorGlobal = Omit<CodeModeExecutorTool, 'callLabel'> & {
+export type CodeModeExecutorGlobal = Omit<
+  CodeModeExecutorTool,
+  'callLabel' | 'streamedArgument'
+> & {
   /** `execute` receives every call argument as an array instead of the first one. */
   readonly spread?: boolean
   /** TypeScript parameter list and return type for declarations. */
