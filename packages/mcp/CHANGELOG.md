@@ -1,5 +1,15 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.172
+
+### Patch Changes
+
+- Advance in lockstep with `@yolk-sdk/agent` (`FileStored` `view`: a stored file shown to the model by a `Ref` to its `fileId`, without its bytes). These packages have no direct changes in this release.
+- Updated dependencies [a943750]
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.172
+  - @yolk-sdk/conformance@0.1.0-canary.172
+
 ## 0.1.0-canary.171
 
 ### Patch Changes
