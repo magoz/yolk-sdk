@@ -1365,10 +1365,9 @@ const commands = Arbitrary.array(Arbitrary.map(Arbitrary.schema(Draw), commandOf
 
 const properties = [editsTouchOnlyTheirTurn, replayChangesNothing]
 
-// A session is a long sequence and one run takes about a millisecond: four times the package's
-// run count (`propertyRuns`: 50 here, or `PROPERTY_RUNS` when larger, 500 in the publish workflow)
-// keeps the coverage gate met at the default.
-const sessionRuns = propertyRuns * 4
+// A session is a long sequence and one run takes about a millisecond: 200 runs keep the coverage
+// gate met, and `PROPERTY_RUNS` is a floor over them (`patterns/MODEL_BASED_TESTING.md`).
+const sessionRuns = Math.max(200, propertyRuns)
 
 /**
  * Counterexamples this suite found on the code before #448, shrunk by hand from the generated runs'
