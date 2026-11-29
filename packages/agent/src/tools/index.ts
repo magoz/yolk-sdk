@@ -26,7 +26,7 @@ export {
   makeToolFileCapture
 } from './files.ts'
 
-export type { FileStoreApi, ToolFileCaptureOptions } from './files.ts'
+export type { FileStoreApi, FileStoreStream, ToolFileCaptureOptions } from './files.ts'
 
 export {
   boundToolChangePreview,

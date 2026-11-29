@@ -88,7 +88,11 @@ sandbox that has `writeFile`/`readFile` (`FileSandboxApi`, which the `@yolk-sdk/
 layer satisfies). `file_upload` results and errors name only the destination host, never the URL.
 Options: `maxTransferBytes` (default 50 MiB; transfers read the whole file into memory, so larger
 captured files cannot be transferred), `defaultUrlTtlSeconds` (default one hour, clamped to one
-minute to seven days) and `isEnabled`.
+minute to seven days) and `isEnabled`. `file_upload` streams instead when the store has the optional
+`FileStoreApi.stream` and the transport the optional `putStream`: the file goes out as the store
+reads it (`content-length` its size), never held, so `maxTransferBytes` does not bound it. A read
+that breaks midway fails the call as cut short (the destination never got the file whole), told
+apart from the transport's own unknown outcome.
 
 A code mode script moves a file from one tool to another without seeing its bytes:
 
@@ -116,7 +120,9 @@ await tools.file_upload({
   files (for example not on automatic continuations).
 - Implement `FileUploadTransportApi` over a guarded client: public addresses only (checked on the
   resolved IP), TLS verified, no redirects, no cookies or ambient credentials, no logging or tracing
-  of the URL. An unguarded transport allows SSRF.
+  of the URL. An unguarded transport allows SSRF. Its optional `putStream` has the same guarantees,
+  declares `content-length: body.size` (never chunked: presigned URLs refuse it) and fails with the
+  body's own error, the request aborted, when the body fails.
 - Claim and ledger the `write` tools like other writes, and own retention (`deleteScopeFiles`) and
   any download UI.
 

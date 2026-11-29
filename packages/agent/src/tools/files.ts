@@ -1,4 +1,5 @@
 import { Effect, Option, Predicate, Result } from 'effect'
+import type { Scope, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   base64ToBytes,
@@ -32,6 +33,15 @@ export class FileStoreError extends Schema.TaggedError<FileStoreError>()('FileSt
 }) {}
 
 /**
+ * A stored file's bytes as a stream, their count known before the first byte (`FileStoreApi`'s
+ * `stream`). `body` yields exactly `size` bytes, or fails: it never ends short as if complete.
+ */
+export type FileStoreStream = {
+  readonly size: number
+  readonly body: Stream.Stream<Uint8Array, FileStoreError>
+}
+
+/**
  * Host-owned file storage bound to one scope (for example a workspace and session), ADR 0009.
  * The host derives the scope; the model never supplies it, so a `fileId` from another scope does
  * not resolve: `head` answers `None` for it, as for any file the scope does not hold, and that is
@@ -53,6 +63,13 @@ export type FileStoreApi = {
     readonly fileId: string
     readonly ttlSeconds: number
   }) => Effect.Effect<string, FileStoreError>
+  /**
+   * Optional: a file's bytes as a stream, so a caller that sends them on (an upload) holds a
+   * chunk at a time, never the file. The body is valid only inside the scope; closing it cancels
+   * the read. Callers that need the bytes whole use `read`; callers that can stream use this when
+   * present and `read` otherwise.
+   */
+  readonly stream?: (fileId: string) => Effect.Effect<FileStoreStream, FileStoreError, Scope.Scope>
 }
 
 /** Default bound of one captured file (100 MiB). */

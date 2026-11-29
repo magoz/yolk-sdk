@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema, Stream } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   FileBytes,
@@ -9,7 +9,13 @@ import {
   type ToolFileOutput,
   type ToolResult
 } from '@yolk-sdk/agent/protocol'
-import { EmptyToolParams, makeTool, resolveTools, type FileStoreApi } from '@yolk-sdk/agent/tools'
+import {
+  EmptyToolParams,
+  FileStoreError,
+  makeTool,
+  resolveTools,
+  type FileStoreApi
+} from '@yolk-sdk/agent/tools'
 import type { SandboxApi } from '@yolk-sdk/sandbox'
 import { makeFakeSandboxFiles } from '@yolk-sdk/sandbox/testing'
 import {
@@ -328,6 +334,153 @@ describe('file tools', () => {
       })
     })
   )
+
+  describe('streamed', () => {
+    const fileSize = 3 * 1024 * 1024 + 17
+    const chunkBytes = 64 * 1024
+
+    // A stored file of `fileSize` bytes served a chunk per pull; `readCalls` proves `read` unused.
+    const streamingStore = (options: { readonly failAfterChunks?: number } = {}) => {
+      const opened: Array<string> = []
+      let readCalls = 0
+
+      const chunks = Stream.range(0, Math.ceil(fileSize / chunkBytes) - 1).pipe(
+        Stream.map(index =>
+          new Uint8Array(Math.min(chunkBytes, fileSize - index * chunkBytes)).fill(index % 251)
+        )
+      )
+
+      const store: FileStoreApi = {
+        put: () => Effect.die('unused'),
+        head: () => Effect.succeed(Option.none()),
+        read: () =>
+          Effect.sync(() => {
+            readCalls += 1
+
+            return new Uint8Array(0)
+          }),
+        signRead: () => Effect.die('unused'),
+        stream: fileId =>
+          Effect.sync(() => {
+            opened.push(fileId)
+
+            return {
+              size: fileSize,
+              body:
+                options.failAfterChunks === undefined
+                  ? chunks
+                  : chunks.pipe(
+                      Stream.take(options.failAfterChunks),
+                      Stream.concat(
+                        Stream.fail(
+                          new FileStoreError({ reason: 'unavailable', message: 'read broke' })
+                        )
+                      )
+                    )
+            }
+          })
+      }
+
+      return { store, opened, reads: () => readCalls }
+    }
+
+    // Counts what arrives a chunk at a time and keeps only the largest chunk it saw.
+    const streamingTransport = (status = 201) => {
+      const received: Array<{ size: number; bytes: number; largestChunk: number }> = []
+
+      const transport: FileUploadTransportApi = {
+        put: () => Effect.die('a streamed upload never sends held bytes'),
+        putStream: ({ body }) =>
+          body.stream.pipe(
+            Stream.runFold(
+              () => ({ bytes: 0, largestChunk: 0 }),
+              (seen, chunk) => ({
+                bytes: seen.bytes + chunk.byteLength,
+                largestChunk: Math.max(seen.largestChunk, chunk.byteLength)
+              })
+            ),
+            Effect.tap(seen => Effect.sync(() => received.push({ size: body.size, ...seen }))),
+            Effect.as({ status, etag: '"s1"' })
+          )
+      }
+
+      return { transport, received }
+    }
+
+    const streamedCall = (store: FileStoreApi, transport: FileUploadTransportApi) =>
+      Effect.gen(function* () {
+        const toolSet = yield* resolveTools(
+          [makeFileToolModule<Record<never, never>>({ store, transport, maxTransferBytes: 1024 })],
+          {}
+        )
+
+        return yield* toolSet.execute(
+          ToolCall.make({
+            id: 'call_1',
+            name: 'file_upload',
+            params: { fileId: 'file_big', url: 'https://bucket.r2.example/u?sig=secret' }
+          })
+        )
+      })
+
+    it.effect('streams a file past maxTransferBytes a chunk at a time, never read whole', () =>
+      Effect.gen(function* () {
+        const { store, opened, reads } = streamingStore()
+        const { transport, received } = streamingTransport()
+
+        const result = yield* streamedCall(store, transport)
+
+        expect(result.isError).toBeUndefined()
+        expect(result.structuredContent).toEqual({ status: 201, size: fileSize, etag: '"s1"' })
+        expect(opened).toEqual(['file_big'])
+        expect(reads()).toBe(0)
+        expect(received).toEqual([{ size: fileSize, bytes: fileSize, largestChunk: chunkBytes }])
+      })
+    )
+
+    it.effect('fails a read that breaks midway as cut short, not as an unknown outcome', () =>
+      Effect.gen(function* () {
+        const { store } = streamingStore({ failAfterChunks: 3 })
+        const { transport, received } = streamingTransport()
+
+        const result = yield* streamedCall(store, transport)
+
+        expect(result.isError).toBe(true)
+        expect(resultText(result)).toContain('the upload was cut short')
+        expect(resultText(result)).not.toContain('secret')
+        expect(received).toEqual([])
+      })
+    )
+
+    it.effect("keeps the transport's own failure an unknown outcome", () =>
+      Effect.gen(function* () {
+        const { store } = streamingStore()
+
+        const transport: FileUploadTransportApi = {
+          put: () => Effect.die('unused'),
+          putStream: () =>
+            Effect.fail(new FileUploadTransportError({ reason: 'network', message: 'reset' }))
+        }
+
+        const result = yield* streamedCall(store, transport)
+
+        expect(resultText(result)).toContain('the outcome is unknown')
+      })
+    )
+
+    it.effect('reads whole when only one side streams', () =>
+      Effect.gen(function* () {
+        const { store, opened, reads } = streamingStore()
+        const { transport, sent } = recordingTransport(Effect.succeed({ status: 200 }))
+
+        yield* streamedCall(store, transport)
+
+        expect(opened).toEqual([])
+        expect(reads()).toBe(1)
+        expect(sent.map(upload => upload.size)).toEqual([0])
+      })
+    )
+  })
 
   it.effect('leaves file_upload out without a transport', () =>
     Effect.gen(function* () {

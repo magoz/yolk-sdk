@@ -1,6 +1,7 @@
 import { Context } from 'effect'
 import type { Effect } from 'effect'
 import type { ConnectorBinaryHttpError, ConnectorBinaryHttpResponse } from './binary-http.ts'
+import type { ConnectorUploadBody } from './file-transfer.ts'
 
 /** Separate optional port: existing GET-only adapters remain source compatible. */
 export interface ConnectorBinaryWriteHttpRequest {
@@ -15,6 +16,17 @@ export interface ConnectorBinaryWriteHttpRequest {
   readonly successStatuses: readonly [200, 201]
   readonly maxBytes: number
   readonly maxErrorBodyBytes: number
+}
+
+/**
+ * `ConnectorBinaryWriteHttpRequest` with its body streamed: `body.size` bytes, sent as they
+ * arrive with `content-length: body.size` (never chunked transfer encoding), never held whole.
+ */
+export interface ConnectorBinaryWriteStreamRequest<E> extends Omit<
+  ConnectorBinaryWriteHttpRequest,
+  'bytes'
+> {
+  readonly body: ConnectorUploadBody<E>
 }
 
 /**
@@ -48,6 +60,17 @@ export interface ConnectorBinaryWriteHttpClientApi {
   readonly request: (
     request: ConnectorBinaryWriteHttpRequest
   ) => Effect.Effect<ConnectorBinaryHttpResponse, ConnectorBinaryHttpError>
+  /**
+   * Optional: `request` with every guarantee of it and its body streamed
+   * (`ConnectorBinaryWriteStreamRequest`): the request declares `content-length: body.size` and
+   * sends the body as it arrives. More or fewer bytes than `body.size` abort the request and fail
+   * it (`transport_failed`); a body that fails aborts it and fails the call with the body's own
+   * error. Helpers given a streamed body collect it (at most its `size`, checked against their
+   * limits first) and call `request` when a host omits this.
+   */
+  readonly requestStream?: <E>(
+    request: ConnectorBinaryWriteStreamRequest<E>
+  ) => Effect.Effect<ConnectorBinaryHttpResponse, ConnectorBinaryHttpError | E>
   /**
    * Optional upload-session capability. Helpers that need it fail with
    * `upload_session_required` before any network request when a host omits it (or omits this

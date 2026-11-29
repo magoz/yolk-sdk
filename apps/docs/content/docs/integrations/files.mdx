@@ -113,6 +113,11 @@ agent is told to check the destination before retrying.
 tools read the whole file into memory, so a captured file larger than this cannot be transferred,
 and `file_save` stores at most this many bytes), `defaultUrlTtlSeconds` (default one hour, clamped to one minute to seven days) and `isEnabled`.
 
+`file_upload` streams instead when your store has the optional `FileStoreApi.stream` and your
+transport the optional `putStream`: the file goes out as the store reads it (`content-length` its
+size), never held in memory, so `maxTransferBytes` does not bound it. A read that breaks midway fails
+the call as cut short, told apart from the transport's unknown outcome.
+
 ## From a code mode script
 
 Scripts read file fields as `FileRef` (or `FileUnavailable`), never labels, so one script moves a

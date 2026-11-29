@@ -1,4 +1,4 @@
-import { Clock, Effect, Match, Option, Predicate } from 'effect'
+import { Clock, Effect, Match, Option, Predicate, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { ToolError } from '@yolk-sdk/agent/loop'
 import {
@@ -15,6 +15,7 @@ import {
   withToolArgumentsErrorHint,
   type FileStoreApi,
   type FileStoreError,
+  type FileStoreStream,
   type ToolModule,
   type ToolRegistration,
   type ToolRegistryError
@@ -52,7 +53,27 @@ export type FileUploadTransportApi = {
     readonly url: URL
     readonly headers: ReadonlyArray<readonly [string, string]>
     readonly body: Uint8Array
-  }) => Effect.Effect<{ readonly status: number; readonly etag?: string }, FileUploadTransportError>
+  }) => Effect.Effect<FileUploadResponse, FileUploadTransportError>
+  /**
+   * Optional: the same `PUT` with every guarantee of `put`, its body streamed: `content-length` is
+   * `body.size` and the body is sent as it arrives, never held whole. When `body.stream` fails,
+   * the request is aborted and the call fails with that error (the upload was cut short, never
+   * sent complete). `file_upload` streams when the store and the transport both stream.
+   */
+  readonly putStream?: <E>(input: {
+    readonly url: URL
+    readonly headers: ReadonlyArray<readonly [string, string]>
+    readonly body: FileUploadStreamBody<E>
+  }) => Effect.Effect<FileUploadResponse, FileUploadTransportError | E>
+}
+
+/** What an upload answers: only the status and ETag (the response body is discarded). */
+export type FileUploadResponse = { readonly status: number; readonly etag?: string }
+
+/** A streamed upload body: exactly `size` bytes, or a failure. */
+export type FileUploadStreamBody<E> = {
+  readonly size: number
+  readonly stream: Stream.Stream<Uint8Array, E>
 }
 
 /**
@@ -89,7 +110,8 @@ export type FileToolModuleOptions<Context> = {
    */
   readonly sandbox?: FileSandboxApi
   /** Largest file `file_upload` and the sandbox tools read into memory, and largest content
-   * (UTF-8 bytes) `file_save` stores. Default 50 MiB. */
+   * (UTF-8 bytes) `file_save` stores. Default 50 MiB. A streamed `file_upload` (a store with
+   * `stream` and a transport with `putStream`) holds no file and is not bound by it. */
   readonly maxTransferBytes?: number
   /** Default lifetime of `file_url` links, clamped to one minute to seven days. Default one
    * hour. */
@@ -222,6 +244,81 @@ const uploadHeaders = (headers: Readonly<Record<string, string>> | undefined) =>
   return Effect.succeed(entries.map(([name, value]) => [name, value] as const))
 }
 
+const transportToolError = (url: URL) => (error: FileUploadTransportError) =>
+  error.reason === 'policy'
+    ? modelVisibleToolError({
+        tool: fileUploadToolName,
+        message: `Uploads to ${url.host} are not allowed.`,
+        reason: 'permission'
+      })
+    : modelVisibleToolError({
+        tool: fileUploadToolName,
+        message: `The upload to ${url.host} got no complete response; the outcome is unknown. Check the destination before retrying.`,
+        reason: 'unavailable'
+      })
+
+const isTransportError = (error: unknown): error is FileUploadTransportError =>
+  Predicate.isTagged(error, 'FileUploadTransportError')
+
+/**
+ * Sends the file: streamed when the store and the transport both stream (a chunk held at a time,
+ * no size bound but the store's and the destination's), else read whole (at most `maxBytes`).
+ */
+const uploadBody = (input: {
+  readonly store: FileStoreApi
+  readonly transport: FileUploadTransportApi
+  readonly fileId: string
+  readonly url: URL
+  readonly headers: ReadonlyArray<readonly [string, string]>
+  readonly maxBytes: number
+}) => {
+  const { store, transport } = input
+
+  // Bound so class-based host ports keep their receiver.
+  const openStream = store.stream?.bind(store)
+  const putStream = transport.putStream?.bind(transport)
+
+  if (openStream === undefined || putStream === undefined) {
+    return Effect.gen(function* () {
+      const body = yield* input.store
+        .read({ fileId: input.fileId, maxBytes: input.maxBytes })
+        .pipe(Effect.mapError(storeError(fileUploadToolName, input.fileId)))
+
+      const response = yield* input.transport
+        .put({ url: input.url, headers: input.headers, body })
+        .pipe(Effect.mapError(transportToolError(input.url)))
+
+      return { response, size: body.byteLength }
+    })
+  }
+
+  return Effect.gen(function* () {
+    const file: FileStoreStream = yield* openStream(input.fileId).pipe(
+      Effect.mapError(storeError(fileUploadToolName, input.fileId))
+    )
+
+    // A read that fails once bytes went out fails the upload with its own error, told apart
+    // from the transport's: the body was cut short, so the destination never got the file whole.
+    const cut = modelVisibleToolError({
+      tool: fileUploadToolName,
+      message: `File ${input.fileId} could not be read while uploading it to ${input.url.host}; the upload was cut short. Check the destination before retrying.`,
+      reason: 'unavailable'
+    })
+
+    const response = yield* putStream({
+      url: input.url,
+      headers: input.headers,
+      body: { size: file.size, stream: file.body.pipe(Stream.mapError(() => cut)) }
+    }).pipe(
+      Effect.mapError(error =>
+        isTransportError(error) ? transportToolError(input.url)(error) : error
+      )
+    )
+
+    return { response, size: file.size }
+  }).pipe(Effect.scoped)
+}
+
 const uploadTool = <Context>(
   store: FileStoreApi,
   transport: FileUploadTransportApi,
@@ -246,28 +343,16 @@ const uploadTool = <Context>(
         const url = yield* uploadUrl(params.url)
         const headers = yield* uploadHeaders(params.headers)
 
-        const body = yield* store
-          .read({
-            fileId: params.fileId,
-            maxBytes: options.maxTransferBytes ?? defaultMaxFileTransferBytes
-          })
-          .pipe(Effect.mapError(storeError(fileUploadToolName, params.fileId)))
+        const upload = yield* uploadBody({
+          store,
+          transport,
+          fileId: params.fileId,
+          url,
+          headers,
+          maxBytes: options.maxTransferBytes ?? defaultMaxFileTransferBytes
+        })
 
-        const response = yield* transport.put({ url, headers, body }).pipe(
-          Effect.mapError(error =>
-            error.reason === 'policy'
-              ? modelVisibleToolError({
-                  tool: fileUploadToolName,
-                  message: `Uploads to ${url.host} are not allowed.`,
-                  reason: 'permission'
-                })
-              : modelVisibleToolError({
-                  tool: fileUploadToolName,
-                  message: `The upload to ${url.host} got no complete response; the outcome is unknown. Check the destination before retrying.`,
-                  reason: 'unavailable'
-                })
-          )
-        )
+        const { response, size } = upload
 
         if (response.status < 200 || response.status >= 300) {
           return yield* Effect.fail(
@@ -282,11 +367,11 @@ const uploadTool = <Context>(
 
         return ToolResult.make({
           toolCallId: call.id,
-          content: `Uploaded ${params.fileId} (${formatFileSize(body.byteLength)}) to ${url.host}: HTTP ${response.status}.`,
+          content: `Uploaded ${params.fileId} (${formatFileSize(size)}) to ${url.host}: HTTP ${response.status}.`,
           structuredContent:
             response.etag === undefined
-              ? { status: response.status, size: body.byteLength }
-              : { status: response.status, size: body.byteLength, etag: response.etag }
+              ? { status: response.status, size }
+              : { status: response.status, size, etag: response.etag }
         })
       })
   })
