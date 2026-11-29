@@ -82,20 +82,22 @@ const files = makeFileToolModule({ store, transport: guardedUploadTransport, san
 
 All five are `write` tools. `file_save` stores text the model or a script produced as UTF-8 (MIME
 type from the name's extension, else `text/plain`; content over `maxTransferBytes` is
-`invalid_input`), so a script hands computed data to a tool that takes `fileIds` without a sandbox.
-`file_upload` is left out without a `FileUploadTransportApi`, and the sandbox tools without a
-sandbox that has `writeFile`/`readFile` (`FileSandboxApi`, which the `@yolk-sdk/sandbox` Vercel
-layer satisfies). `file_upload` results and errors name only the destination host, never the URL.
-Options: `maxTransferBytes` (default 50 MiB; transfers read the whole file into memory, so larger
-captured files cannot be transferred), `defaultUrlTtlSeconds` (default one hour, clamped to one
-minute to seven days) and `isEnabled`. `file_upload` streams instead when the store has the optional
-`FileStoreApi.stream` and the transport the optional `putStream`: the file goes out as the store
-reads it (`content-length` its size), never held, so `maxTransferBytes` does not bound it. A read
-that breaks midway fails the call as cut short (the destination never got the file whole), told
-apart from the transport's own unknown outcome. `makeObjectStorageFileStore` has `stream` when its
-`ObjectStorageApi` has the optional `getStream` (the object's bytes as a scoped stream, for example
-an R2 or S3 `GET` response body): each stream is held to the stored size (`unavailable` when the
-object reads back longer or shorter), and closing its scope cancels the read.
+`invalid_input`, except a script's streamed content into a store with `FileStoreApi.putStream`,
+which opts out of `maxTransferBytes` and is bound only by the store, ADR 0022), so a script hands
+computed data to a tool that takes `fileIds` without a sandbox. `file_upload` is left out without a
+`FileUploadTransportApi`, and the sandbox tools without a sandbox that has `writeFile`/`readFile`
+(`FileSandboxApi`, which the `@yolk-sdk/sandbox` Vercel layer satisfies). `file_upload` results and
+errors name only the destination host, never the URL. Options: `maxTransferBytes` (default 50 MiB;
+transfers read the whole file into memory, so larger captured files cannot be transferred),
+`defaultUrlTtlSeconds` (default one hour, clamped to one minute to seven days) and `isEnabled`.
+`file_upload` streams instead when the store has the optional `FileStoreApi.stream` and the
+transport the optional `putStream`: the file goes out as the store reads it (`content-length` its
+size), never held, so `maxTransferBytes` does not bound it. A read that breaks midway fails the call
+as cut short (the destination never got the file whole), told apart from the transport's own unknown
+outcome. `makeObjectStorageFileStore` has `stream` when its `ObjectStorageApi` has the optional
+`getStream` (the object's bytes as a scoped stream, for example an R2 or S3 `GET` response body):
+each stream is held to the stored size (`unavailable` when the object reads back longer or shorter),
+and closing its scope cancels the read.
 
 A code mode script moves a file from one tool to another without seeing its bytes:
 

@@ -18,7 +18,10 @@ import {
   type FileStoreStream,
   type ToolModule,
   type ToolRegistration,
-  type ToolRegistryError
+  type ToolRegistryError,
+  toolStreamedArgument,
+  type ToolStreamedArgumentBody,
+  type ToolStreamedArgumentError
 } from '@yolk-sdk/agent/tools'
 
 export const fileUploadToolName = 'file_upload'
@@ -111,7 +114,9 @@ export type FileToolModuleOptions<Context> = {
   readonly sandbox?: FileSandboxApi
   /** Largest file `file_upload` and the sandbox tools read into memory, and largest content
    * (UTF-8 bytes) `file_save` stores. Default 50 MiB. A streamed `file_upload` (a store with
-   * `stream` and a transport with `putStream`) holds no file and is not bound by it. */
+   * `stream` and a transport with `putStream`) holds no file and is not bound by it, nor is a
+   * streamed `file_save` content (a script's, ADR 0022) into a store with `putStream`: that store
+   * opts out of it, bound only by itself. */
   readonly maxTransferBytes?: number
   /** Default lifetime of `file_url` links, clamped to one minute to seven days. Default one
    * hour. */
@@ -632,6 +637,87 @@ const inferredTextMimeType = (name: string) => {
   return inferred === 'application/octet-stream' ? 'text/plain' : inferred
 }
 
+const tooLargeToSave = (maxBytes: number) =>
+  invalid(
+    fileSaveToolName,
+    `The content is larger than ${formatFileSize(maxBytes)}, the most file_save stores.`
+  )
+
+// The content stream (a script's, beside its call) failed or fell short: the script was cut off.
+const contentCut = modelVisibleToolError({
+  tool: fileSaveToolName,
+  message: 'The content stopped arriving before all of it was read; nothing was saved.',
+  reason: 'unavailable'
+})
+
+const isStreamedArgumentError = (error: unknown): error is ToolStreamedArgumentError =>
+  Predicate.isTagged(error, 'ToolStreamedArgumentError')
+
+const saveText = (input: {
+  readonly store: FileStoreApi
+  readonly content: string
+  readonly name: string
+  readonly mimeType: string
+  readonly maxBytes: number
+}) => {
+  // Every UTF-16 code unit encodes to at least one UTF-8 byte: refuse before encoding.
+  const bytes =
+    input.content.length > input.maxBytes ? undefined : new TextEncoder().encode(input.content)
+
+  if (bytes === undefined || bytes.byteLength > input.maxBytes) {
+    return Effect.fail(tooLargeToSave(input.maxBytes))
+  }
+
+  return input.store
+    .put({ bytes, name: input.name, mimeType: input.mimeType })
+    .pipe(Effect.mapError(storeError(fileSaveToolName, input.name)))
+}
+
+/**
+ * Saves content that arrives as a stream: through the store's `putStream` when it has one (a
+ * chunk held at a time, no bound but the store's), else read whole within `maxBytes` and `put`.
+ */
+const saveStreamed = (input: {
+  readonly store: FileStoreApi
+  readonly body: ToolStreamedArgumentBody
+  readonly name: string
+  readonly mimeType: string
+  readonly maxBytes: number
+}) => {
+  // Bound so class-based host ports keep their receiver.
+  const putStream = input.store.putStream?.bind(input.store)
+
+  if (putStream !== undefined) {
+    return putStream({ name: input.name, mimeType: input.mimeType, body: input.body }).pipe(
+      Effect.mapError(error =>
+        isStreamedArgumentError(error)
+          ? contentCut
+          : storeError(fileSaveToolName, input.name)(error)
+      )
+    )
+  }
+
+  if (input.body.size > input.maxBytes) return Effect.fail(tooLargeToSave(input.maxBytes))
+
+  return input.body.stream.pipe(
+    // The body yields exactly `size` bytes (held to it), so they fit the buffer.
+    Stream.runFold(
+      () => ({ bytes: new Uint8Array(input.body.size), offset: 0 }),
+      (whole, chunk) => {
+        whole.bytes.set(chunk, whole.offset)
+
+        return { bytes: whole.bytes, offset: whole.offset + chunk.byteLength }
+      }
+    ),
+    Effect.mapError(() => contentCut),
+    Effect.flatMap(whole =>
+      input.store
+        .put({ bytes: whole.bytes, name: input.name, mimeType: input.mimeType })
+        .pipe(Effect.mapError(storeError(fileSaveToolName, input.name)))
+    )
+  )
+}
+
 const saveTool = <Context>(
   store: FileStoreApi,
   options: FileToolModuleOptions<Context>
@@ -646,38 +732,31 @@ const saveTool = <Context>(
     parameters: FileSaveParams,
     output: StoredFileOutput,
     access: 'write',
+    // A script's long content reaches the host as a stream beside the call (ADR 0022).
+    streamedArgument: 'content',
     isEnabled: options.isEnabled,
     invalidParamsMessage: error =>
       withToolArgumentsErrorHint('Invalid file_save arguments: name, content, mimeType?', error),
     execute: ({ call, params }) =>
       Effect.gen(function* () {
         const maxBytes = options.maxTransferBytes ?? defaultMaxFileTransferBytes
-
-        // Every UTF-16 code unit encodes to at least one UTF-8 byte: refuse before encoding.
-        const bytes =
-          params.content.length > maxBytes ? undefined : new TextEncoder().encode(params.content)
-
-        if (bytes === undefined || bytes.byteLength > maxBytes) {
-          return yield* Effect.fail(
-            invalid(
-              fileSaveToolName,
-              `The content is larger than ${formatFileSize(maxBytes)}, the most file_save stores.`
-            )
-          )
-        }
-
         const name = safeFileName(params.name)
 
-        const file = yield* store
-          .put({
-            bytes,
-            name,
-            mimeType:
-              params.mimeType === undefined
-                ? inferredTextMimeType(name)
-                : normalizeFileMimeType(params.mimeType)
-          })
-          .pipe(Effect.mapError(storeError(fileSaveToolName, name)))
+        const mimeType =
+          params.mimeType === undefined
+            ? inferredTextMimeType(name)
+            : normalizeFileMimeType(params.mimeType)
+
+        const streamed = yield* toolStreamedArgument({
+          call,
+          field: 'content',
+          value: params.content
+        }).pipe(Effect.mapError(error => invalid(fileSaveToolName, error.message)))
+
+        const file = yield* Option.match(streamed, {
+          onNone: () => saveText({ store, content: params.content, name, mimeType, maxBytes }),
+          onSome: body => saveStreamed({ store, body, name, mimeType, maxBytes })
+        })
 
         return storedFileResult(call.id, file)
       })

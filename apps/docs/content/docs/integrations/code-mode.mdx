@@ -90,6 +90,9 @@ not apply.
 - Loader and isolate failures reach the caller as fixed messages, never the runtime's error text
   (see [Log executor failures](#log-executor-failures)).
 - Every execution loads one Dynamic Worker, and each is billed.
+- A tool's `streamedArgument` (for example `file_save`'s `content`) of 64 Ki characters or more
+  reaches your Worker as a byte stream beside the call, never as one JSON string; the tool reads it
+  with `toolStreamedArgument`. Counting and encoding it is the script's CPU.
 
 ### Log executor failures
 

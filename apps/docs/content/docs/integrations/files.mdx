@@ -121,6 +121,16 @@ has `stream` when your `ObjectStorageApi` has the optional `getStream` (the obje
 scoped stream, for example the body of an R2 or S3 `GET`, cancelled when the scope closes); each
 stream is held to the stored size.
 
+A script on the Dynamic Worker executor sends a long `file_save` content (64 Ki characters or more)
+as a stream beside the call, never as one JSON string your Worker holds (`streamedArgument`, ADR
+0022): the call's arguments, its ledger entry and its `nestedCalls` record hold a placeholder.
+`file_save` stores it through your store's optional `FileStoreApi.putStream` (the same `fileId`
+`put` answers for the same bytes) when it has one, a chunk held at a time and no bound but your
+store's: implementing `putStream` opts that path out of `maxTransferBytes`, so your store (and the
+script's own memory and CPU limit) bound it. Otherwise it reads the content whole within
+`maxTransferBytes`. A content cut short (the
+script hit its CPU limit) saves nothing.
+
 ## From a code mode script
 
 Scripts read file fields as `FileRef` (or `FileUnavailable`), never labels, so one script moves a

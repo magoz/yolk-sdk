@@ -13,7 +13,10 @@ import {
   EmptyToolParams,
   FileStoreError,
   makeTool,
+  provideToolStreamedArgument,
   resolveTools,
+  streamedToolArgumentPlaceholder,
+  ToolStreamedArgumentError,
   type FileStoreApi
 } from '@yolk-sdk/agent/tools'
 import type { SandboxApi } from '@yolk-sdk/sandbox'
@@ -981,6 +984,178 @@ describe('stored tool files over object storage', () => {
 
       expect(result.structuredContent).toMatchObject({ file: { unavailable: 'not found' } })
       expect(resultText(result)).toContain('[file not captured (not found): Faktura 225.pdf')
+    })
+  )
+})
+
+describe("file_save with streamed content (a script's, beside its call)", () => {
+  const text = `${'déjà vu, '.repeat(9000)}🙂`
+  const encoded = new TextEncoder().encode(text)
+
+  // The content's bytes in 4 KiB chunks, as code mode's executor delivers them.
+  const chunks = Array.from({ length: Math.ceil(encoded.byteLength / 4096) }, (_, index) =>
+    encoded.slice(index * 4096, (index + 1) * 4096)
+  )
+
+  const streamedCall = (size: number) =>
+    ToolCall.make({
+      id: 'call_1',
+      name: 'file_save',
+      params: { name: 'notes.txt', content: streamedToolArgumentPlaceholder(size) }
+    })
+
+  const beside = (stream: Stream.Stream<Uint8Array, ToolStreamedArgumentError>, size: number) =>
+    provideToolStreamedArgument({ callId: 'call_1', field: 'content', size, stream })
+
+  /** A store whose `putStream` records the chunks it got, then `put`s what they make. */
+  const streamingStore = (storage: MemoryStorage) => {
+    const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+    const received: Array<number> = []
+
+    const streaming: FileStoreApi = {
+      ...store,
+      putStream: ({ name, mimeType, body }) =>
+        body.stream.pipe(
+          Stream.runFold(
+            () => new Uint8Array(0),
+            (whole, chunk) => {
+              received.push(chunk.byteLength)
+
+              const next = new Uint8Array(whole.byteLength + chunk.byteLength)
+
+              next.set(whole)
+              next.set(chunk, whole.byteLength)
+
+              return next
+            }
+          ),
+          Effect.flatMap(bytes => store.put({ bytes, name, mimeType }))
+        )
+    }
+
+    return { store: streaming, received }
+  }
+
+  const tools = (store: FileStoreApi, maxTransferBytes?: number) =>
+    resolveTools(
+      [
+        makeFileToolModule<Record<never, never>>(
+          maxTransferBytes === undefined ? { store } : { store, maxTransferBytes }
+        )
+      ],
+      {}
+    )
+
+  it.effect("saves it through the store's putStream as the file put answers for it", () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage()
+      const { store, received } = streamingStore(storage)
+      const toolSet = yield* tools(store)
+
+      const streamed = yield* toolSet
+        .execute(streamedCall(encoded.byteLength))
+        .pipe(beside(Stream.fromIterable(chunks), encoded.byteLength))
+
+      const whole = yield* toolSet.execute(
+        ToolCall.make({
+          id: 'call_2',
+          name: 'file_save',
+          params: { name: 'notes.txt', content: text }
+        })
+      )
+
+      expect(streamed.isError).toBeUndefined()
+      expect(streamed.structuredContent).toMatchObject({
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+        size: encoded.byteLength
+      })
+      expect(streamed.files?.[0]?.fileId).toBe(whole.files?.[0]?.fileId)
+      expect(received).toEqual(chunks.map(chunk => chunk.byteLength))
+    })
+  )
+
+  it.effect(
+    'without putStream, reads it whole within maxTransferBytes, else refuses it unread',
+    () =>
+      Effect.gen(function* () {
+        const storage = memoryStorage()
+        const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+        const toolSet = yield* tools(store, encoded.byteLength)
+
+        const fits = yield* toolSet
+          .execute(streamedCall(encoded.byteLength))
+          .pipe(beside(Stream.fromIterable(chunks), encoded.byteLength))
+
+        const larger = yield* toolSet
+          .execute(streamedCall(encoded.byteLength + 1))
+          .pipe(beside(Stream.die('read'), encoded.byteLength + 1))
+
+        expect(fits.structuredContent).toMatchObject({ size: encoded.byteLength })
+        expect(yield* store.read({ fileId: fits.files?.[0]?.fileId ?? '', maxBytes: 1e6 })).toEqual(
+          encoded
+        )
+        expect(larger).toMatchObject({
+          isError: true,
+          structuredContent: { reason: 'invalid_input' }
+        })
+        expect(resultText(larger)).toContain('larger than')
+        expect(storage.puts).toHaveLength(1)
+      })
+  )
+
+  it.effect('saves nothing when the stream is cut, with putStream or without', () =>
+    Effect.gen(function* () {
+      const cut = Stream.concat(
+        Stream.fromIterable(chunks.slice(0, 2)),
+        Stream.fail(new ToolStreamedArgumentError({ message: 'The script stopped.' }))
+      )
+
+      const storage = memoryStorage()
+      const streaming = yield* tools(streamingStore(storage).store)
+      const plain = yield* tools(makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' }))
+
+      for (const toolSet of [streaming, plain]) {
+        const result = yield* toolSet
+          .execute(streamedCall(encoded.byteLength))
+          .pipe(beside(cut, encoded.byteLength))
+
+        expect(result).toMatchObject({
+          isError: true,
+          structuredContent: { reason: 'unavailable' }
+        })
+        expect(resultText(result)).toContain('nothing was saved')
+      }
+
+      expect(storage.puts).toEqual([])
+    })
+  )
+
+  it.effect('refuses a placeholder with no stream beside the call', () =>
+    Effect.gen(function* () {
+      const storage = memoryStorage()
+      const toolSet = yield* tools(streamingStore(storage).store)
+
+      const alone = yield* toolSet.execute(streamedCall(5))
+
+      const otherCall = yield* toolSet.execute(streamedCall(5)).pipe(
+        provideToolStreamedArgument({
+          callId: 'call_9',
+          field: 'content',
+          size: 5,
+          stream: Stream.make(new Uint8Array(5))
+        })
+      )
+
+      for (const result of [alone, otherCall]) {
+        expect(result).toMatchObject({
+          isError: true,
+          structuredContent: { reason: 'invalid_input' }
+        })
+        expect(resultText(result)).toContain('did not reach this call')
+      }
+
+      expect(storage.puts).toEqual([])
     })
   )
 })

@@ -13,8 +13,11 @@ export type {
   CodeModeOutputItem,
   CodeModeStore,
   CodeModeStoreWrites,
+  CodeModeStreamedArgument,
   CodeModeToolContext
 } from './executor.ts'
+
+export { codeModeStreamedArgumentMinChars } from './executor.ts'
 
 export {
   codeModeCatalog,

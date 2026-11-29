@@ -1,7 +1,11 @@
 import { Option } from 'effect'
 import * as Schema from 'effect/Schema'
 import { codeModeCallLabels } from './catalog.ts'
-import type { CodeModeExecuteOptions, CodeModeExecutorTool } from './executor.ts'
+import {
+  codeModeStreamedArgumentMinChars,
+  type CodeModeExecuteOptions,
+  type CodeModeExecutorTool
+} from './executor.ts'
 
 // The tools guard and tool-rejection encoding every executor running pi's prelude shares (the Node
 // pi executor in `./node.ts`, the Dynamic Worker executor in `./cloudflare.ts`). Runtime-neutral.
@@ -28,9 +32,11 @@ const maxArgumentDepth = 64
  * error thrown by a getter or `toJSON` rejects the call with that error. A rejected call never
  * reaches the host. Every member of pi's `tools` is wrapped; unknown members fall through to pi's
  * proxy (close-match suggestions). Not a security boundary (`globalThis.tools` is unguarded):
- * arguments are still decoded by the host.
+ * arguments are still decoded by the host. With `streamed` (an executor that streams, see
+ * `guardSuffix`), a tool's `streamedArgument` of at least `streamed.minChars` characters leaves the
+ * copy and goes to `streamed.send` instead of the call.
  */
-const toolsGuardSource = `(function (tools, labels, unbound, rejectionPrefix) {
+const toolsGuardSource = `(function (tools, labels, unbound, rejectionPrefix, streamed) {
   // Captured before the script runs, so a script that changes built-ins cannot change the checks.
   const { apply, getPrototypeOf, setPrototypeOf } = Reflect
   const isFinite = Number.isFinite
@@ -167,7 +173,17 @@ const toolsGuardSource = `(function (tools, labels, unbound, rejectionPrefix) {
     }
     return rebuilt
   }
-  const wrap = (label, call) => async (...args) => {
+  // A tool's streamed field, when the executor streams: a long string value of it leaves the
+  // checked copy and goes to the host as a stream beside the call (\`streamed.send\`).
+  const streamedFields = new Map(streamed === null ? [] : streamed.fields)
+  const streamedValue = (json, field) =>
+    field !== undefined &&
+    json !== null &&
+    typeof json === 'object' &&
+    !isArray(json) &&
+    typeof json[field] === 'string' &&
+    json[field].length >= streamed.minChars
+  const wrap = (label, call, name) => async (...args) => {
     let json
     try {
       json = snapshot(args[0], '', '', 'root', { values: 0, depth: 0, ancestors: new SetCtor() })
@@ -175,8 +191,12 @@ const toolsGuardSource = `(function (tools, labels, unbound, rejectionPrefix) {
       if (error instanceof Rejected) throw new TypeErrorCtor(label + ': argument ' + error.message)
       throw error
     }
+    const field = name === undefined ? undefined : streamedFields.get(name)
     try {
-      return await call(json)
+      if (!streamedValue(json, field)) return await call(json)
+      const value = json[field]
+      delete json[field]
+      return await streamed.send(name, json, field, value)
     } catch (error) {
       throw restored(error)
     }
@@ -186,7 +206,7 @@ const toolsGuardSource = `(function (tools, labels, unbound, rejectionPrefix) {
   const wrappers = new Map()
   for (const [name, label] of labels) {
     const call = name in tools ? tools[name] : undefined
-    if (typeof call === 'function' && !wrappers.has(call)) wrappers.set(call, wrap(label, call))
+    if (typeof call === 'function' && !wrappers.has(call)) wrappers.set(call, wrap(label, call, name))
   }
   const guarded = Object.create(null)
   for (const key of Object.keys(tools)) {
@@ -215,9 +235,16 @@ const jsonSource = (value: unknown) =>
     char === '\u2028' ? '\\u2028' : '\\u2029'
   )
 
+/**
+ * `send` is the JavaScript expression of an executor's in-VM function
+ * `(name, args, field, value) => Promise<result>` that sends a tool's `streamedArgument` as a
+ * stream beside the call (a string of at least `codeModeStreamedArgumentMinChars` characters
+ * leaves `args` for it), rejecting as a tool call does. Without it every argument goes in `args`.
+ */
 export const guardSuffix = (
   tools: ReadonlyArray<CodeModeExecutorTool>,
-  unbound: CodeModeExecuteOptions['unbound']
+  unbound: CodeModeExecuteOptions['unbound'],
+  send?: string
 ) => {
   const names = tools.map(tool => tool.name)
   const labels = codeModeCallLabels(names)
@@ -230,7 +257,16 @@ export const guardSuffix = (
 
   const rejected = (unbound ?? []).map(entry => [entry.key, entry.message])
 
-  return `\n})(${toolsGuardSource}(tools, ${jsonSource(pairs)}, ${jsonSource(rejected)}, ${jsonSource(rejectionPrefix)}), console)`
+  const fields = tools.flatMap(tool =>
+    tool.streamedArgument === undefined ? [] : [[tool.name, tool.streamedArgument]]
+  )
+
+  const streamed =
+    send === undefined
+      ? 'null'
+      : `{ fields: ${jsonSource(fields)}, minChars: ${codeModeStreamedArgumentMinChars}, send: ${send} }`
+
+  return `\n})(${toolsGuardSource}(tools, ${jsonSource(pairs)}, ${jsonSource(rejected)}, ${jsonSource(rejectionPrefix)}, ${streamed}), console)`
 }
 
 /**

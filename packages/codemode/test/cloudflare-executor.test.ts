@@ -1,7 +1,13 @@
 import { constants, createContext, runInContext } from 'node:vm'
-import { Effect, Predicate } from 'effect'
+import { Effect, Option, Predicate, Stream } from 'effect'
+import * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
-import { modelVisibleToolError, makeTool } from '@yolk-sdk/agent/tools'
+import {
+  modelVisibleToolError,
+  makeTool,
+  streamedToolArgumentPlaceholder,
+  toolStreamedArgument
+} from '@yolk-sdk/agent/tools'
 import {
   defaultDynamicWorkerCpuMs,
   makeDynamicWorkerCodeModeExecutor,
@@ -24,6 +30,14 @@ import { moduleOf, QueryParams, runCode, text, type TestContext } from './fixtur
 
 const workerEntrypointShim = 'class WorkerEntrypoint {}'
 
+// An isolate has Web streams and `TextEncoder`; a VM context has neither, so the host's are lent
+// as lexical bindings, which the prelude's lockdown (it freezes what the global object reaches)
+// never sees: freezing the host's would freeze this process's built-ins.
+const webGlobalsKey = '__yolkTestWebGlobals'
+
+const webGlobalsShim = `const { ReadableStream, TextEncoder } = globalThis.${webGlobalsKey};
+delete globalThis.${webGlobalsKey};`
+
 // Any class can be constructed without arguments; `run` is what the executor checks for.
 const isConstructor = (value: unknown): value is new () => unknown => Predicate.isFunction(value)
 
@@ -41,7 +55,7 @@ const instantiate = (code: WorkerLoaderCode) => {
   }
 
   // The module's default export becomes the script's completion value.
-  const script = `${source
+  const script = `${webGlobalsShim}\n${source
     .replace(importLine, workerEntrypointShim)
     .replace(
       exportLine,
@@ -50,7 +64,14 @@ const instantiate = (code: WorkerLoaderCode) => {
 
   // An ordinary global, as an isolate has: a contextified one mishandles the prelude making the
   // built-in globals read-only (`defineProperty` without a value stores `undefined`).
-  const Script: unknown = runInContext(script, createContext(constants.DONT_CONTEXTIFY))
+  const context = createContext(constants.DONT_CONTEXTIFY)
+
+  Object.defineProperty(context, webGlobalsKey, {
+    value: { ReadableStream, TextEncoder },
+    configurable: true
+  })
+
+  const Script: unknown = runInContext(script, context)
 
   if (!isConstructor(Script)) throw new Error('The module exports no entrypoint class')
 
@@ -1100,6 +1121,252 @@ describe('code mode on the Dynamic Worker executor', () => {
 
       expect(result.isError).not.toBe(true)
       expect(text(result.content)).toContain('rate_limited|tools.limited: Slow down')
+    })
+  )
+})
+
+// A value whose UTF-8 is 1, 2, 3 and 4 bytes per character, a surrogate pair straddling the first
+// 16 Ki-character slice and a lone surrogate at its end (U+FFFD, 3 bytes, as `TextEncoder` writes
+// it). The script builds the same string from the same source.
+const streamedValueSource =
+  "'a'.repeat(16383) + String.fromCodePoint(0x1f600) + 'ä€'.repeat(40000) + String.fromCharCode(0xd800)"
+
+const streamedValue = `${'a'.repeat(16383)}${String.fromCodePoint(0x1f600)}${'ä€'.repeat(40000)}${String.fromCharCode(0xd800)}`
+
+type ReadStream = { readonly bytes: Uint8Array; readonly largest: number; readonly chunks: number }
+
+const readAll = async (stream: ReadableStream<Uint8Array>): Promise<ReadStream> => {
+  const reader = stream.getReader()
+  const chunks: Array<Uint8Array> = []
+
+  for (;;) {
+    const next = await reader.read()
+
+    if (next.done) break
+
+    chunks.push(next.value)
+  }
+
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0))
+
+  chunks.reduce((offset, chunk) => {
+    bytes.set(chunk, offset)
+
+    return offset + chunk.byteLength
+  }, 0)
+
+  return {
+    bytes,
+    largest: Math.max(...chunks.map(chunk => chunk.byteLength)),
+    chunks: chunks.length
+  }
+}
+
+type StreamedCall = {
+  readonly args: unknown
+  readonly streamed?: { readonly field: string; readonly size: number; readonly read: ReadStream }
+}
+
+/** A tool taking `content` as a streamed argument that reads it whole and records the call. */
+const streamedTool = (calls: Array<StreamedCall>, streamedArgument?: string) => {
+  const tool: CodeModeExecuteOptions['tools'][number] = {
+    name: 'save',
+    execute: async (args, context) => {
+      const streamed = context.streamed
+
+      if (streamed === undefined) {
+        calls.push({ args })
+
+        return { streamed: false }
+      }
+
+      const read = await readAll(streamed.stream)
+
+      calls.push({ args, streamed: { field: streamed.field, size: streamed.size, read } })
+
+      return { streamed: true, bytes: read.bytes.byteLength }
+    }
+  }
+
+  return streamedArgument === undefined ? tool : { ...tool, streamedArgument }
+}
+
+describe('makeDynamicWorkerCodeModeExecutor streamed arguments', () => {
+  it('sends a long streamed argument beside the call as its UTF-8, a slice per pull', async () => {
+    const calls: Array<StreamedCall> = []
+
+    const result = await vmExecutor.execute(
+      `return await tools.save({ name: 'notes.txt', content: ${streamedValueSource} })`,
+      options({ tools: [streamedTool(calls, 'content')] })
+    )
+
+    const expected = new TextEncoder().encode(streamedValue)
+
+    expect(result).toMatchObject({ ok: true, value: { streamed: true, bytes: expected.length } })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.args).toEqual({ name: 'notes.txt' })
+    expect(calls[0]?.streamed).toMatchObject({ field: 'content', size: expected.length })
+    expect(calls[0]?.streamed?.read.bytes).toEqual(expected)
+    // 16 Ki characters a pull, 3 bytes each at most: the host never gets the string whole.
+    expect(calls[0]?.streamed?.read.largest).toBeLessThanOrEqual(3 * 16 * 1024)
+    expect(calls[0]?.streamed?.read.chunks).toBeGreaterThan(5)
+  })
+
+  it('keeps a short streamed argument, and every argument of other tools, in the call', async () => {
+    const calls: Array<StreamedCall> = []
+    const short = 'x'.repeat(64 * 1024 - 1)
+
+    const result = await vmExecutor.execute(
+      [
+        `const short = 'x'.repeat(${short.length})`,
+        `await tools.save({ name: 'a.txt', content: short })`,
+        `return await tools.plain({ name: 'b.txt', content: ${streamedValueSource} })`
+      ].join('\n'),
+      options({
+        tools: [streamedTool(calls, 'content'), { ...streamedTool(calls), name: 'plain' }]
+      })
+    )
+
+    expect(result).toMatchObject({ ok: true, value: { streamed: false } })
+    expect(calls).toEqual([
+      { args: { name: 'a.txt', content: short } },
+      { args: { name: 'b.txt', content: streamedValue } }
+    ])
+  })
+
+  it('refuses a streamed call the tool does not take, or without a valid size, unread', async () => {
+    const calls: Array<StreamedCall> = []
+
+    const result = await vmExecutor.execute(
+      [
+        'const cancelled = []',
+        'const stream = (label) => new ReadableStream({',
+        '  pull(controller) { controller.enqueue(new Uint8Array([97])) },',
+        '  cancel() { cancelled.push(label) }',
+        '})',
+        "const other = await host.callStreamed('save', '{}', 'name', 1, stream('field'), null)",
+        "const plain = await host.callStreamed('plain', '{}', 'content', 1, stream('plain'), null)",
+        "const size = await host.callStreamed('save', '{}', 'content', -1, stream('size'), null)",
+        'for (let turn = 0; turn < 10; turn++) await null',
+        'return { other, plain, size, cancelled }'
+      ].join('\n'),
+      options({
+        tools: [streamedTool(calls, 'content'), { ...streamedTool(calls), name: 'plain' }]
+      })
+    )
+
+    expect(calls).toEqual([])
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        other: { ok: false, message: expect.stringContaining('takes no streamed argument name') },
+        plain: { ok: false, message: expect.stringContaining('takes no streamed argument') },
+        size: { ok: false, message: expect.stringContaining('declared no valid size') },
+        cancelled: ['field', 'plain', 'size']
+      }
+    })
+  })
+
+  const SaveParams = Schema.Struct({ name: Schema.String, content: Schema.String })
+
+  /** A registry tool that counts its content's bytes, streamed or not. */
+  const save = makeTool<TestContext, typeof SaveParams>({
+    name: 'save',
+    description: 'Save content',
+    parameters: SaveParams,
+    access: 'write',
+    callableBy: 'codemode',
+    streamedArgument: 'content',
+    execute: ({ call, params }) =>
+      toolStreamedArgument({ call, field: 'content', value: params.content }).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeed(`text ${params.content.length}`),
+            onSome: body =>
+              body.stream.pipe(
+                Stream.runFold(
+                  () => 0,
+                  (bytes, chunk) => bytes + chunk.byteLength
+                ),
+                Effect.map(bytes => `streamed ${bytes} of ${body.size}`)
+              )
+          })
+        ),
+        Effect.mapError(error =>
+          modelVisibleToolError({ tool: 'save', message: error.message, reason: 'invalid_input' })
+        ),
+        Effect.map(content => ({ content }))
+      )
+  })
+
+  it.live('hands a registry tool its streamed argument; the call records its placeholder', () =>
+    Effect.gen(function* () {
+      const size = new TextEncoder().encode(streamedValue).length
+
+      const result = yield* runCode(
+        [
+          moduleOf('files', [save]),
+          { id: 'codemode', tools: [makeCodeModeTool<TestContext>({ executor: vmExecutor })] }
+        ],
+        `return await tools.save({ name: 'n.txt', content: ${streamedValueSource} })`
+      )
+
+      expect(text(result.content)).toContain(`streamed ${size} of ${size}`)
+      // The record keeps the arguments' JSON: the placeholder, never the content.
+      expect(result.nestedCalls?.calls[0]).toMatchObject({
+        name: 'save',
+        status: 'ok',
+        args: JSON.stringify({ name: 'n.txt', content: streamedToolArgumentPlaceholder(size) })
+      })
+    })
+  )
+
+  it.live('fails the call whose stream ends before the bytes it declared', () =>
+    Effect.gen(function* () {
+      // The isolate, played by the test: it declares 100 bytes and sends 10.
+      const run = async (host: unknown) => {
+        if (
+          !Predicate.hasProperty(host, 'callStreamed') ||
+          !Predicate.isFunction(host.callStreamed)
+        ) {
+          throw new Error('The host has no callStreamed')
+        }
+
+        const short = new ReadableStream<Uint8Array>({
+          start: controller => {
+            controller.enqueue(new Uint8Array(10))
+            controller.close()
+          }
+        })
+
+        const reply: unknown = await host.callStreamed(
+          'save',
+          JSON.stringify({ name: 'n.txt' }),
+          'content',
+          100,
+          short,
+          null
+        )
+
+        return { ok: true, payload: JSON.stringify(reply), writes: null, output: [] }
+      }
+
+      const result = yield* runCode(
+        [
+          moduleOf('files', [save]),
+          {
+            id: 'codemode',
+            tools: [makeCodeModeTool<TestContext>({ executor: controlledLoader(run) })]
+          }
+        ],
+        'return 1'
+      )
+
+      expect(text(result.content)).toContain('ended before the 100 bytes it declared')
+      expect(result.nestedCalls?.calls[0]).toMatchObject({
+        status: 'error',
+        args: JSON.stringify({ name: 'n.txt', content: streamedToolArgumentPlaceholder(100) })
+      })
     })
   )
 })
