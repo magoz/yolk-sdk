@@ -14,13 +14,22 @@ const ResettableDatabaseUrl = Brand.nominal<ResettableDatabaseUrl>()
 const neonHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech$/u
 
 /**
+ * The query parameters a Neon lease's URL carries: Neon's connection URI (`sslmode=require`,
+ * `channel_binding=require`), which `provision` writes into `.env.test` as Neon returns it. Any
+ * other parameter refuses the URL, since a driver may obey it (`host`, `hostaddr`, `port`,
+ * `dbname`, `options` and the rest).
+ */
+const neonQueryParameters: ReadonlySet<string> = new Set(['sslmode', 'channel_binding'])
+
+/**
  * Whether `url` is a Neon URL that connects to Neon. A query `host` or `hostaddr` replaces the
  * URL's host when a TCP driver connects. Confirmed for `@effect/sql-pg` 4.1.7, whose URL parser
  * sets the host from `?host=` after the authority (`dist/internal/config.js`), and for `pg`: run
  * against `pnpm test:pg`'s container, a `.neon.tech` URL with `?host=127.0.0.1` reached it through
- * both. So either parameter refuses the URL. The host is read as the WHATWG parser reads it (the
- * one `@effect/sql-pg` uses), lowercased, and may hold only letters, digits, hyphens and dots, so
- * a percent-encoded socket path that ends in `.neon.tech` is refused too.
+ * both. So a query parameter outside `neonQueryParameters` refuses the URL. The host is read as the
+ * WHATWG parser reads it (the one `@effect/sql-pg` uses), lowercased, and may hold only letters,
+ * digits, hyphens and dots, so a percent-encoded socket path that ends in `.neon.tech` is refused
+ * too.
  */
 const isNeonUrl = (url: string) => {
   if (!URL.canParse(url)) return false
@@ -30,8 +39,7 @@ const isNeonUrl = (url: string) => {
   return (
     (parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:') &&
     neonHostPattern.test(parsed.hostname.toLowerCase()) &&
-    !parsed.searchParams.has('host') &&
-    !parsed.searchParams.has('hostaddr')
+    [...parsed.searchParams.keys()].every(key => neonQueryParameters.has(key))
   )
 }
 
@@ -51,7 +59,8 @@ const refusal = (reason: string) =>
  *
  * - `pnpm test:pg`'s container database: the URL `testPgUrl` accepts from `YOLK_TEST_PG_URL`
  *   (`127.0.0.1`, `yolk_test_<hash>`), string-equal, with no query or fragment.
- * - A Neon URL (`isNeonUrl`): `.env.test`'s disposable lease.
+ * - A Neon URL (`isNeonUrl`): `.env.test`'s disposable lease, with no query parameter but
+ *   `sslmode` and `channel_binding`. Any Neon URL passes, not only the lease (#492).
  */
 export const ensureResettableDatabase = (
   env: Readonly<Record<string, string | undefined>>

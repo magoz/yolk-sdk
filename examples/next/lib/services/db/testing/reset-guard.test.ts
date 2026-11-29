@@ -34,6 +34,13 @@ const bypasses: ReadonlyArray<readonly [string, string]> = [
     'postgresql://u:p@ep-x.neon.tech/neondb?ho%73t=127.0.0.1'
   ],
   ['Neon with ?hostaddr=', 'postgresql://u:p@ep-x.neon.tech/neondb?hostaddr=127.0.0.1'],
+  ['Neon with ?HOST= (an unlisted key)', 'postgresql://u:p@ep-x.neon.tech/neondb?HOST=127.0.0.1'],
+  ['Neon with ?options=', 'postgresql://u:p@ep-x.neon.tech/neondb?sslmode=require&options=-c%20x'],
+  ['Neon with ?port=', 'postgresql://u:p@ep-x.neon.tech/neondb?port=5432'],
+  [
+    'a Neon name in the userinfo, host 127.0.0.1',
+    'postgresql://user@ep-x.neon.tech@127.0.0.1/neondb'
+  ],
   ['a host that only contains neon.tech', 'postgresql://u:p@ep-x.neon.tech.evil.test/neondb'],
   [
     'a non-container database on the container server',
@@ -78,6 +85,18 @@ describe('ensureResettableDatabase', () => {
     })
   )
 
+  it.effect(
+    'refuses the container URL with a query even when YOLK_TEST_PG_URL carries it too',
+    () =>
+      Effect.gen(function* () {
+        const withQuery = `${containerUrl}?host=/var/run/postgresql`
+
+        expect(yield* refusal({ DATABASE_URL: withQuery, YOLK_TEST_PG_URL: withQuery })).toContain(
+          "not exactly the container's YOLK_TEST_PG_URL"
+        )
+      })
+  )
+
   it.effect("allows the container's own database, string-equal to YOLK_TEST_PG_URL", () =>
     Effect.gen(function* () {
       expect(
@@ -89,13 +108,15 @@ describe('ensureResettableDatabase', () => {
     })
   )
 
-  it.effect('allows a clean Neon URL, any case, with other parameters', () =>
+  it.effect("allows a clean Neon URL, any case, with a lease's sslmode and channel_binding", () =>
     Effect.gen(function* () {
       expect(yield* ensureResettableDatabase({ DATABASE_URL: neonUrl })).toBe(neonUrl)
 
       const upper = 'postgresql://u:p@EP-X.EU-CENTRAL-1.AWS.NEON.TECH/neondb'
+      const lease = `${neonUrl}&channel_binding=require`
 
       expect(yield* ensureResettableDatabase({ DATABASE_URL: upper })).toBe(upper)
+      expect(yield* ensureResettableDatabase({ DATABASE_URL: lease })).toBe(lease)
     })
   )
 
