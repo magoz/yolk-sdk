@@ -1,5 +1,18 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.175
+
+### Minor Changes
+
+- b698e59: Upload sessions past the single upload. `createDropboxFile`/`updateDropboxFile` past 150,000,000 bytes use a Dropbox upload session (`upload_session/start`, `append_v2`, `finish`; 8 MiB parts, `dropboxUploadSessionPartBytes`; at most 350 GB, `dropboxUploadSessionMaxBytes`) through the write port's `request`, one part held at a time (a 409 before `finish` is the session's own error, `upstream_failed`; on `finish`, `conflict`; a session lasts at most 7 days). `createOneDriveFile`/`updateOneDriveFile` past 250,000,000 bytes use Graph's `createUploadSession` (through `ConnectorHttpClient`) and 10 MiB ranges (`oneDriveUploadSessionRangeBytes`) through `uploadSession` (at most 250 GB, `oneDriveUploadSessionMaxBytes`), the `uploadUrl` allowlisted by host (`oneDriveUploadSessionHosts`; https, no userinfo or port; the path is not checked), a range's error status mapped as the single upload's, a failed session cancelled; without `uploadSession` or `ConnectorHttpClient` they fail `upload_session_required` as before. `ConnectorBinaryUploadSessionRequest.successStatuses` adds `[200, 201, 202]` (OneDrive's ranges). Past the session limits the helpers fail `response_too_large` (Dropbox was `upload_session_required` past its single upload).
+
+### Patch Changes
+
+- 8632acc: Say in `email.get_message`'s description that an attachment's size may be an estimate from the message's structure (its encoded size), and that `email.get_attachment` reads the exact bytes.
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.175
+  - @yolk-sdk/conformance@0.1.0-canary.175
+
 ## 0.1.0-canary.174
 
 ### Minor Changes
