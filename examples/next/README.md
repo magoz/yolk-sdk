@@ -120,10 +120,11 @@ Provisioning does **not** push schemas, migrate, reset tables, seed, or start th
 baseline may already contain the schema. Review schema differences and obtain approval for DB
 operations before using `pnpm db:push` on the verified development lease.
 
-`pnpm test:db:push` and `pnpm test:e2e*` can **drop and recreate the test public schema**;
+`pnpm test:db:push` and `pnpm test:e2e:provisioned` **drop and recreate the test public schema**;
 Playwright also resets/truncates data. Run them only against the verified disposable test lease. The
-current test guard checks `NODE_ENV=test`; that flag alone does not prove database isolation. See
-[E2E rules](e2e/AGENTS.md). Do not run these as read-only provisioning checks.
+root `pnpm test:e2e*` run on `pnpm test:pg`'s local container instead and reset only its database.
+The current test guard checks `NODE_ENV=test`; that flag alone does not prove database isolation.
+See [E2E rules](e2e/AGENTS.md). Do not run these as read-only provisioning checks.
 
 After configuration and any separately approved schema preparation, start with `pnpm dev`. For
 manual setup without provisioning, install dependencies and copy `examples/next/.env.example` to

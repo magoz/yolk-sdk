@@ -11,9 +11,9 @@ minutes are metered, so drafts skip it).
 
 ## Decision
 
-- `.github/workflows/verify.yml` runs two jobs: `check` (`pnpm check`) and `test` (`pnpm test:run`:
-  every suite, the `*.checker.test.ts` files that run everystate included, since no npm token is in
-  this workflow, then the DB suites on the runner's Docker through `pnpm test:pg`).
+- `.github/workflows/verify.yml` runs `check` (`pnpm check`) and `test` (`pnpm test:run`: every
+  suite, the `*.checker.test.ts` files that run everystate included, since no npm token is in this
+  workflow, then the DB suites on the runner's Docker through `pnpm test:pg`).
 - They run on pull requests into `main` once ready (`ready_for_review` and every later push), on
   `edited` when the base changed, so a stacked pull request runs once it is retargeted at `main`, on
   pushes to `main` (the post-merge run), and on demand (`gh workflow run verify --ref <branch>`).
@@ -30,10 +30,15 @@ minutes are metered, so drafts skip it).
   run on `main`, though, would be shared with releases, which run there. Checkouts keep no
   credentials (`persist-credentials: false`), and the workflow reads only `contents`.
 - `pnpm verify` is the same list locally: `pnpm check`, then `pnpm test:run`.
-- e2e stays out of CI: it needs `.env.test`'s Neon database and the app's secrets, and cannot use a
-  local database until its three Neon-HTTP users get a TCP driver for local URLs: Better Auth's
-  adapter (`examples/next/lib/services/auth/live-layer.ts`), `examples/next/scripts/push-test-db.ts`
-  and `examples/next/scripts/setup-db.ts` (`examples/next/e2e/AGENTS.md`; a follow-up PR).
+- A third job, `e2e`, runs the Next example's Playwright suite (`pnpm test:e2e`) on the runner's
+  Docker through `pnpm test:pg`, after a Playwright Chromium install (on Ubuntu 24.04: Playwright
+  1.57 has no Chromium for `ubuntu-latest`'s 26.04; #489 bumps it and drops the pin), under the same
+  draft and `edited` rules. It needs no secrets: the app env is dummies, and the specs that need a
+  real service (`OPENAI_API_KEY`, `CLOUDFLARE_AGENT_URL`) skip. It was left out at first because e2e
+  needed `.env.test`'s Neon database: three users of the database reached it through Neon's HTTP
+  driver. Once they took a TCP driver (`pg`) for local URLs (`examples/next/e2e/AGENTS.md`), e2e ran
+  on the local container like the DB suites. Its resets refuse a local URL that is not the
+  container's database (`ensureResettableDatabase`).
 - No branch protection or required checks are set up here; that is the owner's call on GitHub.
 
 ## Consequences

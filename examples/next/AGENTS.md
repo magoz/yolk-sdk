@@ -36,8 +36,9 @@ Private Next.js dogfood/reference app for `@yolk-sdk/*` packages.
   Neon parent named `production`, lease verification/renewal/release, and shared-service boundaries.
   Reconfirm clone approval if the app gains real production data or the configured parent changes.
 - Provisioning does not prepare schemas. Verify the disposable lease and obtain DB-operation
-  approval first; `pnpm test:db:push` and `pnpm test:e2e*` can drop the test public schema. Do not
-  use them as read-only provisioning checks.
+  approval first; `pnpm test:db:push` and `pnpm test:e2e:provisioned` drop the test public schema
+  (root `pnpm test:e2e*` drop only `pnpm test:pg`'s container's). Do not use them as read-only
+  provisioning checks.
 - Manual fallback: `cp examples/next/.env.example examples/next/.env.local`.
 - DB-backed app tests are `*.db.test.ts` files; root `pnpm test:db` runs them on `pnpm test:pg`'s
   local container, each Vitest worker on its own copy (`lib/services/db/testing/`,

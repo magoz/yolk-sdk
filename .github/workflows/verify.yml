@@ -1,5 +1,5 @@
-# What local `pnpm verify` runs, on ready pull requests into `main` and on `main` itself. Ported from
-# o-o's `verify.yml`; the decision is `docs/adr/0020-ci-verify.md`.
+# What local `pnpm verify` runs, plus the e2e suite, on ready pull requests into `main` and on
+# `main` itself. Ported from o-o's `verify.yml`; the decision is `docs/adr/0020-ci-verify.md`.
 name: verify
 
 # Draft pushes do not run it: drafts rely on the same commands run locally. Marking a pull request
@@ -89,3 +89,58 @@ jobs:
       # Every suite, the `*.checker.test.ts` files included (no npm token here), then the DB suites
       # on the runner's Docker through `pnpm test:pg`.
       - run: pnpm test:run
+
+  # The Next example's Playwright suite on the runner's Docker through `pnpm test:pg` (root
+  # `pnpm test:e2e`), as it runs locally: the container's database, never a Neon one. The app env is
+  # dummies: the suite signs in through its own session token, and the specs that need a real
+  # service (`OPENAI_API_KEY`, `CLOUDFLARE_AGENT_URL`) skip without it.
+  e2e:
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    # Ubuntu 24.04, not `ubuntu-latest` (26.04): the example's Playwright (1.57) installs no
+    # Chromium there ("Playwright does not support chromium on ubuntu26.04-x64"). Bumping it to 1.65
+    # lifts the pin, before GitHub retires 24.04 (#489).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BETTER_AUTH_SECRET: ci-e2e-better-auth-secret-0123456789
+      NEXT_PUBLIC_POSTHOG_KEY: phc_ci_e2e_dummy
+      APP_NAME: Yolk
+      EMAIL_SENDER: e2e@example.test
+      RESEND_API_KEY: re_ci_e2e_dummy
+      YOLK_CLOUDFLARE_BRIDGE_SECRET: ci-e2e-bridge-secret-0123456789
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Node 24, the version the example runs on locally (`check`'s): e2e drives the app, and no
+      # release validation runs it, so the publish pin (`test`'s Node 22) does not apply.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.0.9 --activate
+
+      - run: pnpm install --frozen-lockfile
+
+      # No browser cache, for the reason the dependency store has none (above).
+      - name: Install Playwright Chromium
+        run: pnpm --filter @yolk-example/next exec playwright install --with-deps chromium
+
+      - run: pnpm test:e2e
+
+      # On a failure or the job's timeout (a cancelled run), so a hung suite leaves its report.
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: playwright-report
+          path: |
+            examples/next/playwright-report/
+            examples/next/test-results/
+          retention-days: 14

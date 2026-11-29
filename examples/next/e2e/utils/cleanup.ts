@@ -1,28 +1,33 @@
-import { Effect } from 'effect'
-import { is, sql } from 'drizzle-orm'
+import { layer as pgLayer } from '@effect/sql-pg/PgClient'
+import { Effect, Redacted } from 'effect'
+import { SqlClient } from 'effect/sql/SqlClient'
+import { is } from 'drizzle-orm'
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core'
 
-import { Db } from '@/lib/services/db/live-layer'
 import * as schema from '@/lib/services/db/schema'
+import type { ResettableDatabaseUrl } from '@/lib/services/db/testing/reset-guard'
 import { ensureTestEnv } from './ensure-test-env'
 
-/** Truncate every table in the Drizzle schema. */
-export const cleanupTestData = Effect.gen(function* () {
-  yield* ensureTestEnv('Cleanup Test Data')
-  const db = yield* Db
+/**
+ * Truncate every table in the Drizzle schema (global setup and teardown), on `databaseUrl` only:
+ * a URL the reset guard allowed (`ensureResettableDatabase`). It opens its own connection to that
+ * URL rather than using the app's `Db`, so the wipe cannot reach a database nothing checked.
+ */
+export const cleanupTestData = (databaseUrl: ResettableDatabaseUrl) =>
+  Effect.gen(function* () {
+    yield* ensureTestEnv('Cleanup Test Data')
 
-  const pgTables = Object.entries(schema).flatMap(([, value]) =>
-    is(value, PgTable) ? [value] : []
-  )
+    const sql = yield* SqlClient
 
-  const tablesToTruncate = pgTables.map(table => {
-    const config = getTableConfig(table)
-    const schemaName = config.schema ?? 'public'
+    const tablesToTruncate = Object.values(schema)
+      .flatMap(value => (is(value, PgTable) ? [value] : []))
+      .map(table => {
+        const config = getTableConfig(table)
 
-    return `"${schemaName}"."${config.name}"`
-  })
+        return `"${config.schema ?? 'public'}"."${config.name}"`
+      })
 
-  if (tablesToTruncate.length > 0) {
-    yield* db.execute(sql.raw(`TRUNCATE ${tablesToTruncate.join(', ')} CASCADE`))
-  }
-})
+    if (tablesToTruncate.length > 0) {
+      yield* sql.unsafe(`TRUNCATE ${tablesToTruncate.join(', ')} CASCADE`)
+    }
+  }).pipe(Effect.provide(pgLayer({ url: Redacted.make(databaseUrl), maxConnections: 1 })))
