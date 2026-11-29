@@ -1,5 +1,16 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.173
+
+### Minor Changes
+
+- b09ba45: Outgoing bytes stream. `FileStoreApi.stream` (optional, `@yolk-sdk/agent/tools`) answers a stored file as a scoped stream of known size (`FileStoreStream`), and `FileUploadTransportApi.putStream` (optional, `@yolk-sdk/files`) sends one: `file_upload` streams when both are there (no `maxTransferBytes` bound; a read that breaks fails as cut short, apart from the transport's unknown outcome). `makeObjectStorageFileStore` has `stream` when its `ObjectStorageApi` has the new optional `getStream` (the object's bytes as a scoped stream), each stream held to the stored size (`unavailable` otherwise). `createDropboxFile`, `updateDropboxFile`, `createOneDriveFile` and `updateOneDriveFile` also take `body: { size, stream }` (`ConnectorUploadBody<E>`) as an alternative to `bytes` (`ConnectorUploadContent<E>`; callers passing `bytes` are unaffected), sent through the write port's new optional `requestStream` (`ConnectorBinaryWriteStreamRequest<E>`: `content-length: size`, never chunked) in the same one request, held to exactly `size` (`partial_content`), a failing body failing the write with its own error; hosts without `requestStream` get the body collected and sent through `request`. Their input types (`DropboxCreateFileInput`, `DropboxUpdateFileInput`, `OneDriveCreateFileInput`, `OneDriveUpdateFileInput`) are now generic type aliases (`<E = never>`), no longer interfaces: host code that extends or merges them uses an intersection instead.
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/conformance@0.1.0-canary.173
+
 ## 0.1.0-canary.172
 
 ### Minor Changes

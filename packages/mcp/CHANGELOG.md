@@ -1,5 +1,18 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.173
+
+### Minor Changes
+
+- c533786: Stream large remote MCP result files (ADR 0021): `callRemoteMcpServerTool`, `callRemoteMcpServerToolResumable` and `resumeRemoteMcpServerToolCall` take an optional `files: McpResultFileSink`. With it each response body (JSON or SSE) streams to the SDK through an incremental scan that diverts strings of at least `minStreamedChars` bytes (default `defaultMcpMinStreamedChars`, 64 KiB) into the sink's `stage` as they arrive (behind a one-chunk queue), replacing each with a placeholder: base64 (`result.content[i].data`, `result.content[i].resource.blob`) decoded to its bytes, text (`result.content[i].text`, `result.content[i].resource.text`) to the UTF-8 the SDK's parse reads. The adapted result commits each staged file under its block's name and type and returns it as `FileStored` (viewed as the sink's `view` decides); a streamed text shows the model its first `textPreviewBytes` (default `defaultMcpTextPreviewBytes`, 16 KiB) and a truncation note, and is a file field, not part of `value`. The rest of a response is bounded by `maxInlineBytes` (new `McpError` cause `too_large`); a cut response stores nothing; short strings and calls without `files` are unchanged. New exports: `McpResultFileSink`, `McpStagedResultFile`, `McpResultFileKind`, `McpResultFileBodyError`, `McpResultFileBodyFailure`, `McpResultFileStoreError`, `defaultMcpMinStreamedChars`, `defaultMcpTextPreviewBytes`.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies [b09ba45]
+  - @yolk-sdk/conformance@0.1.0-canary.173
+  - @yolk-sdk/agent@0.1.0-canary.173
+
 ## 0.1.0-canary.172
 
 ### Patch Changes
