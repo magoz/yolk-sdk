@@ -98,7 +98,10 @@ jobs:
     if: >-
       (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
       (github.event.action != 'edited' || github.event.changes.base)
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04, not `ubuntu-latest` (26.04): the example's Playwright (1.57) installs no
+    # Chromium there ("Playwright does not support chromium on ubuntu26.04-x64"). A Playwright
+    # upgrade lifts it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       BETTER_AUTH_SECRET: ci-e2e-better-auth-secret-0123456789

@@ -31,12 +31,13 @@ minutes are metered, so drafts skip it).
   credentials (`persist-credentials: false`), and the workflow reads only `contents`.
 - `pnpm verify` is the same list locally: `pnpm check`, then `pnpm test:run`.
 - A third job, `e2e`, runs the Next example's Playwright suite (`pnpm test:e2e`) on the runner's
-  Docker through `pnpm test:pg`, after a Playwright Chromium install, under the same draft and
-  `edited` rules. It needs no secrets: the app env is dummies, and the specs that need a real
-  service (`OPENAI_API_KEY`, `CLOUDFLARE_AGENT_URL`) skip. It was left out at first because e2e
-  needed `.env.test`'s Neon database: three users of the database reached it through Neon's HTTP
-  driver. Once they took a TCP driver (`pg`) for local URLs (`examples/next/e2e/AGENTS.md`), e2e ran
-  on the local container like the DB suites.
+  Docker through `pnpm test:pg`, after a Playwright Chromium install (on Ubuntu 24.04: Playwright
+  1.57 has no Chromium for `ubuntu-latest`'s 26.04), under the same draft and `edited` rules. It
+  needs no secrets: the app env is dummies, and the specs that need a real service
+  (`OPENAI_API_KEY`, `CLOUDFLARE_AGENT_URL`) skip. It was left out at first because e2e needed
+  `.env.test`'s Neon database: three users of the database reached it through Neon's HTTP driver.
+  Once they took a TCP driver (`pg`) for local URLs (`examples/next/e2e/AGENTS.md`), e2e ran on the
+  local container like the DB suites.
 - No branch protection or required checks are set up here; that is the owner's call on GitHub.
 
 ## Consequences
