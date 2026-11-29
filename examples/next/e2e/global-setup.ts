@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 
 import * as schema from '@/lib/services/db/schema'
 import { Db } from '@/lib/services/db/live-layer'
+import { ensureResettableDatabase } from '@/lib/services/db/testing/reset-guard'
 import { cleanupTestData } from './utils/cleanup'
 import { createTestAuthSession } from './utils/create-test-auth-session'
 import { ensureTestEnv } from './utils/ensure-test-env'
@@ -20,8 +21,11 @@ const globalSetup = async () => {
   const token = await Effect.gen(function* () {
     yield* ensureTestEnv('Global Setup')
 
+    // Only `pnpm test:pg`'s container database or a Neon URL is wiped (`ensureResettableDatabase`).
+    const resettableUrl = yield* ensureResettableDatabase(process.env)
+
     yield* Effect.log('Resetting database')
-    yield* cleanupTestData
+    yield* cleanupTestData(resettableUrl)
     yield* Effect.log('Database reset complete')
 
     // Seed shared test data and create auth session

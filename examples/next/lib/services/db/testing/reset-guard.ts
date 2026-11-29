@@ -1,58 +1,81 @@
-import { Effect } from 'effect'
-import { isLocalDatabaseUrl } from '../database-url'
+import { Brand, Effect } from 'effect'
 import { TestDatabaseError, testPgUrl } from './test-databases'
 
 /**
- * Whether `url` names a server on this machine, for the reset guard: the driver selection's hosts
- * (`isLocalDatabaseUrl`) plus every other loopback address and `0.0.0.0`, which a TCP driver also
- * reaches here. Wider than the driver's set on purpose: a host this misses is not refused.
+ * A `DATABASE_URL` the reset guard allowed. Only `ensureResettableDatabase` makes one, and the
+ * destructive e2e resets take it (`resetPublicSchema` in `scripts/database-sql.ts`,
+ * `cleanupTestData` in `e2e/utils/cleanup.ts`), so neither can run on a URL nothing checked.
  */
-const isOnThisMachine = (url: string) => {
-  if (isLocalDatabaseUrl(url)) return true
+export type ResettableDatabaseUrl = string & Brand.Brand<'ResettableDatabaseUrl'>
 
-  if (!URL.canParse(url)) return false
+const ResettableDatabaseUrl = Brand.nominal<ResettableDatabaseUrl>()
 
-  const host = new URL(url).hostname
-
-  return host === '0.0.0.0' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(host)
-}
+/** A Neon endpoint's host, `<labels>.neon.tech`: lowercase letters, digits and hyphens only. */
+const neonHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech$/u
 
 /**
- * Refuses a destructive e2e reset (`scripts/push-test-db.ts`'s schema drop, the table wipe of
- * `e2e/global-setup.ts` and `e2e/global-teardown.ts`) on `env.DATABASE_URL` unless it may be
- * reset. A URL on this machine may only when it is `pnpm test:pg`'s container database: the URL
- * `testPgUrl` accepts from `YOLK_TEST_PG_URL` (`127.0.0.1`, `yolk_test_<hash>`), and
- * `DATABASE_URL` names that same URL. So a developer's own local Postgres in `.env.test` or the
- * shell is never dropped. Any other URL keeps the provisioned path (`.env.test`'s disposable Neon
- * lease, `pnpm test:e2e:provisioned`).
+ * Whether `url` is a Neon URL that connects to Neon. A query `host` or `hostaddr` replaces the
+ * URL's host when a TCP driver connects. Confirmed for `@effect/sql-pg` 4.1.7, whose URL parser
+ * sets the host from `?host=` after the authority (`dist/internal/config.js`), and for `pg`: run
+ * against `pnpm test:pg`'s container, a `.neon.tech` URL with `?host=127.0.0.1` reached it through
+ * both. So either parameter refuses the URL. The host is read as the WHATWG parser reads it (the
+ * one `@effect/sql-pg` uses), lowercased, and may hold only letters, digits, hyphens and dots, so
+ * a percent-encoded socket path that ends in `.neon.tech` is refused too.
  */
-export const ensureResettableDatabase = (env: Readonly<Record<string, string | undefined>>) => {
-  const url = (env.DATABASE_URL ?? '').trim()
+const isNeonUrl = (url: string) => {
+  if (!URL.canParse(url)) return false
 
-  if (url === '') {
-    return Effect.fail(
-      new TestDatabaseError({ message: 'DATABASE_URL is not set: nothing to reset.' })
-    )
-  }
+  const parsed = new URL(url)
 
-  if (!isOnThisMachine(url)) return Effect.void
+  return (
+    (parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:') &&
+    neonHostPattern.test(parsed.hostname.toLowerCase()) &&
+    !parsed.searchParams.has('host') &&
+    !parsed.searchParams.has('hostaddr')
+  )
+}
+
+const refusal = (reason: string) =>
+  new TestDatabaseError({
+    message:
+      `Refusing to reset DATABASE_URL: ${reason}. Only pnpm test:pg's container database ` +
+      '(pnpm test:e2e) or a Neon URL (pnpm test:e2e:provisioned) may be reset.'
+  })
+
+/**
+ * The `DATABASE_URL` a destructive e2e reset may run on (`scripts/push-test-db.ts`'s schema drop,
+ * the table wipe of `e2e/global-setup.ts` and `e2e/global-teardown.ts`), or a refusal. An
+ * allowlist: everything not allowed is refused, so a form of local address this does not know
+ * (a unix socket, an IPv4 shorthand, an IPv6-mapped address, a hosts alias, a LAN address) is
+ * refused, not reset. Two forms are allowed:
+ *
+ * - `pnpm test:pg`'s container database: the URL `testPgUrl` accepts from `YOLK_TEST_PG_URL`
+ *   (`127.0.0.1`, `yolk_test_<hash>`), string-equal, with no query or fragment.
+ * - A Neon URL (`isNeonUrl`): `.env.test`'s disposable lease.
+ */
+export const ensureResettableDatabase = (
+  env: Readonly<Record<string, string | undefined>>
+): Effect.Effect<ResettableDatabaseUrl, TestDatabaseError> => {
+  const url = env.DATABASE_URL ?? ''
+
+  if (url === '') return Effect.fail(refusal('it is not set'))
+
+  if (url !== url.trim()) return Effect.fail(refusal('it has surrounding whitespace'))
+
+  if (isNeonUrl(url)) return Effect.succeed(ResettableDatabaseUrl(url))
 
   return testPgUrl(env).pipe(
-    Effect.mapError(
-      error =>
-        new TestDatabaseError({
-          message: `Refusing to reset a database on this machine that is not pnpm test:pg's container: ${error.message}`
-        })
+    Effect.mapError(error =>
+      refusal(`it is not a Neon URL, and ${error.message.replace(/\.$/u, '')}`)
     ),
-    Effect.flatMap(containerUrl =>
-      containerUrl === url
-        ? Effect.void
+    Effect.flatMap(containerUrl => {
+      const parsed = new URL(containerUrl)
+
+      return url === containerUrl && parsed.search === '' && parsed.hash === ''
+        ? Effect.succeed(ResettableDatabaseUrl(url))
         : Effect.fail(
-            new TestDatabaseError({
-              message:
-                "Refusing to reset a database on this machine that is not pnpm test:pg's container: DATABASE_URL does not name YOLK_TEST_PG_URL's database."
-            })
+            refusal("it is not a Neon URL, and not exactly the container's YOLK_TEST_PG_URL")
           )
-    )
+    })
   )
 }

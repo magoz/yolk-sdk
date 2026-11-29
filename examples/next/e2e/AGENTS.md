@@ -61,9 +61,11 @@ users of the database that use Neon's HTTP driver (`@neondatabase/serverless`), 
 Neon, take a TCP driver (`pg`) for a URL on this machine (`lib/services/db/database-url.ts`): Better
 Auth's adapter (`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s
 schema reset) and `scripts/setup-db.ts` (the `vector` extension, through `scripts/database-sql.ts`).
-A database on this machine is reset (`test:db:push`'s schema drop, global setup's and teardown's
-table wipe) only when it is the container's (`lib/services/db/testing/reset-guard.ts`); a local
-`DATABASE_URL` that is not, a developer's own Postgres included, is refused before any SQL runs.
+Only two databases are reset (`test:db:push`'s schema drop, global setup's and teardown's table
+wipe): the container's, exactly `YOLK_TEST_PG_URL`, and a clean Neon URL
+(`lib/services/db/testing/reset-guard.ts`). Anything else, a developer's own Postgres, a socket or a
+Neon URL with `?host=` included, is refused before any SQL runs, and both resets take the guard's
+branded `ResettableDatabaseUrl`.
 
 ## Anti-Patterns
 

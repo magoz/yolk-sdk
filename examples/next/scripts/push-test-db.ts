@@ -1,7 +1,7 @@
 import '../lib/dotenv'
 import { Effect } from 'effect'
 import { ensureResettableDatabase } from '../lib/services/db/testing/reset-guard'
-import { runSql } from './database-sql'
+import { resetPublicSchema } from './database-sql'
 import { spawnSync } from 'node:child_process'
 
 const DATABASE_URL = process.env.DATABASE_URL
@@ -15,17 +15,15 @@ if (DATABASE_URL === undefined || DATABASE_URL.length === 0) {
   process.exit(0)
 }
 
-// A database on this machine is reset only when it is `pnpm test:pg`'s container: `runSql` reaches
-// any local server over TCP, a developer's own Postgres included.
-await Effect.runPromise(ensureResettableDatabase(process.env))
+// Only `pnpm test:pg`'s container database or a Neon URL is reset (`ensureResettableDatabase`);
+// the reset takes the URL the guard returned, and the children below are handed it.
+const resettableUrl = await Effect.runPromise(ensureResettableDatabase(process.env))
 
-await runSql(DATABASE_URL, 'DROP SCHEMA IF EXISTS public CASCADE')
-
-await runSql(DATABASE_URL, 'CREATE SCHEMA public')
+await resetPublicSchema(resettableUrl)
 
 const setupResult = spawnSync('pnpm', ['db:setup'], {
   stdio: 'inherit',
-  env: { ...process.env, NODE_ENV: 'test' }
+  env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: resettableUrl }
 })
 
 if (setupResult.error !== undefined) throw setupResult.error
@@ -37,7 +35,7 @@ if (setupResult.status !== 0) {
 
 const pushResult = spawnSync('drizzle-kit', ['push', '--config', 'drizzle.config.ts', '--force'], {
   stdio: 'inherit',
-  env: { ...process.env, NODE_ENV: 'test' }
+  env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: resettableUrl }
 })
 
 if (pushResult.error !== undefined) throw pushResult.error

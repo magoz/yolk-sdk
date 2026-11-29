@@ -1,5 +1,5 @@
 import '../lib/dotenv'
-import { runSql } from './database-sql'
+import { createVectorExtension } from './database-sql'
 
 const DATABASE_URL = process.env.DATABASE_URL
 
@@ -8,7 +8,7 @@ if (DATABASE_URL === undefined || DATABASE_URL.length === 0) {
 }
 
 const main = async () => {
-  await runSql(DATABASE_URL, 'CREATE EXTENSION IF NOT EXISTS vector')
+  await createVectorExtension(DATABASE_URL)
 
   console.log('Database extensions ready')
 }

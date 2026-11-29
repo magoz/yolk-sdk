@@ -21,7 +21,8 @@ class AuthDb extends Context.Service<
 // One `pg` pool per local URL for the process: routes build this layer per request (`app/api/auth`)
 // and keep using the Better Auth instance after its scope closes, so a pool must outlive the layer.
 // Its idle connections close on their own (`pg`'s idle timeout). `drizzle-orm/node-postgres` (and
-// `pg`) load only here, so the Neon path never imports them.
+// `pg`) load only here, so the Neon path never imports them. A failed load is evicted, so the next
+// request tries again instead of getting the cached rejection.
 const localAuthDbs = new Map<string, Promise<ReturnType<typeof drizzleNodePg>>>()
 
 const localAuthDb = (url: string) => {
@@ -29,9 +30,13 @@ const localAuthDb = (url: string) => {
 
   if (existing !== undefined) return existing
 
-  const db = import('drizzle-orm/node-postgres').then(({ drizzle }) =>
-    drizzle({ connection: url, relations: schema.relations })
-  )
+  const db = import('drizzle-orm/node-postgres')
+    .then(({ drizzle }) => drizzle({ connection: url, relations: schema.relations }))
+    .catch((error: unknown) => {
+      localAuthDbs.delete(url)
+
+      throw error
+    })
 
   localAuthDbs.set(url, db)
 
