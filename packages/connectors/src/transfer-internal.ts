@@ -508,9 +508,48 @@ const portFailure = (error: ConnectorBinaryHttpError) =>
   new ConnectorFileTransferError({ code: error.code })
 
 /**
- * `writeBytes` for either content: bytes as before, a streamed body through the port's
- * `requestStream` (held to its size), or collected and sent through `request` when the host has
- * none. A body that fails fails the write with its own error.
+ * One write request for either content, its answer unchecked (any status): bytes through the
+ * port's `request`; a streamed body through `requestStream` (held to its size), or collected and
+ * sent through `request` when the host has none. Port failures carry their code; a body that
+ * fails fails the call with its own error. Helpers with their own status handling (Gmail's
+ * submission outcomes) read the answer; `writeContent` checks it as `writeBytes` does.
+ */
+export const sendUploadContent = <E>(
+  request: Omit<ConnectorBinaryWriteHttpRequest, 'bytes'>,
+  content: ConnectorUploadContent<E>
+): Effect.Effect<
+  ConnectorBinaryHttpResponse,
+  ConnectorFileTransferError | E,
+  ConnectorBinaryWriteHttpClient
+> =>
+  Effect.gen(function* () {
+    const http = yield* ConnectorBinaryWriteHttpClient
+
+    if ('bytes' in content)
+      return yield* http
+        .request({ ...request, bytes: content.bytes })
+        .pipe(Effect.mapError(portFailure))
+
+    if (http.requestStream === undefined) {
+      const bytes = yield* collectUploadBody(content.body)
+
+      return yield* http.request({ ...request, bytes }).pipe(Effect.mapError(portFailure))
+    }
+
+    const streamed: ConnectorBinaryWriteStreamRequest<E | ConnectorFileTransferError> = {
+      ...request,
+      body: { size: content.body.size, stream: exactUploadBody(content.body) }
+    }
+
+    // Called as a method so class-based host ports keep their receiver.
+    return yield* http
+      .requestStream(streamed)
+      .pipe(Effect.mapError(error => (isPortError(error) ? portFailure(error) : error)))
+  })
+
+/**
+ * `writeBytes` for either content: `sendUploadContent`, its answer checked as `writeBytes` checks
+ * it (complete 200/201 metadata, statuses mapped to codes).
  */
 export const writeContent = <E>(
   request: Omit<ConnectorBinaryWriteHttpRequest, 'bytes'>,
@@ -520,29 +559,57 @@ export const writeContent = <E>(
   ConnectorFileTransferError | E,
   ConnectorBinaryWriteHttpClient
 > =>
-  Effect.gen(function* () {
-    if ('bytes' in content) return yield* writeBytes({ ...request, bytes: content.bytes })
+  sendUploadContent(request, content).pipe(
+    Effect.flatMap(response =>
+      checkResponse(response, request.maxBytes, request.maxErrorBodyBytes, true)
+    )
+  )
 
-    const http = yield* ConnectorBinaryWriteHttpClient
+/**
+ * `body` cut into parts of exactly `partBytes` (the last shorter), one part filled at a time: an
+ * upload session's ranges taken from a stream, holding a range, never the file.
+ */
+export const fixedUploadParts = <E>(
+  body: Stream.Stream<Uint8Array, E>,
+  partBytes: number
+): Stream.Stream<Uint8Array, E> =>
+  Stream.unwrap(
+    Effect.sync(() => {
+      let part = new Uint8Array(partBytes)
+      let filled = 0
 
-    if (http.requestStream === undefined) {
-      const bytes = yield* collectUploadBody(content.body)
+      return body.pipe(
+        Stream.flatMap(chunk => {
+          const full: Array<Uint8Array> = []
+          let offset = 0
 
-      return yield* writeBytes({ ...request, bytes })
-    }
+          while (offset < chunk.byteLength) {
+            const take = Math.min(partBytes - filled, chunk.byteLength - offset)
 
-    const streamed: ConnectorBinaryWriteStreamRequest<E | ConnectorFileTransferError> = {
-      ...request,
-      body: { size: content.body.size, stream: exactUploadBody(content.body) }
-    }
+            part.set(chunk.subarray(offset, offset + take), filled)
+            filled += take
+            offset += take
 
-    // Called as a method so class-based host ports keep their receiver.
-    const response = yield* http
-      .requestStream(streamed)
-      .pipe(Effect.mapError(error => (isPortError(error) ? portFailure(error) : error)))
+            if (filled === partBytes) {
+              full.push(part)
+              part = new Uint8Array(partBytes)
+              filled = 0
+            }
+          }
 
-    return yield* checkResponse(response, request.maxBytes, request.maxErrorBodyBytes, true)
-  })
+          return Stream.fromIterable(full)
+        }),
+        Stream.concat(
+          Stream.suspend(() =>
+            filled === 0 ? Stream.empty : Stream.succeed(part.slice(0, filled))
+          )
+        )
+      )
+    })
+  )
+
+/** A streamed body read into one buffer of its size (a small one: callers bound `size` first). */
+export const collectSmallUploadBody = <E>(body: ConnectorUploadBody<E>) => collectUploadBody(body)
 
 export const fileBytes = (bytes: Uint8Array) => ({ bytes, byteLength: bytes.byteLength })
 

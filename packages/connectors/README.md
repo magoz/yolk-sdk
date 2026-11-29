@@ -559,6 +559,18 @@ occurs. Hosts must reconcile an unconfirmed send before proposing another; a det
 Message-ID does not make sending idempotent. Keep raw sending out of model tool allowlists when it
 is intended only for a host-owned reviewed action.
 
+A host whose message carries attachments it streams (its stored files) submits it with the host-only
+`sendGmailMimeStreamed(integration, { mime: { size, stream }, threadId? })`: the same send
+authority, 35 MiB cap (checked on `size` before anything is read) and outcomes, as one multipart
+media upload through `ConnectorBinaryWriteHttpClient` (`requestStream` when the host has it), so the
+message is never held. Build the MIME from text and streamed parts with `streamedMime`
+(`StreamedMimePiece.Text`, `StreamedMimePiece.Base64`: base64 in 76-character CRLF lines, a chunk at
+a time, `base64MimeLinesLength` its length). Drafts have twins too: `composeGmailDraftStreamed`,
+`updateGmailDraftStreamed` and `replyGmailDraftStreamed` take the draft action's input without
+`attachments` and `GmailDraftStreamedAttachment`s (`{ filename, mimeType, body }`), check them as
+the action does before any request, and write the bytes the held draft would. A body that fails
+fails the call with its own error, the request aborted.
+
 `gmail.get_thread` requires `threadId` and `format: 'full' | 'metadata' | 'minimal'`. It returns
 `GmailThreadOutput` with normalized messages, selected headers, decoded message text when the
 provider includes it (Gmail answers `body.data` transfer-decoded, so a part's
@@ -2026,7 +2038,10 @@ timeout, cancellation and streamed limits as `request`, and return response head
   fails `not_found`, conditional GET without body/conditional PUT returning null fails `conflict`,
   not empty success. Host owns credentials, authorized integration/bucket/key selection, signing and
   bounded I/O. ETags cannot distinguish all identical-content rewrites. Cap: **100,000,000 bytes**.
-  `R2Presigner`/`r2_storage.upload_url` stay unchanged and do not inherit these conditions.
+  `R2Presigner`/`r2_storage.upload_url` stay unchanged and do not inherit these conditions. The
+  input takes `body: { size, stream }` instead of `bytes`: the ranges are read from the stream a
+  range at a time (a file under 3 MiB is collected for its one JSON request), the body held to its
+  size; a body that fails fails the call with its own error and the session is cancelled.
 
 Dropbox, OneDrive and R2 are single-request bounded uploads only: larger files fail
 `upload_session_required` before transport; smaller host budgets fail `response_too_large`. Only

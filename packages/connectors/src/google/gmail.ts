@@ -1,4 +1,4 @@
-import { Chunk, Data, Effect, Match, Predicate, Result } from 'effect'
+import { Chunk, Data, Effect, Match, Predicate, Result, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   EmailBatchOperationOutput,
@@ -15,11 +15,16 @@ import type { ConnectorIntegration } from '../integration.ts'
 import {
   ConnectorHttpClient,
   ConnectorHttpRequest,
+  ConnectorHttpResponse,
   decodeJsonResponse,
   type ConnectorHttpClientApi
 } from '../http.ts'
 import { ActionResult } from '../result.ts'
-import { gmailDraftMime } from './gmail-draft-mime.ts'
+import { gmailDraftMime, gmailDraftMixedPieces } from './gmail-draft-mime.ts'
+import type { ConnectorUploadBody } from '../file-transfer.ts'
+import { ConnectorFileTransferError } from '../file-transfer.ts'
+import { StreamedMimePiece, streamedMime } from '../mime-stream.ts'
+import { exactUploadBody, sendUploadContent } from '../transfer-internal.ts'
 import {
   GoogleGmailComposeOAuthCredentialSlot,
   GoogleGmailDraftReplyOAuthCredentialSlot,
@@ -2060,6 +2065,39 @@ export const gmailUntrashAction = defineAction({
     )
 })
 
+/**
+ * The token a submission sends with: the credential's own send authority, re-resolved through the
+ * send slot so strict host resolvers can enforce an existing grant. Shared by `gmail.send_message`
+ * and `sendGmailMimeStreamed`.
+ */
+const gmailSendToken = (integration: ConnectorIntegration) =>
+  Effect.gen(function* () {
+    // Scope inspection is not authorization. Re-resolve through the selected operation
+    // slot so strict host resolvers can enforce an existing sufficient grant, including
+    // compose-only credentials, without requesting additional consent.
+    const credential = yield* resolveCredential(integration, GoogleOAuthCredentialSlot)
+
+    const sendScope = Predicate.isTagged(credential, 'OAuthCredential')
+      ? [
+          googleGmailSendScope,
+          googleGmailComposeScope,
+          googleGmailModifyScope,
+          'https://mail.google.com/'
+        ].find(scope => credential.scopes?.includes(scope))
+      : undefined
+
+    const slot =
+      sendScope === undefined || sendScope === googleGmailSendScope
+        ? GoogleGmailSendOAuthCredentialSlot
+        : CredentialSlot.make({
+            id: GoogleGmailSendOAuthCredentialSlot.id,
+            kind: 'oauth',
+            requiredScopes: [sendScope]
+          })
+
+    return yield* resolveGoogleAccessToken(integration, slot)
+  })
+
 export const gmailSendMessageAction = defineAction({
   id: 'gmail.send_message',
   description:
@@ -2099,30 +2137,7 @@ export const gmailSendMessageAction = defineAction({
         })
       )
 
-      // Scope inspection is not authorization. Re-resolve through the selected operation
-      // slot so strict host resolvers can enforce an existing sufficient grant, including
-      // compose-only credentials, without requesting additional consent.
-      const credential = yield* resolveCredential(integration, GoogleOAuthCredentialSlot)
-
-      const sendScope = Predicate.isTagged(credential, 'OAuthCredential')
-        ? [
-            googleGmailSendScope,
-            googleGmailComposeScope,
-            googleGmailModifyScope,
-            'https://mail.google.com/'
-          ].find(scope => credential.scopes?.includes(scope))
-        : undefined
-
-      const slot =
-        sendScope === undefined || sendScope === googleGmailSendScope
-          ? GoogleGmailSendOAuthCredentialSlot
-          : CredentialSlot.make({
-              id: GoogleGmailSendOAuthCredentialSlot.id,
-              kind: 'oauth',
-              requiredScopes: [sendScope]
-            })
-
-      const token = yield* resolveGoogleAccessToken(integration, slot)
+      const token = yield* gmailSendToken(integration)
       const http = yield* ConnectorHttpClient
 
       return yield* Effect.gen(function* () {
@@ -2274,6 +2289,108 @@ export const gmailDraftDeleteAction = defineAction({
     })
 })
 
+/**
+ * A reply draft's header lines and thread, from the original message, the account's profile and
+ * its send-as aliases (the recipients the original's, the account's own addresses left out); or
+ * the failure the reply returns. Shared by `gmail.draft_reply` and `replyGmailDraftStreamed`.
+ */
+const gmailDraftReplyEnvelope = (
+  token: string,
+  input: { readonly messageId: string; readonly from?: string | undefined }
+) =>
+  Effect.gen(function* () {
+    const http = yield* ConnectorHttpClient
+
+    const messageResponse = yield* http.request(
+      gmailRequest({
+        token,
+        method: 'GET',
+        path: `/users/me/messages/${encodeURIComponent(input.messageId)}?format=metadata`
+      })
+    )
+
+    if (!isSuccessStatus(messageResponse.status)) {
+      return yield* gmailProviderFailure(
+        'gmail_draft_reply_failed',
+        'Gmail draft reply failed',
+        messageResponse.status,
+        messageResponse.body
+      )
+    }
+
+    const profileResponse = yield* http.request(
+      gmailRequest({ token, method: 'GET', path: '/users/me/profile' })
+    )
+
+    if (!isSuccessStatus(profileResponse.status)) {
+      return yield* gmailProviderFailure(
+        'gmail_draft_reply_failed',
+        'Gmail draft reply failed',
+        profileResponse.status,
+        profileResponse.body
+      )
+    }
+
+    const original = withGmailReadState(
+      yield* decodeJsonResponse(GmailMessageWire, messageResponse)
+    )
+
+    const profile = yield* decodeJsonResponse(
+      Schema.Struct({ emailAddress: Schema.optional(Schema.String) }),
+      profileResponse
+    )
+
+    const requestedFrom = input.from
+
+    const sendAsEmailsResult =
+      requestedFrom === undefined
+        ? ActionResult.success(yield* fetchOptionalSendAsEmails(token))
+        : yield* fetchSendAsEmails(token).pipe(
+            Effect.flatMap(result => {
+              if (Predicate.isTagged(result, 'Failure')) return Effect.succeed(result)
+
+              const fromValidation = validateFromAddress(requestedFrom, result.value)
+
+              return Effect.succeed(
+                Predicate.isTagged(fromValidation, 'Failure')
+                  ? fromValidation
+                  : ActionResult.success(result.value)
+              )
+            })
+          )
+
+    if (Predicate.isTagged(sendAsEmailsResult, 'Failure')) return sendAsEmailsResult
+
+    const ownEmails = new Set([
+      ...sendAsEmailsResult.value,
+      ...(profile.emailAddress === undefined ? [] : [extractEmailAddress(profile.emailAddress)])
+    ])
+
+    const fromAddress = requestedFrom ?? detectReplyFromAddress(original, sendAsEmailsResult.value)
+
+    const recipients = splitAddresses(headerValue(original, 'From'))
+      .concat(splitAddresses(headerValue(original, 'To')))
+      .concat(splitAddresses(headerValue(original, 'Cc')))
+      .filter(address => !ownEmails.has(extractEmailAddress(address)))
+
+    const messageId = headerValue(original, 'Message-ID')
+
+    const references = [headerValue(original, 'References'), messageId]
+      .filter((value): value is string => value !== undefined && value.trim() !== '')
+      .join(' ')
+
+    return ActionResult.success({
+      headers: draftHeaderLines({
+        to: recipients,
+        subject: replySubject(headerValue(original, 'Subject')),
+        from: fromAddress,
+        inReplyTo: messageId,
+        references: references === '' ? undefined : references
+      }),
+      threadId: original.threadId
+    })
+  })
+
 export const gmailDraftReplyAction = defineAction({
   id: 'gmail.draft_reply',
   description: `Create a simple Gmail reply draft. ${gmailDraftBodyGuidance} ${gmailDraftAttachmentGuidance}`,
@@ -2292,103 +2409,17 @@ export const gmailDraftReplyAction = defineAction({
         GoogleGmailDraftReplyOAuthCredentialSlot
       )
 
-      const http = yield* ConnectorHttpClient
+      const envelope = yield* gmailDraftReplyEnvelope(token, input)
 
-      const messageResponse = yield* http.request(
-        gmailRequest({
-          token,
-          method: 'GET',
-          path: `/users/me/messages/${encodeURIComponent(input.messageId)}?format=metadata`
-        })
-      )
+      if (Predicate.isTagged(envelope, 'Failure')) return envelope
 
-      if (!isSuccessStatus(messageResponse.status)) {
-        return yield* gmailProviderFailure(
-          'gmail_draft_reply_failed',
-          'Gmail draft reply failed',
-          messageResponse.status,
-          messageResponse.body
-        )
-      }
-
-      const profileResponse = yield* http.request(
-        gmailRequest({ token, method: 'GET', path: '/users/me/profile' })
-      )
-
-      if (!isSuccessStatus(profileResponse.status)) {
-        return yield* gmailProviderFailure(
-          'gmail_draft_reply_failed',
-          'Gmail draft reply failed',
-          profileResponse.status,
-          profileResponse.body
-        )
-      }
-
-      const original = withGmailReadState(
-        yield* decodeJsonResponse(GmailMessageWire, messageResponse)
-      )
-
-      const profile = yield* decodeJsonResponse(
-        Schema.Struct({ emailAddress: Schema.optional(Schema.String) }),
-        profileResponse
-      )
-
-      const requestedFrom = input.from
-
-      const sendAsEmailsResult =
-        requestedFrom === undefined
-          ? ActionResult.success(yield* fetchOptionalSendAsEmails(token))
-          : yield* fetchSendAsEmails(token).pipe(
-              Effect.flatMap(result => {
-                if (Predicate.isTagged(result, 'Failure')) return Effect.succeed(result)
-
-                const fromValidation = validateFromAddress(requestedFrom, result.value)
-
-                return Effect.succeed(
-                  Predicate.isTagged(fromValidation, 'Failure')
-                    ? fromValidation
-                    : ActionResult.success(result.value)
-                )
-              })
-            )
-
-      if (Predicate.isTagged(sendAsEmailsResult, 'Failure')) return sendAsEmailsResult
-
-      const ownEmails = new Set([
-        ...sendAsEmailsResult.value,
-        ...(profile.emailAddress === undefined ? [] : [extractEmailAddress(profile.emailAddress)])
-      ])
-
-      const fromAddress =
-        requestedFrom ?? detectReplyFromAddress(original, sendAsEmailsResult.value)
-
-      const recipients = splitAddresses(headerValue(original, 'From'))
-        .concat(splitAddresses(headerValue(original, 'To')))
-        .concat(splitAddresses(headerValue(original, 'Cc')))
-        .filter(address => !ownEmails.has(extractEmailAddress(address)))
-
-      const messageId = headerValue(original, 'Message-ID')
-
-      const references = [headerValue(original, 'References'), messageId]
-        .filter((value): value is string => value !== undefined && value.trim() !== '')
-        .join(' ')
-
-      const mime = gmailDraftMessageMime(
-        draftHeaderLines({
-          to: recipients,
-          subject: replySubject(headerValue(original, 'Subject')),
-          from: fromAddress,
-          inReplyTo: messageId,
-          references: references === '' ? undefined : references
-        }),
-        content
-      )
+      const mime = gmailDraftMessageMime(envelope.value.headers, content)
 
       yield* rejectOversizedGmailDraft(integration, 'gmail.draft_reply', content, mime)
 
       return yield* writeGmailDraft({
         token,
-        target: GmailDraftTarget.Create({ threadId: original.threadId }),
+        target: GmailDraftTarget.Create({ threadId: envelope.value.threadId }),
         content,
         mime,
         errorCode: 'gmail_draft_reply_failed',
@@ -2396,6 +2427,479 @@ export const gmailDraftReplyAction = defineAction({
       })
     })
 })
+
+// --------------------------------------------------------------------------
+// Streamed submissions (host-only): a message whose attachments a host streams
+// --------------------------------------------------------------------------
+
+/** Most response bytes a streamed submission keeps: Gmail's message or draft resource JSON. */
+const gmailStreamedResponseMaxBytes = 1024 * 1024
+
+const gmailStreamedErrorBodyMaxBytes = 64 * 1024
+
+const streamedTextDecoder = new TextDecoder()
+
+const connectorError = (
+  integration: ConnectorIntegration,
+  actionId: string,
+  message: string,
+  underlying: unknown,
+  cause: ConnectorError['cause'] = 'validation_failed'
+) =>
+  new ConnectorError({ cause, connectorId: integration.connectorId, actionId, message, underlying })
+
+/**
+ * The resource metadata and the message as one `multipart/related` upload body, its size known:
+ * the JSON part, then the message as `message/rfc822` (exactly the held upload's layout). The
+ * boundary is random; a message that turns out to hold it fails the body (the request aborted,
+ * nothing submitted), so the parts can never be read apart wrongly.
+ */
+const gmailRelatedUpload = <E>(
+  boundaryPrefix: string,
+  metadata: GmailUploadMetadata,
+  mime: ConnectorUploadBody<E>
+) => {
+  const json = JSON.stringify(metadata)
+  const boundary = gmailMultipartBoundary(boundaryPrefix, [json])
+
+  const head = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    json,
+    `--${boundary}`,
+    'Content-Type: message/rfc822',
+    '',
+    ''
+  ].join('\r\n')
+
+  const tail = `\r\n--${boundary}--`
+  const encoder = new TextEncoder()
+  const marker = encoder.encode(boundary)
+
+  // The boundary searched for across chunk edges: the last bytes of one chunk kept for the next.
+  const guarded = Stream.unwrap(
+    Effect.sync(() => {
+      let kept = new Uint8Array(0)
+
+      return mime.stream.pipe(
+        Stream.mapEffect(chunk => {
+          const window = new Uint8Array(kept.byteLength + chunk.byteLength)
+
+          window.set(kept, 0)
+          window.set(chunk, kept.byteLength)
+          kept = window.slice(Math.max(0, window.byteLength - marker.byteLength + 1))
+
+          return containsBytes(window, marker)
+            ? Effect.fail(new ConnectorFileTransferError({ code: 'invalid_input' }))
+            : Effect.succeed(chunk)
+        })
+      )
+    })
+  )
+
+  return {
+    contentType: `multipart/related; boundary=${boundary}`,
+    body: {
+      size: head.length + mime.size + tail.length,
+      stream: Stream.succeed(encoder.encode(head)).pipe(
+        Stream.concat(guarded),
+        Stream.concat(Stream.succeed(encoder.encode(tail)))
+      )
+    }
+  }
+}
+
+const containsBytes = (haystack: Uint8Array, needle: Uint8Array) => {
+  outer: for (let start = 0; start + needle.byteLength <= haystack.byteLength; start += 1) {
+    for (let index = 0; index < needle.byteLength; index += 1)
+      if (haystack[start + index] !== needle[index]) continue outer
+
+    return true
+  }
+
+  return false
+}
+
+/**
+ * Host-only twin of `gmail.send_message` for a message the host streams (`mime`: its exact bytes,
+ * any 8-bit MIME, of known size), so a message with large attachments is never held: the same
+ * send authority and 35 MiB cap (checked on `mime.size` before anything is read), then exactly one
+ * multipart media upload through `ConnectorBinaryWriteHttpClient` (`requestStream` when the host
+ * has it), never resumable, never retried. Outcomes as the action's: `gmail_send_message_rejected`
+ * for the statuses it treats as definitive, `gmail_send_message_unknown` otherwise; a transport
+ * failure is an unknown-outcome `ConnectorError`. A body that fails fails the call with its own
+ * `E`: the request was aborted before its end, so Gmail never had the whole message.
+ */
+export const sendGmailMimeStreamed = <E>(
+  integration: ConnectorIntegration,
+  input: { readonly mime: ConnectorUploadBody<E>; readonly threadId?: string | undefined }
+) =>
+  Effect.gen(function* () {
+    const actionId = 'gmail.send_message'
+
+    if (!Number.isSafeInteger(input.mime.size) || input.mime.size < 0)
+      return yield* Effect.fail(
+        connectorError(integration, actionId, 'Invalid input for action: gmail.send_message', {
+          outcome: 'rejected',
+          retryable: false,
+          reason: 'invalid_encoding'
+        })
+      )
+
+    if (input.mime.size > gmailSendMessageMaxBytes)
+      return yield* Effect.fail(
+        connectorError(integration, actionId, gmailSendRejectionMessages.too_large, {
+          outcome: 'rejected',
+          retryable: false,
+          reason: 'too_large'
+        })
+      )
+
+    const token = yield* gmailSendToken(integration)
+
+    const upload = gmailRelatedUpload(
+      'yolk_gmail_send_',
+      input.threadId === undefined ? {} : { threadId: input.threadId },
+      input.mime
+    )
+
+    const response = yield* sendUploadContent(
+      {
+        method: 'POST',
+        url: gmailSendUploadUrl,
+        headers: { ...googleAuthorizationHeaders(token), 'content-type': upload.contentType },
+        maxUploadBytes: upload.body.size,
+        maxBytes: gmailStreamedResponseMaxBytes,
+        maxErrorBodyBytes: gmailStreamedErrorBodyMaxBytes,
+        successStatuses: [200, 201],
+        redirect: 'manual',
+        credentials: 'omit'
+      },
+      { body: upload.body }
+    ).pipe(
+      Effect.mapError(error =>
+        isFileTransferError(error)
+          ? connectorError(
+              integration,
+              actionId,
+              'Gmail submission was not confirmed. Reconcile before considering another send.',
+              { outcome: 'unknown', retryable: false },
+              'transport_failed'
+            )
+          : error
+      )
+    )
+
+    if (!isSuccessStatus(response.status)) {
+      const rejected = [400, 401, 403, 404, 405, 413, 415, 422, 429].includes(response.status)
+
+      return ActionResult.failure({
+        code: rejected ? 'gmail_send_message_rejected' : 'gmail_send_message_unknown',
+        message: rejected
+          ? 'Gmail rejected the submission. Do not automatically resend.'
+          : 'Gmail submission was not confirmed. Reconcile before considering another send.',
+        status: response.status,
+        underlying: { outcome: rejected ? 'rejected' : 'unknown', retryable: false }
+      })
+    }
+
+    const message = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(GmailSentMessage))(
+      streamedTextDecoder.decode(response.bytes)
+    ).pipe(
+      Effect.mapError(error =>
+        connectorError(
+          integration,
+          actionId,
+          'Gmail submission was not confirmed. Reconcile before considering another send.',
+          { outcome: 'unknown', retryable: false, error },
+          'transport_failed'
+        )
+      )
+    )
+
+    return ActionResult.success(GmailSendMessageOutput.make({ accepted: true, ...message }))
+  })
+
+/** An attachment a host streams into a draft (its stored file, read as it is sent). */
+export type GmailDraftStreamedAttachment<E> = {
+  readonly filename: string
+  readonly mimeType: string
+  readonly body: ConnectorUploadBody<E>
+}
+
+/** Streamed attachments' names, types and sizes, checked as `GmailDraftAttachments` are. */
+const GmailDraftStreamedAttachmentsRecheck = Schema.Array(
+  Schema.Struct({
+    filename: GmailDraftAttachmentFilename,
+    mimeType: GmailDraftAttachmentMimeType,
+    size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  })
+).check(
+  Schema.isMinLength(1),
+  gmailDraftAttachmentsMaxItemsCheck,
+  Schema.makeFilter(
+    (attachments: ReadonlyArray<{ readonly size: number }>) =>
+      attachments.reduce((total, attachment) => total + attachment.size, 0) <=
+      gmailDraftAttachmentsMaxBytes,
+    { expected: 'attachments of at most 25 MiB in total' }
+  )
+)
+
+/** The draft body fields a streamed draft takes (its attachments apart). */
+type GmailDraftStreamedBody = {
+  readonly body: string
+  readonly contentType?: GmailDraftContentType | undefined
+}
+
+/**
+ * A draft whose attachments stream: its header lines and body as the held draft writes them, each
+ * attachment's part head, its bytes as base64 lines (held to its size), and the closing
+ * delimiter: the same bytes `gmailDraftMime` writes for the same attachments, of known size.
+ */
+const gmailDraftStreamedMime = <E>(
+  integration: ConnectorIntegration,
+  actionId: string,
+  headers: ReadonlyArray<string>,
+  input: GmailDraftStreamedBody,
+  attachments: ReadonlyArray<GmailDraftStreamedAttachment<E>>
+) =>
+  Schema.decodeUnknownEffect(GmailDraftStreamedAttachmentsRecheck)(
+    attachments.map(attachment => ({
+      filename: attachment.filename,
+      mimeType: attachment.mimeType,
+      size: attachment.body.size
+    }))
+  ).pipe(
+    Effect.mapError(error =>
+      connectorError(integration, actionId, `Invalid input for action: ${actionId}`, error)
+    ),
+    Effect.map(() => {
+      const pieces = gmailDraftMixedPieces(input.body, input.contentType ?? 'text')
+
+      return streamedMime<E | ConnectorFileTransferError>([
+        StreamedMimePiece.Text({ text: `${headers.join('\r\n')}\r\n${pieces.head}` }),
+        ...attachments.flatMap(attachment => [
+          StreamedMimePiece.Text({ text: pieces.partHead(attachment) }),
+          StreamedMimePiece.Base64({
+            body: { size: attachment.body.size, stream: exactUploadBody(attachment.body) }
+          })
+        ]),
+        StreamedMimePiece.Text({ text: pieces.tail })
+      ])
+    }),
+    Effect.flatMap(mime =>
+      mime.size > gmailDraftMessageMaxBytes
+        ? Effect.fail(
+            connectorError(
+              integration,
+              actionId,
+              'Gmail draft rejected before writing: the message with its attachments exceeds 35 MiB. Attach fewer or smaller files.',
+              { outcome: 'rejected', retryable: false, reason: 'too_large' }
+            )
+          )
+        : Effect.succeed(mime)
+    )
+  )
+
+/** The one streamed request writing a draft: the multipart media upload `writeGmailDraft` sends. */
+const writeGmailDraftStreamed = <E>(input: {
+  readonly token: string
+  readonly target: GmailDraftTarget
+  readonly mime: ConnectorUploadBody<E>
+  readonly errorCode: string
+  readonly errorMessage: string
+}) =>
+  Effect.gen(function* () {
+    const { method, draftPath, metadata } = gmailDraftTargetRequest(input.target)
+    const upload = gmailRelatedUpload('yolk_gmail_draft_', metadata, input.mime)
+
+    const response = yield* sendUploadContent(
+      {
+        method,
+        url: `${gmailDraftUploadBaseUrl}${draftPath}?uploadType=multipart`,
+        headers: { ...googleAuthorizationHeaders(input.token), 'content-type': upload.contentType },
+        maxUploadBytes: upload.body.size,
+        maxBytes: gmailStreamedResponseMaxBytes,
+        maxErrorBodyBytes: gmailStreamedErrorBodyMaxBytes,
+        successStatuses: [200, 201],
+        redirect: 'manual',
+        credentials: 'omit'
+      },
+      { body: upload.body }
+    )
+
+    const text = streamedTextDecoder.decode(response.bytes)
+
+    if (!isSuccessStatus(response.status))
+      return yield* gmailProviderFailure(input.errorCode, input.errorMessage, response.status, text)
+
+    return ActionResult.success(
+      yield* decodeJsonResponse(
+        GmailUnknownOutput,
+        ConnectorHttpResponse.make({
+          status: response.status,
+          headers: response.headers,
+          body: text
+        })
+      )
+    )
+  })
+
+const isFileTransferError = <E>(
+  error: E | ConnectorFileTransferError
+): error is ConnectorFileTransferError => Predicate.isTagged(error, 'ConnectorFileTransferError')
+
+/** A port or transport failure of a streamed draft write: its outcome is unknown. */
+const streamedDraftFailure =
+  (integration: ConnectorIntegration, actionId: string) =>
+  <E>(error: E | ConnectorFileTransferError) =>
+    isFileTransferError(error)
+      ? connectorError(
+          integration,
+          actionId,
+          'The Gmail draft write was not confirmed. Check the drafts before trying again.',
+          { outcome: 'unknown', retryable: false },
+          'transport_failed'
+        )
+      : error
+
+/** A streamed draft's fields: the action's input but its attachments. */
+type WithoutAttachments<Input> = Omit<Input, 'attachments'>
+
+const decodeDraftInput = <A>(
+  integration: ConnectorIntegration,
+  actionId: string,
+  schema: Schema.Codec<A, unknown> & { readonly DecodingServices: never },
+  input: unknown
+) =>
+  Schema.decodeUnknownEffect(schema)(input).pipe(
+    Effect.mapError(error =>
+      connectorError(integration, actionId, `Invalid input for action: ${actionId}`, error)
+    )
+  )
+
+/**
+ * Host-only twins of `gmail.draft_compose`, `gmail.draft_update` and `gmail.draft_reply` whose
+ * attachments the host streams (its stored files, read as they are sent), so a draft with large
+ * attachments is never held: the action's input checks, header lines, sender check (and for a
+ * reply its recipients, subject, threading and thread, from the original), the same draft body,
+ * the attachments' names, types and sizes checked as the action's (1 to 10, at most 25 MiB, the
+ * MIME at most 35 MiB, all before anything is read), then one multipart media upload through
+ * `ConnectorBinaryWriteHttpClient` (`requestStream` when the host has it) carrying the bytes the
+ * held draft would. A body that fails fails the call with its own `E`, the request aborted (no
+ * draft written); a transport failure is an unknown-outcome `ConnectorError`.
+ */
+export const composeGmailDraftStreamed = <E>(
+  integration: ConnectorIntegration,
+  input: WithoutAttachments<GmailDraftComposeInput>,
+  attachments: ReadonlyArray<GmailDraftStreamedAttachment<E>>
+) =>
+  Effect.gen(function* () {
+    const actionId = 'gmail.draft_compose'
+    const draft = yield* decodeDraftInput(integration, actionId, GmailDraftComposeInput, input)
+
+    const mime = yield* gmailDraftStreamedMime(
+      integration,
+      actionId,
+      draftHeaderLines(draft),
+      draft,
+      attachments
+    )
+
+    const token = yield* resolveGoogleAccessToken(
+      integration,
+      GoogleGmailComposeOAuthCredentialSlot
+    )
+
+    const fromValidation = yield* validateOptionalFromAddress(token, draft.from)
+
+    if (Predicate.isTagged(fromValidation, 'Failure')) return fromValidation
+
+    return yield* writeGmailDraftStreamed({
+      token,
+      target: GmailDraftTarget.Create({}),
+      mime,
+      errorCode: 'gmail_draft_compose_failed',
+      errorMessage: 'Gmail draft compose failed'
+    }).pipe(Effect.mapError(streamedDraftFailure(integration, actionId)))
+  })
+
+/** `composeGmailDraftStreamed` for `gmail.draft_update`: the draft replaced whole. */
+export const updateGmailDraftStreamed = <E>(
+  integration: ConnectorIntegration,
+  input: WithoutAttachments<GmailDraftUpdateInput>,
+  attachments: ReadonlyArray<GmailDraftStreamedAttachment<E>>
+) =>
+  Effect.gen(function* () {
+    const actionId = 'gmail.draft_update'
+    const draft = yield* decodeDraftInput(integration, actionId, GmailDraftUpdateInput, input)
+
+    const mime = yield* gmailDraftStreamedMime(
+      integration,
+      actionId,
+      draftHeaderLines(draft),
+      draft,
+      attachments
+    )
+
+    const token = yield* resolveGoogleAccessToken(
+      integration,
+      GoogleGmailComposeOAuthCredentialSlot
+    )
+
+    const fromValidation = yield* validateOptionalFromAddress(token, draft.from)
+
+    if (Predicate.isTagged(fromValidation, 'Failure')) return fromValidation
+
+    return yield* writeGmailDraftStreamed({
+      token,
+      target: GmailDraftTarget.Update({ draftId: draft.draftId }),
+      mime,
+      errorCode: 'gmail_draft_update_failed',
+      errorMessage: 'Gmail draft update failed'
+    }).pipe(Effect.mapError(streamedDraftFailure(integration, actionId)))
+  })
+
+/** `composeGmailDraftStreamed` for `gmail.draft_reply`: its envelope from the original message. */
+export const replyGmailDraftStreamed = <E>(
+  integration: ConnectorIntegration,
+  input: WithoutAttachments<GmailDraftReplyInput>,
+  attachments: ReadonlyArray<GmailDraftStreamedAttachment<E>>
+) =>
+  Effect.gen(function* () {
+    const actionId = 'gmail.draft_reply'
+    const draft = yield* decodeDraftInput(integration, actionId, GmailDraftReplyInput, input)
+
+    // The attachments checked before any request (the headers are not known yet: a header-free
+    // draft is checked first, the whole message again once its envelope is read).
+    yield* gmailDraftStreamedMime(integration, actionId, [], draft, attachments)
+
+    const token = yield* resolveGoogleAccessToken(
+      integration,
+      GoogleGmailDraftReplyOAuthCredentialSlot
+    )
+
+    const envelope = yield* gmailDraftReplyEnvelope(token, draft)
+
+    if (Predicate.isTagged(envelope, 'Failure')) return envelope
+
+    const mime = yield* gmailDraftStreamedMime(
+      integration,
+      actionId,
+      envelope.value.headers,
+      draft,
+      attachments
+    )
+
+    return yield* writeGmailDraftStreamed({
+      token,
+      target: GmailDraftTarget.Create({ threadId: envelope.value.threadId }),
+      mime,
+      errorCode: 'gmail_draft_reply_failed',
+      errorMessage: 'Gmail draft reply failed'
+    }).pipe(Effect.mapError(streamedDraftFailure(integration, actionId)))
+  })
 
 export const gmailListAttachmentsAction = defineAction({
   id: 'gmail.list_attachments',
