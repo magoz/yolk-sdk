@@ -48,9 +48,12 @@ did reset a remote database. Ported from o-o (its ADR 0061, parallel test databa
   Node's compile cache (`NODE_COMPILE_CACHE`, set in `vitest.config.ts`) make warm runs faster; a
   `test:unit:since` run with nothing changed takes about a second.
 - `pnpm test:run` no longer touches `.env.test`'s database; `pnpm test:db:push` remains for e2e.
-- e2e runs on the container too (a later PR): the root `pnpm test:e2e*` run under
-  `pnpm test:pg run`, and the code that reached the database through Neon's HTTP driver takes `pg`
-  over TCP for a URL on this machine. `pnpm test:e2e:provisioned` keeps the `.env.test` run.
+- e2e runs on the container too: the root `pnpm test:e2e*` run under `pnpm test:pg run`, and the
+  code that reached the database through Neon's HTTP driver takes `pg` over TCP for a URL on this
+  machine. `pnpm test:e2e:provisioned` keeps the `.env.test` run. A database on this machine is
+  reset (the schema drop, the table wipe) only through the container check
+  (`examples/next/lib/services/db/testing/reset-guard.ts`, the same `TestPgUrl` test the DB suites
+  use), never a developer's own Postgres.
 - `publish.yml` runs the DB suites (`pnpm test:db`) in its read-only `checks` job, which `publish`
   needs, so no container starts in the job holding the npm OIDC token; `publish` runs
   `pnpm test:unit`.

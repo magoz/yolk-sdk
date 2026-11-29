@@ -99,8 +99,8 @@ jobs:
       (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
       (github.event.action != 'edited' || github.event.changes.base)
     # Ubuntu 24.04, not `ubuntu-latest` (26.04): the example's Playwright (1.57) installs no
-    # Chromium there ("Playwright does not support chromium on ubuntu26.04-x64"). A Playwright
-    # upgrade lifts it.
+    # Chromium there ("Playwright does not support chromium on ubuntu26.04-x64"). Bumping it to 1.65
+    # lifts the pin, before GitHub retires 24.04 (#489).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -115,6 +115,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # Node 24, the version the example runs on locally (`check`'s): e2e drives the app, and no
+      # release validation runs it, so the publish pin (`test`'s Node 22) does not apply.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -133,8 +135,9 @@ jobs:
 
       - run: pnpm test:e2e
 
+      # On a failure or the job's timeout (a cancelled run), so a hung suite leaves its report.
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ failure() || cancelled() }}
         with:
           name: playwright-report
           path: |

@@ -1,4 +1,6 @@
 import '../lib/dotenv'
+import { Effect } from 'effect'
+import { ensureResettableDatabase } from '../lib/services/db/testing/reset-guard'
 import { runSql } from './database-sql'
 import { spawnSync } from 'node:child_process'
 
@@ -12,6 +14,10 @@ if (DATABASE_URL === undefined || DATABASE_URL.length === 0) {
   console.log('No test DATABASE_URL; skipping test DB push')
   process.exit(0)
 }
+
+// A database on this machine is reset only when it is `pnpm test:pg`'s container: `runSql` reaches
+// any local server over TCP, a developer's own Postgres included.
+await Effect.runPromise(ensureResettableDatabase(process.env))
 
 await runSql(DATABASE_URL, 'DROP SCHEMA IF EXISTS public CASCADE')
 
