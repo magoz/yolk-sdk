@@ -1,0 +1,5 @@
+---
+'@yolk-sdk/mcp': minor
+---
+
+Stream large remote MCP result files (ADR 0021): `callRemoteMcpServerTool`, `callRemoteMcpServerToolResumable` and `resumeRemoteMcpServerToolCall` take an optional `files: McpResultFileSink`. With it each response body (JSON or SSE) streams to the SDK through an incremental scan that diverts the base64 of `result.content[i].data` and `result.content[i].resource.blob` strings of at least `minStreamedChars` (default `defaultMcpMinStreamedChars`, 64 KiB) into the sink's `stage` as they arrive (decoded, behind a one-chunk queue), replacing each with a placeholder; the adapted result commits each staged file under its block's name and type and returns it as `FileStored` (viewed as the sink's `view` decides). The rest of a response is bounded by `maxInlineBytes` (new `McpError` cause `too_large`); a cut response stores nothing; short strings and calls without `files` are unchanged. New exports: `McpResultFileSink`, `McpStagedResultFile`, `McpResultFileKind`, `McpResultFileBodyError`, `McpResultFileBodyFailure`, `McpResultFileStoreError`, `defaultMcpMinStreamedChars`.

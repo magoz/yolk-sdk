@@ -78,6 +78,7 @@ import {
   legacyMcpProtocolVersion,
   mcpToolToToolDef,
   mcpToolResult,
+  mcpToolResultWithFiles,
   ToolsCallParams,
   type McpToolAnnotations,
   type McpToolExposureResolver,
@@ -85,6 +86,7 @@ import {
   type ToolsListResult
 } from './protocol.ts'
 import { makeEffectFetch } from './effect-fetch.ts'
+import { makeMcpResultFiles, type McpResultFiles, type McpResultFileSink } from './result-files.ts'
 
 const defaultRequestTimeoutMs = 30_000
 
@@ -281,10 +283,31 @@ const endLegacySession = (
         )
   ).pipe(Effect.catchDefect(() => logSessionTermination(server, 'defect')))
 
+/**
+ * A rewritten body's own failure (ADR 0021), over the SDK's report of it: an oversized response is
+ * `too_large`, a diverted string that is no JSON text `parse`.
+ */
+const withScanFailure =
+  (server: string, files: McpResultFiles | undefined) =>
+  (error: McpError): McpError => {
+    const failure = files?.failure()
+
+    if (files === undefined || failure === undefined) return error
+
+    return failure === 'too_large'
+      ? new McpError({
+          server,
+          message: `MCP response is over ${files.sink.maxInlineBytes} bytes outside its streamed files`,
+          cause: 'too_large'
+        })
+      : new McpError({ server, message: 'Malformed MCP JSON in a streamed file', cause: 'parse' })
+  }
+
 const withRemoteSdkClient = <A>(
   config: McpRemoteServerConfig,
   options: McpClientOptions | undefined,
-  run: (client: SdkClient) => Promise<A>
+  run: (client: SdkClient) => Promise<A>,
+  files?: McpResultFiles
 ): Effect.Effect<A, McpError, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const url = yield* validateRemoteUrl(config, securityPolicy(options))
@@ -305,7 +328,7 @@ const withRemoteSdkClient = <A>(
     })
 
     const transport = new StreamableHTTPClientTransport(new URL(url), {
-      fetch: makeEffectFetch(http),
+      fetch: makeEffectFetch(http, files?.rewrite),
       requestInit: { headers: new Headers(config.headers) }
     })
 
@@ -343,7 +366,7 @@ const withRemoteSdkClient = <A>(
           )
         )
     )
-  })
+  }).pipe(Effect.mapError(withScanFailure(config.name, files)))
 
 const sdkRequestOptions = (options?: McpClientOptions) => ({
   timeout: timeoutMs(options),
@@ -763,33 +786,50 @@ export type CallMcpServerToolInput = {
   readonly fileCapture?: ToolFileCapture['Service']
 }
 
+export type CallRemoteMcpServerToolInput = Omit<CallMcpServerToolInput, 'config'> & {
+  readonly config: McpRemoteServerConfig
+  /**
+   * Streams the call's large file blocks into the host's storage as the response arrives (ADR
+   * 0021): the response is never whole in memory, and each such block is a stored file
+   * (`FileStored`). Without it the whole response is held, as before.
+   */
+  readonly files?: McpResultFileSink | undefined
+}
+
+/** The call's streamed files, in the current scope (the call's), when the host gave a sink. */
+const callResultFiles = (sink: McpResultFileSink | undefined) =>
+  sink === undefined
+    ? Effect.succeed(undefined)
+    : Effect.flatMap(Effect.scope, scope => makeMcpResultFiles(sink, scope))
+
 export const callRemoteMcpServerTool = (
-  input: Omit<CallMcpServerToolInput, 'config'> & { readonly config: McpRemoteServerConfig }
+  input: CallRemoteMcpServerToolInput
 ): Effect.Effect<ToolResult, McpError, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const args = yield* decodeCallArguments(input.config.name, input.params)
+    const files = yield* callResultFiles(input.files)
 
-    const result = yield* withRemoteSdkClient(input.config, input.options, async client => {
-      await client.listTools(undefined, sdkRequestOptions(input.options))
+    const result = yield* withRemoteSdkClient(
+      input.config,
+      input.options,
+      async client => {
+        await client.listTools(undefined, sdkRequestOptions(input.options))
 
-      return client.callTool(
-        { name: input.mcpToolName, arguments: args },
-        sdkRequestOptions(input.options)
-      )
-    })
+        return client.callTool(
+          { name: input.mcpToolName, arguments: args },
+          sdkRequestOptions(input.options)
+        )
+      },
+      files
+    )
 
     const toolCallResult = yield* decodeCallResult(input.config.name, result)
 
-    return yield* mcpToolResult({
-      toolCallId: input.toolCallId,
-      result: toolCallResult,
-      fileCapture: input.fileCapture
-    })
-  })
-
-export type CallRemoteMcpServerToolInput = Omit<CallMcpServerToolInput, 'config'> & {
-  readonly config: McpRemoteServerConfig
-}
+    return yield* mcpToolResultWithFiles(
+      { toolCallId: input.toolCallId, result: toolCallResult, fileCapture: input.fileCapture },
+      files
+    )
+  }).pipe(Effect.scoped)
 
 export type ResumeRemoteMcpServerToolCallInput = CallRemoteMcpServerToolInput & {
   /** The paused call, exactly as the previous step answered it (persisted by the host). */
@@ -1105,104 +1145,111 @@ const resumableStep = (
   input: CallRemoteMcpServerToolInput,
   args: ToolArguments,
   mode: ResumableMode,
-  maxBytes: number
+  maxBytes: number,
+  files: McpResultFiles | undefined
 ) =>
-  withRemoteSdkClient(input.config, input.options, async (client): Promise<ResumableStep> => {
-    const era = client.getProtocolEra()
+  withRemoteSdkClient(
+    input.config,
+    input.options,
+    async (client): Promise<ResumableStep> => {
+      const era = client.getProtocolEra()
 
-    if (mode.kind === 'resume' && era !== 'modern') {
-      return { kind: 'legacy_resume' }
-    }
+      if (mode.kind === 'resume' && era !== 'modern') {
+        return { kind: 'legacy_resume' }
+      }
 
-    const meta = elicitationMeta(client, input.options)
+      const meta = elicitationMeta(client, input.options)
 
-    const listed =
-      mode.kind === 'initial'
-        ? (
-            await client.listTools(
-              meta === undefined ? undefined : { _meta: meta },
-              sdkRequestOptions(input.options)
-            )
-          ).tools.find(tool => tool.name === input.mcpToolName)
-        : undefined
+      const listed =
+        mode.kind === 'initial'
+          ? (
+              await client.listTools(
+                meta === undefined ? undefined : { _meta: meta },
+                sdkRequestOptions(input.options)
+              )
+            ).tools.find(tool => tool.name === input.mcpToolName)
+          : undefined
 
-    const carried = carriedDefinition(input.mcpToolName, mode, listed, maxBytes)
+      const carried = carriedDefinition(input.mcpToolName, mode, listed, maxBytes)
 
-    if (carried.kind === 'refused') return carried
+      if (carried.kind === 'refused') return carried
 
-    const { paused, definition } = carried
+      const { paused, definition } = carried
 
-    const validator =
-      definition === undefined ? undefined : compileOutputValidator(definition, input.options)
+      const validator =
+        definition === undefined ? undefined : compileOutputValidator(definition, input.options)
 
-    // The SDK's neutral `CallToolRequestParams` omits the MRTR retry fields; its 2026-07-28 codec
-    // sends them as received (its own auto-fulfilment driver retries the same way).
-    const params: CallToolRequestParams & RetryParams = {
-      name: input.mcpToolName,
-      arguments: { ...args }
-    }
+      // The SDK's neutral `CallToolRequestParams` omits the MRTR retry fields; its 2026-07-28 codec
+      // sends them as received (its own auto-fulfilment driver retries the same way).
+      const params: CallToolRequestParams & RetryParams = {
+        name: input.mcpToolName,
+        arguments: { ...args }
+      }
 
-    if (meta !== undefined) params._meta = meta
+      if (meta !== undefined) params._meta = meta
 
-    if (mode.kind === 'resume' && mode.retry.inputResponses !== undefined) {
-      params.inputResponses = mode.retry.inputResponses
-    }
+      if (mode.kind === 'resume' && mode.retry.inputResponses !== undefined) {
+        params.inputResponses = mode.retry.inputResponses
+      }
 
-    if (mode.kind === 'resume' && mode.retry.requestState !== undefined) {
-      params.requestState = mode.retry.requestState
-    }
+      if (mode.kind === 'resume' && mode.retry.requestState !== undefined) {
+        params.requestState = mode.retry.requestState
+      }
 
-    const callOptions: CallToolRequestOptions = {
-      ...sdkRequestOptions(input.options),
-      allowInputRequired: true,
-      toolDefinition:
-        definition === undefined
-          ? minimalToolDefinition(input.mcpToolName)
-          : Struct.omit(definition, ['outputSchema'])
-    }
+      const callOptions: CallToolRequestOptions = {
+        ...sdkRequestOptions(input.options),
+        allowInputRequired: true,
+        toolDefinition:
+          definition === undefined
+            ? minimalToolDefinition(input.mcpToolName)
+            : Struct.omit(definition, ['outputSchema'])
+      }
 
-    const capture = captureCallResponse(client)
+      const capture = captureCallResponse(client)
 
-    try {
-      const result = await client.callTool(params, callOptions)
+      try {
+        const result = await client.callTool(params, callOptions)
 
-      if (!isInputRequiredResult(result)) {
-        if (validator !== undefined) {
-          await assertStructuredOutput(input.mcpToolName, validator, result)
+        if (!isInputRequiredResult(result)) {
+          if (validator !== undefined) {
+            await assertStructuredOutput(input.mcpToolName, validator, result)
+          }
+
+          return { kind: 'answered', era, raw: result, tool: paused }
         }
 
-        return { kind: 'answered', era, raw: result, tool: paused }
-      }
+        // Decode the pause as the server sent it, never the SDK's normalised copy.
+        const captured = capture.inputRequired()
 
-      // Decode the pause as the server sent it, never the SDK's normalised copy.
-      const captured = capture.inputRequired()
-
-      return captured.kind === 'captured'
-        ? { kind: 'answered', era, raw: captured.raw, tool: paused }
-        : { kind: 'refused', reason: 'malformed', message: captured.message }
-    } catch (error) {
-      if (error instanceof MissingRequiredClientCapabilityError) {
-        return {
-          kind: 'capability_required',
-          message: error.message,
-          requiredCapabilities: error.requiredCapabilities
+        return captured.kind === 'captured'
+          ? { kind: 'answered', era, raw: captured.raw, tool: paused }
+          : { kind: 'refused', reason: 'malformed', message: captured.message }
+      } catch (error) {
+        if (error instanceof MissingRequiredClientCapabilityError) {
+          return {
+            kind: 'capability_required',
+            message: error.message,
+            requiredCapabilities: error.requiredCapabilities
+          }
         }
-      }
 
-      if (isInputRequiredMissingBoth(error)) {
-        return { kind: 'missing_input_required_payload', message: unknownToMessage(error) }
-      }
+        if (isInputRequiredMissingBoth(error)) {
+          return { kind: 'missing_input_required_payload', message: unknownToMessage(error) }
+        }
 
-      throw error
-    } finally {
-      capture.restore()
-    }
-  })
+        throw error
+      } finally {
+        capture.restore()
+      }
+    },
+    files
+  )
 
 const resumableOutcome = (
   input: CallRemoteMcpServerToolInput,
   step: ResumableStep,
-  argumentsDigest: string
+  argumentsDigest: string,
+  files: McpResultFiles | undefined
 ): Effect.Effect<McpToolCallOutcome, McpResumableToolCallError> => {
   const server = input.config.name
 
@@ -1253,7 +1300,10 @@ const resumableOutcome = (
 
       return decodeCallResult(server, step.raw).pipe(
         Effect.flatMap(result =>
-          mcpToolResult({ toolCallId: input.toolCallId, result, fileCapture: input.fileCapture })
+          mcpToolResultWithFiles(
+            { toolCallId: input.toolCallId, result, fileCapture: input.fileCapture },
+            files
+          )
         ),
         Effect.map(result => McpToolCallComplete.make({ result }))
       )
@@ -1292,10 +1342,11 @@ export const callRemoteMcpServerToolResumable = (
 
     const args = yield* decodeCallArguments(input.config.name, input.params)
     const argumentsDigest = yield* digestCallArguments(input.config.name, args)
-    const step = yield* resumableStep(input, args, { kind: 'initial' }, maxBytes)
+    const files = yield* callResultFiles(input.files)
+    const step = yield* resumableStep(input, args, { kind: 'initial' }, maxBytes, files)
 
-    return yield* resumableOutcome(input, step, argumentsDigest)
-  })
+    return yield* resumableOutcome(input, step, argumentsDigest, files)
+  }).pipe(Effect.scoped)
 
 /**
  * Resumes a paused remote MCP tool call: the same tool call (same `mcpToolName` and `params`,
@@ -1346,15 +1397,18 @@ export const resumeRemoteMcpServerToolCall = (
 
     if (pause.requestState !== undefined) retry.requestState = pause.requestState
 
+    const files = yield* callResultFiles(input.files)
+
     const step = yield* resumableStep(
       input,
       args,
       { kind: 'resume', retry, tool: pause.tool },
-      maxBytes
+      maxBytes,
+      files
     )
 
-    return yield* resumableOutcome(input, step, argumentsDigest)
-  })
+    return yield* resumableOutcome(input, step, argumentsDigest, files)
+  }).pipe(Effect.scoped)
 
 const invalidListing = (server: string, error: unknown) =>
   error instanceof McpError

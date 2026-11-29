@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 import type { FetchLike } from '@modelcontextprotocol/client'
 import { HttpClientRequest } from 'effect/http'
 import type { HttpClient } from 'effect/http'
@@ -27,8 +27,22 @@ const makeRequest = (request: Request) => {
 const hasResponseBody = (request: Request, status: number) =>
   request.method !== 'HEAD' && status !== 204 && status !== 205 && status !== 304
 
+/**
+ * Rewrites a response body as it streams (`makeMcpResultFiles`' `rewrite`): its media type, then
+ * the body as it arrives; the SDK reads what it answers.
+ */
+export type ResponseBodyRewrite = (
+  contentType: string | undefined,
+  body: Stream.Stream<Uint8Array, unknown>
+) => Stream.Stream<Uint8Array, unknown>
+
+/**
+ * The SDK's `fetch` over an Effect `HttpClient`. Without `rewrite` a response body is read whole
+ * before the SDK gets it; with one it streams to the SDK through `rewrite`, read only as fast as
+ * the SDK reads it (and stopped when the request's signal aborts).
+ */
 export const makeEffectFetch =
-  (http: HttpClient.HttpClient): FetchLike =>
+  (http: HttpClient.HttpClient, rewrite?: ResponseBodyRewrite): FetchLike =>
   async (input, init) => {
     const webRequest = new Request(input, init)
 
@@ -53,9 +67,21 @@ export const makeEffectFetch =
 
     const response = await Effect.runPromise(http.execute(request), { signal: webRequest.signal })
 
-    const body = hasResponseBody(webRequest, response.status)
-      ? new Uint8Array(await Effect.runPromise(response.arrayBuffer))
-      : undefined
+    if (!hasResponseBody(webRequest, response.status)) {
+      return new Response(undefined, {
+        status: response.status,
+        headers: Object.entries(response.headers)
+      })
+    }
+
+    const body =
+      rewrite === undefined
+        ? new Uint8Array(await Effect.runPromise(response.arrayBuffer))
+        : Stream.toReadableStreamWith(
+            rewrite(response.headers['content-type'], response.stream),
+            Context.empty(),
+            { signal: webRequest.signal }
+          )
 
     return new Response(body, {
       status: response.status,

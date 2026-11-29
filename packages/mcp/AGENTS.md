@@ -183,6 +183,17 @@
   Error results stay `toolCallResultToToolResult`. Tests: `test/client/typed-result.test.ts`,
   `test/client/client.test.ts` (local validation), `test/client/elicitation.test.ts` (resumed blobs
   with and without `fileCapture`).
+- Streamed result files (ADR 0021): the remote call functions' `files` (`McpResultFileSink`) makes
+  `makeEffectFetch` stream each body through `makeMcpResultFiles`' rewrite (`result-files.ts`), a
+  byte scan (`result-scan-internal.ts`: JSON, or each SSE event's `data` lines) that diverts the
+  base64 of `result.content[i].data` and `result.content[i].resource.blob` strings of at least
+  `minStreamedChars` into the sink's `stage` (one fiber per file in the call's scope, a one-chunk
+  queue) and leaves a placeholder token; `mcpToolResultWithFiles` commits each staged file under its
+  block's name and type and returns `FileStored`. Everything else passes byte for byte, bounded by
+  `maxInlineBytes` (`too_large`); the call's scope (`Effect.scoped` around the step and its
+  adaptation) releases every staging. Without `files` the body is read whole, as before. Tests:
+  `test/client/streamed-files.test.ts` (chunk boundaries, escapes, `atob`'s rules, SSE framing, a 60
+  MiB image, a cut response, small results unchanged).
 - Listing never fails on an `outputSchema` it cannot use. Exposure is host policy: it sets
   `callableBy`/`discovery`/`loading` only from its `exposure` option (`McpToolExposureResolver`: a
   `ToolExposure` value or `(tool, serverName) => ToolExposure`), which the listing functions take as

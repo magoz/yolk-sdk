@@ -16,6 +16,12 @@ Full-core MCP v2 client exports plus Effect/Yolk tool adapters.
 - Typed results (ADR 0013): calls return `structuredContent` `{ value, files }`; registrations set
   `decodeOutput: mcpToolOutputDecoder`; calls outside `resolveTools` pass `fileCapture` (else blobs
   are `FileUnavailable`). Local calls list before they call and validate `structuredContent`.
+- Streamed result files (ADR 0021): pass `files` (`McpResultFileSink`) to the remote call functions
+  and an image's or audio's `data`, or an embedded resource's `blob`, of at least `minStreamedChars`
+  base64 characters is decoded into the sink as the response streams (JSON or SSE), never whole in
+  memory, and becomes a `FileStored`; the rest of the response is bounded by `maxInlineBytes`
+  (`McpError` `too_large`). A `resource_link` is never fetched: it stays a line of text with its
+  URI.
 
 The official `Client` keeps its upstream legacy default. Select
 `versionNegotiation: { mode: 'auto' }` or pin `2026-07-28` for modern MCP.
