@@ -237,8 +237,11 @@ error.
   network without them): `createUploadSession` (conflict behavior `fail` on create, `replace` on
   update), then sequential 10 MiB ranges (`oneDriveUploadSessionRangeBytes`) to its `uploadUrl`,
   with no Authorization. The `uploadUrl` must be on a host of `oneDriveUploadSessionHosts`
-  (`*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com`, `*.microsoftpersonalcontent.com`) with a
-  session's path, else `network_policy_rejected` uncontacted. A range's error status maps as the
+  (`*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com`, `*.microsoftpersonalcontent.com`), over
+  https without userinfo or a port, else `network_policy_rejected` uncontacted; only the host is
+  enforced. The paths sessions are seen with (`/up/…` on `*.1drv.com`,
+  `…/_api/v2.0/…/uploadSession` on SharePoint and `*.microsoftpersonalcontent.com`, `/rup…` on
+  `api.onedrive.com`) are informative only, not enforced. A range's error status maps as the
   single upload's; any failure after the session exists cancels it (one best-effort `DELETE`). A
   session expires at its `expirationDateTime` when no range arrives before then (a stalled upload
   fails `not_found`).

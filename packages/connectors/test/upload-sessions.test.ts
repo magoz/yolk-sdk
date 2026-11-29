@@ -591,7 +591,7 @@ describe('OneDrive upload sessions', () => {
     })
   )
 
-  it.effect('the uploadUrl must be a OneDrive or SharePoint session, by host and path', () =>
+  it.effect('the uploadUrl must be on a OneDrive or SharePoint host, whatever its path', () =>
     Effect.gen(function* () {
       const accepted = [
         'https://sn3302.up.1drv.com/up/fe6987415ace7X4e1eF866337',
@@ -599,7 +599,11 @@ describe('OneDrive upload sessions', () => {
         'https://api.onedrive.com/rup?guid=g',
         'https://my.microsoftpersonalcontent.com/personal/c1d/_api/v2.0/drive/items/x/uploadSession?tempauth=t',
         "https://contoso.sharepoint.com/sites/team/_api/v2.0/drives/b!k6/items/01AH/uploadSession?guid='g'",
-        'https://contoso.sharepoint.com/_api/v2.1/drives/b!k6/items/01AH/uploadSession?tempauth=t'
+        'https://contoso.sharepoint.com/_api/v2.1/drives/b!k6/items/01AH/uploadSession?tempauth=t',
+        // Paths are not checked: an unusual one on an allowed host is contacted.
+        'https://contoso.sharepoint.com/sites/team/_layouts/15/upload.aspx',
+        'https://sn3302.up.1drv.com/download/x',
+        'https://api.onedrive.com/v1.0/drive/items/x'
       ]
 
       const refused = [
@@ -608,11 +612,9 @@ describe('OneDrive upload sessions', () => {
         'https://sharepoint.com/_api/v2.0/drive/items/x/uploadSession',
         'http://contoso.sharepoint.com/_api/v2.0/drive/items/x/uploadSession',
         'https://contoso.sharepoint.com:8443/_api/v2.0/drive/items/x/uploadSession',
-        'https://contoso.sharepoint.com/sites/team/_layouts/15/upload.aspx',
-        'https://contoso.sharepoint.com/_api/v2.0/drive/items/x/content',
-        'https://sn3302.up.1drv.com/download/x',
-        'https://api.onedrive.com/v1.0/drive/items/x',
-        'https://1drv.com.attacker.example/up/x'
+        'https://user:pass@contoso.sharepoint.com/_api/v2.0/drive/items/x/uploadSession',
+        'https://1drv.com.attacker.example/up/x',
+        'https://13.107.136.9/up/x'
       ]
 
       // An accepted URL is contacted (its first range answered 400 here, to stop early).

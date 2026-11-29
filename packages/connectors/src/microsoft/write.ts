@@ -49,8 +49,10 @@ export const oneDriveUploadSessionRangeBytes = 32 * 320 * 1024
  * personal OneDrive (Graph's documented `*.up.1drv.com`, under `*.1drv.com`; `api.onedrive.com`
  * and `*.microsoftpersonalcontent.com`, its other hosts). Sovereign clouds (`*.sharepoint.us`,
  * `*.sharepoint-mil.us`, `*.sharepoint.cn`) are not supported: the helpers call the global Graph
- * only. The path must have a session's shape too (`oneDriveUploadSessionPath`). Hosts
- * implementing `uploadSession` allowlist the same.
+ * only. Only the host is checked (with https, no userinfo and the default port), never the path:
+ * Graph documents just one path shape (`*.up.1drv.com/up/…`), and a check of shapes seen in the
+ * wild would refuse a real session whose path differs. Hosts implementing `uploadSession`
+ * allowlist the same.
  */
 export const oneDriveUploadSessionHosts = [
   '*.sharepoint.com',
@@ -58,26 +60,6 @@ export const oneDriveUploadSessionHosts = [
   '*.1drv.com',
   '*.microsoftpersonalcontent.com'
 ] as const
-
-/**
- * The path an upload session's `uploadUrl` may have, by host. SharePoint and OneDrive for work or
- * school (`*.sharepoint.com`) and `*.microsoftpersonalcontent.com`: the v2 API ending in the
- * session, after any prefix (a site, a personal drive), as
- * `/personal/u/_api/v2.0/drive/items/x/uploadSession` or
- * `/_api/v2.0/drives/d/items/x/uploadSession` (`_api/v2.0` or `_api/v2.1`). Personal OneDrive:
- * Graph's documented `*.up.1drv.com/up/…` and `api.onedrive.com/rup…`. Any other path is refused
- * uncontacted.
- */
-const sharePointSessionPath = /^(?:\/[^/?#]+)*\/_api\/v2\.[01]\/(?:[^?#]+\/)?uploadSession$/i
-
-const oneDriveUploadSessionPath = (hostname: string, pathname: string) => {
-  if (hostname.endsWith('.sharepoint.com') || hostname.endsWith('.microsoftpersonalcontent.com'))
-    return sharePointSessionPath.test(pathname)
-
-  if (hostname.endsWith('.1drv.com')) return /^\/up\/[^?#]+$/i.test(pathname)
-
-  return hostname === 'api.onedrive.com' && /^\/rup(?:\/[^?#]*)?$/i.test(pathname)
-}
 
 const isOneDriveUploadHost = (hostname: string) =>
   oneDriveUploadSessionHosts.some(host =>
@@ -137,9 +119,7 @@ const UploadSessionRanges = Schema.Struct({
 const oneDriveUploadSessionUrl = (raw: string) =>
   safeHttpsUrl(raw).pipe(
     Effect.flatMap(url =>
-      url.port === '' &&
-      isOneDriveUploadHost(url.hostname.toLowerCase()) &&
-      oneDriveUploadSessionPath(url.hostname.toLowerCase(), url.pathname)
+      url.port === '' && isOneDriveUploadHost(url.hostname.toLowerCase())
         ? Effect.succeed(raw)
         : failTransfer('network_policy_rejected')
     ),

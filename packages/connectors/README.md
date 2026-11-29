@@ -2030,15 +2030,18 @@ response headers including `Location` on a final 201.
   KiB) to its `uploadUrl` through `uploadSession` with `Content-Range`, no Authorization. The
   `uploadUrl` must be on `*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com` or
   `*.microsoftpersonalcontent.com` (`oneDriveUploadSessionHosts`; Graph documents personal accounts'
-  `*.up.1drv.com`) and have a session's path (`…/_api/v2.0/…/uploadSession` on SharePoint and
-  `*.microsoftpersonalcontent.com`, `/up/…` on `*.1drv.com`, `/rup…` on `api.onedrive.com`), else
-  `network_policy_rejected` uncontacted. Sovereign clouds (`*.sharepoint.us`, `*.sharepoint-mil.us`,
-  `*.sharepoint.cn`) are unsupported: the helpers call the global Graph. Every intermediate 202 must
-  expect exactly the next range; the last range's 200 or 201 carries the item, checked as the single
-  upload's. A range's error status maps as the single upload's (401, 403, 404, 409, 413, 429, 5xx);
-  a 200 or 201 before the last range is `invalid_metadata`. Any later failure sends one best-effort
-  `DELETE` to cancel the session. A session expires at the `expirationDateTime` Graph gives it when
-  no range arrives before then: a stalled upload then fails `not_found` (404) and stores nothing.
+  `*.up.1drv.com`), over https without userinfo or a port, else `network_policy_rejected`
+  uncontacted. Only the host is enforced, never the path. For guidance only (informative, not
+  enforced): sessions seen have the paths `/up/…` on `*.1drv.com` (Graph's documented example),
+  `…/_api/v2.0/drive(s/…)/items/…/uploadSession?…` on `*.sharepoint.com` (sites and personal drives)
+  and `*.microsoftpersonalcontent.com`, and `/rup…` on `api.onedrive.com`. Sovereign clouds
+  (`*.sharepoint.us`, `*.sharepoint-mil.us`, `*.sharepoint.cn`) are unsupported: the helpers call
+  the global Graph. Every intermediate 202 must expect exactly the next range; the last range's 200
+  or 201 carries the item, checked as the single upload's. A range's error status maps as the single
+  upload's (401, 403, 404, 409, 413, 429, 5xx); a 200 or 201 before the last range is
+  `invalid_metadata`. Any later failure sends one best-effort `DELETE` to cancel the session. A
+  session expires at the `expirationDateTime` Graph gives it when no range arrives before then: a
+  stalled upload then fails `not_found` (404) and stores nothing.
 - `addOutlookAttachment` takes `{ messageId, name, contentType, mailbox? }` with the file as `bytes`
   or, as an alternative, `body: { size, stream }` (callers passing `bytes` are unaffected;
   `OutlookAddAttachmentInput<E>` is now a generic type alias, no longer an interface), and attaches
