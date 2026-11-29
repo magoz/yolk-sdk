@@ -18,8 +18,11 @@ in `apps/*`; private runnable examples live in `examples/*` and `cloudflare/*`.
   `.oxfmtrc.json`).
 - Run `pnpm cloudflare:check` when touching `cloudflare/*`.
 - Run `pnpm models:check` (part of `pnpm check`) when touching a file a `formal/*.model.json`
-  covers: no CI runs on PRs; the publish workflow's read-only `checks` job runs it (with
-  `pnpm test:checker` and the DB suites) before a release, and `publish` needs that job.
+  covers: CI (`.github/workflows/verify.yml`) runs it on ready pull requests into `main`, and the
+  publish workflow's read-only `checks` job (with `pnpm test:checker` and the DB suites) before a
+  release; `publish` needs that job.
+- Run `pnpm verify` (`pnpm check`, then `pnpm test:run`) before marking a pull request ready: it is
+  what `.github/workflows/verify.yml` runs.
 - Follow local `AGENTS.md` before editing scoped app/package areas; root owns repo-wide boundaries
   only.
 - Never commit ignored generated/dev artifacts (`.next`, `.turbo`, `.source`, package `dist`,
@@ -147,8 +150,12 @@ Keep `.repos/**` out of workspace, lint, typecheck, test, and build.
 
 ## NOTES
 
-- No full CI workflow currently checked in; Vercel auto-deploys app. Package publish policy lives in
-  `patterns/PACKAGE_DISTRIBUTION.md`.
+- CI: `.github/workflows/verify.yml` runs `pnpm check` and `pnpm test:run` on ready (non-draft) pull
+  requests into `main` and on pushes to `main` (`docs/adr/0020-ci-verify.md`); drafts and pull
+  requests between work branches rely on `pnpm verify` run locally, and a stacked pull request runs
+  CI once retargeted at `main`. The repository is public, so runs use no metered Actions minutes.
+  e2e stays local (it needs `.env.test`'s Neon database and secrets). Vercel auto-deploys the app.
+  Package publish policy lives in `patterns/PACKAGE_DISTRIBUTION.md`.
 - `pnpm tsc` is TypeScript 7 (Effect-patched tsrs) with Effect diagnostics; editors should run the
   Effect language server (`patterns/TYPESCRIPT_CONVENTIONS.md`), and `pnpm tsc` is the truth.
 - Root `vitest.config.ts` runs every package as its own project (its own `vitest.config.ts`, so a
