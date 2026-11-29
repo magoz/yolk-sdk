@@ -3,6 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import {
   capturedFileParts,
   contentText,
+  DocumentPart,
   encodeToolOutput,
   FileBytes,
   FileDescriptor,
@@ -1241,6 +1242,61 @@ describe('stored file fields (FileStored)', () => {
 
   // Another installed copy of the package has its own classes: capture switches on the tag, so
   // such a file is still verified (or answered unavailable), never treated as bytes.
+  it.effect('shows a viewed stored file by a Ref to its fileId, never reading its bytes', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1')
+      const result = yield* run(fetchStored(new FileStored({ ...shot, view: true })), { store })
+      const ref = refAttachmentSource('file_JPGshot')
+
+      expect(result.content).toEqual([
+        TextPart.make({
+          text: '{"path":"/a/invoice.pdf","file":"[file file_JPGshot: tab-1.jpg, image/jpeg, 2.0 KB]"}'
+        }),
+        // The host's attachment resolver turns the Ref into what the provider reads.
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ])
+      expect(store.calls).toEqual(['head:file_JPGshot'])
+    })
+  )
+
+  it.effect('views a stored document by its Ref, and nothing the store cannot serve', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+      const ref = refAttachmentSource(invoiceRef.fileId)
+
+      const viewed = yield* run(fetchStored(new FileStored({ ...invoiceRef, view: true })), {
+        store
+      })
+
+      expect(Array.isArray(viewed.content) ? viewed.content.slice(1) : []).toEqual([
+        DocumentPart.make({ source: ref, mimeType: 'application/pdf', filename: 'invoice.pdf' }),
+        FilePart.make({
+          source: ref,
+          mimeType: 'application/pdf',
+          filename: 'invoice.pdf',
+          size: invoiceRef.size
+        })
+      ])
+
+      // Not in the store's scope: no media part, only the File part that says why.
+      const missing = yield* run(fetchStored(new FileStored({ ...invoiceRef, view: true })), {
+        store: scopedStore(new Map(), 'ws_1')
+      })
+
+      expect(
+        Array.isArray(missing.content) ? missing.content.slice(1).map(part => part._tag) : []
+      ).toEqual(['File'])
+    })
+  )
+
   it.effect("verifies a FileStored of another package copy's class", () =>
     Effect.gen(function* () {
       class OtherFileStored extends Data.TaggedClass('FileStored')<{

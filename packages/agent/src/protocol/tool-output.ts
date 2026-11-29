@@ -9,6 +9,7 @@ import {
   omittedFilePart,
   refAttachmentSource,
   TextPart,
+  type AttachmentSource,
   type ContentPart
 } from './content.ts'
 import { FileDescriptor, fileLabel, fileNotCapturedLabel, normalizeFileMimeType } from './file.ts'
@@ -69,14 +70,17 @@ export class FileBytes extends Data.TaggedClass('FileBytes')<{
  * `FileRef` that `FileBytes` with the same content would get, or a `FileUnavailable` when the
  * store's scope holds no such file or holds it with another `size`. `name` and `mimeType` are what
  * the tool names the file, as for `FileBytes`; a `FileDescriptor` from the host's own write
- * constructs it directly. The model cannot view it (that needs the bytes): return `FileBytes` with
- * `view: true` for that.
+ * constructs it directly. With `view: true` the model also sees it, without its bytes: an image,
+ * audio or document part whose source is a `Ref` to the `fileId`, which the host's attachment
+ * resolver turns into what the provider reads (a signed URL, its bytes) at request time, as it does
+ * for its own stored attachments. A host with no such resolver views `FileBytes` instead.
  */
 export class FileStored extends Data.TaggedClass('FileStored')<{
   readonly fileId: string
   readonly name: string
   readonly mimeType: string
   readonly size: number
+  readonly view?: boolean
 }> {}
 
 /** What a tool returns in a `ToolFile` field: bytes to store, or a file already stored. */
@@ -216,22 +220,20 @@ export const toolFileLabel = (value: ToolFileValue) =>
         reason: value.unavailable
       })
 
-// Only bytes can be shown to the model: a `FileStored` is never viewed. Past the schema boundary
-// files are told apart by tag, so a file of another installed copy of this package still counts.
-const isViewed = (file: ToolFileOutput) =>
-  Predicate.isTagged(file, 'FileBytes') && file.view === true
+// Past the schema boundary files are told apart by tag, so a file of another installed copy of
+// this package still counts.
+const isViewed = (file: ToolFileOutput) => file.view === true
 
-const viewPart = (file: FileBytes, mimeType: string): ContentPart => {
-  const source = inlineBase64AttachmentSource(bytesToBase64(file.bytes))
+const mediaPart = (source: AttachmentSource, mimeType: string, filename: string): ContentPart => {
+  if (mimeType.startsWith('image/')) return ImagePart.make({ source, mimeType, filename })
 
-  if (mimeType.startsWith('image/'))
-    return ImagePart.make({ source, mimeType, filename: file.name })
+  if (mimeType.startsWith('audio/')) return AudioPart.make({ source, mimeType, filename })
 
-  if (mimeType.startsWith('audio/'))
-    return AudioPart.make({ source, mimeType, filename: file.name })
-
-  return DocumentPart.make({ source, mimeType, filename: file.name })
+  return DocumentPart.make({ source, mimeType, filename })
 }
+
+const viewPart = (file: FileBytes, mimeType: string): ContentPart =>
+  mediaPart(inlineBase64AttachmentSource(bytesToBase64(file.bytes)), mimeType, file.name)
 
 const valueFilePart = (value: ToolFileValue) =>
   isFileRef(value)
@@ -244,16 +246,26 @@ const valueFilePart = (value: ToolFileValue) =>
     : omittedFilePart({ name: value.name, mimeType: value.mimeType, reason: value.unavailable })
 
 /**
- * Content parts of one captured file. A file the model views (`FileBytes` with `view: true`) is
- * its media part followed by its `File` part (`Ref` or `Omitted`), or the media part alone when no
- * file store exists; any other file is its `File` part. Providers lower the `File` part to its
- * label.
+ * Content parts of one captured file. A file the model views (`view: true`) is its media part
+ * followed by its `File` part (`Ref` or `Omitted`): a `FileBytes`'s media part holds its bytes
+ * (alone when no file store exists), a `FileStored`'s a `Ref` to its `fileId` (only once capture
+ * verified it: a stored file the store cannot serve is its `File` part alone). Any other file is
+ * its `File` part. Providers lower the `File` part to its label.
  */
 export const capturedFileParts = (
   file: ToolFileOutput,
   value: ToolFileValue
 ): ReadonlyArray<ContentPart> => {
-  if (!Predicate.isTagged(file, 'FileBytes') || file.view !== true) return [valueFilePart(value)]
+  if (file.view !== true) return [valueFilePart(value)]
+
+  if (Predicate.isTagged(file, 'FileStored')) {
+    return isFileRef(value)
+      ? [
+          mediaPart(refAttachmentSource(value.fileId), value.mimeType, value.name),
+          valueFilePart(value)
+        ]
+      : [valueFilePart(value)]
+  }
 
   const media = viewPart(file, normalizeFileMimeType(file.mimeType))
 

@@ -226,7 +226,12 @@ file as `FileBytes` would read it back into memory, so a `ToolFile` field also t
 - Scope is the store's: `FileStoreApi` is bound to one host-derived scope and `head` resolves only
   that scope's files (`makeObjectStorageFileStore` builds every key from its own scope), so a
   `FileStored` of another scope answers `not found`, also when its `fileId` came from the model.
-- It cannot be viewed (no `view`): showing the model a file takes its bytes.
+- With `view: true` the model sees it without its bytes (o-o's browser screenshots, captured
+  straight to storage): once capture verified it, its media part (image, audio or document, by MIME
+  type) has a `Ref` source naming the `fileId`, followed by its `File` part, and the host's
+  attachment resolver turns that `Ref` into what the provider reads at request time (a signed URL,
+  as it does for stored attachments). A stored file capture could not verify has no media part. A
+  host without a resolver for file ids views `FileBytes` instead.
 - Past the schema boundary (which keeps its class check, so look-alike objects fail encoding),
   capture and `capturedFileParts` tell the variants apart by `_tag`: a file of another installed
   copy of the package is still verified, never read as bytes.
