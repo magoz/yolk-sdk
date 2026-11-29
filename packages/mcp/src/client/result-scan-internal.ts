@@ -267,7 +267,9 @@ const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff
 const makeTextDecoder = (): StringDecoder => {
   const output = makeOutput()
   const utf8 = new TextDecoder('utf-8')
-  let run: Array<number> = []
+  // Raw bytes since the last escape, in a buffer reused once they are decoded.
+  let run = new Uint8Array(64 * 1024)
+  let runLength = 0
   let high: number | undefined
 
   const write = (text: string) => {
@@ -283,20 +285,37 @@ const makeTextDecoder = (): StringDecoder => {
 
   // Raw bytes so far; `final` flushes a sequence they leave open (an escape or the end follows).
   const flushRun = (final: boolean) => {
-    if (run.length > 0) {
+    if (runLength > 0) {
       loneHigh()
-      write(utf8.decode(Uint8Array.from(run), { stream: true }))
-      run = []
+      write(utf8.decode(run.subarray(0, runLength), { stream: true }))
+      runLength = 0
     }
 
     if (final) write(utf8.decode())
   }
 
+  const raw = (byte: number) => {
+    if (runLength === run.byteLength) {
+      const grown = new Uint8Array(run.byteLength * 2)
+
+      grown.set(run)
+      run = grown
+    }
+
+    run[runLength++] = byte
+  }
+
   return {
-    raw: byte => {
-      run.push(byte)
-    },
+    raw,
     unit: code => {
+      // An ASCII escape (`\"`, `\n`, `\u0041`) is that byte: it joins the raw run, which decodes it
+      // as it would the byte itself (a cut sequence before it is one U+FFFD either way).
+      if (code < 0x80 && high === undefined) {
+        raw(code)
+
+        return
+      }
+
       flushRun(true)
 
       if (high !== undefined && isLowSurrogate(code)) {
