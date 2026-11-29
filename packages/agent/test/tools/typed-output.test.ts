@@ -1,6 +1,7 @@
 import { Data, Effect, Exit, Option, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
+  AudioPart,
   capturedFileParts,
   contentText,
   DocumentPart,
@@ -13,6 +14,7 @@ import {
   filePartFromBytes,
   ImagePart,
   inlineBase64Source,
+  omittedFilePart,
   refAttachmentSource,
   TextPart,
   ToolCall,
@@ -1240,8 +1242,6 @@ describe('stored file fields (FileStored)', () => {
     })
   )
 
-  // Another installed copy of the package has its own classes: capture switches on the tag, so
-  // such a file is still verified (or answered unavailable), never treated as bytes.
   it.effect('shows a viewed stored file by a Ref to its fileId, never reading its bytes', () =>
     Effect.gen(function* () {
       const shot = FileDescriptor.make({
@@ -1297,6 +1297,111 @@ describe('stored file fields (FileStored)', () => {
     })
   )
 
+  it.effect('views a stored audio file by its Ref', () =>
+    Effect.gen(function* () {
+      const clip = FileDescriptor.make({
+        fileId: 'file_MP3clip',
+        name: 'call.mp3',
+        mimeType: 'audio/mpeg',
+        size: 4096
+      })
+
+      const store = scopedStore(hostWritten('ws_1', clip), 'ws_1')
+      const result = yield* run(fetchStored(new FileStored({ ...clip, view: true })), { store })
+      const ref = refAttachmentSource('file_MP3clip')
+
+      expect(Array.isArray(result.content) ? result.content.slice(1) : []).toEqual([
+        AudioPart.make({ source: ref, mimeType: 'audio/mpeg', filename: 'call.mp3' }),
+        FilePart.make({ source: ref, mimeType: 'audio/mpeg', filename: 'call.mp3', size: 4096 })
+      ])
+      expect(store.calls).toEqual(['head:file_MP3clip'])
+    })
+  )
+
+  it.effect('views no media part of a stored file whose size does not match', () =>
+    Effect.gen(function* () {
+      const store = scopedStore(hostWritten('ws_1'), 'ws_1')
+
+      const result = yield* run(
+        fetchStored(new FileStored({ ...invoiceRef, size: invoiceRef.size + 1, view: true })),
+        { store }
+      )
+
+      expect(Array.isArray(result.content) ? result.content.slice(1) : []).toEqual([
+        omittedFilePart({
+          name: 'invoice.pdf',
+          mimeType: 'application/pdf',
+          reason: 'size mismatch'
+        })
+      ])
+      expect(result.files).toBeUndefined()
+      expect(store.calls).toEqual(['head:file_PDFinvoice'])
+    })
+  )
+
+  it.effect('leaves a viewed stored pair as it is when captured again or replayed', () =>
+    Effect.gen(function* () {
+      const shot = FileDescriptor.make({
+        fileId: 'file_JPGshot',
+        name: 'tab-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 2048
+      })
+
+      const store = scopedStore(hostWritten('ws_1', shot), 'ws_1')
+      const ledgerStore = makeInMemoryToolLedgerStore({ scope: 'run_1' })
+
+      const screenshot = makeTool({
+        name: 'screenshot',
+        description: 'Captures the tab to storage',
+        parameters: EmptyToolParams,
+        output: Download,
+        access: 'write',
+        execute: () =>
+          Effect.succeed({
+            output: { path: '/tabs/1', file: new FileStored({ ...shot, view: true }) }
+          })
+      })
+
+      const execute = Effect.gen(function* () {
+        const toolSet = yield* resolveTools([moduleOf([screenshot])], context, {
+          files: { store },
+          ledger: { store: ledgerStore }
+        })
+
+        return yield* toolSet.execute(
+          ToolCall.make({ id: 'call_1', name: 'screenshot', params: {} })
+        )
+      })
+
+      const first = yield* execute
+      const ref = refAttachmentSource('file_JPGshot')
+
+      const pair = [
+        ImagePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg' }),
+        FilePart.make({ source: ref, mimeType: 'image/jpeg', filename: 'tab-1.jpg', size: 2048 })
+      ]
+
+      expect(Array.isArray(first.content) ? first.content.slice(1) : []).toEqual(pair)
+
+      // Neither source is inline: capturing the result again changes nothing.
+      const recaptured = yield* captureToolResultFiles(first, { store })
+
+      expect(recaptured).toBe(first)
+
+      // The ledger's stored copy keeps the pair, and the replay answers it without a call.
+      expect(toolLedgerResult(first).content).toEqual(first.content)
+
+      const replayed = yield* execute
+
+      expect(replayed.content).toEqual(first.content)
+      expect(replayed.files).toEqual([shot])
+      expect(store.calls).toEqual(['head:file_JPGshot'])
+    })
+  )
+
+  // Another installed copy of the package has its own classes: capture switches on the tag, so
+  // such a file is still verified (or answered unavailable), never treated as bytes.
   it.effect("verifies a FileStored of another package copy's class", () =>
     Effect.gen(function* () {
       class OtherFileStored extends Data.TaggedClass('FileStored')<{
