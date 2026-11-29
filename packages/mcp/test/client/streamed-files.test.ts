@@ -86,7 +86,8 @@ const tokens = () => {
   }
 }
 
-const jsonScanner = (minStreamedChars = 8) => makeJsonScanner({ minStreamedChars, token: tokens() })
+const jsonScanner = (minStreamedChars = 8, minStreamedTextChars = minStreamedChars) =>
+  makeJsonScanner({ minStreamedChars, minStreamedTextChars, token: tokens() })
 
 const image = Uint8Array.from({ length: 300 }, (_, index) => (index * 7) % 256)
 
@@ -208,6 +209,29 @@ describe('the result scan', () => {
     }
   })
 
+  it('holds texts to their own threshold, base64 to its own', () => {
+    const shortText = 'a'.repeat(500)
+    const longText = 'b'.repeat(5000)
+
+    const body = response([
+      { type: 'text', text: shortText },
+      { type: 'image', data: base64(image), mimeType: 'image/png' },
+      { type: 'resource', resource: { uri: 'file:///r.txt', text: longText } }
+    ])
+
+    for (const size of [1, 7, 512, body.byteLength]) {
+      const scanned = scanInChunks(jsonScanner(64, 4096), body, size)
+
+      expect(scanned.failure).toBeUndefined()
+      expect(scanned.files.map(file => file.bytes.byteLength)).toEqual([300, 5000])
+      expect(JSON.parse(scanned.text).result.content).toEqual([
+        { type: 'text', text: shortText },
+        { type: 'image', data: 'TOKEN1AAA', mimeType: 'image/png' },
+        { type: 'resource', resource: { uri: 'file:///r.txt', text: 'TOKEN2AAA' } }
+      ])
+    }
+  })
+
   it('fails on a malformed escape in a diverted text', () => {
     const body = encoder.encode(
       `{"result":{"content":[{"type":"text","text":"${'x'.repeat(40)}\\u12G4"}]}}`
@@ -238,7 +262,7 @@ describe('the result scan', () => {
 
     for (const size of [1, 4, body.byteLength]) {
       const scanned = scanInChunks(
-        makeSseScanner({ minStreamedChars: 8, token: tokens() }),
+        makeSseScanner({ minStreamedChars: 8, minStreamedTextChars: 8, token: tokens() }),
         body,
         size
       )
@@ -259,7 +283,11 @@ describe('the result scan', () => {
       `data: {"result":{"content":[{"type":"image","data":"${base64(image)}\n\n`
     )
 
-    const scanned = scanInChunks(makeSseScanner({ minStreamedChars: 8, token: tokens() }), body, 9)
+    const scanned = scanInChunks(
+      makeSseScanner({ minStreamedChars: 8, minStreamedTextChars: 8, token: tokens() }),
+      body,
+      9
+    )
 
     expect(scanned.files.map(file => file.end)).toEqual(['cut'])
   })
@@ -787,6 +815,47 @@ describe('remote calls with streamed result files', () => {
       expect(Exit.isFailure(exit)).toBe(true)
       expect(metered.events).toEqual(['body cut', 'release file_1'])
       expect([...metered.committed.keys()]).toEqual([])
+    })
+  )
+
+  it.effect('a text under its own threshold stays inline while a large image streams', () =>
+    Effect.gen(function* () {
+      const metered = meteredSink({ minStreamedTextChars: mebibyte })
+      const text = JSON.stringify({ rows: Array.from({ length: 8000 }, (_, row) => ({ row })) })
+      const big = base64(new Uint8Array(96 * 1024).fill(3))
+
+      const layer = remoteLayer(id => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(
+            jsonAnswer(id, {
+              content: [
+                { type: 'text', text },
+                { type: 'image', data: big, mimeType: 'image/png' }
+              ]
+            })
+          ).body ?? pulledBody(0, () => new Uint8Array())
+      }))
+
+      const result = yield* callRemoteMcpServerTool({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      }).pipe(Effect.provide(layer))
+
+      expect(text.length).toBeGreaterThan(64 * 1024)
+      // The text is the value, parsed, as before; only the image streamed.
+      expect(result.structuredContent).toMatchObject({
+        value: JSON.parse(text),
+        files: [{ fileId: 'file_1', name: 'image', mimeType: 'image/png' }]
+      })
+      expect(metered.events.filter(event => event.startsWith('commit'))).toEqual([
+        'commit file_1 image image/png'
+      ])
     })
   )
 

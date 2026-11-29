@@ -27,8 +27,10 @@ export const ScanAction = Data.taggedEnum<ScanAction>()
 export type ScanFailure = 'invalid_json'
 
 export type ScanOptions = {
-  /** JSON text bytes at least this many divert their string; shorter ones stay in the text. */
+  /** JSON text bytes at least this many divert a base64 string; shorter ones stay in the text. */
   readonly minStreamedChars: number
+  /** JSON text bytes at least this many divert a text string; shorter ones stay in the text. */
+  readonly minStreamedTextChars: number
   /** The placeholder of the next diverted string: base64 as `atob` reads it, never `=`. */
   readonly token: () => string
 }
@@ -338,10 +340,11 @@ type Mode =
 /**
  * Scans one JSON text as it streams (an `application/json` body, or one SSE event's data). Every
  * byte passes into `Out` unchanged but a divertable string (`divertedEncoding`) of at least
- * `minStreamedChars` bytes of JSON text: that string is `Out` as a placeholder (`token()`, quoted),
- * and what it decodes to (base64's bytes, or text's UTF-8) is `Data` of the file it `Open`s. A
- * shorter one is held, at most `minStreamedChars` bytes, and passed on whole. The scan follows
- * strings and containers only: anything else is the SDK's to parse, which reads the rewritten text.
+ * `minStreamedChars` bytes of JSON text (`minStreamedTextChars` for a text): that string is `Out`
+ * as a placeholder (`token()`, quoted), and what it decodes to (base64's bytes, or text's UTF-8) is
+ * `Data` of the file it `Open`s. A shorter one is held (at most its threshold, the buffer grown as
+ * it fills) and passed on whole. The scan follows strings and containers only: anything else is
+ * the SDK's to parse, which reads the rewritten text.
  * A diverted string's text is read here instead, so a raw control byte or a malformed escape in it
  * fails the scan, as `JSON.parse` would.
  */
@@ -350,8 +353,24 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
   let mode: Mode = { at: 'structure' }
   let key: Array<number> = []
   let keyOverflow = false
-  const held = new Uint8Array(options.minStreamedChars)
+  // A candidate string's bytes so far: grown as it fills, never past its encoding's threshold.
+  let held = new Uint8Array(Math.min(4096, options.minStreamedChars, options.minStreamedTextChars))
   let heldLength = 0
+
+  const threshold = (encoding: ScanEncoding) =>
+    encoding === 'base64' ? options.minStreamedChars : options.minStreamedTextChars
+
+  const hold = (byte: number) => {
+    if (heldLength === held.byteLength) {
+      const grown = new Uint8Array(held.byteLength * 2)
+
+      grown.set(held)
+      held = grown
+    }
+
+    held[heldLength++] = byte
+  }
+
   let escape: Escape = { at: 'none' }
   let decoder = makeBase64Decoder()
 
@@ -556,8 +575,8 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
             continue
           }
 
-          if (heldLength < held.byteLength) {
-            held[heldLength++] = byte
+          if (heldLength < threshold(mode.encoding)) {
+            hold(byte)
 
             if (mode.escaped) mode.escaped = false
             else if (byte === backslash) mode.escaped = true

@@ -78,3 +78,6 @@ that parse.
   into `value`.
 - On an SSE answer the SDK reports a broken stream to the transport's `onerror` and settles the call
   by its own rules (it may only time out); the call still fails and stores nothing.
+- A text's threshold is its own (`minStreamedTextChars`, default `minStreamedChars`): a host that
+  wants a bounded text (a JSON answer) to stay inline, its value parsed as before, raises it, and a
+  candidate text is held up to that threshold while it is read (the buffer grows as it fills).

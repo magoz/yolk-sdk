@@ -90,10 +90,16 @@ export type McpResultFileSink = {
    */
   readonly maxInlineBytes: number
   /**
-   * A divertable string of this many bytes of JSON text or more streams; a shorter one stays in
-   * the response, its block adapted as before. Default `defaultMcpMinStreamedChars`.
+   * A divertable base64 string (an image's or audio's `data`, a resource's `blob`) of this many
+   * bytes of JSON text or more streams; a shorter one stays in the response, its block adapted as
+   * before. Default `defaultMcpMinStreamedChars`.
    */
   readonly minStreamedChars?: number
+  /**
+   * The same for a text (a text block's `text`, a resource's `text`): a shorter one stays in the
+   * response, held at most this long while it is read. Default `minStreamedChars`.
+   */
+  readonly minStreamedTextChars?: number
   /**
    * The most UTF-8 bytes of a streamed text the model sees in its place (cut at a character), then
    * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`.
@@ -199,6 +205,7 @@ export const makeMcpResultFiles = (
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
     const minStreamedChars = Math.max(4, sink.minStreamedChars ?? defaultMcpMinStreamedChars)
+    const minStreamedTextChars = Math.max(4, sink.minStreamedTextChars ?? minStreamedChars)
     const previewBytes = Math.max(0, sink.textPreviewBytes ?? defaultMcpTextPreviewBytes)
     let counter = 0
     let failed: McpResultScanFailure | undefined
@@ -388,10 +395,10 @@ export const makeMcpResultFiles = (
       const type = mediaType(contentType)
 
       if (type === 'application/json')
-        return scanned(body, makeJsonScanner({ minStreamedChars, token }))
+        return scanned(body, makeJsonScanner({ minStreamedChars, minStreamedTextChars, token }))
 
       if (type === 'text/event-stream')
-        return scanned(body, makeSseScanner({ minStreamedChars, token }))
+        return scanned(body, makeSseScanner({ minStreamedChars, minStreamedTextChars, token }))
 
       return counted(body)
     }
