@@ -557,6 +557,21 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly streamedArgument?: StringParameterName<ParamsSchema['Type']>
   readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
   readonly invalidParamsMessage?: (error: Schema.SchemaError) => string
+  /**
+   * The precomputed JSON Schema of `parameters` (`toolJsonSchemaFromSchema(parameters)`): when set,
+   * `makeTool` uses it verbatim for `def.parameters` and does not lower the Effect schema, so a
+   * cold isolate's tool registration skips `Schema.toCodecJson` and `toJsonSchemaDocument`
+   * (hundreds of ms across a whole registry at module load). `parameters` is still the schema a
+   * call's arguments decode and validate against, so the precomputed value must equal
+   * `toolJsonSchemaFromSchema(parameters)` exactly: a host generates it at build and a test checks
+   * it still matches. `ToolDef.make` validates it is a well-formed `ToolJsonSchema`.
+   */
+  readonly parametersJsonSchema?: typeof ToolJsonSchema.Type
+  /**
+   * The precomputed JSON Schema of `output` (`toolJsonSchemaFromSchema(output)`), used only when
+   * `output` is set, as `parametersJsonSchema` is for `parameters`.
+   */
+  readonly outputJsonSchema?: typeof ToolJsonSchema.Type
 } & ToolExposure
 
 /**
@@ -1250,12 +1265,13 @@ export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
         const fields: MakeToolDefFields<Context, ParamsSchema> = {
           name: options.name,
           description: options.description,
-          parameters: toolJsonSchemaFromSchema(options.parameters),
+          // Precomputed at build when the host passes it (`parametersJsonSchema`), else lowered.
+          parameters: options.parametersJsonSchema ?? toolJsonSchemaFromSchema(options.parameters),
           approval: options.approval
         }
 
         if (options.output !== undefined) {
-          fields.outputSchema = toolJsonSchemaFromSchema(options.output)
+          fields.outputSchema = options.outputJsonSchema ?? toolJsonSchemaFromSchema(options.output)
         }
 
         if (options.callableBy !== undefined) {
