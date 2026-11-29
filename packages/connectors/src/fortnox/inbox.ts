@@ -1,13 +1,21 @@
 import { Chunk, Effect } from 'effect'
+import type { Scope } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
-import type { ConnectorFileTransferBudget } from '../file-transfer.ts'
+import type { ConnectorBinaryHttpClient } from '../binary-http.ts'
+import type { CredentialResolver } from '../credential.ts'
+import type {
+  ConnectorFileStream,
+  ConnectorFileTransferBudget,
+  ConnectorFileTransferError
+} from '../file-transfer.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import { OpaqueId, decodeInput, fileBytes } from '../transfer-internal.ts'
 import { closedInput, Identifier, NullableNumber, NullableString } from './fields.ts'
 import { FortnoxInboxOAuthCredentialSlot } from './oauth.ts'
 import { deleteFortnox, readFortnox } from './shared.ts'
-import { downloadFortnoxBytes, uploadFortnoxMultipart } from './transfer.ts'
+import { downloadFortnoxBytes, streamFortnoxBytes, uploadFortnoxMultipart } from './transfer.ts'
+import type { FortnoxDownloadTarget } from './transfer.ts'
 import { WireNullableNumber } from './wire.ts'
 
 /** Inbox file or folder Id (`root`, a static folder such as `inbox_s`, or a Fortnox GUID). */
@@ -161,6 +169,12 @@ const InboxDownloadInput = Schema.Struct({
   fileId: OpaqueId.check(Schema.makeFilter(id => !isFolderId(id)))
 })
 
+const inboxFileTarget = (fileId: string): FortnoxDownloadTarget => ({
+  slot: FortnoxInboxOAuthCredentialSlot,
+  path: inboxPath(fileId),
+  kind: 'binary'
+})
+
 /**
  * Download the bytes of one inbox file by its Id (from `fortnox.get_inbox_folder`). Uses the
  * `inbox` scope. Ids of `root` and the static folders are rejected; other folder Ids cannot be
@@ -176,13 +190,36 @@ export const downloadFortnoxInboxFile = (
 
     const response = yield* downloadFortnoxBytes(
       integration,
-      FortnoxInboxOAuthCredentialSlot,
-      inboxPath(target.fileId),
-      budget,
-      'binary'
+      inboxFileTarget(target.fileId),
+      budget
     )
 
     return { ...fileBytes(response.bytes), source: { id: target.fileId } }
+  })
+
+/** Host-only streamed Fortnox inbox file. Readable only inside the scope that opened it. */
+export interface FortnoxInboxFileStream extends ConnectorFileStream<ConnectorFileTransferError> {
+  readonly source: { readonly id: string }
+}
+
+/**
+ * `downloadFortnoxInboxFile` without holding the file: the same input checks and request, the
+ * body streamed. Closing the scope closes the connection.
+ */
+export const streamFortnoxInboxFile = (
+  integration: ConnectorIntegration,
+  input: { readonly fileId: string },
+  budget: ConnectorFileTransferBudget
+): Effect.Effect<
+  FortnoxInboxFileStream,
+  ConnectorFileTransferError,
+  ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const target = yield* decodeInput(InboxDownloadInput, input)
+    const opened = yield* streamFortnoxBytes(integration, inboxFileTarget(target.fileId), budget)
+
+    return { ...opened, source: { id: target.fileId } }
   })
 
 /**

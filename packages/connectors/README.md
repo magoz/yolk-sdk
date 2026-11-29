@@ -1775,18 +1775,18 @@ with `ConnectorFileTransferError` carrying only `code` plus an optional HTTP `st
 base64 attachment actions remain unchanged. Full API/policy reference:
 [Transfer connector files](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/connectors/files.mdx).
 
-| Subpath      | Retrieval helpers                                                                                                                                                                   | Create/update helpers                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `dropbox`    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                                                                               | `createDropboxFile`, `updateDropboxFile`                           |
-| `microsoft`  | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`, `downloadOutlookAttachment`, `streamOutlookAttachment`                                                      | `createOneDriveFile`, `updateOneDriveFile`, `addOutlookAttachment` |
-| `r2-storage` | `getR2Object`                                                                                                                                                                       | `createR2Object`, `updateR2Object`                                 |
-| `google`     | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText`, `downloadGmailAttachment`, `streamGmailAttachment` | Not added                                                          |
-| `fortnox`    | `downloadFortnoxInvoicePreview`, `streamFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `streamFortnoxArchiveFile`, `downloadFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile`               |
-| `notion`     | `downloadNotionFile`, `streamNotionFile`                                                                                                                                            | Not added                                                          |
-| `email`      | `downloadEmailAttachment`                                                                                                                                                           | Not added                                                          |
-| `telegram`   | `downloadTelegramFile`, `streamTelegramFile`                                                                                                                                        | Not added                                                          |
-| `todoist`    | `downloadTodoistAttachment`, `streamTodoistAttachment`                                                                                                                              | Not added                                                          |
-| `github`     | Not added                                                                                                                                                                           | `uploadGithubAttachment`                                           |
+| Subpath      | Retrieval helpers                                                                                                                                                                                                                          | Create/update helpers                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `dropbox`    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                                                                                                                                      | `createDropboxFile`, `updateDropboxFile`                           |
+| `microsoft`  | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`, `downloadOutlookAttachment`, `streamOutlookAttachment`                                                                                                             | `createOneDriveFile`, `updateOneDriveFile`, `addOutlookAttachment` |
+| `r2-storage` | `getR2Object`                                                                                                                                                                                                                              | `createR2Object`, `updateR2Object`                                 |
+| `google`     | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText`, `downloadGmailAttachment`, `streamGmailAttachment`                                                        | Not added                                                          |
+| `fortnox`    | `downloadFortnoxInvoicePreview`, `streamFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `streamFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `streamFortnoxArchiveFile`, `downloadFortnoxInboxFile`, `streamFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile`               |
+| `notion`     | `downloadNotionFile`, `streamNotionFile`                                                                                                                                                                                                   | Not added                                                          |
+| `email`      | `downloadEmailAttachment`                                                                                                                                                                                                                  | Not added                                                          |
+| `telegram`   | `downloadTelegramFile`, `streamTelegramFile`                                                                                                                                                                                               | Not added                                                          |
+| `todoist`    | `downloadTodoistAttachment`, `streamTodoistAttachment`                                                                                                                                                                                     | Not added                                                          |
+| `github`     | Not added                                                                                                                                                                                                                                  | `uploadGithubAttachment`                                           |
 
 Host integration fragment (approval, integration, transport layers and runtime omitted):
 
@@ -1969,18 +1969,36 @@ answers the bounded
 streaming: more bytes fail the body with `response_too_large`, never a truncated success.
 
 `streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`, `streamGoogleDriveExport`,
-`streamTodoistAttachment`, `streamGmailAttachment`, `streamOutlookAttachment`, `streamNotionFile`,
-`streamTelegramFile`, `streamFortnoxInvoicePreview` and `streamFortnoxArchiveFile` take their
-buffered twin's arguments and answer its metadata plus
+`streamTodoistAttachment`, `streamOutlookAttachment`, `streamNotionFile`, `streamTelegramFile`,
+`streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile` and
+`streamFortnoxInboxFile` take their buffered twin's arguments and answer its metadata plus
 `{ body, contentLength }` (`ConnectorFileStream`), with the same requests, redirect rules, checks
-and errors. Metadata, identity and provider size against `maxBytes` are checked before the body is
-read; the SDK counts the body again on top of the host, refuses a declared length over `maxBytes`
-before reading, and fails a body that does not end at the provider's `size` (Dropbox, Drive blobs)
-or the declared length with `partial_content`. OneDrive's metadata `size`, like the buffered
-helper's, only bounds the download against `maxBytes`. Each request (every redirect hop) opens in
-its own child scope: a redirect, an error answer or a check that fails before the body closes its
-connection at once; only the final body stays open until your scope closes. Read the body inside
-the same scope:
+and errors (a Fortnox preview's PDF magic bytes are checked as the body streams). Metadata, identity
+and provider size against `maxBytes` are checked before the body is read; the SDK counts the body
+again on top of the host, refuses a declared length over `maxBytes` before reading, and fails a
+body that does not end at the provider's `size` (Dropbox, Drive blobs, Telegram's `file_size`) or
+the declared length with `partial_content`. OneDrive's metadata `size`, like the buffered helper's,
+only bounds the download against `maxBytes`. Each request (every redirect hop) opens in its own
+child scope: a redirect, an error answer or a check that fails before the body closes its
+connection at once; only the final body stays open until your scope closes.
+
+Without a provider size or a declared length (OneDrive, Drive exports, Todoist, Outlook, Notion,
+Fortnox, Telegram without `file_size`), nothing in the SDK can tell a body that ends early but
+cleanly from a whole one, in the buffered helpers as here: your port must never answer a body cut
+before the response's own end (short of its `Content-Length`, or chunked without its last chunk)
+as complete, but fail it with `transport_failed`.
+
+`streamGmailAttachment` is the one exception to the same requests and checks: Gmail answers its
+attachment as base64url inside JSON, so it decodes `data` as the response streams (the JSON, its
+base64 and the file are never whole). It sends the buffered twin's URL and headers with a larger
+bound, the base64 of `maxBytes` plus `maxMetadataBytes`: every byte but `data`'s base64 counts
+against `maxMetadataBytes`, where the twin bounds the whole JSON by it. The body fails with
+`response_too_large` past either limit or on a `size` over `maxBytes`, and with `invalid_metadata`,
+never `partial_content`, on JSON or base64 that is not Gmail's or a length other than Gmail's
+`size`. A `size` read before `data` is checked before any byte and binds the decoding at once. It
+declares no `contentLength` (the decoded length is known only at the end).
+
+Read the body inside the same scope:
 
 ```ts
 import { Effect, Stream } from 'effect'

@@ -17,6 +17,7 @@ import { FortnoxInvoiceOAuthCredentialSlot, fortnoxOAuthSlotId } from './oauth.t
 import { FortnoxDocumentNumber, FortnoxGivenNumber, FortnoxPagination } from './schemas.ts'
 import { FortnoxMetaInformation, paginationFromApi, readFortnox } from './shared.ts'
 import { downloadFortnoxBytes, streamFortnoxBytes, uploadFortnoxMultipart } from './transfer.ts'
+import type { FortnoxDownloadTarget } from './transfer.ts'
 import { WireNullableNumber } from './wire.ts'
 
 export const fortnoxArchiveScope = 'archive'
@@ -98,23 +99,32 @@ const FortnoxPreviewDownloadInput = Schema.Struct({ documentNumber: FortnoxDocum
 
 const FortnoxArchiveDownloadInput = Schema.Struct({ fileId: OpaqueId })
 
+/** An invoice preview's or an archive file's download target, shared by both helper paths. */
+const fortnoxTarget = (id: string, preview: boolean): FortnoxDownloadTarget =>
+  preview
+    ? {
+        slot: FortnoxInvoiceOAuthCredentialSlot,
+        path: `invoices/${encodeURIComponent(id)}/preview`,
+        kind: 'pdf'
+      }
+    : {
+        slot: FortnoxArchiveOAuthCredentialSlot,
+        path: `archive/${encodeURIComponent(id)}`,
+        kind: 'binary'
+      }
+
 const download = <Id extends string>(
   integration: ConnectorIntegration,
   id: Id,
   budget: ConnectorFileTransferBudget,
   preview: boolean
 ) =>
-  Effect.gen(function* () {
-    const response = yield* downloadFortnoxBytes(
-      integration,
-      preview ? FortnoxInvoiceOAuthCredentialSlot : FortnoxArchiveOAuthCredentialSlot,
-      preview ? `invoices/${encodeURIComponent(id)}/preview` : `archive/${encodeURIComponent(id)}`,
-      budget,
-      preview ? 'pdf' : 'binary'
-    )
-
-    return { ...fileBytes(response.bytes), source: { id, generatedPreview: preview } }
-  })
+  downloadFortnoxBytes(integration, fortnoxTarget(id, preview), budget).pipe(
+    Effect.map(response => ({
+      ...fileBytes(response.bytes),
+      source: { id, generatedPreview: preview }
+    }))
+  )
 
 /** Generated PDF; unlike /print, /preview does not mark the invoice Sent. */
 export const downloadFortnoxInvoicePreview = (
@@ -143,13 +153,9 @@ const streamed = (
   ConnectorFileTransferError,
   ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
 > =>
-  streamFortnoxBytes(
-    integration,
-    preview ? FortnoxInvoiceOAuthCredentialSlot : FortnoxArchiveOAuthCredentialSlot,
-    preview ? `invoices/${encodeURIComponent(id)}/preview` : `archive/${encodeURIComponent(id)}`,
-    budget,
-    preview ? 'pdf' : 'binary'
-  ).pipe(Effect.map(opened => ({ ...opened, source: { id, generatedPreview: preview } })))
+  streamFortnoxBytes(integration, fortnoxTarget(id, preview), budget).pipe(
+    Effect.map(opened => ({ ...opened, source: { id, generatedPreview: preview } }))
+  )
 
 /**
  * `downloadFortnoxInvoicePreview` without holding the PDF (`streamFortnoxBytes`: its magic bytes

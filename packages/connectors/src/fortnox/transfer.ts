@@ -43,44 +43,56 @@ export const resolveFortnoxTransferToken = (
     return yield* safeToken(credential.accessToken)
   })
 
-const isPdf = (bytes: Uint8Array) =>
-  bytes.length >= 5 &&
-  bytes[0] === 0x25 &&
-  bytes[1] === 0x50 &&
-  bytes[2] === 0x44 &&
-  bytes[3] === 0x46 &&
-  bytes[4] === 0x2d
+const pdfMagic = [0x25, 0x50, 0x44, 0x46, 0x2d]
 
-/**
- * One authenticated GET of `path` (already URL-encoded, relative to `fortnoxApiBaseUrl`) through
- * the binary port. `kind: 'pdf'` accepts any content type and verifies the PDF magic bytes instead,
- * since Fortnox may serve generated PDFs as `application/octet-stream` or with a charset suffix.
- */
-export const downloadFortnoxBytes = (
+const isPdf = (bytes: Uint8Array) =>
+  bytes.length >= pdfMagic.length && pdfMagic.every((byte, index) => bytes[index] === byte)
+
+/** What one Fortnox byte download reads. */
+export interface FortnoxDownloadTarget {
+  readonly slot: CredentialSlot
+  /** Already URL-encoded, relative to `fortnoxApiBaseUrl`. */
+  readonly path: string
+  /**
+   * `pdf` accepts any content type and verifies the PDF magic bytes instead, since Fortnox may
+   * serve generated PDFs as `application/octet-stream` or with a charset suffix.
+   */
+  readonly kind: 'pdf' | 'binary'
+}
+
+/** The validated budget and authenticated GET both Fortnox download paths send. */
+const fortnoxRequest = (
   integration: ConnectorIntegration,
-  slot: CredentialSlot,
-  path: string,
-  budget: ConnectorFileTransferBudget,
-  kind: 'pdf' | 'binary'
+  target: FortnoxDownloadTarget,
+  budget: ConnectorFileTransferBudget
 ) =>
   Effect.gen(function* () {
     const limits = yield* validateTransfer(integration, 'fortnox', budget)
-    const token = yield* resolveFortnoxTransferToken(integration, slot)
+    const token = yield* resolveFortnoxTransferToken(integration, target.slot)
 
-    const response = yield* readBytes(
-      `${fortnoxApiBaseUrl}/${path}`,
-      kind === 'pdf'
+    const headers: Readonly<Record<string, string>> =
+      target.kind === 'pdf'
         ? { authorization: `Bearer ${token}` }
-        : { authorization: `Bearer ${token}`, accept: 'application/octet-stream' },
-      limits
-    )
+        : { authorization: `Bearer ${token}`, accept: 'application/octet-stream' }
 
-    if (kind === 'pdf' && !isPdf(response.bytes)) return yield* failTransfer('invalid_metadata')
+    return { limits, url: `${fortnoxApiBaseUrl}/${target.path}`, headers }
+  })
+
+/** One authenticated GET of `target` through the binary port, buffered. */
+export const downloadFortnoxBytes = (
+  integration: ConnectorIntegration,
+  target: FortnoxDownloadTarget,
+  budget: ConnectorFileTransferBudget
+) =>
+  Effect.gen(function* () {
+    const { limits, url, headers } = yield* fortnoxRequest(integration, target, budget)
+    const response = yield* readBytes(url, headers, limits)
+
+    if (target.kind === 'pdf' && !isPdf(response.bytes))
+      return yield* failTransfer('invalid_metadata')
 
     return response
   })
-
-const pdfMagic = [0x25, 0x50, 0x44, 0x46, 0x2d]
 
 /**
  * `body` checked to start with the PDF magic bytes, chunk by chunk as it streams: a body that does
@@ -122,29 +134,18 @@ const pdfChecked = <E>(
  */
 export const streamFortnoxBytes = (
   integration: ConnectorIntegration,
-  slot: CredentialSlot,
-  path: string,
-  budget: ConnectorFileTransferBudget,
-  kind: 'pdf' | 'binary'
+  target: FortnoxDownloadTarget,
+  budget: ConnectorFileTransferBudget
 ): Effect.Effect<
   ConnectorFileStream<ConnectorFileTransferError>,
   ConnectorFileTransferError,
   ConnectorBinaryHttpClient | CredentialResolver | Scope.Scope
 > =>
   Effect.gen(function* () {
-    const limits = yield* validateTransfer(integration, 'fortnox', budget)
-    const token = yield* resolveFortnoxTransferToken(integration, slot)
+    const { limits, url, headers } = yield* fortnoxRequest(integration, target, budget)
+    const opened = yield* streamBytes(url, headers, limits, undefined)
 
-    const opened = yield* streamBytes(
-      `${fortnoxApiBaseUrl}/${path}`,
-      kind === 'pdf'
-        ? { authorization: `Bearer ${token}` }
-        : { authorization: `Bearer ${token}`, accept: 'application/octet-stream' },
-      limits,
-      undefined
-    )
-
-    return kind === 'pdf' ? { ...opened, body: pdfChecked(opened.body) } : opened
+    return target.kind === 'pdf' ? { ...opened, body: pdfChecked(opened.body) } : opened
   })
 
 // The name is sent as raw UTF-8 inside a quoted Content-Disposition parameter (as the official
