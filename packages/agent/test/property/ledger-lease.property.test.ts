@@ -15,7 +15,7 @@ import {
   type ToolLedgerOptions,
   type ToolLedgerStore
 } from '../../src/tools/ledger.ts'
-import { propertyRuns } from './property-options'
+import { propertyRuns, propertyTimeout } from './property-options'
 
 /*
  * A model-based test of the tool ledger's lease (`executeLedgered` in
@@ -515,35 +515,38 @@ const duplicateReads = (config: Config, fixture: ReadonlyArray<LeaseCommand>) =>
 
 describe('the tool ledger lease (model-based testing)', () => {
   for (const [index, config] of configs.entries()) {
-    it.effect(`follows the README's timing with ${config.name}`, () =>
-      Effect.gen(function* () {
-        const coverage = makeCoverage()
+    it.effect(
+      `follows the README's timing with ${config.name}`,
+      () =>
+        Effect.gen(function* () {
+          const coverage = makeCoverage()
 
-        yield* checkModel(leaseModel(config), leaseDriver(config), commands, {
-          runs: leaseRuns,
-          seed: 311 + index,
-          properties: [noAbandonedWithinBound],
-          regressions: yield* fixtures,
-          coverage
-        })
+          yield* checkModel(leaseModel(config), leaseDriver(config), commands, {
+            runs: leaseRuns,
+            seed: 311 + index,
+            properties: [noAbandonedWithinBound],
+            regressions: yield* fixtures,
+            coverage
+          })
 
-        yield* assertCoverage(coverage, {
-          commands: ['Advance', 'Fault', 'Duplicate', 'Finish'],
-          responses: [
-            'Duplicate->InFlight',
-            ...(config.lapses ? ['Duplicate->Abandoned'] : []),
-            'Duplicate->Completed',
-            'Fault->Armed'
-          ],
-          states: [
-            ...(config.claimLatencyMs > 0
-              ? ['beyond/done']
-              : ['within/live', 'within/done', 'recovering/live', 'recovering/duplicate']),
-            'beyond/live',
-            ...(config.lapses || config.claimLatencyMs > 0 ? ['beyond/lapsed'] : [])
-          ]
-        })
-      })
+          yield* assertCoverage(coverage, {
+            commands: ['Advance', 'Fault', 'Duplicate', 'Finish'],
+            responses: [
+              'Duplicate->InFlight',
+              ...(config.lapses ? ['Duplicate->Abandoned'] : []),
+              'Duplicate->Completed',
+              'Fault->Armed'
+            ],
+            states: [
+              ...(config.claimLatencyMs > 0
+                ? ['beyond/done']
+                : ['within/live', 'within/done', 'recovering/live', 'recovering/duplicate']),
+              'beyond/live',
+              ...(config.lapses || config.claimLatencyMs > 0 ? ['beyond/lapsed'] : [])
+            ]
+          })
+        }),
+      propertyTimeout(leaseRuns)
     )
   }
 

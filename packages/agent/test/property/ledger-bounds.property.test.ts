@@ -22,7 +22,7 @@ import {
   toolLedgerResult
 } from '../../src/tools/ledger.ts'
 import { stagedToolPlanNotice, type StagedToolPlanRef } from '../../src/tools/plan-notice.ts'
-import { propertyRuns } from './property-options'
+import { propertyRuns, propertyTimeout } from './property-options'
 
 /*
  * The tool ledger's result bounding (`toolLedgerResult`, `packages/agent/src/tools/ledger.ts`) on
@@ -327,23 +327,26 @@ const regressions: ReadonlyArray<Case> = [
 const runs = Math.max(1_000, propertyRuns)
 
 describe('the tool ledger keeps what a result leaves to review (property)', () => {
-  it.effect('a bounded copy and its replay still name the marker, plan, pauses and notices', () =>
-    Effect.gen(function* () {
-      const coverage = makeCoverage()
+  it.effect(
+    'a bounded copy and its replay still name the marker, plan, pauses and notices',
+    () =>
+      Effect.gen(function* () {
+        const coverage = makeCoverage()
 
-      // Regressions run first and never count toward coverage.
-      yield* Effect.forEach(regressions, input => checkCase(input), { discard: true })
+        // Regressions run first and never count toward coverage.
+        yield* Effect.forEach(regressions, input => checkCase(input), { discard: true })
 
-      const result = yield* Arbitrary.checkEffect(
-        Arbitrary.schema(Case),
-        input => checkCase(input, coverage),
-        { runs, seed: 3_014 }
-      )
+        const result = yield* Arbitrary.checkEffect(
+          Arbitrary.schema(Case),
+          input => checkCase(input, coverage),
+          { runs, seed: 3_014 }
+        )
 
-      yield* checkResult(result)
-      yield* assertCoverage(coverage, {
-        responses: Kind.literals.flatMap(kind => outcomes.map(outcome => `${kind}->${outcome}`))
-      })
-    })
+        yield* checkResult(result)
+        yield* assertCoverage(coverage, {
+          responses: Kind.literals.flatMap(kind => outcomes.map(outcome => `${kind}->${outcome}`))
+        })
+      }),
+    propertyTimeout(runs)
   )
 })
