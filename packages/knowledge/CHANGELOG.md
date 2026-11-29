@@ -1,5 +1,13 @@
 # @yolk-sdk/knowledge
 
+## 0.1.0-canary.176
+
+### Patch Changes
+
+- Advance in lockstep with `@yolk-sdk/agent`, `@yolk-sdk/codemode` and `@yolk-sdk/files` (streamed tool arguments: a code mode script's long `file_save` content reaches the host as a stream, ADR 0022). These packages have no direct changes in this release.
+- Updated dependencies [2ceb6bc]
+  - @yolk-sdk/agent@0.1.0-canary.176
+
 ## 0.1.0-canary.175
 
 ### Patch Changes
