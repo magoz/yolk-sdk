@@ -1959,13 +1959,13 @@ input types (`DropboxCreateFileInput<E>`, `DropboxUpdateFileInput<E>`, `OneDrive
 `OneDriveUpdateFileInput<E>`) are now generic type aliases (`E` defaults to `never`), no longer
 interfaces, so host code that extends or merges them uses an intersection. `addOutlookAttachment`
 takes `body` too (its upload-session ranges read from the stream, below); the other upload helpers
-(`createR2Object`, `updateR2Object`, Fortnox, GitHub) take `bytes` only. It is still one request
-(the single-upload caps apply, `upload_session_required` past them, `response_too_large` past
-`maxBytes`, both checked against `size` before anything is read). The body is held to exactly `size`
-(more or fewer bytes fail `partial_content`, the request aborted) and a body that fails fails the
-write with its own `E`, so the host can tell its storage failing from the provider's answer. Through
-`ConnectorBinaryWriteHttpClient.requestStream` when the host has it; otherwise the body is collected
-(at most `size` bytes) and sent through `request`.
+(`createR2Object`, `updateR2Object`, Fortnox, GitHub) take `bytes` only. Up to the single-upload
+caps it is one request; past them, an upload session (below); `response_too_large` past the session
+limit or `maxBytes`, all checked against `size` before anything is read. The body is held to exactly
+`size` (more or fewer bytes fail `partial_content`, the request aborted) and a body that fails fails
+the write with its own `E`, so the host can tell its storage failing from the provider's answer.
+Through `ConnectorBinaryWriteHttpClient.requestStream` when the host has it; otherwise the body is
+collected (at most `size` bytes) and sent through `request`.
 
 ```ts
 const streamed = createDropboxFile(
@@ -1996,21 +1996,52 @@ and must not log, trace or persist those request or response bodies (file conten
 token-bearing `uploadUrl`). The helper never reads their error bodies; cap oversized ones without
 failing so the status still maps. Hosts implementing `uploadSession` must allowlist the origin and
 path shape (Outlook:
-`https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only), send the
-URL unchanged with no Authorization/cookies/ambient credentials, never log/trace/persist the URL (it
-embeds an auth token) or bodies, follow no redirects, never retry, apply the same TLS, DNS/socket,
-timeout, cancellation and streamed limits as `request`, and return response headers including
-`Location` on a final 201.
+`https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only; OneDrive:
+the Graph-issued `uploadUrl` on a host of `oneDriveUploadSessionHosts`, whose range answers include
+202), send the URL unchanged with no Authorization/cookies/ambient credentials, never
+log/trace/persist the URL (it embeds an auth token) or bodies, follow no redirects, never retry,
+apply the same TLS, DNS/socket, timeout, cancellation and streamed limits as `request`, and return
+response headers including `Location` on a final 201.
 
 - Dropbox uses `files.content.write`. Create is strict `add`; update requires stable `id:` and a
   concrete revision with `mode: update`. Both enforce `strict_conflict: true`, `autorename: false`;
-  stale or deleted updates cannot become creates. Single-upload cap: **150,000,000 bytes**.
+  stale or deleted updates cannot become creates. Single-upload cap: **150,000,000 bytes**
+  (`dropboxSingleUploadMaxBytes`). Past it, an upload session (at most 350 GB,
+  `dropboxUploadSessionMaxBytes`): `upload_session/start` with the first 8 MiB part
+  (`dropboxUploadSessionPartBytes`), `upload_session/append_v2` with each next part at its offset,
+  `upload_session/finish` with the last part and the same commit (path, mode, `autorename: false`,
+  `strict_conflict: true`), each part one `request` (a streamed body is cut into parts as it
+  arrives, one part held). A 409 on `finish` is the commit's `conflict`; before it, a 409 is the
+  session's own error (`incorrect_offset`, `closed`, `not_found`) and fails `upstream_failed`.
+  Dropbox has no session cancellation: a session that fails is never finished, so no file exists,
+  and it expires. A session lasts at most 7 days from `start`: an upload slower than that fails
+  midway (`upstream_failed`) and stores nothing.
 - OneDrive create takes `{ parentItemId, name, driveId?, bytes }` and sends conflict behavior
   `fail`. Update takes `{ itemId, driveId?, bytes, acknowledgeOverwrite: true }` and replaces
   unconditionally. **Acknowledgement is not CAS: concurrent edits can be overwritten.** No
   simple-upload `If-Match` guarantee is invented. Require informed host overwrite approval or
   decline when CAS is required. Write permission/application-drive guards match metadata writes.
-  Cap: **250,000,000 bytes**.
+  Single-upload cap: **250,000,000 bytes** (`oneDriveSingleUploadMaxBytes`). Past it, an upload
+  session (at most 250 GB, `oneDriveUploadSessionMaxBytes`), which needs `uploadSession` and
+  `ConnectorHttpClient` (`upload_session_required` before credentials or network without them): an
+  authenticated JSON `POST .../items/{parent}:/{name}:/createUploadSession` (create, conflict
+  behavior `fail`) or `.../items/{id}/createUploadSession` (update, `replace`) through
+  `ConnectorHttpClient`, then sequential 10 MiB ranges (`oneDriveUploadSessionRangeBytes`, 32 x 320
+  KiB) to its `uploadUrl` through `uploadSession` with `Content-Range`, no Authorization. The
+  `uploadUrl` must be on `*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com` or
+  `*.microsoftpersonalcontent.com` (`oneDriveUploadSessionHosts`; Graph documents personal accounts'
+  `*.up.1drv.com`), over https without userinfo or a port, else `network_policy_rejected`
+  uncontacted. Only the host is enforced, never the path. For guidance only (informative, not
+  enforced): sessions seen have the paths `/up/…` on `*.1drv.com` (Graph's documented example),
+  `…/_api/v2.0/drive(s/…)/items/…/uploadSession?…` on `*.sharepoint.com` (sites and personal drives)
+  and `*.microsoftpersonalcontent.com`, and `/rup…` on `api.onedrive.com`. Sovereign clouds
+  (`*.sharepoint.us`, `*.sharepoint-mil.us`, `*.sharepoint.cn`) are unsupported: the helpers call
+  the global Graph. Every intermediate 202 must expect exactly the next range; the last range's 200
+  or 201 carries the item, checked as the single upload's. A range's error status maps as the single
+  upload's (401, 403, 404, 409, 413, 429, 5xx); a 200 or 201 before the last range is
+  `invalid_metadata`. Any later failure sends one best-effort `DELETE` to cancel the session. A
+  session expires at the `expirationDateTime` Graph gives it when no range arrives before then: a
+  stalled upload then fails `not_found` (404) and stores nothing.
 - `addOutlookAttachment` takes `{ messageId, name, contentType, mailbox? }` with the file as `bytes`
   or, as an alternative, `body: { size, stream }` (callers passing `bytes` are unaffected;
   `OutlookAddAttachmentInput<E>` is now a generic type alias, no longer an interface), and attaches
@@ -2051,12 +2082,12 @@ timeout, cancellation and streamed limits as `request`, and return response head
   bounded I/O. ETags cannot distinguish all identical-content rewrites. Cap: **100,000,000 bytes**.
   `R2Presigner`/`r2_storage.upload_url` stay unchanged and do not inherit these conditions.
 
-Dropbox, OneDrive and R2 are single-request bounded uploads only: larger files fail
-`upload_session_required` before transport; smaller host budgets fail `response_too_large`. Only
-Outlook draft attachments use upload sessions; there is no resume, and no claim of conditional R2
-multipart completion. No automatic write retry. A timeout, cancellation or malformed success
-response may follow a committed write; hosts reconcile provider state rather than dropping
-conditions or silently changing modes.
+R2 uploads are single-request bounded only: larger files fail `upload_session_required` before
+transport; smaller host budgets fail `response_too_large`. Dropbox and OneDrive files past their
+single upload, and Outlook draft attachments of 3 MiB or more, use upload sessions; there is no
+resume, and no claim of conditional R2 multipart completion. No automatic write retry. A timeout,
+cancellation or malformed success response may follow a committed write; hosts reconcile provider
+state rather than dropping conditions or silently changing modes.
 
 ### Retrieval contracts
 

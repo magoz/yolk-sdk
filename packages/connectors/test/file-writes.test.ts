@@ -538,16 +538,10 @@ it.effect('rejects malformed JS write envelopes and acknowledgement before effec
   })
 )
 
-it.effect('single-upload provider caps fail before the write transport', () =>
+it.effect('a OneDrive file past the single upload needs the session port, before any request', () =>
   Effect.gen(function* () {
     const h = host()
     const limits = { ...budget, maxBytes: 300_000_000 }
-
-    const largeDropbox = yield* createDropboxFile(
-      integration('dropbox'),
-      { path: '/x', bytes: new Uint8Array(150_000_001) },
-      limits
-    ).pipe(Effect.provide(h.layer), Effect.result)
 
     const largeOneDrive = yield* createOneDriveFile(
       integration('microsoft'),
@@ -555,11 +549,8 @@ it.effect('single-upload provider caps fail before the write transport', () =>
       limits
     ).pipe(Effect.provide(h.layer), Effect.result)
 
-    for (const r of [largeDropbox, largeOneDrive]) {
-      expect(r._tag).toBe('Failure')
-      expect(JSON.stringify(r)).toContain('upload_session_required')
-    }
-
+    expect(largeOneDrive._tag).toBe('Failure')
+    expect(JSON.stringify(largeOneDrive)).toContain('upload_session_required')
     expect(h.requests).toHaveLength(0)
     expect(h.scopes).toHaveLength(0)
   })

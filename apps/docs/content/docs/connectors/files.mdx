@@ -43,8 +43,8 @@ All names below are exported through the indicated `@yolk-sdk/connectors/*` subp
 
 | Provider/subpath       | Host byte retrieval                                                                                                                                                                                                                        | Host byte writes                                     | Discovery and limits                                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Dropbox (`dropbox`)    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                                                                                                                                      | `createDropboxFile`, `updateDropboxFile`             | Existing metadata actions; 150,000,000-byte single upload cap                                                                        |
-| OneDrive (`microsoft`) | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`                                                                                                                                                                     | `createOneDriveFile`, `updateOneDriveFile`           | Existing drive actions; 250,000,000-byte single upload cap                                                                           |
+| Dropbox (`dropbox`)    | `downloadDropboxFile`, `streamDropboxFile`, `getDropboxTemporaryLink`                                                                                                                                                                      | `createDropboxFile`, `updateDropboxFile`             | Existing metadata actions; 150,000,000-byte single upload, upload sessions past it (at most 350 GB)                                  |
+| OneDrive (`microsoft`) | `downloadOneDriveItem`, `streamOneDriveItem`, `getOneDriveDownloadUrl`                                                                                                                                                                     | `createOneDriveFile`, `updateOneDriveFile`           | Existing drive actions; 250,000,000-byte single upload, upload sessions past it (at most 250 GB)                                     |
 | R2 (`r2-storage`)      | `getR2Object`                                                                                                                                                                                                                              | `createR2Object`, `updateR2Object`                   | Host supplies bucket/key and `R2ObjectClient`; 100,000,000-byte PUT cap                                                              |
 | Drive (`google`)       | `downloadGoogleDriveFile`, `exportGoogleDriveFile`, `streamGoogleDriveFile`, `streamGoogleDriveExport`, `exportGoogleDriveText`                                                                                                            | Not added                                            | Blob versus explicit native export; 10,000,000-byte export cap                                                                       |
 | Fortnox (`fortnox`)    | `downloadFortnoxInvoicePreview`, `streamFortnoxInvoicePreview`, `downloadFortnoxOfferPreview`, `streamFortnoxOfferPreview`, `downloadFortnoxArchiveFile`, `streamFortnoxArchiveFile`, `downloadFortnoxInboxFile`, `streamFortnoxInboxFile` | `uploadFortnoxInboxFile`, `uploadFortnoxArchiveFile` | `fortnox.list_supplier_invoice_files`, `fortnox.get_inbox_folder`; previews are generated PDFs; 50 MiB inbox and archive upload caps |
@@ -206,23 +206,45 @@ const overwriteDrive = updateOneDriveFile(
 Each also takes `body: { size, stream }` (`ConnectorUploadBody`) as an alternative to `bytes`
 (callers passing `bytes` are unaffected; the input types are now generic type aliases, no longer
 interfaces; `addOutlookAttachment` takes it too, below; R2, Fortnox and GitHub take `bytes` only): a
-stored file goes to the provider as it is read, in the same one request (the same single-upload
-caps, checked against `size` first), held to exactly `size` (`partial_content` otherwise). A body
-that fails fails the write with its own error. Hosts send it through the optional
-`ConnectorBinaryWriteHttpClient.requestStream` (`content-length: size`, never chunked); without it
-the body is collected and sent through `request`.
+stored file goes to the provider as it is read: up to the single-upload caps in one request (through
+the optional `ConnectorBinaryWriteHttpClient.requestStream`, `content-length: size`, never chunked;
+without it the body is collected and sent through `request`), past them in an upload session, one
+part held at a time (below). The limits are checked against `size` first, the body is held to
+exactly `size` (`partial_content` otherwise), and a body that fails fails the write with its own
+error.
 
 - **Dropbox:** create uses `mode: 'add'`; update uses a stable `id:` and concrete expected `rev`.
   Both send `strict_conflict: true` and `autorename: false`. Missing/deleted targets and stale
   revisions cannot silently turn an update into a create. Permission hint: `files.content.write`.
   `content_hash` is not a revision. Returned revision metadata is validated, not a verified checksum.
+  Up to 150,000,000 bytes (`dropboxSingleUploadMaxBytes`) one `files/upload`; past it, up to 350 GB
+  (`dropboxUploadSessionMaxBytes`), an upload session through the write port's `request`:
+  `upload_session/start` with the first 8 MiB part (`dropboxUploadSessionPartBytes`), `append_v2`
+  with each next part at its offset, `finish` with the last part and the same commit. A 409 on
+  `finish` is `conflict`; before it, the session's own error is `upstream_failed`. Dropbox has no
+  session cancellation: a session that fails is never finished (no file exists) and expires; a
+  session lasts at most 7 days, so a slower upload fails midway.
 - **OneDrive:** creation sends `@microsoft.graph.conflictBehavior=fail`, never the provider default
   replace. Update replaces bytes by stable ID and requires explicit `acknowledgeOverwrite: true`.
   **This is unconditional overwrite, not compare-and-swap.** No `If-Match` guarantee is invented
   for Graph's simple `/content` upload. A concurrent edit can be overwritten. Hosts must obtain
   informed overwrite approval, or decline the operation when atomic concurrency is required.
   Write hints use `Files.ReadWrite`, or `Files.ReadWrite.All` for `delegated_all`/`application`;
-  application mode requires `driveId` before credentials are resolved.
+  application mode requires `driveId` before credentials are resolved. Up to 250,000,000 bytes
+  (`oneDriveSingleUploadMaxBytes`) one content `PUT`; past it, up to 250 GB
+  (`oneDriveUploadSessionMaxBytes`), an upload session, which needs the write port's
+  `uploadSession` and `ConnectorHttpClient` (`upload_session_required` before credentials or
+  network without them): `createUploadSession` (conflict behavior `fail` on create, `replace` on
+  update), then sequential 10 MiB ranges (`oneDriveUploadSessionRangeBytes`) to its `uploadUrl`,
+  with no Authorization. The `uploadUrl` must be on a host of `oneDriveUploadSessionHosts`
+  (`*.sharepoint.com`, `api.onedrive.com`, `*.1drv.com`, `*.microsoftpersonalcontent.com`), over
+  https without userinfo or a port, else `network_policy_rejected` uncontacted; only the host is
+  enforced. The paths sessions are seen with (`/up/…` on `*.1drv.com`,
+  `…/_api/v2.0/…/uploadSession` on SharePoint and `*.microsoftpersonalcontent.com`, `/rup…` on
+  `api.onedrive.com`) are informative only, not enforced. A range's error status maps as the
+  single upload's; any failure after the session exists cancels it (one best-effort `DELETE`). A
+  session expires at its `expirationDateTime` when no range arrives before then (a stalled upload
+  fails `not_found`).
 - **R2:** `createR2Object` and `updateR2Object` accept `{ bucket, key, bytes }`; update additionally
   requires `expectedEtag`. `getR2Object` accepts `{ bucket, key, expectedEtag? }`.
   The host's `R2ObjectClient.put` must atomically enforce `condition: { kind: 'absent' }` using
@@ -234,13 +256,14 @@ the body is collected and sent through `request`.
   is bundled. ETag conditions do not distinguish every identical-content rewrite. Existing
   `R2Presigner` and `r2_storage.upload_url` are unchanged and do not inherit these conditions.
 
-Dropbox, OneDrive and R2 uploads are single-request, memory-bounded only. Larger files fail
-`upload_session_required` before transport; a smaller host budget can fail `response_too_large`.
-Dropbox requires upload sessions beyond its simple-upload limit; OneDrive requires upload sessions
-beyond 250 MB. Only Outlook draft attachments use upload sessions (below). These file helpers do not
-implement resumable or multipart file uploads, and do not claim atomic conditional R2 multipart completion. No write retries occur. Transport errors, timeouts, cancellation or an
-invalid success response may follow a committed write: reconcile with provider metadata before
-trying again; never remove a precondition or silently switch to another write mode.
+R2 uploads are single-request, memory-bounded only: larger files fail `upload_session_required`
+before transport. Dropbox and OneDrive files past their single upload, and Outlook draft attachments
+of 3 MiB or more (below), use upload sessions; past the session limits, or a smaller host budget,
+the helpers fail `response_too_large`. No session is resumed, and these helpers do not claim atomic
+conditional R2 multipart completion. No write retries occur. Transport errors, timeouts,
+cancellation or an invalid success response may follow a committed write: reconcile with provider
+metadata before trying again; never remove a precondition or silently switch to another write
+mode.
 
 ## Attach a file to an Outlook draft
 

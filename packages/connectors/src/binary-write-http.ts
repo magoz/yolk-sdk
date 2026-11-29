@@ -44,8 +44,11 @@ export interface ConnectorBinaryUploadSessionRequest {
   readonly redirect: 'manual'
   readonly credentials: 'omit'
   readonly maxUploadBytes: number
-  /** PUT succeeds with 200 (more ranges expected) or 201 (complete); DELETE with 204. */
-  readonly successStatuses: readonly [200, 201] | readonly [204]
+  /**
+   * Outlook's PUT succeeds with 200 (more ranges expected) or 201 (complete); OneDrive's with 202
+   * (more ranges expected), 200 or 201 (complete, the item's metadata); DELETE with 204.
+   */
+  readonly successStatuses: readonly [200, 201] | readonly [200, 201, 202] | readonly [204]
   readonly maxBytes: number
   readonly maxErrorBodyBytes: number
 }
@@ -79,7 +82,9 @@ export interface ConnectorBinaryWriteHttpClientApi {
    * regular `ConnectorHttpClient`, never through `request`.
    *
    * Hosts must: allowlist the exact origin and path shape before connecting (Outlook:
-   * `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only); send
+   * `https://outlook.office.com/api/{v1.0,v2.0,gv1.0,beta}/.../AttachmentSessions(...)` only;
+   * OneDrive: the `uploadUrl` Graph's `createUploadSession` issued, on a OneDrive or SharePoint
+   * upload host, `oneDriveUploadSessionHosts`); send
    * the URL unchanged; add no Authorization, cookies or ambient credentials; never log, trace or
    * persist the URL (including query strings) or bodies; follow no redirects; never retry; enforce
    * the same TLS, DNS/socket, timeout, cancellation and streamed byte limits as `request`; and
