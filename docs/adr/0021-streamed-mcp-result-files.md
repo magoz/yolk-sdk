@@ -26,8 +26,8 @@ that parse.
   (`makeEffectFetch`'s `rewrite`), read only as fast as the SDK reads it. An `application/json`
   body, or each `text/event-stream` event's `data` lines, is scanned as it arrives
   (`result-scan-internal.ts`): the scan follows only strings and containers, and every byte passes
-  on unchanged but a divertable string of at least `minStreamedChars` bytes of JSON text (default 64
-  KiB), whatever the block's `type` (which may come after it): base64 at `result.content[i].data`
+  on unchanged but a divertable string of more than `minStreamedChars` bytes of JSON text (default
+  64 KiB), whatever the block's `type` (which may come after it): base64 at `result.content[i].data`
   and `result.content[i].resource.blob`, text at `result.content[i].text` and
   `result.content[i].resource.text`. That string is replaced by a placeholder (a per-call random
   token that is base64 itself, so the SDK's `atob` check passes it) and decoded as it streams into
@@ -35,8 +35,8 @@ that parse.
   parse would read (raw bytes decoded as `response.json()` decodes them, an invalid sequence one
   U+FFFD; escapes resolved, an escaped surrogate pair one character even across chunks, a lone
   surrogate U+FFFD, as `TextEncoder` writes it). The sink's `stage` which runs on its own fiber in
-  the call's scope behind a one-chunk queue: the scan waits for the sink. A shorter string is held
-  (at most `minStreamedChars` bytes) and passed on whole, so a small result is exactly what it was.
+  the call's scope behind a one-chunk queue: the scan waits for the sink. A string of at most
+  `minStreamedChars` bytes is held and passed on whole, so a small result is exactly what it was.
 - The SDK parses what is left. `mcpToolResult` (`mcpToolResultWithFiles`) finds each placeholder's
   staged file, commits it under the block's name and type (only then known: `mimeType` may follow
   `data`) and returns it as `FileStored`, viewed as the sink's `view` decides (default: images and
@@ -80,4 +80,10 @@ that parse.
   by its own rules (it may only time out); the call still fails and stores nothing.
 - A text's threshold is its own (`minStreamedTextChars`, default `minStreamedChars`): a host that
   wants a bounded text (a JSON answer) to stay inline, its value parsed as before, raises it, and a
-  candidate text is held up to that threshold while it is read (the buffer grows as it fills).
+  candidate text is held up to that threshold while it is read.
+- The thresholds bound what the scan holds, so they are bounded themselves: each must be finite (a
+  `NaN` would divert every string, an `Infinity` hold any string whole; either, or a `NaN`
+  `maxInlineBytes`, is a host bug and the call dies) and is clamped to 4 through `maxInlineBytes` (a
+  string past `maxInlineBytes` could never stay inline: it streams instead of being held). The held
+  buffer doubles as it fills but never past the larger threshold, and a string passed on is a copy
+  of it, so a call's scan holds at most about twice that threshold beside its inline bytes.

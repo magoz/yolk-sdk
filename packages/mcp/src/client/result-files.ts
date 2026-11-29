@@ -90,14 +90,18 @@ export type McpResultFileSink = {
    */
   readonly maxInlineBytes: number
   /**
-   * A divertable base64 string (an image's or audio's `data`, a resource's `blob`) of this many
-   * bytes of JSON text or more streams; a shorter one stays in the response, its block adapted as
-   * before. Default `defaultMcpMinStreamedChars`.
+   * A divertable base64 string (an image's or audio's `data`, a resource's `blob`) of more than
+   * this many bytes of JSON text streams; one of at most this many stays in the response, its block
+   * adapted as before, held while it is read (so this bounds that buffer). Default
+   * `defaultMcpMinStreamedChars`. A finite number (otherwise the call dies: a host bug), at least 4
+   * and at most `maxInlineBytes` (clamped: a string past `maxInlineBytes` could never stay).
    */
   readonly minStreamedChars?: number
   /**
-   * The same for a text (a text block's `text`, a resource's `text`): a shorter one stays in the
-   * response, held at most this long while it is read. Default `minStreamedChars`.
+   * The same for a text (a text block's `text`, a resource's `text`), so a host can keep bounded
+   * texts (a JSON answer) inline while files stream: one of more than this many bytes streams, and
+   * a candidate text is held up to this many while it is read. Default `minStreamedChars`; finite,
+   * clamped to 4 through `maxInlineBytes` as it is.
    */
   readonly minStreamedTextChars?: number
   /**
@@ -117,7 +121,7 @@ export type McpResultFileSink = {
   }) => boolean
 }
 
-/** JSON text bytes below which a block's string stays in the response: 64 KiB. */
+/** JSON text bytes up to which a block's string stays in the response: 64 KiB. */
 export const defaultMcpMinStreamedChars = 64 * 1024
 
 /** The UTF-8 bytes of a streamed text the model sees by default: 16 KiB. */
@@ -189,6 +193,22 @@ const outcomeOf = (
 }
 
 /**
+ * A sink's threshold as the scan uses it: a whole number of bytes from 4 through `maxInlineBytes`
+ * (a string held past that could never stay inline, and holding it would cost that much memory).
+ * A threshold or `maxInlineBytes` that is no number, or a threshold that is not finite, is a host
+ * bug: the call dies, never diverting every string (`NaN`) or holding any string whole
+ * (`Infinity`).
+ */
+const streamedThreshold = (name: string, value: number, maxInlineBytes: number) =>
+  Number.isFinite(value) && !Number.isNaN(maxInlineBytes)
+    ? Effect.succeed(Math.max(4, Math.floor(Math.min(value, maxInlineBytes))))
+    : Effect.die(
+        new Error(
+          `McpResultFileSink.${name} must be a finite number of bytes and maxInlineBytes a number`
+        )
+      )
+
+/**
  * The streamed files of one call, in `scope` (the call's): each diverted string's sink runs on a
  * fiber of its own there, fed through a one-chunk queue (the scan waits for the sink), and its
  * staging stays until `scope` closes. A sink that ended early stops taking bytes: the scan goes on
@@ -204,8 +224,19 @@ export const makeMcpResultFiles = (
     // SDK reads the body, outside the call's fiber.
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
-    const minStreamedChars = Math.max(4, sink.minStreamedChars ?? defaultMcpMinStreamedChars)
-    const minStreamedTextChars = Math.max(4, sink.minStreamedTextChars ?? minStreamedChars)
+
+    const minStreamedChars = yield* streamedThreshold(
+      'minStreamedChars',
+      sink.minStreamedChars ?? defaultMcpMinStreamedChars,
+      sink.maxInlineBytes
+    )
+
+    const minStreamedTextChars = yield* streamedThreshold(
+      'minStreamedTextChars',
+      sink.minStreamedTextChars ?? minStreamedChars,
+      sink.maxInlineBytes
+    )
+
     const previewBytes = Math.max(0, sink.textPreviewBytes ?? defaultMcpTextPreviewBytes)
     let counter = 0
     let failed: McpResultScanFailure | undefined
