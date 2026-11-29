@@ -102,7 +102,8 @@ describe('the result scan', () => {
     ])
 
     for (const size of [1, 2, 3, 7, 64, body.byteLength]) {
-      const scanned = scanInChunks(jsonScanner(), body, size)
+      // The text block is shorter than the bound: it stays.
+      const scanned = scanInChunks(jsonScanner(64), body, size)
 
       expect(scanned.failure).toBeUndefined()
       expect(scanned.files.map(file => file.end)).toEqual(['valid', 'valid'])
@@ -125,13 +126,14 @@ describe('the result scan', () => {
     const body = response(
       [
         { type: 'image', data: 'AAAA', mimeType: 'image/png' },
-        { type: 'text', text: base64(image), data: 'x' }
+        { type: 'text', text: 'short', data: 'x' },
+        { type: 'resource', resource: { uri: 'file:///a.txt', text: 'short too' } }
       ],
       { data: base64(image), content: [{ data: base64(image) }] }
     )
 
     for (const size of [1, 5, body.byteLength]) {
-      const scanned = scanInChunks(jsonScanner(), body, size)
+      const scanned = scanInChunks(jsonScanner(16), body, size)
 
       expect(scanned.files).toEqual([])
       expect(scanned.text).toBe(new TextDecoder().decode(body))
@@ -165,6 +167,53 @@ describe('the result scan', () => {
         'valid'
       ])
     }
+  })
+
+  it("diverts a long text as the UTF-8 the SDK's parse reads, whatever the chunks", () => {
+    // Escapes (an escaped surrogate pair, a lone surrogate, `\u` of every width), raw UTF-8 of
+    // every length, and a raw byte that is no UTF-8: each must read as `response.json()` reads it.
+    const text =
+      'Tab\\t \\"quoted\\" \\\\ \\/ caf\\u00e9 \\u20ac \\ud83d\\ude00 lone \\ud83d! low \\ude00 ' +
+      'raw é € 😀 '
+
+    const json = (body: string) =>
+      concat([
+        encoder.encode(`{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"`),
+        encoder.encode(body),
+        Uint8Array.from([0xff, 0xe2, 0x82]),
+        encoder.encode(
+          `"},{"type":"resource","resource":{"uri":"file:///r.md","mimeType":"text/markdown","text":"${body}"}}]}}`
+        )
+      ])
+
+    const body = json(text.repeat(4))
+    const parsed = JSON.parse(new TextDecoder().decode(body))
+
+    for (const size of [1, 2, 3, 5, 7, 13, 64, body.byteLength]) {
+      const scanned = scanInChunks(jsonScanner(32), body, size)
+
+      expect(scanned.failure).toBeUndefined()
+      expect(scanned.files.map(file => file.end)).toEqual(['valid', 'valid'])
+      expect(scanned.files.map(file => [...file.bytes])).toEqual([
+        [...encoder.encode(parsed.result.content[0].text)],
+        [...encoder.encode(parsed.result.content[1].resource.text)]
+      ])
+      expect(JSON.parse(scanned.text).result.content).toEqual([
+        { type: 'text', text: 'TOKEN1AAA' },
+        {
+          type: 'resource',
+          resource: { uri: 'file:///r.md', mimeType: 'text/markdown', text: 'TOKEN2AAA' }
+        }
+      ])
+    }
+  })
+
+  it('fails on a malformed escape in a diverted text', () => {
+    const body = encoder.encode(
+      `{"result":{"content":[{"type":"text","text":"${'x'.repeat(40)}\\u12G4"}]}}`
+    )
+
+    expect(scanInChunks(jsonScanner(8), body, 3).failure).toBe('invalid_json')
   })
 
   it('fails on a raw control byte in a diverted string, as JSON.parse would', () => {
@@ -467,6 +516,119 @@ describe('remote calls with streamed result files', () => {
         expect(highWater).toBeLessThanOrEqual(8 * fileChunkBytes)
       }),
     120_000
+  )
+
+  it.effect(
+    'a 60 MiB text block streams to the sink as UTF-8, never whole; the model reads a preview',
+    () =>
+      Effect.gen(function* () {
+        // About 48 KiB of text a chunk, escapes and multi-byte characters included.
+        const line = 'Row "quoted" with a\ttab, café, € and 😀\n'
+        const chunkText = line.repeat(Math.floor((48 * 1024) / line.length))
+        const chunkJson = encoder.encode(JSON.stringify(chunkText).slice(1, -1))
+        const chunkUtf8 = encoder.encode(chunkText)
+        const chunks = Math.ceil((60 * mebibyte) / chunkUtf8.byteLength)
+        const metered = meteredSink()
+        let produced = 0
+        let taken = 0
+        let highWater = 0
+
+        const sink: McpResultFileSink = {
+          ...metered.sink,
+          stage: body =>
+            metered.sink.stage(
+              body.pipe(
+                Stream.tap(chunk =>
+                  Effect.sync(() => {
+                    taken += chunk.byteLength
+                  })
+                )
+              )
+            )
+        }
+
+        const layer = remoteLayer(id => ({
+          contentType: 'application/json',
+          body: () =>
+            pulledBody(chunks + 2, index => {
+              if (index > 0 && index <= chunks) produced += chunkUtf8.byteLength
+
+              highWater = Math.max(highWater, produced - taken)
+
+              return index === 0
+                ? encoder.encode(
+                    `{"jsonrpc":"2.0","id":${JSON.stringify(id)},"result":{"resultType":"complete","content":[{"type":"text","text":"`
+                  )
+                : index === chunks + 1
+                  ? encoder.encode('"}]}}')
+                  : chunkJson
+            })
+        }))
+
+        const outcome = yield* callRemoteMcpServerToolResumable({
+          config,
+          mcpToolName: 'render',
+          toolCallId: 'call_1',
+          params: {},
+          options,
+          files: sink,
+          fileCapture: makeToolFileCapture({ store: metered.store })
+        }).pipe(Effect.provide(layer))
+
+        assert(Predicate.isTagged(outcome, 'Complete'))
+
+        const size = chunks * chunkUtf8.byteLength
+        const file = { fileId: 'file_1', name: 'text.txt', mimeType: 'text/plain', size }
+        const preview = new TextDecoder().decode(chunkUtf8.subarray(0, 16 * 1024), { stream: true })
+        const shown = encoder.encode(preview).byteLength
+
+        // The text is a file field, never the value; the model reads its first 16 KiB.
+        expect(outcome.result.structuredContent).toEqual({ value: null, files: [file] })
+        expect(outcome.result.content).toMatchObject([
+          {
+            _tag: 'Text',
+            text: `${preview}\n\n[Truncated: the first ${shown} bytes of ${size} bytes; the whole text is the file that follows.]`
+          },
+          { _tag: 'File', source: refAttachmentSource('file_1'), mimeType: 'text/plain' }
+        ])
+        expect(metered.events).toEqual([
+          `staged file_1 ${size}`,
+          'commit file_1 text.txt text/plain',
+          'release file_1'
+        ])
+        expect(highWater).toBeLessThanOrEqual(8 * chunkUtf8.byteLength)
+      }),
+    120_000
+  )
+
+  it.effect("an error result's large text: its preview, nothing kept", () =>
+    Effect.gen(function* () {
+      const metered = meteredSink()
+      const text = 'é'.repeat(80 * 1024)
+
+      const layer = remoteLayer(id => ({
+        contentType: 'application/json',
+        body: () =>
+          new Response(jsonAnswer(id, { content: [{ type: 'text', text }], isError: true })).body ??
+          pulledBody(0, () => new Uint8Array())
+      }))
+
+      const result = yield* callRemoteMcpServerTool({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: metered.sink,
+        fileCapture: makeToolFileCapture({ store: metered.store })
+      }).pipe(Effect.provide(layer))
+
+      expect(result.isError).toBe(true)
+      expect(result.content).toBe(
+        `${'é'.repeat(8 * 1024)}\n\n[Truncated: the first ${16 * 1024} bytes of ${160 * 1024} bytes; the rest was not kept.]`
+      )
+      expect(metered.events.filter(event => event.startsWith('commit'))).toEqual([])
+    })
   )
 
   it.effect('an SSE answer streams its file block the same way', () =>

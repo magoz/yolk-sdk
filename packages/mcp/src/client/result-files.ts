@@ -15,15 +15,17 @@ import {
   makeJsonScanner,
   makeSseScanner,
   ScanAction,
+  type ScanEncoding,
   type ScanFailure
 } from './result-scan-internal.ts'
 
 /**
- * Streamed result files (ADR 0021): the base64 of a remote call's large file blocks (an image's
- * or audio's `data`, an embedded resource's `blob`) leaves the response as it arrives, decoded into
- * the host's `McpResultFileSink`, so neither the JSON-RPC response nor its base64 nor the file is
- * ever whole in memory; the SDK parses the rest of the response, each such string replaced by a
- * placeholder, and the adapted result names the stored file (`FileStored`).
+ * Streamed result files (ADR 0021): a remote call's large blocks (an image's or audio's `data`, an
+ * embedded resource's `blob` or `text`, a text block's `text`) leave the response as they arrive,
+ * decoded (base64's bytes, text's UTF-8) into the host's `McpResultFileSink`, so neither the
+ * JSON-RPC response nor the string nor the file is ever whole in memory; the SDK parses the rest
+ * of the response, each such string replaced by a placeholder, and the adapted result names the
+ * stored file (`FileStored`), a text with a bounded preview.
  */
 
 /** Why a streamed file's body failed: its text was no base64, or the response ended inside it. */
@@ -43,8 +45,8 @@ export class McpResultFileStoreError extends Schema.TaggedError<McpResultFileSto
   {}
 ) {}
 
-/** The block a streamed file came from. */
-export type McpResultFileKind = 'image' | 'audio' | 'resource'
+/** The block a streamed file came from: an image, audio, a text block, an embedded resource. */
+export type McpResultFileKind = 'image' | 'audio' | 'text' | 'resource'
 
 /** A file whose bytes the sink staged: their length, and how to name them as a stored file. */
 export type McpStagedResultFile = {
@@ -62,8 +64,9 @@ export type McpStagedResultFile = {
 }
 
 /**
- * Where a remote call's large file blocks go (`files` of the remote call functions). Without it a
- * call holds its whole response, as before.
+ * Where a remote call's large blocks go (`files` of the remote call functions): an image's or
+ * audio's `data`, an embedded resource's `blob` (their bytes) or `text`, a text block's `text`
+ * (their UTF-8). Without it a call holds its whole response, as before.
  */
 export type McpResultFileSink = {
   /**
@@ -81,16 +84,21 @@ export type McpResultFileSink = {
     Scope.Scope
   >
   /**
-   * The most bytes a response may have once its streamed strings are out (its text, other JSON,
-   * SSE framing, placeholders); past it the call fails (`McpError` `too_large`) before the SDK
-   * parses it.
+   * The most bytes a response may have once its streamed strings are out (its structure, short
+   * strings, `structuredContent`, SSE framing, placeholders); past it the call fails (`McpError`
+   * `too_large`) before the SDK parses it.
    */
   readonly maxInlineBytes: number
   /**
-   * A base64 string this long or longer streams; a shorter one stays in the response and its bytes
-   * are captured as before (`FileBytes`). Default `defaultMcpMinStreamedChars`.
+   * A divertable string of this many bytes of JSON text or more streams; a shorter one stays in
+   * the response, its block adapted as before. Default `defaultMcpMinStreamedChars`.
    */
   readonly minStreamedChars?: number
+  /**
+   * The most UTF-8 bytes of a streamed text the model sees in its place (cut at a character), then
+   * a truncation note naming the file. Default `defaultMcpTextPreviewBytes`.
+   */
+  readonly textPreviewBytes?: number
   /**
    * Whether the model also views a stored file (`FileStored` `view: true`: an image or audio part
    * whose source is a `Ref` to the file id, which the host's attachment resolver serves). Default:
@@ -103,14 +111,18 @@ export type McpResultFileSink = {
   }) => boolean
 }
 
-/** Base64 characters below which a file block stays in the response: 64 KiB of text. */
+/** JSON text bytes below which a block's string stays in the response: 64 KiB. */
 export const defaultMcpMinStreamedChars = 64 * 1024
+
+/** The UTF-8 bytes of a streamed text the model sees by default: 16 KiB. */
+export const defaultMcpTextPreviewBytes = 16 * 1024
 
 /** What became of one streamed file once its body ended. */
 export type McpStreamedFileOutcome = Data.TaggedEnum<{
-  Staged: { readonly staged: McpStagedResultFile }
+  /** `head`: a streamed text's first bytes (at most the preview's), empty for base64. */
+  Staged: { readonly staged: McpStagedResultFile; readonly head: Uint8Array }
   /** Nothing staged: its text was no base64, or the sink failed or was stopped. */
-  Unstaged: { readonly reason: 'invalid_base64' | 'failed' }
+  Unstaged: { readonly reason: 'invalid_base64' | 'failed'; readonly head: Uint8Array }
 }>
 
 export const McpStreamedFileOutcome = Data.taggedEnum<McpStreamedFileOutcome>()
@@ -148,23 +160,26 @@ const quantum = (text: string) => text.padEnd(Math.ceil(text.length / 4) * 4, 'A
 
 type OpenFile = {
   readonly queue: Queue.Queue<Uint8Array, McpResultFileBodyError | Cause.Done>
+  /** A text's first bytes, kept as they pass (at most the preview's); none for base64. */
+  readonly head: { readonly bytes: Uint8Array; length: number } | undefined
 }
 
 /** One body's scan: the file whose string it is in, and the bytes it passed on so far. */
 type ScanState = { file: OpenFile | undefined; inline: number }
 
 const outcomeOf = (
-  exit: Exit.Exit<McpStagedResultFile, McpResultFileBodyError | McpResultFileStoreError>
+  exit: Exit.Exit<McpStagedResultFile, McpResultFileBodyError | McpResultFileStoreError>,
+  head: Uint8Array
 ): McpStreamedFileOutcome => {
-  if (Exit.isSuccess(exit)) return McpStreamedFileOutcome.Staged({ staged: exit.value })
+  if (Exit.isSuccess(exit)) return McpStreamedFileOutcome.Staged({ staged: exit.value, head })
 
   const failure = Cause.findErrorOption(exit.cause)
 
   return Option.isSome(failure) &&
     Predicate.isTagged(failure.value, 'McpResultFileBodyError') &&
     failure.value.reason === 'invalid_base64'
-    ? McpStreamedFileOutcome.Unstaged({ reason: 'invalid_base64' })
-    : McpStreamedFileOutcome.Unstaged({ reason: 'failed' })
+    ? McpStreamedFileOutcome.Unstaged({ reason: 'invalid_base64', head })
+    : McpStreamedFileOutcome.Unstaged({ reason: 'failed', head })
 }
 
 /**
@@ -184,6 +199,7 @@ export const makeMcpResultFiles = (
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
     const minStreamedChars = Math.max(4, sink.minStreamedChars ?? defaultMcpMinStreamedChars)
+    const previewBytes = Math.max(0, sink.textPreviewBytes ?? defaultMcpTextPreviewBytes)
     let counter = 0
     let failed: McpResultScanFailure | undefined
 
@@ -193,9 +209,13 @@ export const makeMcpResultFiles = (
       return quantum(`${tokenPrefix}${nonce}${counter.toString(10).padStart(8, '0')}`)
     }
 
-    const open = (name: string): Effect.Effect<OpenFile> =>
+    const open = (name: string, encoding: ScanEncoding): Effect.Effect<OpenFile> =>
       Effect.gen(function* () {
         const queue = yield* Queue.bounded<Uint8Array, McpResultFileBodyError | Cause.Done>(1)
+
+        const head =
+          encoding === 'text' ? { bytes: new Uint8Array(previewBytes), length: 0 } : undefined
+
         const outcome = yield* Deferred.make<McpStreamedFileOutcome>()
         // The sink's own scope closes after the fiber is interrupted (finalizers run in reverse).
         const staging = yield* Scope.fork(scope)
@@ -205,9 +225,20 @@ export const makeMcpResultFiles = (
         yield* sink.stage(Stream.fromQueue(queue)).pipe(
           Effect.provideService(Scope.Scope, staging),
           Effect.exit,
-          Effect.flatMap(exit => Deferred.succeed(outcome, outcomeOf(exit))),
+          Effect.flatMap(exit =>
+            Deferred.succeed(
+              outcome,
+              outcomeOf(
+                exit,
+                head === undefined ? new Uint8Array(0) : head.bytes.subarray(0, head.length)
+              )
+            )
+          ),
           Effect.onInterrupt(() =>
-            Deferred.succeed(outcome, McpStreamedFileOutcome.Unstaged({ reason: 'failed' }))
+            Deferred.succeed(
+              outcome,
+              McpStreamedFileOutcome.Unstaged({ reason: 'failed', head: new Uint8Array(0) })
+            )
           ),
           // A sink that ended (refused, failed) takes nothing more: offers return at once.
           Effect.ensuring(Queue.shutdown(queue)),
@@ -215,7 +246,7 @@ export const makeMcpResultFiles = (
           Effect.provideContext(context)
         )
 
-        return { queue }
+        return { queue, head }
       })
 
     /** Runs a chunk's actions: the rewritten bytes out, each file's bytes into its sink. */
@@ -244,12 +275,26 @@ export const makeMcpResultFiles = (
 
                 return Effect.void
               }),
-            Open: ({ token }) =>
+            Open: ({ token, encoding }) =>
               Effect.gen(function* () {
-                state.file = yield* open(token)
+                state.file = yield* open(token, encoding)
               }),
-            Data: ({ bytes }) =>
-              state.file === undefined ? Effect.void : Queue.offer(state.file.queue, bytes),
+            Data: ({ bytes }) => {
+              const file = state.file
+
+              if (file === undefined) return Effect.void
+
+              const head = file.head
+
+              if (head !== undefined && head.length < head.bytes.byteLength) {
+                const kept = bytes.subarray(0, head.bytes.byteLength - head.length)
+
+                head.bytes.set(kept, head.length)
+                head.length += kept.byteLength
+              }
+
+              return Queue.offer(file.queue, bytes)
+            },
             Close: ({ end }) => {
               const file = state.file
 

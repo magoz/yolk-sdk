@@ -675,10 +675,122 @@ const captureStreamedBlock = (
     })
   )
 
+/** A text block's or embedded text resource's text that streamed, and how its file is named. */
+type McpStreamedText = {
+  readonly kind: 'text' | 'resource'
+  readonly name: string
+  readonly mimeType: string
+  readonly outcome: Effect.Effect<McpStreamedFileOutcome>
+}
+
+// A text block's `text`, or an embedded resource's `text`, that is a placeholder of `files`: a
+// text block is `text.txt` (`text/plain`), a resource named by its URI and typed as it says.
+const streamedText = (
+  files: McpResultFiles | undefined,
+  block: GenericContentBlock
+): Option.Option<McpStreamedText> => {
+  if (files === undefined) return Option.none()
+
+  if (block['type'] === 'text')
+    return stringProperty(block, 'text').pipe(
+      Option.flatMap(files.outcome),
+      Option.map(outcome => ({ kind: 'text', name: 'text.txt', mimeType: 'text/plain', outcome }))
+    )
+
+  if (block['type'] !== 'resource') return Option.none()
+
+  return Schema.decodeUnknownOption(EmbeddedResourceContentBlock)(block).pipe(
+    Option.flatMap(({ resource }) =>
+      Option.fromNullishOr(resource.text).pipe(
+        Option.flatMap(files.outcome),
+        Option.map(outcome => ({
+          kind: 'resource',
+          name: (resource.uri === undefined ? undefined : resourceFilename(resource.uri)) ?? 'file',
+          mimeType: resource.mimeType ?? 'text/plain',
+          outcome
+        }))
+      )
+    )
+  )
+}
+
+const utf8Bytes = (bytes: number) => `${bytes} byte${bytes === 1 ? '' : 's'}`
+
+/**
+ * What the model reads of a streamed text: its first bytes (`head`, at most the sink's preview,
+ * cut at a character), then a note: the whole text is the file that follows, or was not kept.
+ */
+const textPreview = (head: Uint8Array, size: number | undefined, kept: boolean) => {
+  const text = new TextDecoder('utf-8').decode(head, { stream: true })
+  const shown = new TextEncoder().encode(text).byteLength
+
+  const note =
+    size === undefined
+      ? `[Truncated after ${utf8Bytes(shown)}; the rest of this text was not kept.]`
+      : size <= head.byteLength
+        ? undefined
+        : kept
+          ? `[Truncated: the first ${utf8Bytes(shown)} of ${utf8Bytes(size)}; the whole text is the file that follows.]`
+          : `[Truncated: the first ${utf8Bytes(shown)} of ${utf8Bytes(size)}; the rest was not kept.]`
+
+  return note === undefined ? text : `${text}\n\n${note}`
+}
+
+// A streamed text the host did not keep: its preview, then its `File` part (`Omitted`).
+const unstoredText = (text: McpStreamedText, preview: string): CapturedBlock => {
+  const unstored = unstoredFile({
+    data: '',
+    kind: text.kind,
+    name: text.name,
+    mimeType: text.mimeType,
+    view: false
+  })
+
+  return { ...unstored, parts: [TextPart.make({ text: preview }), ...unstored.parts] }
+}
+
+// A streamed text's block (ADR 0021): the model reads its preview, the whole text is committed
+// under its name and type and captured as `FileStored` (never viewed: the file is for tools).
+const captureStreamedText = (text: McpStreamedText): Effect.Effect<CapturedBlock> =>
+  text.outcome.pipe(
+    Effect.flatMap((streamed): Effect.Effect<CapturedBlock> => {
+      if (!Predicate.isTagged(streamed, 'Staged'))
+        return Effect.succeed(unstoredText(text, textPreview(streamed.head, undefined, false)))
+
+      const size = streamed.staged.size
+      const file = { name: text.name, mimeType: normalizeFileMimeType(text.mimeType) }
+
+      return streamed.staged.commit(file).pipe(
+        Effect.flatMap(({ fileId }) => {
+          const stored = new FileStored({ fileId, ...file, size, view: false })
+
+          return captureToolFileValue(stored).pipe(
+            Effect.map((value): CapturedBlock => ({
+              parts: [
+                TextPart.make({ text: textPreview(streamed.head, size, true) }),
+                ...capturedFileParts(stored, value)
+              ],
+              file: value
+            }))
+          )
+        }),
+        Effect.catchTag('McpResultFileStoreError', () =>
+          Effect.logWarning('Streamed MCP result text was not stored').pipe(
+            Effect.as(unstoredText(text, textPreview(streamed.head, size, false)))
+          )
+        )
+      )
+    })
+  )
+
 const captureBlock =
   (files: McpResultFiles | undefined, isStreamed: IsStreamed) =>
-  (block: GenericContentBlock): Effect.Effect<CapturedBlock> =>
-    Option.match(fileBlock(block), {
+  (block: GenericContentBlock): Effect.Effect<CapturedBlock> => {
+    const text = streamedText(files, block)
+
+    if (Option.isSome(text)) return captureStreamedText(text.value)
+
+    return Option.match(fileBlock(block), {
       onNone: () => Effect.succeed({ parts: [contentPartFromBlock(block, isStreamed)] }),
       onSome: file => {
         const outcome = files === undefined ? Option.none() : files.outcome(file.data)
@@ -688,6 +800,7 @@ const captureBlock =
           : captureHeldBlock(block, file)
       }
     })
+  }
 
 const captureHeldBlock = (block: GenericContentBlock, file: McpFileBlock) =>
   Effect.try(() => base64ToBytes(file.data)).pipe(
@@ -777,22 +890,50 @@ export const mcpToolResult = (input: {
   readonly fileCapture?: ToolFileCapture['Service'] | undefined
 }): Effect.Effect<ToolResult> => mcpToolResultWithFiles(input, undefined)
 
-const ResourceBlob = Schema.Struct({ blob: Schema.String })
+const ResourceStrings = Schema.Struct({
+  blob: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String)
+})
 
-// Whether a block's `data` (or its resource's `blob`) is a placeholder of `files`.
+// Whether a block's `data` or `text` (or its resource's `blob` or `text`) is a placeholder of
+// `files`.
 const streamedIn =
   (files: McpResultFiles | undefined): IsStreamed =>
   block => {
     if (files === undefined) return false
 
-    const blob = Schema.decodeUnknownOption(ResourceBlob)(block['resource']).pipe(
-      Option.map(resource => resource.blob)
-    )
+    const resource = Schema.decodeUnknownOption(ResourceStrings)(block['resource'])
 
-    return Option.isSome(
-      Option.firstSomeOf([stringProperty(block, 'data'), blob]).pipe(Option.flatMap(files.outcome))
-    )
+    return [
+      stringProperty(block, 'data'),
+      stringProperty(block, 'text'),
+      Option.flatMap(resource, ({ blob }) => Option.fromUndefinedOr(blob)),
+      Option.flatMap(resource, ({ text }) => Option.fromUndefinedOr(text))
+    ].some(candidate => Option.isSome(Option.flatMap(candidate, files.outcome)))
   }
+
+// An error result's streamed texts as text blocks of their preview (nothing is kept: an error
+// result captures no file), so it is adapted as before.
+const previewStreamedTexts = (
+  files: McpResultFiles | undefined,
+  blocks: ReadonlyArray<GenericContentBlock>
+): Effect.Effect<ReadonlyArray<GenericContentBlock>> =>
+  Effect.forEach(blocks, block =>
+    Option.match(streamedText(files, block), {
+      onNone: () => Effect.succeed(block),
+      onSome: text =>
+        text.outcome.pipe(
+          Effect.map((streamed): GenericContentBlock => ({
+            type: 'text',
+            text: textPreview(
+              streamed.head,
+              Predicate.isTagged(streamed, 'Staged') ? streamed.staged.size : undefined,
+              false
+            )
+          }))
+        )
+    })
+  )
 
 /**
  * `mcpToolResult` of a call whose large file blocks streamed (`files`, ADR 0021): each block whose
@@ -813,7 +954,14 @@ export const mcpToolResultWithFiles = (
   const isStreamed = streamedIn(files)
 
   if (input.result.isError === true)
-    return Effect.succeed(toolCallResultToToolResultWith(input, isStreamed))
+    return previewStreamedTexts(files, input.result.content ?? []).pipe(
+      Effect.map(content =>
+        toolCallResultToToolResultWith(
+          { ...input, result: { ...input.result, content } },
+          isStreamed
+        )
+      )
+    )
 
   const blocks = input.result.content ?? []
 
@@ -832,7 +980,8 @@ export const mcpToolResultWithFiles = (
 
       const value =
         input.result.structuredContent === undefined
-          ? mcpTextValue(blocks)
+          ? // A streamed text is a file field, never in the value.
+            mcpTextValue(blocks.filter(block => Option.isNone(streamedText(files, block))))
           : input.result.structuredContent
 
       const descriptors = toolOutputFiles(values.map(file => ({ value: file })))

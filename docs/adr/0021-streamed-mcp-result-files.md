@@ -12,8 +12,10 @@ A remote call answered a file block as base64 inside its JSON-RPC response (an i
 read the body (`arrayBuffer`), the SDK read its text and parsed it, its schema ran `atob` over each
 base64 string, and `mcpToolResult` decoded the bytes (`base64ToBytes`) before the host stored them.
 A 60 MiB image cost well over 300 MiB, in a host (a Durable Object's isolate, 128 MB) that may share
-that memory with others. The SDK (`@modelcontextprotocol/client` 2.4.0) parses each response whole
-(`response.json()`, or `JSON.parse` of each SSE event's data) and offers no hook into that parse.
+that memory with others. Large text (a text block, an embedded text resource) is held the same way:
+the body, its text, the parsed string. The SDK (`@modelcontextprotocol/client` 2.4.0) parses each
+response whole (`response.json()`, or `JSON.parse` of each SSE event's data) and offers no hook into
+that parse.
 
 ## Decision
 
@@ -24,23 +26,33 @@ that memory with others. The SDK (`@modelcontextprotocol/client` 2.4.0) parses e
   (`makeEffectFetch`'s `rewrite`), read only as fast as the SDK reads it. An `application/json`
   body, or each `text/event-stream` event's `data` lines, is scanned as it arrives
   (`result-scan-internal.ts`): the scan follows only strings and containers, and every byte passes
-  on unchanged but the string of `result.content[i].data` or `result.content[i].resource.blob`
-  (whatever the block's `type`, which may come after it) of at least `minStreamedChars` base64
-  characters (default 64 KiB). That string is replaced by a placeholder (a per-call random token
-  that is base64 itself, so the SDK's `atob` check passes it) and decoded as it streams (JSON
-  escapes resolved, base64 as `atob` reads it) into the sink's `stage`, which runs on its own fiber
-  in the call's scope behind a one-chunk queue: the scan waits for the sink. A shorter string is
-  held (at most `minStreamedChars` bytes) and passed on whole, so a small result is exactly what it
-  was.
+  on unchanged but a divertable string of at least `minStreamedChars` bytes of JSON text (default 64
+  KiB), whatever the block's `type` (which may come after it): base64 at `result.content[i].data`
+  and `result.content[i].resource.blob`, text at `result.content[i].text` and
+  `result.content[i].resource.text`. That string is replaced by a placeholder (a per-call random
+  token that is base64 itself, so the SDK's `atob` check passes it) and decoded as it streams into
+  the sink's `stage`: base64 as `atob` reads it (JSON escapes resolved), text as the UTF-8 the SDK's
+  parse would read (raw bytes decoded as `response.json()` decodes them, an invalid sequence one
+  U+FFFD; escapes resolved, an escaped surrogate pair one character even across chunks, a lone
+  surrogate U+FFFD, as `TextEncoder` writes it). The sink's `stage` which runs on its own fiber in
+  the call's scope behind a one-chunk queue: the scan waits for the sink. A shorter string is held
+  (at most `minStreamedChars` bytes) and passed on whole, so a small result is exactly what it was.
 - The SDK parses what is left. `mcpToolResult` (`mcpToolResultWithFiles`) finds each placeholder's
   staged file, commits it under the block's name and type (only then known: `mimeType` may follow
   `data`) and returns it as `FileStored`, viewed as the sink's `view` decides (default: images and
-  audio, as held ones). An error result shows such a block as its fallback text and commits nothing;
-  text that was no base64 is `FileUnavailable` `invalid base64` (the held path's answer); a sink
-  that failed or a refused commit is `storage unavailable`.
-- What a response may hold outside its streamed strings is bounded by the sink's `maxInlineBytes`;
-  past it the body fails and the call fails `McpError` `too_large` (a new cause). A diverted string
-  holding a raw control byte fails it `parse`, as `JSON.parse` would have.
+  audio, as held ones). A streamed text (a text block: `text.txt`, `text/plain`; a resource: its
+  URI's name and its `mimeType`, else `text/plain`) is never viewed: the model reads its first
+  `textPreviewBytes` (default 16 KiB, cut at a character, kept as they pass) and a note that the
+  whole text is the file that follows; it is a file field, never in the value (`mcpTextValue` reads
+  only the texts that stayed). An error result shows a streamed text as its preview (the rest not
+  kept) and any other streamed block as its fallback text, and commits nothing; text that was no
+  base64 is `FileUnavailable` `invalid base64` (the held path's answer); a sink that failed or a
+  refused commit is `storage unavailable`.
+- What a response may hold outside its streamed strings (its structure, short strings,
+  `structuredContent`) is bounded by the sink's `maxInlineBytes`; past it the body fails and the
+  call fails `McpError` `too_large` (a new cause), so only a pathological structure reaches it. A
+  diverted string holding a raw control byte or a malformed escape fails it `parse`, as `JSON.parse`
+  would have.
 - A body that fails, ends or is stopped inside a diverted string fails that file's stream (`cut`),
   so its sink stores nothing; the call fails as the SDK reports the broken body. Staged files are
   committed only once the result is adapted, and the call's scope closes after that, releasing every
@@ -56,9 +68,9 @@ that memory with others. The SDK (`@modelcontextprotocol/client` 2.4.0) parses e
   sink).
 - The scan is a byte loop in JavaScript over every response of a call with `files` (its listing
   too), about 100 MiB of base64 a second on a laptop.
-- A `data` or `blob` string at those paths of a block that turns out not to be a file block is
-  staged and released unused.
-- `structuredContent` or text holding large base64 is not streamed: it counts against
-  `maxInlineBytes`.
+- A string at those paths of a block that turns out not to carry it is staged and released unused.
+- `structuredContent` is not streamed: it counts against `maxInlineBytes`. Scripts get a streamed
+  text as a file (`FileRef`), not in `value`: a result that is one large JSON text no longer parses
+  into `value`.
 - On an SSE answer the SDK reports a broken stream to the transport's `onerror` and settles the call
   by its own rules (it may only time out); the call still fails and stores nothing.

@@ -1,17 +1,22 @@
 // Internal: an incremental scan of a JSON-RPC response body (JSON, or the `data` lines of SSE) that
-// diverts the base64 of large file blocks out of the text the SDK parses. Not re-exported.
+// diverts large file blocks' base64 and large text out of the text the SDK parses. Not
+// re-exported.
 import { Data, Option } from 'effect'
 import * as Schema from 'effect/Schema'
+
+/** How a diverted string decodes: base64 to its bytes, text to its UTF-8. */
+export type ScanEncoding = 'base64' | 'text'
 
 /**
  * What one scanned chunk asks of its driver, in order: bytes of the rewritten body (`Out`), a file
  * whose string the scan diverts (`Open`, its placeholder already in `Out`), its decoded bytes
- * (`Data`), and its end (`Close`: `valid` when its text was base64 as `atob` reads it, `cut` when
- * its SSE event ended inside it). At most one file is open at a time: strings never nest.
+ * (`Data`), and its end (`Close`: `valid` when base64 was base64 as `atob` reads it, and for any
+ * text; `cut` when its SSE event ended inside it). At most one file is open at a time: strings
+ * never nest.
  */
 export type ScanAction = Data.TaggedEnum<{
   Out: { readonly bytes: Uint8Array }
-  Open: { readonly token: string }
+  Open: { readonly token: string; readonly encoding: ScanEncoding }
   Data: { readonly bytes: Uint8Array }
   Close: { readonly end: 'valid' | 'invalid' | 'cut' }
 }>
@@ -22,7 +27,7 @@ export const ScanAction = Data.taggedEnum<ScanAction>()
 export type ScanFailure = 'invalid_json'
 
 export type ScanOptions = {
-  /** Base64 characters at least this many divert their string; shorter ones stay in the text. */
+  /** JSON text bytes at least this many divert their string; shorter ones stay in the text. */
   readonly minStreamedChars: number
   /** The placeholder of the next diverted string: base64 as `atob` reads it, never `=`. */
   readonly token: () => string
@@ -92,90 +97,226 @@ const objectKey = (frame: Frame | undefined) =>
   frame?.kind === 'object' && !frame.awaitingKey ? frame.key : undefined
 
 /**
- * Whether a string value at `frames` is a file block's base64: `result.content[i].data` (an image
- * or audio block) or `result.content[i].resource.blob` (an embedded resource). The block's `type`
- * may come after it, so a `data` string of any block diverts; only file blocks read it back.
+ * What a string value at `frames` is, when the scan may divert it: a file block's base64
+ * (`result.content[i].data`, an image or audio block; `result.content[i].resource.blob`, an
+ * embedded resource) or text (`result.content[i].text`, a text block;
+ * `result.content[i].resource.text`, an embedded text resource). The block's `type` may come after
+ * it, so such a string of any block diverts; only the blocks that carry it read it back.
  */
-const isFilePath = (frames: ReadonlyArray<Frame>) => {
-  if (objectKey(frames[0]) !== 'result' || objectKey(frames[1]) !== 'content') return false
+const divertedEncoding = (frames: ReadonlyArray<Frame>): ScanEncoding | undefined => {
+  if (objectKey(frames[0]) !== 'result' || objectKey(frames[1]) !== 'content') return undefined
 
-  if (frames[2]?.kind !== 'array') return false
+  if (frames[2]?.kind !== 'array') return undefined
 
-  if (frames.length === 4) return objectKey(frames[3]) === 'data'
+  const key = frames.length === 4 ? objectKey(frames[3]) : undefined
 
-  return (
-    frames.length === 5 && objectKey(frames[3]) === 'resource' && objectKey(frames[4]) === 'blob'
-  )
+  if (key === 'data') return 'base64'
+
+  if (key === 'text') return 'text'
+
+  if (frames.length !== 5 || objectKey(frames[3]) !== 'resource') return undefined
+
+  const resourceKey = objectKey(frames[4])
+
+  if (resourceKey === 'blob') return 'base64'
+
+  return resourceKey === 'text' ? 'text' : undefined
 }
 
 /**
- * The base64 decoder of one diverted string, fed its JSON text a byte at a time (escapes
- * resolved), as `atob` reads it: ASCII whitespace skipped, at most two `=` and only at the end,
- * padding only on a whole quantum, never a lone last character. Past the first invalid character it
- * decodes nothing more.
+ * The bytes a diverted string decodes to, fed its JSON text: `raw` bytes as they came (UTF-8),
+ * `unit` each UTF-16 code unit an escape resolves to. `take` hands out what it decoded so far
+ * (never written again), `end` the rest, or `undefined` when the string is not what its encoding
+ * reads (base64 only).
  */
-const makeBase64Decoder = () => {
+type StringDecoder = {
+  readonly raw: (byte: number) => void
+  readonly unit: (code: number) => void
+  readonly take: () => Uint8Array | undefined
+  readonly end: () => Uint8Array | undefined
+}
+
+/** A growable buffer whose written bytes are handed out once (`take`), then left alone. */
+const makeOutput = () => {
+  let buffer = new Uint8Array(0)
+  let at = 0
+
+  return {
+    reserve: (bytes: number) => {
+      if (at + bytes <= buffer.byteLength) return
+
+      const next = new Uint8Array(Math.max(64 * 1024, (at + bytes) * 2))
+
+      next.set(buffer.subarray(0, at))
+      buffer = next
+    },
+    push: (byte: number) => {
+      buffer[at++] = byte
+    },
+    append: (bytes: Uint8Array) => {
+      if (at + bytes.byteLength > buffer.byteLength) {
+        const next = new Uint8Array(Math.max(64 * 1024, (at + bytes.byteLength) * 2))
+
+        next.set(buffer.subarray(0, at))
+        buffer = next
+      }
+
+      buffer.set(bytes, at)
+      at += bytes.byteLength
+    },
+    take: (): Uint8Array | undefined => {
+      if (at === 0) return undefined
+
+      const bytes = buffer.subarray(0, at)
+
+      buffer = new Uint8Array(0)
+      at = 0
+
+      return bytes
+    }
+  }
+}
+
+/**
+ * A base64 string's bytes, as `atob` reads it: ASCII whitespace skipped, at most two `=` and only
+ * at the end, padding only on a whole quantum, never a lone last character. Past the first invalid
+ * character it decodes nothing more, and `end` answers `undefined`.
+ */
+const makeBase64Decoder = (): StringDecoder => {
+  const output = makeOutput()
   let bits = 0
   let count = 0
   let sextetCount = 0
   let padding = 0
   let valid = true
 
+  const char = (code: number) => {
+    if (!valid || isAsciiWhitespace(code)) return
+
+    if (code === 0x3d) {
+      padding++
+
+      if (padding > 2) valid = false
+
+      return
+    }
+
+    const value = code < 128 ? (sextets[code] ?? -1) : -1
+
+    if (value < 0 || padding > 0) {
+      valid = false
+
+      return
+    }
+
+    bits = (bits << 6) | value
+    count++
+    sextetCount++
+
+    if (count < 4) return
+
+    output.reserve(3)
+    output.push((bits >> 16) & 0xff)
+    output.push((bits >> 8) & 0xff)
+    output.push(bits & 0xff)
+    bits = 0
+    count = 0
+  }
+
   return {
-    /** Decodes one character into `out` at `at`; answers how many bytes it wrote. */
-    char: (code: number, out: Uint8Array, at: number): number => {
-      if (!valid || isAsciiWhitespace(code)) return 0
-
-      if (code === 0x3d) {
-        padding++
-
-        if (padding > 2) valid = false
-
-        return 0
-      }
-
-      const value = code < 128 ? (sextets[code] ?? -1) : -1
-
-      if (value < 0 || padding > 0) {
-        valid = false
-
-        return 0
-      }
-
-      bits = (bits << 6) | value
-      count++
-      sextetCount++
-
-      if (count < 4) return 0
-
-      out[at] = (bits >> 16) & 0xff
-      out[at + 1] = (bits >> 8) & 0xff
-      out[at + 2] = bits & 0xff
-      bits = 0
-      count = 0
-
-      return 3
-    },
-    /** The last quantum's bytes into `out` at `at`, or `undefined` when the text is no base64. */
-    end: (out: Uint8Array, at: number): number | undefined => {
+    raw: char,
+    unit: char,
+    take: output.take,
+    end: () => {
       if (!valid || count === 1) return undefined
 
       if (padding > 0 && (sextetCount + padding) % 4 !== 0) return undefined
 
-      if (count === 2) {
-        out[at] = (bits >> 4) & 0xff
+      output.reserve(2)
 
-        return 1
-      }
+      if (count === 2) output.push((bits >> 4) & 0xff)
 
       if (count === 3) {
-        out[at] = (bits >> 10) & 0xff
-        out[at + 1] = (bits >> 2) & 0xff
-
-        return 2
+        output.push((bits >> 10) & 0xff)
+        output.push((bits >> 2) & 0xff)
       }
 
-      return 0
+      return output.take() ?? new Uint8Array(0)
+    }
+  }
+}
+
+const replacement = encoder.encode('\uFFFD')
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff
+
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff
+
+/**
+ * A text string's UTF-8 bytes, as the SDK's parse would read it and `TextEncoder` write it: raw
+ * bytes decoded as UTF-8 (an invalid or cut sequence one U+FFFD, as `response.json()` reads the
+ * body), escapes resolved, an escaped surrogate pair one character (both halves may arrive in
+ * different chunks), a lone surrogate U+FFFD. A multi-byte character cut by a chunk stays pending
+ * until the next one.
+ */
+const makeTextDecoder = (): StringDecoder => {
+  const output = makeOutput()
+  const utf8 = new TextDecoder('utf-8')
+  let run: Array<number> = []
+  let high: number | undefined
+
+  const write = (text: string) => {
+    if (text.length > 0) output.append(encoder.encode(text))
+  }
+
+  const loneHigh = () => {
+    if (high === undefined) return
+
+    output.append(replacement)
+    high = undefined
+  }
+
+  // Raw bytes so far; `final` flushes a sequence they leave open (an escape or the end follows).
+  const flushRun = (final: boolean) => {
+    if (run.length > 0) {
+      loneHigh()
+      write(utf8.decode(Uint8Array.from(run), { stream: true }))
+      run = []
+    }
+
+    if (final) write(utf8.decode())
+  }
+
+  return {
+    raw: byte => {
+      run.push(byte)
+    },
+    unit: code => {
+      flushRun(true)
+
+      if (high !== undefined && isLowSurrogate(code)) {
+        write(String.fromCharCode(high, code))
+        high = undefined
+
+        return
+      }
+
+      loneHigh()
+
+      if (isHighSurrogate(code)) high = code
+      else if (isLowSurrogate(code)) output.append(replacement)
+      else write(String.fromCharCode(code))
+    },
+    take: () => {
+      flushRun(false)
+
+      return output.take()
+    },
+    end: () => {
+      flushRun(true)
+      loneHigh()
+
+      return output.take() ?? new Uint8Array(0)
     }
   }
 }
@@ -188,17 +329,18 @@ type Escape =
 type Mode =
   | { readonly at: 'structure' }
   | { readonly at: 'string'; readonly key: boolean; escaped: boolean }
-  | { readonly at: 'candidate'; escaped: boolean }
+  | { readonly at: 'candidate'; readonly encoding: ScanEncoding; escaped: boolean }
   | { readonly at: 'diverted' }
 
 /**
  * Scans one JSON text as it streams (an `application/json` body, or one SSE event's data). Every
- * byte passes into `Out` unchanged but a file block's base64 string (`isFilePath`) of at least
- * `minStreamedChars` characters: that string is `Out` as a placeholder (`token()`, quoted), and its
- * decoded bytes are `Data` of the file it `Open`s. A shorter one is held, at most
- * `minStreamedChars` bytes, and passed on whole. The scan follows strings and containers only:
- * anything else is the SDK's to parse, which reads the rewritten text. A diverted string's text is
- * read here instead, so a raw control byte in it fails the scan, as `JSON.parse` would.
+ * byte passes into `Out` unchanged but a divertable string (`divertedEncoding`) of at least
+ * `minStreamedChars` bytes of JSON text: that string is `Out` as a placeholder (`token()`, quoted),
+ * and what it decodes to (base64's bytes, or text's UTF-8) is `Data` of the file it `Open`s. A
+ * shorter one is held, at most `minStreamedChars` bytes, and passed on whole. The scan follows
+ * strings and containers only: anything else is the SDK's to parse, which reads the rewritten text.
+ * A diverted string's text is read here instead, so a raw control byte or a malformed escape in it
+ * fails the scan, as `JSON.parse` would.
  */
 export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
   const frames: Array<Frame> = []
@@ -210,23 +352,10 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
   let escape: Escape = { at: 'none' }
   let decoder = makeBase64Decoder()
 
-  // The decoded bytes of the open file in this chunk: written at `fileAt`, handed out from
-  // `fileFrom`, in a buffer of the chunk's own (never written again once handed out).
-  let fileOut = new Uint8Array(0)
-  let fileFrom = 0
-  let fileAt = 0
-
-  const startFileBuffer = (bytes: number) => {
-    fileOut = new Uint8Array(Math.ceil((bytes * 3) / 4) + 3)
-    fileFrom = 0
-    fileAt = 0
-  }
-
   const flushFile = (actions: Array<ScanAction>) => {
-    if (fileAt > fileFrom)
-      actions.push(ScanAction.Data({ bytes: fileOut.subarray(fileFrom, fileAt) }))
+    const bytes = decoder.take()
 
-    fileFrom = fileAt
+    if (bytes !== undefined) actions.push(ScanAction.Data({ bytes }))
   }
 
   /** One byte of a diverted string's JSON text: `true` when it closed the string. */
@@ -243,7 +372,7 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
 
         if (byte < 0x20) return 'invalid_json'
 
-        fileAt += decoder.char(byte, fileOut, fileAt)
+        decoder.raw(byte)
 
         return false
       case 'backslash': {
@@ -259,7 +388,7 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
 
         if (resolved === undefined) return 'invalid_json'
 
-        fileAt += decoder.char(resolved, fileOut, fileAt)
+        decoder.unit(resolved)
 
         return false
       }
@@ -277,7 +406,7 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
         const code = escape.value
 
         escape = { at: 'none' }
-        fileAt += decoder.char(code, fileOut, fileAt)
+        decoder.unit(code)
 
         return false
       }
@@ -285,24 +414,27 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
   }
 
   const closeFile = (actions: Array<ScanAction>) => {
-    const tail = decoder.end(fileOut, fileAt)
-
-    if (tail !== undefined) fileAt += tail
-
     flushFile(actions)
+
+    const tail = decoder.end()
+
+    if (tail !== undefined && tail.byteLength > 0) actions.push(ScanAction.Data({ bytes: tail }))
+
     actions.push(ScanAction.Close({ end: tail === undefined ? 'invalid' : 'valid' }))
     mode = { at: 'structure' }
   }
 
-  const openFile = (actions: Array<ScanAction>, remaining: number): ScanFailure | undefined => {
+  const openFile = (
+    actions: Array<ScanAction>,
+    encoding: ScanEncoding
+  ): ScanFailure | undefined => {
     const token = options.token()
 
-    actions.push(ScanAction.Open({ token }))
+    actions.push(ScanAction.Open({ token, encoding }))
     actions.push(ScanAction.Out({ bytes: encoder.encode(`"${token}"`) }))
     mode = { at: 'diverted' }
     escape = { at: 'none' }
-    decoder = makeBase64Decoder()
-    startFileBuffer(heldLength + remaining)
+    decoder = encoding === 'base64' ? makeBase64Decoder() : makeTextDecoder()
 
     for (let index = 0; index < heldLength; index++) {
       const step = divertedByte(held[index] ?? 0)
@@ -313,15 +445,6 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
     heldLength = 0
 
     return undefined
-  }
-
-  // A value or key ended: the container's next member, or its next element.
-  const startValue = () => {
-    const top = frames[frames.length - 1]
-
-    if (top?.kind === 'object' && top.awaitingKey) return 'key'
-
-    return isFilePath(frames) ? 'candidate' : 'value'
   }
 
   const endKey = () => {
@@ -340,7 +463,7 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
 
   const feed = (bytes: Uint8Array, actions: Array<ScanAction>): ScanFailure | undefined => {
     // The start of the bytes passed on unchanged since the last action, or -1.
-    let run = 0
+    let run = mode.at === 'diverted' || mode.at === 'candidate' ? -1 : 0
 
     const flushRun = (end: number) => {
       if (run >= 0 && end > run) actions.push(ScanAction.Out({ bytes: bytes.subarray(run, end) }))
@@ -348,25 +471,31 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
       run = -1
     }
 
-    if (mode.at === 'diverted') startFileBuffer(bytes.byteLength)
-
-    if (mode.at === 'diverted' || mode.at === 'candidate') run = -1
-
     for (let index = 0; index < bytes.byteLength; index++) {
       const byte = bytes[index] ?? 0
 
       switch (mode.at) {
         case 'structure': {
           if (byte === quote) {
-            const next = startValue()
+            const top = frames[frames.length - 1]
 
-            if (next === 'candidate') {
-              flushRun(index)
-              mode = { at: 'candidate', escaped: false }
-              heldLength = 0
-            } else {
-              mode = { at: 'string', key: next === 'key', escaped: false }
+            if (top?.kind === 'object' && top.awaitingKey) {
+              mode = { at: 'string', key: true, escaped: false }
+
+              continue
             }
+
+            const encoding = divertedEncoding(frames)
+
+            if (encoding === undefined) {
+              mode = { at: 'string', key: false, escaped: false }
+
+              continue
+            }
+
+            flushRun(index)
+            mode = { at: 'candidate', encoding, escaped: false }
+            heldLength = 0
 
             continue
           }
@@ -433,7 +562,7 @@ export const makeJsonScanner = (options: ScanOptions): JsonScanner => {
             continue
           }
 
-          const opened = openFile(actions, bytes.byteLength - index)
+          const opened = openFile(actions, mode.encoding)
 
           if (opened !== undefined) return opened
 
