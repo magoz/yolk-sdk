@@ -1,5 +1,17 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.174
+
+### Minor Changes
+
+- bfecdf8: Outgoing email streams. `streamBase64MimeLines`, `base64MimeLinesLength`, `streamedMime` and `StreamedMimePiece` build a message of streamed parts (base64 in 76-character CRLF lines, a chunk at a time) whose size is known before its first byte. Host-only `sendGmailMimeStreamed` (`gmail.send_message`'s twin for a host-streamed MIME) and `composeGmailDraftStreamed`, `updateGmailDraftStreamed`, `replyGmailDraftStreamed` (the draft actions' twins with `GmailDraftStreamedAttachment`s, writing the held draft's bytes) send one multipart media upload through `ConnectorBinaryWriteHttpClient` (`requestStream`; collected and sent through `request` when the host has none), the same checks and outcomes as the actions; a message that is not its declared size or holds the upload's boundary is refused as rejected (nothing sent), a failing body fails with its own error. `addOutlookAttachment` also takes `body: { size, stream }` as an alternative to `bytes` (callers passing `bytes` are unaffected): upload-session ranges are read from the stream a range at a time (a small file is collected, at most 3 MiB), the body held to its size (`partial_content`), a failing body cancelling the session. `OutlookAddAttachmentInput` is now a generic type alias (`OutlookAddAttachmentInput<E = never>`, `{ … } & ConnectorUploadContent<E>`), no longer an interface: host code that extends or merges it uses an intersection instead.
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.174
+  - @yolk-sdk/conformance@0.1.0-canary.174
+
 ## 0.1.0-canary.173
 
 ### Minor Changes
