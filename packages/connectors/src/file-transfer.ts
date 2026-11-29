@@ -40,8 +40,9 @@ export interface ConnectorFileTransferBudget {
 /**
  * Bytes to upload as a stream (a host's stored file), so a write holds a chunk or one provider
  * range at a time, never the file: exactly `size` bytes, or a failure with the host's own `E`
- * (the SDK fails the upload with that error, the request aborted). Upload helpers that take
- * `bytes` also take `body: ConnectorUploadBody<E>`.
+ * (the SDK fails the upload with that error, the request aborted). `createDropboxFile`,
+ * `updateDropboxFile`, `createOneDriveFile` and `updateOneDriveFile` take it as `body`, an
+ * alternative to `bytes` (`ConnectorUploadContent`); the other upload helpers take `bytes` only.
  */
 export interface ConnectorUploadBody<E> {
   readonly size: number

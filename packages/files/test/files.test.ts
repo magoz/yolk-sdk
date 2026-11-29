@@ -213,7 +213,110 @@ describe('object storage file store', () => {
       expect(storage.objects.size).toBe(0)
     })
   )
+
+  it.effect('streams an object a chunk at a time when the storage has getStream', () =>
+    Effect.gen(function* () {
+      const plain = makeObjectStorageFileStore({
+        storage: memoryStorage(),
+        scope: 'ws_1/session_1'
+      })
+
+      const { storage, events } = streamingStorage()
+      const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+      const file = yield* store.put({ bytes: pdf, name: 'a.pdf', mimeType: 'application/pdf' })
+      const stream = store.stream
+
+      expect(plain.stream).toBeUndefined()
+
+      if (stream === undefined) return yield* Effect.die(new Error('Expected a streaming store'))
+
+      const read = yield* Effect.scoped(
+        stream(file.fileId).pipe(
+          Effect.flatMap(opened =>
+            opened.body.pipe(
+              Stream.runCollect,
+              Effect.map(chunks => ({ size: opened.size, chunks }))
+            )
+          )
+        )
+      )
+
+      expect(read.size).toBe(pdf.byteLength)
+      expect(read.chunks.length).toBeGreaterThan(1)
+      expect(Uint8Array.from(read.chunks.flatMap(chunk => Array.from(chunk)))).toEqual(pdf)
+      // Opened under its own key, closed with the scope, never read whole.
+      expect(events).toEqual([`open:files/ws_1/session_1/${file.fileId}`, 'close'])
+
+      // A missing or malformed id fails as for `read`, before storage opens anything.
+      for (const fileId of [`file_${'a'.repeat(26)}`, 'not-a-file-id']) {
+        const error = yield* Effect.scoped(stream(fileId)).pipe(Effect.flip)
+
+        expect(error.reason).toBe('not_found')
+      }
+
+      expect(events).toHaveLength(2)
+    })
+  )
+
+  it.effect('fails a stream that reads back other than its stored size', () =>
+    Effect.gen(function* () {
+      for (const served of [
+        (bytes: Uint8Array) => bytes.subarray(0, bytes.byteLength - 1),
+        (bytes: Uint8Array) => Uint8Array.from([...bytes, 0])
+      ]) {
+        const { storage } = streamingStorage(served)
+        const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+        const file = yield* store.put({ bytes: pdf, name: 'a.pdf', mimeType: 'application/pdf' })
+        const stream = store.stream
+
+        if (stream === undefined) return yield* Effect.die(new Error('Expected a streaming store'))
+
+        const error = yield* Effect.scoped(
+          stream(file.fileId).pipe(Effect.flatMap(opened => Stream.runDrain(opened.body)))
+        ).pipe(Effect.flip)
+
+        expect(error).toMatchObject({ _tag: 'FileStoreError', reason: 'unavailable' })
+      }
+    })
+  )
 })
+
+// `memoryStorage` with `getStream`: the object (or what `served` makes of it) four bytes a chunk,
+// its read open until the caller's scope closes. `events` records each open, close and `get`.
+const streamingStorage = (served: (bytes: Uint8Array) => Uint8Array = bytes => bytes) => {
+  const base = memoryStorage()
+  const events: Array<string> = []
+
+  const storage: MemoryStorage = {
+    ...base,
+    get: input => {
+      events.push(`get:${input.key}`)
+
+      return base.get(input)
+    },
+    getStream: ({ key }) =>
+      Option.match(Option.fromNullishOr(base.objects.get(key)), {
+        onNone: () => Effect.fail(new ObjectStorageError({ reason: 'not_found', message: key })),
+        onSome: object =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              events.push(`open:${key}`)
+
+              const bytes = served(object.bytes)
+
+              return Stream.fromIterable(
+                Array.from({ length: Math.ceil(bytes.byteLength / 4) }, (_, index) =>
+                  bytes.subarray(index * 4, index * 4 + 4)
+                )
+              )
+            }),
+            () => Effect.sync(() => events.push('close'))
+          )
+      })
+  }
+
+  return { storage, events }
+}
 
 const setup = (transport?: FileUploadTransportApi) =>
   Effect.gen(function* () {
@@ -339,10 +442,12 @@ describe('file tools', () => {
     const fileSize = 3 * 1024 * 1024 + 17
     const chunkBytes = 64 * 1024
 
-    // A stored file of `fileSize` bytes served a chunk per pull; `readCalls` proves `read` unused.
+    // A stored file of `fileSize` bytes served a chunk per pull; `readCalls` proves `read` unused,
+    // `closed` counts the store reads released with their scope.
     const streamingStore = (options: { readonly failAfterChunks?: number } = {}) => {
       const opened: Array<string> = []
       let readCalls = 0
+      let closed = 0
 
       const chunks = Stream.range(0, Math.ceil(fileSize / chunkBytes) - 1).pipe(
         Stream.map(index =>
@@ -361,27 +466,33 @@ describe('file tools', () => {
           }),
         signRead: () => Effect.die('unused'),
         stream: fileId =>
-          Effect.sync(() => {
-            opened.push(fileId)
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              opened.push(fileId)
 
-            return {
-              size: fileSize,
-              body:
-                options.failAfterChunks === undefined
-                  ? chunks
-                  : chunks.pipe(
-                      Stream.take(options.failAfterChunks),
-                      Stream.concat(
-                        Stream.fail(
-                          new FileStoreError({ reason: 'unavailable', message: 'read broke' })
+              return {
+                size: fileSize,
+                body:
+                  options.failAfterChunks === undefined
+                    ? chunks
+                    : chunks.pipe(
+                        Stream.take(options.failAfterChunks),
+                        Stream.concat(
+                          Stream.fail(
+                            new FileStoreError({ reason: 'unavailable', message: 'read broke' })
+                          )
                         )
                       )
-                    )
-            }
-          })
+              }
+            }),
+            () =>
+              Effect.sync(() => {
+                closed += 1
+              })
+          )
       }
 
-      return { store, opened, reads: () => readCalls }
+      return { store, opened, reads: () => readCalls, closes: () => closed }
     }
 
     // Counts what arrives a chunk at a time and keeps only the largest chunk it saw.
@@ -465,6 +576,67 @@ describe('file tools', () => {
         const result = yield* streamedCall(store, transport)
 
         expect(resultText(result)).toContain('the outcome is unknown')
+      })
+    )
+
+    it.effect('closes the store read when the transport fails midway', () =>
+      Effect.gen(function* () {
+        const { store, opened, closes } = streamingStore()
+        let pulled = 0
+
+        // The transport takes two chunks, then its connection drops.
+        const transport: FileUploadTransportApi = {
+          put: () => Effect.die('unused'),
+          putStream: ({ body }) =>
+            body.stream.pipe(
+              Stream.take(2),
+              Stream.runForEach(() =>
+                Effect.sync(() => {
+                  pulled += 1
+                })
+              ),
+              Effect.andThen(
+                Effect.fail(new FileUploadTransportError({ reason: 'network', message: 'reset' }))
+              )
+            )
+        }
+
+        const result = yield* streamedCall(store, transport)
+
+        expect(resultText(result)).toContain('the outcome is unknown')
+        expect(pulled).toBe(2)
+        expect(opened).toEqual(['file_big'])
+        expect(closes()).toBe(1)
+      })
+    )
+
+    it.effect('streams from the bundled object storage store when its storage streams', () =>
+      Effect.gen(function* () {
+        const { storage, events } = streamingStorage()
+        const store = makeObjectStorageFileStore({ storage, scope: 'ws_1/session_1' })
+        const file = yield* store.put({ bytes: pdf, name: 'a.pdf', mimeType: 'application/pdf' })
+        const { transport, received } = streamingTransport()
+
+        const toolSet = yield* resolveTools(
+          [makeFileToolModule<Record<never, never>>({ store, transport, maxTransferBytes: 4 })],
+          {}
+        )
+
+        const result = yield* toolSet.execute(
+          ToolCall.make({
+            id: 'call_1',
+            name: 'file_upload',
+            params: { fileId: file.fileId, url: 'https://bucket.r2.example/u?sig=secret' }
+          })
+        )
+
+        expect(result.structuredContent).toEqual({
+          status: 201,
+          size: pdf.byteLength,
+          etag: '"s1"'
+        })
+        expect(received).toEqual([{ size: pdf.byteLength, bytes: pdf.byteLength, largestChunk: 4 }])
+        expect(events).toEqual([`open:files/ws_1/session_1/${file.fileId}`, 'close'])
       })
     )
 

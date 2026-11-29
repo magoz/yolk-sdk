@@ -92,7 +92,10 @@ minute to seven days) and `isEnabled`. `file_upload` streams instead when the st
 `FileStoreApi.stream` and the transport the optional `putStream`: the file goes out as the store
 reads it (`content-length` its size), never held, so `maxTransferBytes` does not bound it. A read
 that breaks midway fails the call as cut short (the destination never got the file whole), told
-apart from the transport's own unknown outcome.
+apart from the transport's own unknown outcome. `makeObjectStorageFileStore` has `stream` when its
+`ObjectStorageApi` has the optional `getStream` (the object's bytes as a scoped stream, for example
+an R2 or S3 `GET` response body): each stream is held to the stored size (`unavailable` when the
+object reads back longer or shorter), and closing its scope cancels the read.
 
 A code mode script moves a file from one tool to another without seeing its bytes:
 

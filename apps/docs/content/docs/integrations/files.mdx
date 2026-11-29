@@ -116,7 +116,10 @@ and `file_save` stores at most this many bytes), `defaultUrlTtlSeconds` (default
 `file_upload` streams instead when your store has the optional `FileStoreApi.stream` and your
 transport the optional `putStream`: the file goes out as the store reads it (`content-length` its
 size), never held in memory, so `maxTransferBytes` does not bound it. A read that breaks midway fails
-the call as cut short, told apart from the transport's unknown outcome.
+the call as cut short, told apart from the transport's unknown outcome. `makeObjectStorageFileStore`
+has `stream` when your `ObjectStorageApi` has the optional `getStream` (the object's bytes as a
+scoped stream, for example the body of an R2 or S3 `GET`, cancelled when the scope closes); each
+stream is held to the stored size.
 
 ## From a code mode script
 

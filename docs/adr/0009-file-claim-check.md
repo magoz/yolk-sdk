@@ -131,13 +131,14 @@ names a scope and the model can never supply one. `FileStoreError.reason` is `no
 `too_large` or `unavailable`.
 
 `@yolk-sdk/files` ships `makeObjectStorageFileStore({ storage, scope, prefix? })` over a host
-`ObjectStorageApi` (`put`, `head`, `get`, `signGet`, `deletePrefix`): key
-`<prefix>/<scope>/<fileId>` (prefix `files`), name (URI-encoded) and sha256 in object metadata, no
-database. A `fileId` from another scope does not resolve because the key is always built from the
-store's scope. `fileId` is `file_` plus 26 base32 characters of `sha256(scope, content sha256)`
-(`fileIdFor`): re-execution and repeated captures of the same bytes write nothing new. The stored
-name is the first capture's; descriptors report the current capture's name. `deleteScopeFiles`
-removes a scope's files, for example with its session.
+`ObjectStorageApi` (`put`, `head`, `get`, `signGet`, `deletePrefix`, and the optional `getStream`
+that gives the store `stream`, held to the stored size): key `<prefix>/<scope>/<fileId>` (prefix
+`files`), name (URI-encoded) and sha256 in object metadata, no database. A `fileId` from another
+scope does not resolve because the key is always built from the store's scope. `fileId` is `file_`
+plus 26 base32 characters of `sha256(scope, content sha256)` (`fileIdFor`): re-execution and
+repeated captures of the same bytes write nothing new. The stored name is the first capture's;
+descriptors report the current capture's name. `deleteScopeFiles` removes a scope's files, for
+example with its session.
 
 Authority stays with the host: it decides per resolution whether to pass `files` and the file
 module, and keeps re-checking its own run authority inside the transport and store adapters where it
