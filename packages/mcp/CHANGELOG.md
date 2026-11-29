@@ -1,5 +1,17 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.175
+
+### Minor Changes
+
+- 909f350: `McpResultFileSink.minStreamedTextChars`: a streamed text's own threshold (a text block's `text`, a resource's `text`), so a host can keep bounded texts such as JSON answers inline, their value parsed as before, while images, audio and blobs stream from `minStreamedChars`. Defaults to `minStreamedChars` (unchanged behaviour). A string of more than its threshold streams; one of at most that many stays (the docs said "at least"). Both thresholds must be finite (a `NaN` or `Infinity` threshold, or a `maxInlineBytes` or `textPreviewBytes` that is not finite, is a host bug: the call dies) and are clamped to 4 through `maxInlineBytes`, so a host threshold past `maxInlineBytes` streams those strings instead of holding them. The scan holds a candidate string in a buffer it grows up to the larger threshold, never past it (with the copy it passes on, at most about twice the threshold). A streamed text's ASCII escapes join its raw run instead of flushing the UTF-8 decoder each time (a 60 MiB escaped text scans about five times faster).
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.175
+  - @yolk-sdk/conformance@0.1.0-canary.175
+
 ## 0.1.0-canary.174
 
 ### Patch Changes
