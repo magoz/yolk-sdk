@@ -5,7 +5,6 @@ import { describe, expect, it } from '@effect/vitest'
 import { ToolExecutor } from '@yolk-sdk/agent/loop'
 import {
   decodeToolJsonSchema,
-  parseToolJsonSchemaJson,
   ToolCall,
   ToolDef,
   ToolJsonSchema,
@@ -20,6 +19,7 @@ import {
   modelVisibleToolError,
   modelVisibleToolErrorStructuredContent,
   type PrecomputedToolJsonSchemas,
+  precomputeToolJsonSchemas,
   resolveTools,
   type ToolModule,
   toolJsonSchemaFromSchema,
@@ -231,10 +231,17 @@ describe('resolveTools', () => {
       })
 
     /** What a host generates at build. */
-    const generated: PrecomputedToolJsonSchemas = {
-      parameters: JSON.stringify(toolJsonSchemaFromSchema(Params)),
-      output: JSON.stringify(toolJsonSchemaFromSchema(Output))
-    }
+    const generated = precomputeToolJsonSchemas({ parameters: Params, output: Output })
+
+    it('are generated as the JSON texts of the lowering, output only for a tool with one', () => {
+      expect(generated).toEqual({
+        parameters: JSON.stringify(toolJsonSchemaFromSchema(Params)),
+        output: JSON.stringify(toolJsonSchemaFromSchema(Output))
+      })
+      expect(precomputeToolJsonSchemas({ parameters: Params })).toEqual({
+        parameters: JSON.stringify(toolJsonSchemaFromSchema(Params))
+      })
+    })
 
     it('equal the lowered definition when generated from toolJsonSchemaFromSchema', () => {
       expect(echoTool(generated).def).toEqual(echoTool().def)
@@ -280,12 +287,49 @@ describe('resolveTools', () => {
       })
     )
 
-    it('throw on a text that is not a tool JSON Schema', () => {
-      for (const parameters of ['{"type":', '[]', '"object"', '1', 'null']) {
-        expect(() => echoTool({ parameters }), parameters).toThrow(
-          'Tool precomputed_echo has a precomputed JSON Schema that is not a tool JSON Schema.'
+    it('throw on a text that is not a tool JSON Schema, naming which', () => {
+      for (const text of ['{"type":', '', '[]', '"object"', '1', 'null']) {
+        expect(() => echoTool({ parameters: text }), text).toThrow(
+          'Tool precomputed_echo has a precomputed parameters JSON Schema that is not a tool JSON Schema.'
+        )
+        expect(() => echoTool({ parameters: generated.parameters, output: text }), text).toThrow(
+          'Tool precomputed_echo has a precomputed output JSON Schema that is not a tool JSON Schema.'
         )
       }
+
+      // A boolean root is a tool JSON Schema.
+      expect(echoTool({ parameters: 'true' }).def.parameters).toBe(true)
+    })
+
+    it('throw on an output text for a tool without output', () => {
+      expect(() =>
+        makeSchemaTool({
+          name: 'no_output',
+          description: 'Echo input.',
+          parameters: Params,
+          access: 'read',
+          precomputedJsonSchemas: generated,
+          execute: ({ params }) => Effect.succeed({ content: params.text })
+        })
+      ).toThrow('Tool no_output has a precomputed output JSON Schema but no output schema.')
+    })
+
+    it("throw when a tool's own texts meet its host lookup's", () => {
+      const hostMakeTool = makeToolWithJsonSchemas(() => generated)
+
+      expect(() =>
+        hostMakeTool({
+          name: 'precomputed_echo',
+          description: 'Echo input.',
+          parameters: Params,
+          output: Output,
+          access: 'read',
+          precomputedJsonSchemas: generated,
+          execute: ({ params }) => Effect.succeed({ output: { echoed: params.text } })
+        })
+      ).toThrow(
+        "Tool precomputed_echo has precomputedJsonSchemas and its host's lookup answered too: pass one."
+      )
     })
 
     it('lower the output when the texts hold only the parameters', () => {
@@ -781,35 +825,6 @@ const expectRejectedParameters = (parameters: unknown) => {
     expect(decoded.failure.message).toContain('JSON Schema')
   }
 }
-
-describe('parseToolJsonSchemaJson', () => {
-  it('parses a host text with a boolean or object root, and nothing else', () => {
-    const parameters = { type: 'object', properties: { text: { type: 'string' } } }
-
-    expect(parseToolJsonSchemaJson(JSON.stringify(parameters))).toEqual(parameters)
-    expect(parseToolJsonSchemaJson('true')).toBe(true)
-
-    for (const text of ['{"type":', '', '[]', '"object"', '1', 'null']) {
-      expect(parseToolJsonSchemaJson(text), text).toBeUndefined()
-    }
-  })
-
-  // `JSON.parse` yields only portable JSON, so the definition's admission skips the walk once.
-  // Shown by a non-portable value put into the parsed root behind its back (no host can: the root
-  // is the parse's own): the first admission takes it unwalked, the next one walks it.
-  it("lets the parsed root's next ToolDef admission skip its walk, once", () => {
-    const parsed = parseToolJsonSchemaJson('{"type":"object","properties":{}}')
-
-    if (parsed === undefined || Predicate.isBoolean(parsed)) throw new Error('expected an object')
-
-    Reflect.set(parsed, 'x-unportable', new Map())
-
-    const fields = { name: 'echo', description: 'echo', parameters: parsed }
-
-    expect(ToolDef.make(fields).parameters).toBe(parsed)
-    expect(() => ToolDef.make(fields)).toThrow()
-  })
-})
 
 describe('ToolDef.parameters JSON Schema representation', () => {
   it('admits boolean schemas, plain objects, DAG aliases, and own __proto__/constructor without cloning', () => {

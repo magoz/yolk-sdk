@@ -5,6 +5,7 @@ export {
   makeTool,
   makeToolExecutorLayer,
   makeToolWithJsonSchemas,
+  precomputeToolJsonSchemas,
   modelVisibleToolError,
   modelVisibleToolErrorResult,
   modelVisibleToolErrorStructuredContent,

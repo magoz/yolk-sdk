@@ -305,7 +305,6 @@ export {
   decodeBackgroundToolInput,
   decodeToolJsonSchema,
   decodeToolJsonSchemaObject,
-  parseToolJsonSchemaJson,
   isToolJsonSchemaObject,
   isCodeModeCallable,
   isCodeModeFailClosed,

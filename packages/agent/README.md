@@ -395,6 +395,14 @@ validation still decodes through the original Effect Schema's JSON codec. Effect
 `Schema.isPattern` to JSON Schema only for `u`-flag regexes (optionally with `d`, `g`, or `y`); add
 `u` to keep model-visible `pattern` hints.
 
+A host can precompute these documents at build, so making a tool lowers no schema (a cold isolate's
+registry build): `precomputeToolJsonSchemas({ parameters, output })` gives the JSON texts of the
+lowering, which `makeTool`'s `precomputedJsonSchemas` option (or the `makeTool` that
+`makeToolWithJsonSchemas(lookup)` returns, by tool name) parses instead of lowering; `ToolDef.make`
+checks them as it checks lowered ones. Calls still decode through the Effect Schema, so the host
+keeps each text equal to `precomputeToolJsonSchemas` of the same schemas (a test over its registry):
+a stale text is advertised as given.
+
 ### Tool arguments: `null` and unknown keys
 
 Tool arguments are accepted exactly as advertised: unambiguous `null`s are normalized, and keys that
