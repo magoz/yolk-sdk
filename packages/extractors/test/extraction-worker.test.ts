@@ -32,10 +32,11 @@ import {
 
 // Real worker threads running the package's worker entry (from source here; the built
 // `dist` bundle is the default and is covered by `pnpm packages:smoke`) with the real parsers and
-// the installed SheetJS. No wall-clock assertions: the timeout and queue cases only use deadlines
-// nothing can meet, and admission is asserted on the pool's counts. Each case starts real workers
-// (the heap case runs three back to back), so the suite allows 30 s per test instead of Vitest's
-// 5 s default, which a loaded CI runner can exceed.
+// the installed SheetJS. No wall-clock assertions: the timeout case uses a worker that never
+// answers (so only its timeout can end the call) with a queue wait nothing can exceed, the queue
+// cases use deadlines nothing can meet, and admission is asserted on the pool's counts. Each case
+// starts real workers (the heap case runs three back to back), so the suite allows 30 s per test
+// instead of Vitest's 5 s default, which a loaded CI runner can exceed.
 
 const inWorker = (input: FileInput, isolation: WorkerIsolationOptions = {}) =>
   extractWith(input, { isolation: { workerUrl: sourceWorkerUrl, ...isolation } })
@@ -219,17 +220,27 @@ describe('isolated extraction in a worker thread', { timeout: 30_000 }, () => {
 
   it.effect('terminates a worker that runs past its timeout', () =>
     Effect.gen(function* () {
-      const error = yield* inWorker(inputs[0] ?? xlsxInput(linkedWorkbook()), {
-        timeoutMs: 1
+      // A worker that starts and never answers (it is never released), so its timeout is the only
+      // way the call can end, whatever the scheduling. The queue wait is generous on purpose: it
+      // defaults to `timeoutMs`, and a deadline of a few ms can pass before a free slot is taken
+      // on a loaded runner, failing `busy` instead.
+      const held = yield* heldWorkers('yolk-extractors-timeout')
+
+      const error = yield* inWorker(pdfInput, {
+        workerUrl: held.workerUrl,
+        timeoutMs: 200,
+        maxQueueWaitMs: 30_000
       }).pipe(Effect.flip)
 
       expect(error).toEqual(
         new FileExtractionError({
-          format: 'xlsx',
+          format: 'pdf',
           reason: 'timeout',
           message: 'File extraction timed out.'
         })
       )
+      // Terminated: a slot is released only once `worker.terminate()` has resolved.
+      expect(processAdmissionSnapshot()).toEqual({ active: 0, waiting: 0 })
     })
   )
 
