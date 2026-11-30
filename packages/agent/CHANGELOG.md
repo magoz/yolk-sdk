@@ -1,5 +1,16 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.177
+
+### Minor Changes
+
+- d20d6e6: `makeTool` accepts `precomputedJsonSchemas` (`PrecomputedToolJsonSchemas`, `{ parameters, output? }`): the JSON texts of a host's build-time lowering of the tool's schemas, parsed for `def.parameters` / `def.outputSchema` instead of lowering the Effect schemas when the tool is made, so a cold isolate's registry skips the lowering. `ToolDef.make` checks them as it checks lowered ones. `precomputeToolJsonSchemas(source)` gives the one form a host generates and its drift test compares (`JSON.stringify(toolJsonSchemaFromSchema(schema))`). `makeToolWithJsonSchemas(lookup)` returns a `makeTool` (same overloads) that passes the texts its lookup answers for, given the tool's `ToolJsonSchemaSource` (name and schemas). An invalid text (naming parameters or output), an `output` text for a tool without `output`, or texts from both the options and the lookup, throws. Calls still decode and validate with `parameters`; the host keeps each text equal to the lowering, since a stale one is advertised as given.
+
+### Patch Changes
+
+- Updated dependencies
+  - @yolk-sdk/conformance@0.1.0-canary.177
+
 ## 0.1.0-canary.176
 
 ### Minor Changes
