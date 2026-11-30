@@ -1,4 +1,4 @@
-import { Data, Effect, Match, Predicate } from 'effect'
+import { Data, Effect, Match, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import { ToolChangePreview, ToolChangePreviewFailure } from './change-preview.ts'
@@ -167,13 +167,59 @@ export const ToolJsonSchemaObject = Schema.declareConstructor<Schema.JsonObject>
 
 export type ToolJsonSchemaObject = typeof ToolJsonSchemaObject.Type
 
+/**
+ * Object roots `parseToolJsonSchemaJson` parsed (each a `Schema.JsonObject`), each admitted by
+ * `ToolJsonSchema` once without its walk.
+ */
+const parsedToolJsonSchemas = new WeakSet<object>()
+
+/** A parsed root `ToolJsonSchema` has not admitted yet; the admission consumes its mark. */
+const admitParsed = (input: unknown): input is Schema.JsonObject =>
+  Predicate.isObject(input) && parsedToolJsonSchemas.delete(input)
+
+/**
+ * `JSON.parse`'s object root: every value `JSON.parse` returns is portable JSON (plain objects and
+ * dense arrays of strings, finite numbers, booleans and null, with data-only own keys, `__proto__`
+ * included, and no cycles), so an object root that is not an array is a `Schema.JsonObject`.
+ * Holds only for `JSON.parse`'s own result, which nothing else has seen yet.
+ */
+const isParsedJsonObject = (parsed: unknown): parsed is Schema.JsonObject =>
+  Predicate.isObject(parsed) && !Array.isArray(parsed)
+
+/**
+ * A tool JSON Schema from the JSON text a host generated at build
+ * (`JSON.stringify(toolJsonSchemaFromSchema(schema))`), or `undefined` when the text is not JSON
+ * or its root is not a boolean or an object. Only the root needs checking (`isParsedJsonObject`),
+ * and `ToolJsonSchema`'s next admission of the value (its `ToolDef.make`) skips the walk it would
+ * repeat: precomputed schemas are checked once, not once per step.
+ */
+export const parseToolJsonSchemaJson = (text: string): ToolJsonSchema | undefined => {
+  const parsed: Result.Result<unknown, undefined> = Result.try({
+    try: () => JSON.parse(text),
+    catch: () => undefined
+  })
+
+  if (Result.isFailure(parsed)) return undefined
+
+  const value = parsed.success
+
+  if (Predicate.isBoolean(value)) return value
+
+  if (!isParsedJsonObject(value)) return undefined
+
+  parsedToolJsonSchemas.add(value)
+
+  return value
+}
+
 /** JSON Schema representation: boolean schema or plain JSON object.
- * One admission avoids a failing Boolean union branch retaining unsafe input.
+ * One admission avoids a failing Boolean union branch retaining unsafe input. A root
+ * `parseToolJsonSchemaJson` parsed is admitted once without the walk (`admitParsed`).
  */
 export const ToolJsonSchema = Schema.declareConstructor<boolean | Schema.JsonObject>()(
   [],
   () => input =>
-    Predicate.isBoolean(input) || isPortableJsonObject(input)
+    Predicate.isBoolean(input) || admitParsed(input) || isPortableJsonObject(input)
       ? Effect.succeed(input)
       : Effect.fail(
           new SchemaIssue.InvalidValue({

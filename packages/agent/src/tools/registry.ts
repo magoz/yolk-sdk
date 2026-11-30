@@ -28,6 +28,7 @@ import {
   isToolJsonSchemaObject,
   makeErrorToolResult,
   makeInteractionToolResult,
+  parseToolJsonSchemaJson,
   ToolCall as ToolCallSchema,
   ToolChangePreviewError,
   ToolDef,
@@ -518,6 +519,15 @@ type ToolParamsSchema = Schema.Schema<unknown> & { readonly DecodingServices: ne
 
 export const EmptyToolParams = Schema.Record(Schema.String, Schema.Never)
 
+/**
+ * A tool's JSON Schemas as a host generated them at build: each the JSON text of
+ * `toolJsonSchemaFromSchema` of the tool's schema (`output` only for a tool with one).
+ */
+export type PrecomputedToolJsonSchemas = {
+  readonly parameters: string
+  readonly output?: string
+}
+
 type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly name: string
   readonly description: string
@@ -558,20 +568,16 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
   readonly invalidParamsMessage?: (error: Schema.SchemaError) => string
   /**
-   * The precomputed JSON Schema of `parameters` (`toolJsonSchemaFromSchema(parameters)`): when set,
-   * `makeTool` uses it verbatim for `def.parameters` and does not lower the Effect schema, so a
-   * cold isolate's tool registration skips `Schema.toCodecJson` and `toJsonSchemaDocument`
-   * (hundreds of ms across a whole registry at module load). `parameters` is still the schema a
-   * call's arguments decode and validate against, so the precomputed value must equal
-   * `toolJsonSchemaFromSchema(parameters)` exactly: a host generates it at build and a test checks
-   * it still matches. `ToolDef.make` validates it is a well-formed `ToolJsonSchema`.
+   * The tool's JSON Schemas as texts a host generated at build (`PrecomputedToolJsonSchemas`):
+   * when set, `makeTool` parses them for `def.parameters` (and `def.outputSchema`, with `output`)
+   * instead of lowering the Effect schemas (`Schema.toCodecJson`, `toJsonSchemaDocument`), which
+   * was a large share of a cold isolate's registry build, and checks each once
+   * (`parseToolJsonSchemaJson`). `parameters` and `output` stay what calls decode and results
+   * check against, so each text must be `JSON.stringify(toolJsonSchemaFromSchema(schema))` of the
+   * same schema: the host's test keeps it so, since a stale one is advertised as given. A text that
+   * is not a tool JSON Schema throws, as a `ToolFile` in `parameters` does.
    */
-  readonly parametersJsonSchema?: typeof ToolJsonSchema.Type
-  /**
-   * The precomputed JSON Schema of `output` (`toolJsonSchemaFromSchema(output)`), used only when
-   * `output` is set, as `parametersJsonSchema` is for `parameters`.
-   */
-  readonly outputJsonSchema?: typeof ToolJsonSchema.Type
+  readonly precomputedJsonSchemas?: PrecomputedToolJsonSchemas
 } & ToolExposure
 
 /**
@@ -1249,12 +1255,6 @@ export function makeTool<Context, ParamsSchema extends ToolParamsSchema>(
   return makeToolFromOptions(options)
 }
 
-/** A tool's JSON Schemas as a host generated them at build (`toolJsonSchemaFromSchema`). */
-export type PrecomputedToolJsonSchemas = {
-  readonly parameters: typeof ToolJsonSchema.Type
-  readonly output?: typeof ToolJsonSchema.Type
-}
-
 /**
  * What `makeToolWithJsonSchemas` asks its lookup about: the tool's name and the schemas the
  * precomputed values must equal the lowering of (a host's check reads them; a lookup by name
@@ -1268,7 +1268,7 @@ export type ToolJsonSchemaSource = {
 
 /**
  * `makeTool` for a host that precomputes its tools' JSON Schemas at build: each tool `lookup`
- * answers for gets them as `parametersJsonSchema` and `outputJsonSchema`, so registering it lowers
+ * answers for gets them as `precomputedJsonSchemas`, so registering it lowers
  * no schema; a tool it answers `undefined` for is lowered as `makeTool` does. Same overloads as
  * `makeTool`, so a host's tools change only where they import it from. The host keeps every value
  * equal to the lowering of the tool's schemas (a test over its registry, reading the schemas the
@@ -1300,15 +1300,21 @@ export const makeToolWithJsonSchemas = (
 
     if (precomputed === undefined) return makeToolFromOptions(options)
 
-    // An absent `output` leaves `outputJsonSchema` undefined: `makeTool` lowers the output then.
-    return makeToolFromOptions({
-      ...options,
-      parametersJsonSchema: precomputed.parameters,
-      outputJsonSchema: precomputed.output
-    })
+    return makeToolFromOptions({ ...options, precomputedJsonSchemas: precomputed })
   }
 
   return precomputedMakeTool
+}
+
+/** A host's precomputed text parsed (`parseToolJsonSchemaJson`); not a tool JSON Schema throws. */
+const precomputedToolJsonSchema = (name: string, text: string): typeof ToolJsonSchema.Type => {
+  const schema = parseToolJsonSchemaJson(text)
+
+  if (schema === undefined) {
+    throw new Error(`Tool ${name} has a precomputed JSON Schema that is not a tool JSON Schema.`)
+  }
+
+  return schema
 }
 
 function makeToolFromOptions<Context, ParamsSchema extends ToolParamsSchema>(
@@ -1333,13 +1339,21 @@ function makeToolFromOptions<Context, ParamsSchema extends ToolParamsSchema>(
         const fields: MakeToolDefFields<Context, ParamsSchema> = {
           name: options.name,
           description: options.description,
-          // Precomputed at build when the host passes it (`parametersJsonSchema`), else lowered.
-          parameters: options.parametersJsonSchema ?? toolJsonSchemaFromSchema(options.parameters),
+          // Precomputed at build when the host passes it (`precomputedJsonSchemas`), else lowered.
+          parameters:
+            options.precomputedJsonSchemas === undefined
+              ? toolJsonSchemaFromSchema(options.parameters)
+              : precomputedToolJsonSchema(options.name, options.precomputedJsonSchemas.parameters),
           approval: options.approval
         }
 
         if (options.output !== undefined) {
-          fields.outputSchema = options.outputJsonSchema ?? toolJsonSchemaFromSchema(options.output)
+          const output = options.precomputedJsonSchemas?.output
+
+          fields.outputSchema =
+            output === undefined
+              ? toolJsonSchemaFromSchema(options.output)
+              : precomputedToolJsonSchema(options.name, output)
         }
 
         if (options.callableBy !== undefined) {
