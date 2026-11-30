@@ -15,10 +15,14 @@ import {
   EmptyToolParams,
   makeTool as makeSchemaTool,
   makeToolExecutorLayer,
+  makeToolWithJsonSchemas,
   modelVisibleToolError,
   modelVisibleToolErrorStructuredContent,
+  type PrecomputedToolJsonSchemas,
+  precomputeToolJsonSchemas,
   resolveTools,
   type ToolModule,
+  toolJsonSchemaFromSchema,
   type ToolRegistration
 } from '../../src/tools'
 
@@ -207,6 +211,170 @@ describe('resolveTools', () => {
       expect(result.content).toBe('delete')
     })
   )
+
+  describe('precomputed JSON Schemas', () => {
+    const Params = Schema.Struct({
+      text: Schema.String.pipe(Schema.annotate({ description: 'Text to echo.' }))
+    })
+
+    const Output = Schema.Struct({ echoed: Schema.String })
+
+    const echoTool = (precomputedJsonSchemas?: PrecomputedToolJsonSchemas) =>
+      makeSchemaTool({
+        name: 'precomputed_echo',
+        description: 'Echo input.',
+        parameters: Params,
+        output: Output,
+        access: 'read',
+        precomputedJsonSchemas,
+        execute: ({ params }) => Effect.succeed({ output: { echoed: params.text } })
+      })
+
+    /** What a host generates at build. */
+    const generated = precomputeToolJsonSchemas({ parameters: Params, output: Output })
+
+    it('are generated as the JSON texts of the lowering, output only for a tool with one', () => {
+      expect(generated).toEqual({
+        parameters: JSON.stringify(toolJsonSchemaFromSchema(Params)),
+        output: JSON.stringify(toolJsonSchemaFromSchema(Output))
+      })
+      expect(precomputeToolJsonSchemas({ parameters: Params })).toEqual({
+        parameters: JSON.stringify(toolJsonSchemaFromSchema(Params))
+      })
+    })
+
+    it('equal the lowered definition when generated from toolJsonSchemaFromSchema', () => {
+      expect(echoTool(generated).def).toEqual(echoTool().def)
+    })
+
+    // A host's text is taken as given (no lowering), so a stale one shows up in the definition:
+    // the host's test keeps it equal to the lowering. Calls still decode with `parameters`.
+    it.effect('are used verbatim for the definition while calls decode with the schemas', () =>
+      Effect.gen(function* () {
+        const declared = {
+          type: 'object',
+          properties: { declared: { type: 'string' } },
+          required: ['declared'],
+          additionalProperties: false
+        }
+
+        const declaredOutput = {
+          type: 'object',
+          properties: { declaredOutput: { type: 'number' } }
+        }
+
+        const tool = echoTool({
+          parameters: JSON.stringify(declared),
+          output: JSON.stringify(declaredOutput)
+        })
+
+        expect(tool.def.parameters).toEqual(declared)
+        expect(tool.def.outputSchema).toEqual(declaredOutput)
+
+        const toolSet = yield* resolveTools([makeModule([tool])], { enabled: true })
+
+        const echoed = yield* toolSet.execute(
+          ToolCall.make({ id: 'call_1', name: 'precomputed_echo', params: { text: 'hi' } })
+        )
+
+        expect(echoed.structuredContent).toEqual({ echoed: 'hi' })
+
+        const refused = yield* toolSet.execute(
+          ToolCall.make({ id: 'call_2', name: 'precomputed_echo', params: { declared: 'hi' } })
+        )
+
+        expect(refused.isError).toBe(true)
+      })
+    )
+
+    it('throw on a text that is not a tool JSON Schema, naming which', () => {
+      for (const text of ['{"type":', '', '[]', '"object"', '1', 'null']) {
+        expect(() => echoTool({ parameters: text }), text).toThrow(
+          'Tool precomputed_echo has a precomputed parameters JSON Schema that is not a tool JSON Schema.'
+        )
+        expect(() => echoTool({ parameters: generated.parameters, output: text }), text).toThrow(
+          'Tool precomputed_echo has a precomputed output JSON Schema that is not a tool JSON Schema.'
+        )
+      }
+
+      // A boolean root is a tool JSON Schema.
+      expect(echoTool({ parameters: 'true' }).def.parameters).toBe(true)
+    })
+
+    it('throw on an output text for a tool without output', () => {
+      expect(() =>
+        makeSchemaTool({
+          name: 'no_output',
+          description: 'Echo input.',
+          parameters: Params,
+          access: 'read',
+          precomputedJsonSchemas: generated,
+          execute: ({ params }) => Effect.succeed({ content: params.text })
+        })
+      ).toThrow('Tool no_output has a precomputed output JSON Schema but no output schema.')
+    })
+
+    it("throw when a tool's own texts meet its host lookup's", () => {
+      const hostMakeTool = makeToolWithJsonSchemas(() => generated)
+
+      expect(() =>
+        hostMakeTool({
+          name: 'precomputed_echo',
+          description: 'Echo input.',
+          parameters: Params,
+          output: Output,
+          access: 'read',
+          precomputedJsonSchemas: generated,
+          execute: ({ params }) => Effect.succeed({ output: { echoed: params.text } })
+        })
+      ).toThrow(
+        "Tool precomputed_echo has precomputedJsonSchemas and its host's lookup answered too: pass one."
+      )
+    })
+
+    it('lower the output when the texts hold only the parameters', () => {
+      expect(echoTool({ parameters: generated.parameters }).def.outputSchema).toEqual(
+        toolJsonSchemaFromSchema(Output)
+      )
+    })
+
+    it('come from a host lookup by tool name, and a tool it misses is lowered', () => {
+      const lookups: Array<string> = []
+
+      const hostMakeTool = makeToolWithJsonSchemas(tool => {
+        lookups.push(tool.name)
+        // The host's check lowers what the lookup is given.
+        expect(tool.parameters).toBe(Params)
+        expect(tool.output).toBe(tool.name === 'precomputed_echo' ? Output : undefined)
+
+        return tool.name === 'precomputed_echo'
+          ? { parameters: '{"type":"object","properties":{}}' }
+          : undefined
+      })
+
+      const found = hostMakeTool({
+        name: 'precomputed_echo',
+        description: 'Echo input.',
+        parameters: Params,
+        output: Output,
+        access: 'read',
+        execute: ({ params }) => Effect.succeed({ output: { echoed: params.text } })
+      })
+
+      const missed = hostMakeTool({
+        name: 'lowered_echo',
+        description: 'Echo input.',
+        parameters: Params,
+        access: 'read',
+        execute: ({ params }) => Effect.succeed({ content: params.text })
+      })
+
+      expect(lookups).toEqual(['precomputed_echo', 'lowered_echo'])
+      expect(found.def.parameters).toEqual({ type: 'object', properties: {} })
+      expect(found.def.outputSchema).toEqual(toolJsonSchemaFromSchema(Output))
+      expect(missed.def.parameters).toEqual(toolJsonSchemaFromSchema(Params))
+    })
+  })
 
   it.effect('leaves non-object combinator roots untouched', () =>
     Effect.gen(function* () {
