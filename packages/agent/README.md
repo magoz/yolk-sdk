@@ -260,9 +260,9 @@ Codex. Go requires a nonempty key and positive safe-integer limit at layer const
 example a stream payload that is not JSON), a chat response that is not SSE, or a chat or Responses
 stream ending before its terminal event is retried once, before any event, under `<session>.reroute`
 so Go routes it to another upstream. The session is the request `cacheKey`, else the
-`x-opencode-session` extra header; without either the request is resent unchanged. Messages failures
-are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>`, with the failed
-check in `provider.providerCode`.
+`x-opencode-session` extra header, else a fresh `yolk-request-<uuid>` for that request. Messages
+failures are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>`, with the
+failed check in `provider.providerCode`.
 
 Request `reasoningEffort` becomes chat `reasoning_effort`, Messages `output_config.effort` (omitting
 `minimal`, rejecting `none`), or Responses `reasoning.effort` with `summary: 'auto'`.
