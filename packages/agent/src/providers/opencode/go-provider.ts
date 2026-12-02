@@ -71,7 +71,7 @@ const makeOpenCodeGoProtocolLayer = (
 
       const identity = { providerId: openCodeGoProviderId, providerName: 'OpenCode Go' }
 
-      // Go requires a session id here (`requestWithSession` names one), and routes and caches by it.
+      // Go requires a session id (`requestWithSession` names one), and routes and caches by it.
       const cacheKeyHeaders = (cacheKey: string) => ({ 'x-opencode-session': cacheKey })
 
       switch (config.protocol) {
