@@ -71,7 +71,7 @@ const makeOpenCodeGoProtocolLayer = (
 
       const identity = { providerId: openCodeGoProviderId, providerName: 'OpenCode Go' }
 
-      // Go asks clients to send a stable per-conversation id here for routing and prompt caching.
+      // Go requires a session id (`requestWithSession` names one), and routes and caches by it.
       const cacheKeyHeaders = (cacheKey: string) => ({ 'x-opencode-session': cacheKey })
 
       switch (config.protocol) {
@@ -168,17 +168,38 @@ const sessionHeaderOf = (headers: Readonly<Record<string, string>> | undefined) 
 }
 
 /**
+ * Go requires `x-opencode-session` on every request: Chat Completions refuse one without it (400
+ * `MissingSessionID`). Its session is the request's `cacheKey`, else the host's header; a request
+ * with neither gets a fresh id of its own, so it is accepted, with no prompt cache across requests
+ * (Go keeps one per session, on the upstream server it pins the session to).
+ */
+const requestWithSession = (
+  request: LLMRequest,
+  hostSession: string | undefined
+): Effect.Effect<{ readonly request: LLMRequest; readonly session: string }> => {
+  if (request.cacheKey !== undefined) return Effect.succeed({ request, session: request.cacheKey })
+
+  if (hostSession !== undefined) return Effect.succeed({ request, session: hostSession })
+
+  return Effect.sync(() => {
+    const session = `yolk-request-${globalThis.crypto.randomUUID()}`
+
+    return { request: { ...request, cacheKey: session }, session }
+  })
+}
+
+/**
  * Go pins a session (`x-opencode-session`) to one upstream server for routing and prompt caching,
  * so a retry under the same session reaches the server that just sent a malformed response. A
  * stream that fails with a reroutable code before emitting any event is sent once more under
- * `<session>.reroute`, which routes it afresh at the cost of that request's cached prefix. A
- * request without a session is sent once more unchanged. Errors after the first event, and the
- * second attempt's errors, propagate.
+ * `<session>.reroute`, which routes it afresh at the cost of that request's cached prefix: the
+ * session it was sent under, its own or the one `requestWithSession` named. Errors after the first
+ * event, and the second attempt's errors, propagate.
  */
 const streamWithReroute = (
   provider: typeof LLMProvider.Service,
   request: LLMRequest,
-  sessionId: string | undefined
+  sessionId: string
 ): Stream.Stream<LLMEvent, LLMProviderError> =>
   Stream.unwrap(
     Ref.make(false).pipe(
@@ -193,10 +214,7 @@ const streamWithReroute = (
 
                   if (started || code === undefined) return Stream.fail(error)
 
-                  const rerouted =
-                    sessionId === undefined
-                      ? request
-                      : { ...request, cacheKey: `${sessionId}.reroute` }
+                  const rerouted = { ...request, cacheKey: `${sessionId}.reroute` }
 
                   return Stream.fromEffect(
                     Effect.logWarning(
@@ -217,10 +235,10 @@ export const makeOpenCodeGoProviderLayer = (
 ): Layer.Layer<LLMProvider, LLMError, HttpClient.HttpClient> =>
   decorateLLMProvider(provider => ({
     stream: request =>
-      streamWithReroute(
-        provider,
-        request,
-        request.cacheKey ?? sessionHeaderOf(config.extraHeaders)
+      Stream.unwrap(
+        requestWithSession(request, sessionHeaderOf(config.extraHeaders)).pipe(
+          Effect.map(({ request, session }) => streamWithReroute(provider, request, session))
+        )
       ).pipe(
         Stream.mapError(error =>
           Predicate.isTagged(error, 'LLMError') && error.provider !== undefined

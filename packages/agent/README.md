@@ -260,9 +260,9 @@ Codex. Go requires a nonempty key and positive safe-integer limit at layer const
 example a stream payload that is not JSON), a chat response that is not SSE, or a chat or Responses
 stream ending before its terminal event is retried once, before any event, under `<session>.reroute`
 so Go routes it to another upstream. The session is the request `cacheKey`, else the
-`x-opencode-session` extra header; without either the request is resent unchanged. Messages failures
-are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>`, with the failed
-check in `provider.providerCode`.
+`x-opencode-session` extra header, else a fresh `yolk-request-<uuid>` for that request. Messages
+failures are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>`, with the
+failed check in `provider.providerCode`.
 
 Request `reasoningEffort` becomes chat `reasoning_effort`, Messages `output_config.effort` (omitting
 `minimal`, rejecting `none`), or Responses `reasoning.effort` with `summary: 'auto'`.
@@ -349,9 +349,10 @@ Provider prompt caching is always on (ADR 0008). Set `cacheKey` (for example the
 `run` or `runRuntime` so providers route a conversation to its cached prefix: Anthropic gets
 `cache_control` breakpoints and a Claude session header derived from the key, Codex and Grok
 `prompt_cache_key` plus their session headers, Vercel AI Gateway `caching: 'auto'` and
-`x-session-affinity`, and OpenCode Go `x-opencode-session`. The generic OpenAI-compatible chat
-provider sends nothing unless its config sets `cacheKeyHeaders`. Claude entries last five minutes
-unless the provider sets `promptCacheTtl: '1h'`.
+`x-session-affinity`, and OpenCode Go `x-opencode-session`, which Go requires: without a `cacheKey`
+each request gets a fresh id of its own, accepted but cached for no later request. The generic
+OpenAI-compatible chat provider sends nothing unless its config sets `cacheKeyHeaders`. Claude
+entries last five minutes unless the provider sets `promptCacheTtl: '1h'`.
 
 Keep the prefix byte-identical: per-request facts (fresh signed URLs, the current time) belong in
 `LLMRequest.turnContext`, which adapters append after the conversation (Anthropic after every

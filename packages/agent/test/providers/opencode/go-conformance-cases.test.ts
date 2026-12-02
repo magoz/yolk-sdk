@@ -357,6 +357,19 @@ describe('OpenCode Go conformance cases', () => {
         ]
       })
 
+      // Go refuses a Chat Completions request that names no session (400 `MissingSessionID`), so
+      // every protocol case names one; the usage read is not a model request.
+      for (const testCase of [
+        openCodeGoChatPlainTextCase,
+        openCodeGoMessagesPlainTextCase,
+        openCodeGoResponsesPlainTextCase,
+        openCodeGoResponsesCommentaryReplayCase
+      ]) {
+        expect((yield* entryOf(testCase)).headers, testCase.id).toMatchObject({
+          'x-opencode-session': 'yolk-conformance-session'
+        })
+      }
+
       expect(yield* entryOf(openCodeGoUsageSnapshotCase)).toMatchObject({
         method: 'GET',
         url: openCodeGoConformanceUsageUrl,

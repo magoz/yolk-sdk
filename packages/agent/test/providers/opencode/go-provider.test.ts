@@ -802,6 +802,50 @@ describe('OpenCode Go', () => {
     })
   )
 
+  // Go requires `x-opencode-session`: Chat Completions refuse a request without one (400
+  // `MissingSessionID`). A request with no session of its own gets a fresh one.
+  describe('session header', () => {
+    const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
+      request?.headers['x-opencode-session']
+
+    for (const protocol of protocols) {
+      it.effect(`${protocol}: a request without a cache key gets its own session`, () =>
+        Effect.gen(function* () {
+          const requests: Array<HttpClientRequest.HttpClientRequest> = []
+
+          yield* runQueued(
+            protocol,
+            [success(protocol), success(protocol)],
+            requests,
+            Effect.zip(streamOnce(input), streamOnce(input))
+          )
+
+          const [first, second] = requests.map(sessionOf)
+
+          expect(first).toMatch(/\S/u)
+          expect(second).toMatch(/\S/u)
+          // Per request: no prompt cache across requests that name no session.
+          expect(second).not.toBe(first)
+        })
+      )
+
+      it.effect(`${protocol}: the cache key, then a host header, name the session`, () =>
+        Effect.gen(function* () {
+          const keyed: Array<HttpClientRequest.HttpClientRequest> = []
+          const hosted: Array<HttpClientRequest.HttpClientRequest> = []
+
+          yield* run(protocol, success(protocol), keyed, { ...input, cacheKey: 'session-1' })
+          yield* run(protocol, success(protocol), hosted, input, {
+            extraHeaders: { 'X-OpenCode-Session': 'host-session' }
+          })
+
+          expect(sessionOf(keyed[0])).toBe('session-1')
+          expect(sessionOf(hosted[0])).toBe('host-session')
+        })
+      )
+    }
+  })
+
   describe('malformed response reroute', () => {
     const malformed = () =>
       new Response('data: upstream private detail\n\n', {
@@ -847,7 +891,7 @@ describe('OpenCode Go', () => {
       })
     )
 
-    it.effect('chat: retries a request without a session unchanged', () =>
+    it.effect('chat: reroutes the generated session of a request without one', () =>
       Effect.gen(function* () {
         const requests: Array<HttpClientRequest.HttpClientRequest> = []
 
@@ -858,8 +902,10 @@ describe('OpenCode Go', () => {
           streamOnce(input)
         )
 
-        expect(requests).toHaveLength(2)
-        expect(requests[1]?.headers['x-opencode-session']).toBeUndefined()
+        const [first, second] = requests.map(request => request.headers['x-opencode-session'])
+
+        expect(first).toMatch(/\S/u)
+        expect(second).toBe(`${first}.reroute`)
       })
     )
 

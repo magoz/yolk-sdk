@@ -29,8 +29,13 @@ rewriting the prefix.
 | Codex                          | `prompt_cache_key` and the `session-id` header (official CLI: `codex-api/src/requests/headers.rs`)                                              |
 | Grok                           | `prompt_cache_key` and `x-grok-conv-id`                                                                                                         |
 | Vercel AI Gateway              | `providerOptions.gateway.caching: 'auto'` (Gateway marks explicit-caching upstreams), `x-session-affinity`                                      |
-| OpenCode Go chat / Responses   | `x-opencode-session`                                                                                                                            |
+| OpenCode Go chat / Responses   | `x-opencode-session` (required by Go; see below)                                                                                                |
 | Generic OpenAI-compatible chat | Nothing (strict endpoints may reject unknown fields); hosts can add `cacheKeyHeaders`                                                           |
+
+OpenCode Go requires `x-opencode-session` on every request (Chat Completions refuse one without it,
+with a 400 naming the missing session) and keeps a prompt cache per session, on the upstream server
+it pins the session to. The adapter sends the `cacheKey`, else the host's `x-opencode-session`
+header, else a fresh id per request: accepted, but sharing no cache with any other request.
 
 `turnContext` follows every Anthropic breakpoint. Gateway's automatic markers land on the last
 message (the turn context) and on the message before the last user message, so the stable prefix

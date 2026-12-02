@@ -550,13 +550,14 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   sanitizes streamed provider error text, and Messages/Responses require terminal events. Go pins
   `x-opencode-session` to one upstream server, so `makeOpenCodeGoProviderLayer` sends a request once
   more under `<session>.reroute` (the request `cacheKey`, else the host's `x-opencode-session` extra
-  header; unchanged without either) when it fails `invalid_response` with a malformed-response code
-  (`openAiChatResponseIssues`, `incomplete_stream`, `unexpected_content_type`) before emitting any
-  event; never after an event, never for model decisions (`length`, `content_filter`, `max_tokens`),
-  and never more than once. Go rewrites every error with provider metadata to `OpenCode Go <cause>`,
-  so coded chat parser rejections lose the parser text there; `providerCode` carries the check. JSON
-  fallback requires a non-empty Messages `stop_reason` or Responses `status: completed`; incomplete
-  JSON must not emit `Done`. Subscription-provider JSON compatibility remains unchanged.
+  header, else the request's fresh `yolk-request-<uuid>`) when it fails `invalid_response` with a
+  malformed-response code (`openAiChatResponseIssues`, `incomplete_stream`,
+  `unexpected_content_type`) before emitting any event; never after an event, never for model
+  decisions (`length`, `content_filter`, `max_tokens`), and never more than once. Go rewrites every
+  error with provider metadata to `OpenCode Go <cause>`, so coded chat parser rejections lose the
+  parser text there; `providerCode` carries the check. JSON fallback requires a non-empty Messages
+  `stop_reason` or Responses `status: completed`; incomplete JSON must not emit `Done`.
+  Subscription-provider JSON compatibility remains unchanged.
 - Go usage (`providers/opencode/usage`) uses `GET https://opencode.ai/inference/go/v1/usage` by
   default (optional trusted `url` override) with Bearer API key, not console cookies/OAuth.
   Normalize `usage.rolling/weekly/monthly` `{ percent, resetsAt }` to
