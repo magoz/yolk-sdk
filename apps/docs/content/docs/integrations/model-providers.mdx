@@ -103,10 +103,13 @@ Responses supports a host output limit and does not send Codex account or origin
 Go pins each `x-opencode-session` to one upstream server, so a retry under the same session reaches
 the server that just failed. When a response is malformed (a Chat Completions parser code such as
 `invalid_stream_json`, a chat response that is not SSE, or a chat or Responses stream missing its
-terminal event) before any event was emitted, the adapter sends the request once more under `<session>.reroute`, giving up that
-request's cached prefix; model decisions such as `length` are never retried. The session is the
-request `cacheKey`, else the `x-opencode-session` extra header; without either the request is resent
-unchanged. A Messages or Responses stream cut before its terminal event that is not re-routed
+terminal event) before any event was emitted, the adapter sends the request once more under
+`<session>.reroute`, giving up that request's cached prefix; model decisions such as `length` are
+never retried. Go requires `x-opencode-session` on every request (Chat Completions refuse one
+without it with 400 `MissingSessionID`), and caches prompts per session. The session is the request
+`cacheKey`, else the `x-opencode-session` extra header; a request with neither gets a fresh id of
+its own, so it is accepted but shares no cache with other requests. Pass `cacheKey` to cache a
+conversation. A Messages or Responses stream cut before its terminal event that is not re-routed
 (output had begun, or the re-routed request was cut too) fails as non-retryable `invalid_response`
 with `responseIssue: 'missing_done'`, the loop's incomplete stream (Responses keep
 `providerCode: 'incomplete_stream'`).
@@ -253,7 +256,7 @@ prefix. It is always on:
 | Anthropic          | `cache_control` on the last tool, the conversation end, and the previous request's end |
 | OpenAI Codex, Grok | `prompt_cache_key` plus the session header (`session-id`, `x-grok-conv-id`)            |
 | Vercel AI Gateway  | `providerOptions.gateway.caching: 'auto'` and `x-session-affinity`                     |
-| OpenCode Go        | `x-opencode-session` (Messages also gets the Anthropic markers)                        |
+| OpenCode Go        | `x-opencode-session`, required (see above); Messages also gets the Anthropic markers   |
 
 Pass a stable conversation identity such as the session id as `cacheKey` on `run`, `runRuntime`, or
 `LLMRequest`; it travels in HTTP headers, so keep it printable ASCII. The generic OpenAI-compatible
