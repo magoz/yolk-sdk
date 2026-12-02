@@ -122,6 +122,14 @@ export type OpenCodeGoConformanceCase = ConformanceCase<
 
 const systemPrompt = 'Reply in one short sentence.'
 
+/**
+ * The session every case's request names (`LLMRequest.cacheKey`, sent as `x-opencode-session`).
+ * Go refuses a Chat Completions request without one (400 `MissingSessionID`: it routes each
+ * session to one upstream server, which holds its prompt cache). Synthetic, and never recorded:
+ * fixtures keep only the `content-type` and `accept` request headers.
+ */
+const conformanceSession = 'yolk-conformance-session'
+
 const lookupWeatherTool = ToolDef.make({
   name: 'lookup_weather',
   description: 'Look up the current weather for a city.',
@@ -204,7 +212,8 @@ const plainTextCase = (
         model: modelFor(settings, protocol),
         systemPrompt,
         messages: [UserMessage.make({ content: 'Say hello.' })],
-        tools: []
+        tools: [],
+        cacheKey: conformanceSession
       })
 
       const tags = tagsOf(events)
@@ -261,7 +270,8 @@ const replayRequest = (model: string): LLMRequest => ({
       isError: false
     })
   ],
-  tools: [lookupWeatherTool]
+  tools: [lookupWeatherTool],
+  cacheKey: conformanceSession
 })
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
