@@ -6,11 +6,11 @@ helpers for agents.
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/knowledge@canary @yolk-sdk/agent@canary effect@4.1.7
+pnpm add @yolk-sdk/knowledge@canary @yolk-sdk/agent@canary effect@4.2.0
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Published package metadata requires Node.js 22+.
 
 ## Model
 

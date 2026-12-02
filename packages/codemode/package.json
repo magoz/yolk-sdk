@@ -80,7 +80,12 @@
   "dependencies": {
     "@earendil-works/pi-codemode": "1.6.0",
     "@yolk-sdk/agent": "workspace:^",
-    "effect": "catalog:",
     "sucrase": "^3.35.1"
+  },
+  "peerDependencies": {
+    "effect": "~4.2.0"
+  },
+  "devDependencies": {
+    "effect": "catalog:"
   }
 }

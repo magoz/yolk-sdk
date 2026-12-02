@@ -56,11 +56,14 @@
     "test": "vitest run --passWithNoTests",
     "test:run": "vitest run --passWithNoTests"
   },
-  "devDependencies": {
-    "@yolk-sdk/sandbox": "workspace:^"
-  },
   "dependencies": {
-    "@yolk-sdk/agent": "workspace:^",
+    "@yolk-sdk/agent": "workspace:^"
+  },
+  "peerDependencies": {
+    "effect": "~4.2.0"
+  },
+  "devDependencies": {
+    "@yolk-sdk/sandbox": "workspace:^",
     "effect": "catalog:"
   }
 }

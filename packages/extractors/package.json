@@ -87,12 +87,12 @@
   },
   "dependencies": {
     "@yolk-sdk/knowledge": "workspace:^",
-    "effect": "catalog:",
     "fflate": "^0.8.3",
     "mammoth": "^1.13.0",
     "unpdf": "^1.8.1"
   },
   "peerDependencies": {
+    "effect": "~4.2.0",
     "xlsx": ">=0.20.3"
   },
   "peerDependenciesMeta": {
@@ -101,6 +101,7 @@
     }
   },
   "devDependencies": {
+    "effect": "catalog:",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

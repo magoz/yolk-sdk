@@ -89,7 +89,7 @@ The smoke command reads `.alchemy/state/YolkAgentWorker/dev_magoz/Api.json` unle
 ## Alchemy compatibility
 
 This app pins `alchemy@2.0.0-beta.85` and `@alchemy.run/cloudflare@2.0.0-beta.85` against catalog
-Effect `4.1.7` (one Effect instance); the Cloudflare providers moved from `alchemy/Cloudflare` to
+Effect `4.2.0` (one Effect instance); the Cloudflare providers moved from `alchemy/Cloudflare` to
 the `@alchemy.run/cloudflare` package in beta.85, the first release that supports Effect 4.1. Worker
 implementations are supplied directly to `Cloudflare.Worker`; the default runtime export is the
 Worker resource. Durable Objects use `Cloudflare.DurableObject` and `Cloudflare.WebSocket`. Storage

@@ -6,11 +6,14 @@ description: Install canary Yolk packages with matching lockstep versions.
 Yolk packages currently publish on the `canary` channel and release in lockstep. Keep every `@yolk-sdk/*` dependency on the same version.
 
 ```bash
-pnpm add @yolk-sdk/agent@canary effect@4.1.7
+pnpm add @yolk-sdk/agent@canary effect@4.2.0
 ```
 
-Use the SDK's matching Effect version (`4.1.7`) in host code. An unversioned `effect`
-install can resolve a different API/type version; check this dependency when upgrading canaries.
+`effect` is a peer dependency of every package (`~4.2.0`, tested on `4.2.0`), so the host installs
+it and every package shares that one copy. Effect patch releases satisfy the range; a new Effect
+minor needs a new Yolk canary, because Yolk calls Effect's unstable `http`, `process`, and `socket`
+modules. Install `@effect/platform-node` at the same version as `effect` when you use
+`@yolk-sdk/mcp/client/node`. Check both when upgrading canaries.
 
 Add sibling packages as needed:
 
@@ -43,7 +46,7 @@ Keep every package on the same lockstep version as the other public packages.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node          | Packages declare `>=22`; `@yolk-sdk/codemode` requires `>=22.19.0`                                                                                          |
 | Module format | ESM only                                                                                                                                                    |
-| Effect        | Runtime dependency during canary                                                                                                                            |
+| Effect        | Peer (`effect ~4.2.0`) of every package; `@yolk-sdk/mcp` also has an optional `@effect/platform-node` peer for `./client/node`                              |
 | React         | Optional peer only for `@yolk-sdk/agent/react`                                                                                                              |
 | SheetJS       | Optional peer (`xlsx >=0.20.3`) only for XLSX extraction in `@yolk-sdk/extractors/node`; install the tarball from `cdn.sheetjs.com`                         |
 | Workflow      | Required only by `@yolk-sdk/vercel-workflows` hosts; `workflow@^5.0.0-beta.42` (5.x region-pins runs — 4.x streams were `iad1`-only and burst cross-region) |

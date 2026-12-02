@@ -418,10 +418,10 @@
     "test:run": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@yolk-sdk/conformance": "workspace:^",
-    "effect": "catalog:"
+    "@yolk-sdk/conformance": "workspace:^"
   },
   "peerDependencies": {
+    "effect": "~4.2.0",
     "react": ">=19"
   },
   "peerDependenciesMeta": {
@@ -430,6 +430,7 @@
     }
   },
   "devDependencies": {
-    "@yolk-sdk/model-testing": "workspace:*"
+    "@yolk-sdk/model-testing": "workspace:*",
+    "effect": "catalog:"
   }
 }

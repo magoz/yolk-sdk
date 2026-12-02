@@ -1,7 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { Predicate } from 'effect'
+import {
+  catalogFailures,
+  effectPeerFailures,
+  importedEffectPackages,
+  parseCatalogVersions,
+  type DependencyRecord
+} from './effect-peers.ts'
 import {
   ConnectorBinaryWriteHttpClient,
   ConnectorFileTransferError,
@@ -324,14 +331,29 @@ type PackageManifest = {
   readonly type: string | undefined
   readonly sideEffects: boolean | undefined
   readonly exportKeys: ReadonlyArray<string>
+  readonly dependencies: DependencyRecord
+  readonly peerDependencies: DependencyRecord
+  readonly devDependencies: DependencyRecord
 }
 
 const emptyPackageManifest: PackageManifest = {
   name: undefined,
   type: undefined,
   sideEffects: undefined,
-  exportKeys: []
+  exportKeys: [],
+  dependencies: {},
+  peerDependencies: {},
+  devDependencies: {}
 }
+
+const dependencyRecord = (value: unknown): DependencyRecord =>
+  Predicate.isObjectOrArray(value) && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter((entry): entry is [string, string] =>
+          Predicate.isString(entry[1])
+        )
+      )
+    : {}
 
 const readPackageManifest = (path: string): PackageManifest => {
   const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
@@ -355,9 +377,36 @@ const readPackageManifest = (path: string): PackageManifest => {
     exportKeys:
       Predicate.isObjectOrArray(exportsField) && exportsField !== null
         ? Object.keys(exportsField)
-        : []
+        : [],
+    dependencies: dependencyRecord(fieldValue('dependencies')),
+    peerDependencies: dependencyRecord(fieldValue('peerDependencies')),
+    devDependencies: dependencyRecord(fieldValue('devDependencies'))
   }
 }
+
+const catalogVersions = parseCatalogVersions(
+  readFileSync(join(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8')
+)
+
+/** Every `.ts`/`.tsx` file under a package's `src`. */
+const sourceFiles = (dir: string): ReadonlyArray<string> =>
+  readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const path = join(dir, entry.name)
+
+    if (entry.isDirectory()) return sourceFiles(path)
+
+    return entry.name.endsWith('.ts') || entry.name.endsWith('.tsx') ? [path] : []
+  })
+
+const effectDependencyFailures = (packageDir: string, manifest: PackageManifest) =>
+  effectPeerFailures({
+    label: `${packageDir}/package.json`,
+    manifest,
+    imports: sourceFiles(join(workspaceRoot, packageDir, 'src')).flatMap(file =>
+      importedEffectPackages(readFileSync(file, 'utf8'))
+    ),
+    catalog: catalogVersions
+  })
 
 const normalizedRootSource = (source: string) =>
   source
@@ -413,6 +462,8 @@ const failures = packageExportContracts.flatMap(packageExport => {
   if (packageJson.sideEffects !== false) {
     packageFailures.push(`${packageExport.packageDir}/package.json must declare sideEffects=false`)
   }
+
+  packageFailures.push(...effectDependencyFailures(packageExport.packageDir, packageJson))
 
   if (!sameMembers(exportKeys, packageExport.expectedExports)) {
     packageFailures.push(
@@ -513,6 +564,8 @@ if (
 ) {
   failures.push('Connector file capabilities runtime exports are missing')
 }
+
+failures.push(...catalogFailures(catalogVersions))
 
 if (failures.length > 0) {
   console.error('Package export/tree-shake smoke failures:')

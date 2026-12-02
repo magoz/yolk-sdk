@@ -33,6 +33,10 @@ Package-local boundaries and exceptions live in each package `AGENTS.md`.
 
 - Canonical package architecture/dependency rules: `patterns/PACKAGE_ARCHITECTURE.md`.
 - Package distribution/release: `patterns/PACKAGE_DISTRIBUTION.md`.
+- `effect` and any imported `@effect/*` are peer dependencies (`~<major>.<minor>.<patch>` on the
+  catalog version's minor: Effect patches only, since minors change the unstable modules Yolk calls)
+  plus `catalog:` dev dependencies, never dependencies
+  (`patterns/PACKAGE_DISTRIBUTION.md#dependency-policy`, checked by `pnpm packages:exports`).
 - Keep package APIs generic over host context; never model app users, teams, orgs, projects,
   billing, token storage, or product permissions.
 - Package-specific boundaries/design rules live in each package `AGENTS.md`.

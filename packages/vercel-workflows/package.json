@@ -134,10 +134,10 @@
   },
   "dependencies": {
     "devalue": "^6.0.3",
-    "effect": "catalog:",
     "workflow": "^5.0.0-beta.42"
   },
   "peerDependencies": {
+    "effect": "~4.2.0",
     "vite": ">=6"
   },
   "peerDependenciesMeta": {
@@ -148,6 +148,7 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@workflow/vitest": "^5.0.0-beta.42",
+    "effect": "catalog:",
     "vite": "^8.3.0",
     "vitest": "catalog:"
   }

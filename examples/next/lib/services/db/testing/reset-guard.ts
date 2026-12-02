@@ -23,7 +23,7 @@ const neonQueryParameters: ReadonlySet<string> = new Set(['sslmode', 'channel_bi
 
 /**
  * Whether `url` is a Neon URL that connects to Neon. A query `host` or `hostaddr` replaces the
- * URL's host when a TCP driver connects. Confirmed for `@effect/sql-pg` 4.1.7, whose URL parser
+ * URL's host when a TCP driver connects. Confirmed for `@effect/sql-pg` 4.2.0, whose URL parser
  * sets the host from `?host=` after the authority (`dist/internal/config.js`), and for `pg`: run
  * against `pnpm test:pg`'s container, a `.neon.tech` URL with `?host=127.0.0.1` reached it through
  * both. So a query parameter outside `neonQueryParameters` refuses the URL. The host is read as the

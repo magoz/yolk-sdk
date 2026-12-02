@@ -15,15 +15,16 @@ opaque until their execution/provider boundary.
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/mcp@canary @yolk-sdk/agent@canary effect@4.1.7
+pnpm add @yolk-sdk/mcp@canary @yolk-sdk/agent@canary effect@4.2.0
 ```
 
 Running the experimental `@yolk-sdk/mcp/conformance` cases? Also add `@yolk-sdk/conformance@canary`
 (usually as a dev dependency); the examples import `@yolk-sdk/conformance/*` subpaths directly.
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+;
-`client/node` and `server/node` are Node-only.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Published package metadata requires Node.js 22+;
+`client/node` and `server/node` are Node-only. `client/node` imports `@effect/platform-node`, an
+optional peer (`~4.2.0`): add it at the same version as `effect` when you use it.
 
 ## Subpaths
 

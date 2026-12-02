@@ -30,6 +30,39 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Canary.178: Effect 4.2.0, effect as a peer
+
+Canary.178 targets `effect@4.2.0`, and `effect` becomes a peer dependency. Upgrade the Yolk packages
+and Effect together, and move `effect` and the coordinated Effect runtime packages
+(`@effect/platform-*`, `@effect/sql-*`, `@effect/opentelemetry`, `@effect/vitest`) to `4.2.0`
+together. Yolk APIs are unchanged.
+
+- Every package declares `effect` as a peer with the range `~4.2.0` (tested on 4.2.0) instead of an
+  exact dependency, so the host installs `effect` and every package shares that one copy. Effect
+  patch releases satisfy the range; a new Effect minor needs a new Yolk canary, because Yolk calls
+  Effect's unstable `http`, `process`, and `socket` modules. A host still on `effect@4.1.7` gets an
+  unmet peer: npm fails the install with `ERESOLVE`, and pnpm only warns (then runs Yolk against
+  4.1.7, which it does not support), so check `pnpm install`'s peer warnings.
+- `@yolk-sdk/mcp` declares `@effect/platform-node` as an optional peer (`~4.2.0`). Only
+  `@yolk-sdk/mcp/client/node` imports it: Node hosts that use it install `@effect/platform-node` at
+  the same version as `effect`; other hosts need nothing.
+- `@effect/platform-node` 4.2.0 requires `ws` ^8.23.1. If another dependency keeps an older `ws`,
+  the package manager can install `@workflow/core` twice, and a Workflow build fails with duplicate
+  step ids. Dedupe `ws`, for example with a pnpm override `ws: ^8.23.1`.
+- Effect 4.2 has breaking changes of its own: a custom `ChildProcessSpawner.makeHandle` must provide
+  `exitStatus`; `Cookies.cookies` is an array (read cookies with `Cookies.get`);
+  `HttpClient.withRateLimiter` adds `HttpClientError` to the error type unless `failsWith` is set;
+  `FileSystem.glob` takes one `PathFilter.Input`; `Yaml.parse` returns a `Result` and follows YAML
+  1.2; `RpcServer.layerProtocolStdio` is a function; a hand-built `Pool.Stats` needs `acquiring`, a
+  hand-built `Toolkit.HandlerContext` needs `modelOutput`; and exhaustive `SystemErrorTag` handlers
+  need `DirectoryNotEmpty`. Check the
+  [Effect 4.2.0 changelog](https://github.com/Effect-TS/effect/releases/tag/effect%404.2.0) for the
+  APIs your code uses.
+- `@effect/opentelemetry` 4.2 is built on the OpenTelemetry SDK v3: install
+  `@opentelemetry/sdk-trace` (its `NodeSdk` imports it), `@opentelemetry/sdk-logs` 3.x, and
+  `@opentelemetry/api` 1.10 or later, and pass the exporter as an option:
+  `new BatchLogRecordProcessor({ exporter })`.
+
 ### Canary.163: model step execution ids under Workflow 5.8
 
 Workflow 5.8's speculative execution can discard a step body's outcome and run the body again under
