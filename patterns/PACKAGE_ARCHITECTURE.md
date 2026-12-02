@@ -274,7 +274,7 @@ only code under `src/conformance/` may. Package tests may import it.
   `rootDir`, and include/exclude overrides.
 - Keep package dependencies explicit in each package manifest even when versions come from catalogs.
 - Public packages take `effect` and every `@effect/*` package their source imports as
-  `peerDependencies` (`^<major>.<minor>.0` of the catalog version) plus a `catalog:`
+  `peerDependencies` (`~<major>.<minor>.<patch>` on the catalog version's minor) plus a `catalog:`
   `devDependencies` entry, never as `dependencies`, so a host keeps one Effect
   (`PACKAGE_DISTRIBUTION.md#dependency-policy`; `pnpm packages:exports` checks it).
 - Internal `@yolk-sdk/*` dependencies use `workspace:^`; Changesets rewrites publish ranges.

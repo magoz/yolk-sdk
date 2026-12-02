@@ -421,7 +421,7 @@
     "@yolk-sdk/conformance": "workspace:^"
   },
   "peerDependencies": {
-    "effect": "^4.2.0",
+    "effect": "~4.2.0",
     "react": ">=19"
   },
   "peerDependenciesMeta": {

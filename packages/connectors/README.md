@@ -13,8 +13,8 @@ Running the experimental `@yolk-sdk/connectors/*/conformance` cases? Also add
 `@yolk-sdk/conformance@canary` (usually as a dev dependency); the examples import
 `@yolk-sdk/conformance/*` subpaths directly.
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.2.0`) in host code. Published package metadata requires Node.js 22+.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Published package metadata requires Node.js 22+.
 
 ## Subpaths
 

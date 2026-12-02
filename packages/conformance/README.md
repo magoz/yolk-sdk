@@ -17,7 +17,7 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
 pnpm add -D @yolk-sdk/conformance@canary effect@4.2.0
 ```
 
-Use the SDK's matching Effect version (`4.2.0`) in host code.
+Install the peer `effect` `~4.2.0` (tested on 4.2.0) in host code.
 
 ## Subpaths
 

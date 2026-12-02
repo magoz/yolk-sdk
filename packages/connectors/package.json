@@ -331,7 +331,7 @@
     "@yolk-sdk/conformance": "workspace:^"
   },
   "peerDependencies": {
-    "effect": "^4.2.0"
+    "effect": "~4.2.0"
   },
   "devDependencies": {
     "@yolk-sdk/mcp": "workspace:^",

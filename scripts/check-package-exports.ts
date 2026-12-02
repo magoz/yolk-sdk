@@ -3,6 +3,13 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { Predicate } from 'effect'
 import {
+  catalogFailures,
+  effectPeerFailures,
+  importedEffectPackages,
+  parseCatalogVersions,
+  type DependencyRecord
+} from './effect-peers.ts'
+import {
   ConnectorBinaryWriteHttpClient,
   ConnectorFileTransferError,
   ConnectorBinaryHttpClient,
@@ -319,8 +326,6 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
   }
 ]
 
-type DependencyRecord = Readonly<Record<string, string>>
-
 type PackageManifest = {
   readonly name: string | undefined
   readonly type: string | undefined
@@ -379,93 +384,29 @@ const readPackageManifest = (path: string): PackageManifest => {
   }
 }
 
-/**
- * `effect` and `@effect/*` are host-owned singletons (`patterns/PACKAGE_DISTRIBUTION.md`,
- * "Dependency Policy"): a public package takes them as peers, never as dependencies, so a host
- * keeps one Effect. Each peer range is `^<major>.<minor>.0` of the catalog version, and the same
- * name is a `catalog:` dev dependency for the package's own build and tests.
- */
-const isEffectPackage = (name: string) => name === 'effect' || name.startsWith('@effect/')
+const catalogVersions = parseCatalogVersions(
+  readFileSync(join(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8')
+)
 
-/** The `catalog:` block of `pnpm-workspace.yaml`: `name: version` lines, two-space indented. */
-const catalogVersions: ReadonlyMap<string, string> = (() => {
-  const lines = readFileSync(join(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8').split('\n')
-  const start = lines.indexOf('catalog:')
-  const block = start === -1 ? [] : lines.slice(start + 1)
-  const end = block.findIndex(line => !line.startsWith('  '))
+/** Every `.ts`/`.tsx` file under a package's `src`. */
+const sourceFiles = (dir: string): ReadonlyArray<string> =>
+  readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const path = join(dir, entry.name)
 
-  return new Map(
-    (end === -1 ? block : block.slice(0, end)).flatMap(line => {
-      const match = /^ {2}'?([^':]+)'?: (\S+)$/.exec(line)
+    if (entry.isDirectory()) return sourceFiles(path)
 
-      return match?.[1] !== undefined && match[2] !== undefined ? [[match[1], match[2]]] : []
-    })
-  )
-})()
+    return entry.name.endsWith('.ts') || entry.name.endsWith('.tsx') ? [path] : []
+  })
 
-const peerRangeFor = (version: string) => {
-  const [major, minor] = version.split('.')
-
-  return `^${major}.${minor}.0`
-}
-
-/** Effect-family packages a package's source imports (static, dynamic, and type imports). */
-const importedEffectPackages = (sourceDir: string): ReadonlyArray<string> => {
-  const sourceFiles = (dir: string): ReadonlyArray<string> =>
-    readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
-      const path = join(dir, entry.name)
-
-      if (entry.isDirectory()) return sourceFiles(path)
-
-      return entry.name.endsWith('.ts') || entry.name.endsWith('.tsx') ? [path] : []
-    })
-
-  const names = sourceFiles(sourceDir).flatMap(file =>
-    Array.from(
-      readFileSync(file, 'utf8').matchAll(
-        /(?:from|import\()\s*'((?:@effect\/[a-z0-9-]+)|effect)(?:\/[^']*)?'/g
-      ),
-      match => match[1] ?? ''
-    )
-  )
-
-  return sorted([...new Set(names)].filter(name => name !== ''))
-}
-
-const effectDependencyFailures = (packageDir: string, manifest: PackageManifest) => {
-  const label = `${packageDir}/package.json`
-  const failures: Array<string> = []
-
-  for (const name of Object.keys(manifest.dependencies).filter(isEffectPackage)) {
-    failures.push(`${label} must take ${name} as a peer dependency, not a dependency`)
-  }
-
-  for (const name of importedEffectPackages(join(workspaceRoot, packageDir, 'src'))) {
-    if (manifest.peerDependencies[name] === undefined) {
-      failures.push(`${label} imports ${name} but does not declare it as a peer dependency`)
-    }
-  }
-
-  for (const [name, range] of Object.entries(manifest.peerDependencies)) {
-    if (!isEffectPackage(name)) continue
-    const version = catalogVersions.get(name)
-
-    if (version === undefined) {
-      failures.push(`${label} peers ${name}, which the pnpm-workspace.yaml catalog does not pin`)
-      continue
-    }
-
-    if (range !== peerRangeFor(version)) {
-      failures.push(`${label} peer ${name} must be ${peerRangeFor(version)} (catalog ${version})`)
-    }
-
-    if (manifest.devDependencies[name] !== 'catalog:') {
-      failures.push(`${label} must keep ${name} as a "catalog:" dev dependency`)
-    }
-  }
-
-  return failures
-}
+const effectDependencyFailures = (packageDir: string, manifest: PackageManifest) =>
+  effectPeerFailures({
+    label: `${packageDir}/package.json`,
+    manifest,
+    imports: sourceFiles(join(workspaceRoot, packageDir, 'src')).flatMap(file =>
+      importedEffectPackages(readFileSync(file, 'utf8'))
+    ),
+    catalog: catalogVersions
+  })
 
 const normalizedRootSource = (source: string) =>
   source
@@ -623,6 +564,8 @@ if (
 ) {
   failures.push('Connector file capabilities runtime exports are missing')
 }
+
+failures.push(...catalogFailures(catalogVersions))
 
 if (failures.length > 0) {
   console.error('Package export/tree-shake smoke failures:')

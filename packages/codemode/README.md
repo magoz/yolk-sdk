@@ -9,8 +9,8 @@ resolved tools, filters and aggregates their results, and returns only what matt
 pnpm add @yolk-sdk/codemode@canary @yolk-sdk/agent@canary effect@4.2.0
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.2.0`) in host code. Requires Node.js 22.19+ (the pi engine's minimum).
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Requires Node.js 22.19+ (the pi engine's minimum).
 `@yolk-sdk/codemode/node` is server-only; `@yolk-sdk/codemode/cloudflare` runs only in a Cloudflare
 Worker.
 

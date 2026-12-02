@@ -17,8 +17,8 @@ Running the experimental `@yolk-sdk/agent/providers/*/conformance` cases? Also a
 `@yolk-sdk/conformance@canary` (usually as a dev dependency); the cases run through
 `@yolk-sdk/conformance/runner`.
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.2.0`) in host code. Published package metadata requires Node.js 22+.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Published package metadata requires Node.js 22+.
 
 ## Subpaths
 

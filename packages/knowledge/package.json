@@ -169,7 +169,7 @@
     "gpt-tokenizer": "^4.1.2"
   },
   "peerDependencies": {
-    "effect": "^4.2.0"
+    "effect": "~4.2.0"
   },
   "devDependencies": {
     "effect": "catalog:"

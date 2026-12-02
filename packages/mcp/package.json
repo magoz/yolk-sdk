@@ -128,8 +128,8 @@
     "eventsource-parser": "^3.0.8"
   },
   "peerDependencies": {
-    "@effect/platform-node": "^4.2.0",
-    "effect": "^4.2.0"
+    "@effect/platform-node": "~4.2.0",
+    "effect": "~4.2.0"
   },
   "peerDependenciesMeta": {
     "@effect/platform-node": {

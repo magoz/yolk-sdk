@@ -162,9 +162,12 @@ Effect is the singleton that matters: Yolk exposes Effect services, tags, schema
 host with a second `effect` copy gets mismatched tags and types. So every public package takes
 `effect`, and any `@effect/*` package its source imports, as a peer, never a dependency:
 
-- `peerDependencies`: `^<major>.<minor>.0` of the catalog version (`"effect": "^4.2.0"`), so a
-  host's Effect patch release satisfies it without a Yolk release. Raise the floor when the catalog
-  moves to a new minor.
+- `peerDependencies`: a tilde range on the catalog version's minor (`"effect": "~4.2.0"`; the floor
+  may be any patch up to the catalog's, such as `~4.2.3`). A host's Effect patch release satisfies
+  it; minors are a new Yolk release, because Yolk calls Effect's unstable `http`, `process`, and
+  `socket` modules, which minors have changed (4.1 made `HttpClientRequest.method` a `string`; 4.2
+  added `ChildProcessHandle.exitStatus`). A published range cannot be narrowed later, so do not
+  widen it to `^`. Move the range with the catalog when it moves to a new minor.
 - `devDependencies`: the same name as `catalog:`, for the package's own build and tests.
 - `@yolk-sdk/mcp` peers `@effect/platform-node` as optional (`peerDependenciesMeta`): only the Node
   subpath `./client/node` imports it.

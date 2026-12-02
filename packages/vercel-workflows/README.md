@@ -9,10 +9,11 @@ client/layer, and a Workflow-compatible runtime on Cloudflare Durable Objects.
 pnpm add @yolk-sdk/vercel-workflows@canary effect@4.2.0 workflow@^5.0.0-beta.42
 ```
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.2.0`) in host code. Requires Node.js 22+ and a server runtime supported
-by Vercel Workflow. Keep one `ws` version installed (`@effect/platform-node` 4.2.0 needs ^8.23.1):
-two copies install `@workflow/core` twice and the Workflow build fails with duplicate step ids.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` `~4.2.0` (tested on 4.2.0) in host code. Requires Node.js 22+ and a server runtime
+supported by Vercel Workflow. Keep one `ws` version installed (`@effect/platform-node` 4.2.0 needs
+^8.23.1): two copies install `@workflow/core` twice and the Workflow build fails with duplicate step
+ids.
 
 Requires `workflow@^5.0.0-beta.42`. The 5.x line region-pins Vercel runs so durable streams are
 served from the deployment's own region; the 4.x backend was `iad1`-only, which made deployed

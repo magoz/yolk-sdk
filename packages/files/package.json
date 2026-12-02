@@ -60,7 +60,7 @@
     "@yolk-sdk/agent": "workspace:^"
   },
   "peerDependencies": {
-    "effect": "^4.2.0"
+    "effect": "~4.2.0"
   },
   "devDependencies": {
     "@yolk-sdk/sandbox": "workspace:^",

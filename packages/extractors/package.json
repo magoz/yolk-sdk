@@ -92,7 +92,7 @@
     "unpdf": "^1.8.1"
   },
   "peerDependencies": {
-    "effect": "^4.2.0",
+    "effect": "~4.2.0",
     "xlsx": ">=0.20.3"
   },
   "peerDependenciesMeta": {

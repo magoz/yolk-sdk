@@ -12,13 +12,13 @@ One sentence: what this package provides.
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/<name>@canary [related @yolk-sdk deps] effect@4.2.0
+pnpm add @yolk-sdk/<name>@canary [related @yolk-sdk deps] effect@4.2.0  # peer `effect` (tested on 4.2.0)
 ```
 ````
 
-Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Match the host's
-Effect version to the SDK dependency (currently `4.2.0`); update install snippets when the workspace
-Effect catalog changes.
+Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
+`effect` (`~4.2.0`, tested on 4.2.0) in host code; update install snippets and the peer range when
+the workspace Effect catalog changes.
 
 ## Subpaths
 
