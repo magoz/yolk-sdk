@@ -484,7 +484,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
     reason: allowed.pnpmSetting
   },
   { doc: 'docs/adr/0004-extractors-package.md', token: 'xlsx.mjs', reason: allowed.sheetjsBuild },
-  { doc: 'docs/adr/0005-staged-tool-plans.md', token: 'executeBatch', reason: allowed.rejected },
   {
     doc: 'docs/adr/0007-tool-exposure-and-catalog.md',
     token: 'McpConnector',
@@ -541,7 +540,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
     token: 'getByTestId',
     reason: allowed.playwright
   },
-  { doc: 'examples/next/patterns/E2E_TESTING.md', token: 'toHaveText', reason: allowed.playwright },
   {
     doc: 'examples/next/patterns/E2E_TESTING.md',
     token: 'waitForTimeout',

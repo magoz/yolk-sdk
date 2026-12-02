@@ -92,7 +92,10 @@
     "test": "vitest run --passWithNoTests",
     "test:run": "vitest run --passWithNoTests"
   },
-  "dependencies": {
+  "peerDependencies": {
+    "effect": "^4.2.0"
+  },
+  "devDependencies": {
     "effect": "catalog:"
   }
 }

@@ -21,7 +21,7 @@ export const TelemetryLayer = NodeSdk.layer(() => {
     },
 
     // Logs go to console.
-    logRecordProcessor: new BatchLogRecordProcessor(new ConsoleLogRecordExporter()),
+    logRecordProcessor: new BatchLogRecordProcessor({ exporter: new ConsoleLogRecordExporter() }),
 
     // Shutdown timeout for serverless
     shutdownTimeout: '5 seconds'

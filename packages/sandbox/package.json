@@ -96,7 +96,12 @@
   },
   "dependencies": {
     "@vercel/sandbox": "3.9.1",
-    "@yolk-sdk/agent": "workspace:^",
+    "@yolk-sdk/agent": "workspace:^"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
+  },
+  "devDependencies": {
     "effect": "catalog:"
   }
 }

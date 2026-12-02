@@ -8,10 +8,10 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/harness@canary effect@4.1.7
+pnpm add @yolk-sdk/harness@canary effect@4.2.0
 ```
 
-Use the SDK's matching Effect version (`4.1.7`) in host code.
+Use the SDK's matching Effect version (`4.2.0`) in host code.
 
 ## Subpaths
 
@@ -66,7 +66,7 @@ and earlier. Choose a newer matching canary once available.
 Setup:
 
 ```bash
-pnpm add @yolk-sdk/harness@canary effect@4.1.7
+pnpm add @yolk-sdk/harness@canary effect@4.2.0
 pnpm add -D tsx
 ```
 

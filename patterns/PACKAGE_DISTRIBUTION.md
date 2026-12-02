@@ -158,15 +158,30 @@ Current canary policy: keep runtime libraries in package `dependencies` unless s
 matters at runtime. This makes first canary installs simpler and avoids peer-resolution friction
 while APIs are unstable.
 
+Effect is the singleton that matters: Yolk exposes Effect services, tags, schemas and errors, and a
+host with a second `effect` copy gets mismatched tags and types. So every public package takes
+`effect`, and any `@effect/*` package its source imports, as a peer, never a dependency:
+
+- `peerDependencies`: `^<major>.<minor>.0` of the catalog version (`"effect": "^4.2.0"`), so a
+  host's Effect patch release satisfies it without a Yolk release. Raise the floor when the catalog
+  moves to a new minor.
+- `devDependencies`: the same name as `catalog:`, for the package's own build and tests.
+- `@yolk-sdk/mcp` peers `@effect/platform-node` as optional (`peerDependenciesMeta`): only the Node
+  subpath `./client/node` imports it.
+- `pnpm packages:exports` (part of `pnpm packages:check`) enforces this for every public package.
+  `pnpm pack` and `npm publish` rewrite the `catalog:` dev dependency to the pinned version and keep
+  the peer range as written.
+
 Host-owned singletons/platform deps to revisit before stable releases:
 
-- `effect`: peer for publishable packages that expose Effect services/types.
 - `react`: optional peer for `@yolk-sdk/agent/react`.
 - `workflow`: current dependency for `@yolk-sdk/vercel-workflows`; revisit peer if host version skew
   matters.
 
 Current exceptions:
 
+- Every public package peers `effect` (above); `@yolk-sdk/mcp` also peers `@effect/platform-node`
+  (optional).
 - `@yolk-sdk/agent` keeps `react` as an optional peer for the `./react` subpath.
 - `@yolk-sdk/vercel-workflows` keeps `vite` (`>=6`) as an optional peer: only `./cloudflare/vite`
   uses it, for types.

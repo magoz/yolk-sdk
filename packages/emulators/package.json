@@ -237,13 +237,16 @@
     "test:run": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@emulators/core": "0.12.0",
-    "effect": "catalog:"
+    "@emulators/core": "0.12.0"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
   },
   "devDependencies": {
     "@yolk-sdk/agent": "workspace:^",
     "@yolk-sdk/conformance": "workspace:^",
     "@yolk-sdk/connectors": "workspace:^",
-    "@yolk-sdk/mcp": "workspace:^"
+    "@yolk-sdk/mcp": "workspace:^",
+    "effect": "catalog:"
   }
 }

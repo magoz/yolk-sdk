@@ -8,7 +8,7 @@ Root export is intentionally empty. Import feature APIs from explicit subpaths.
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/agent@canary effect@4.1.7
+pnpm add @yolk-sdk/agent@canary effect@4.2.0
 ```
 
 Add `react` if you use `@yolk-sdk/agent/react` or `@yolk-sdk/agent/voice/react`.
@@ -18,7 +18,7 @@ Running the experimental `@yolk-sdk/agent/providers/*/conformance` cases? Also a
 `@yolk-sdk/conformance/runner`.
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Use the SDK's
-matching Effect version (`4.1.7`) in host code. Published package metadata requires Node.js 22+.
+matching Effect version (`4.2.0`) in host code. Published package metadata requires Node.js 22+.
 
 ## Subpaths
 
