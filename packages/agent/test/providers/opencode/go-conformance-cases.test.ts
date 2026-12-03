@@ -511,7 +511,7 @@ describe('OpenCode Go conformance disagreement drills', () => {
       expect(result?.failure).toEqual({
         kind: 'failure',
         tag: 'LLMError',
-        message: 'OpenCode Go provider_error'
+        message: 'OpenCode Go provider_error: returned 400'
       })
     })
   )

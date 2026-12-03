@@ -3,7 +3,11 @@ import { describe, expect, it } from '@effect/vitest'
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from 'effect/http'
 import {
   accumulateAssistantMessage,
+  ContextTransformer,
   LLMProvider,
+  LoopConfig,
+  run as runLoop,
+  ToolExecutor,
   type LLMEvent,
   type LLMRequest
 } from '@yolk-sdk/agent/loop'
@@ -749,7 +753,7 @@ describe('OpenCode Go', () => {
         _tag: 'LLMError',
         cause: 'invalid_response',
         retryable: false,
-        message: 'OpenCode Go invalid_response',
+        message: expect.stringMatching(/^OpenCode Go invalid_response: /u),
         provider: {
           provider: openCodeGoProviderId,
           kind: 'invalid_response',
@@ -804,6 +808,144 @@ describe('OpenCode Go', () => {
 
   // Go requires `x-opencode-session`: Chat Completions refuse a request without one (400
   // `MissingSessionID`). A request with no session of its own gets a fresh one.
+  // A stall before the first event is the loop's to time out (`firstEventTimeoutMs`); its retry
+  // asks for a fresh route, which Go takes as `<session>.reroute`.
+  describe('fresh route', () => {
+    const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
+      request?.headers['x-opencode-session']
+
+    it.effect("a fresh-route request goes under its session's reroute, whichever names it", () =>
+      Effect.gen(function* () {
+        const keyed: Array<HttpClientRequest.HttpClientRequest> = []
+        const hosted: Array<HttpClientRequest.HttpClientRequest> = []
+        const generated: Array<HttpClientRequest.HttpClientRequest> = []
+
+        yield* run('chat-completions', success('chat-completions'), keyed, {
+          ...input,
+          cacheKey: 'session-1',
+          freshRoute: true
+        })
+        yield* run(
+          'chat-completions',
+          success('chat-completions'),
+          hosted,
+          { ...input, freshRoute: true },
+          { extraHeaders: { 'X-OpenCode-Session': 'host-session' } }
+        )
+        yield* run('chat-completions', success('chat-completions'), generated, {
+          ...input,
+          freshRoute: true
+        })
+
+        expect(sessionOf(keyed[0])).toBe('session-1.reroute')
+        expect(sessionOf(hosted[0])).toBe('host-session.reroute')
+        expect(sessionOf(generated[0])).toMatch(/^yolk-request-\S+\.reroute$/u)
+      })
+    )
+
+    it.live('a stalled stream is sent again under the reroute by the loop, and answers', () =>
+      Effect.gen(function* () {
+        const requests: Array<HttpClientRequest.HttpClientRequest> = []
+
+        // Headers, then nothing: an upstream server that never answers.
+        const stalled = () =>
+          new Response(new ReadableStream<Uint8Array>({ start: () => undefined }), {
+            headers: { 'content-type': 'text/event-stream' }
+          })
+
+        const events = yield* runQueued(
+          'chat-completions',
+          [stalled(), success('chat-completions')],
+          requests,
+          runLoop({
+            messages: [UserMessage.make({ content: 'Hello' })],
+            systemPrompt: 'Be brief.',
+            tools: [],
+            model: 'opaque-model-id',
+            cacheKey: 'session-1'
+          }).pipe(
+            Stream.runCollect,
+            Effect.provide(
+              Layer.mergeAll(
+                ContextTransformer.identity,
+                LoopConfig.layer({
+                  maxTurns: 5,
+                  maxRetries: 2,
+                  retryBaseDelayMs: 0,
+                  toolConcurrency: 1,
+                  firstEventTimeoutMs: 50
+                }),
+                Layer.succeed(ToolExecutor, ToolExecutor.of({ execute: () => Effect.never }))
+              )
+            )
+          )
+        )
+
+        expect(requests.map(sessionOf)).toEqual(['session-1', 'session-1.reroute'])
+        expect(Array.from(events).map(event => event._tag)).toContain('AgentRetry')
+        expect(Array.from(events).map(event => event._tag)).toContain('AgentEnd')
+      })
+    )
+  })
+
+  // The wrapper names the provider and the cause, and keeps what the protocol layer said (its own
+  // words, or a provider's echoed message) with credentials redacted, so hosts can log it.
+  describe('error detail', () => {
+    it.effect("keeps the HTTP status and the protocol layer's words", () =>
+      Effect.gen(function* () {
+        const error = yield* run(
+          'chat-completions',
+          Response.json({ error: { message: 'private-upstream-text' } }, { status: 504 }),
+          []
+        ).pipe(Effect.flip)
+
+        expect(error).toMatchObject({
+          message: 'OpenCode Go provider_error: returned 504',
+          provider: { provider: openCodeGoProviderId, kind: 'server_error', status: 504 }
+        })
+      })
+    )
+
+    it.effect('redacts the API key and bearer tokens from an echoed message', () =>
+      Effect.gen(function* () {
+        const error = yield* run(
+          'responses',
+          sse([
+            {
+              type: 'response.failed',
+              response: {
+                error: { code: 'server_error', message: 'Rejected go-key, header Bearer abc.def' }
+              }
+            }
+          ]),
+          []
+        ).pipe(Effect.flip)
+
+        expect(error.message).toContain('Rejected [redacted], header Bearer [redacted]')
+        expect(error.message).not.toContain('go-key')
+        expect(error.message).not.toContain('abc.def')
+      })
+    )
+
+    it.effect('caps a long message', () =>
+      Effect.gen(function* () {
+        const error = yield* run(
+          'responses',
+          sse([
+            {
+              type: 'response.failed',
+              response: { error: { code: 'server_error', message: 'x'.repeat(5000) } }
+            }
+          ]),
+          []
+        ).pipe(Effect.flip)
+
+        expect(error.message.length).toBeLessThanOrEqual(400)
+        expect(error.message.endsWith('…')).toBe(true)
+      })
+    )
+  })
+
   describe('session header', () => {
     const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
       request?.headers['x-opencode-session']
@@ -924,7 +1066,7 @@ describe('OpenCode Go', () => {
           _tag: 'LLMError',
           cause: 'invalid_response',
           retryable: false,
-          message: 'OpenCode Go invalid_response',
+          message: expect.stringMatching(/^OpenCode Go invalid_response: /u),
           provider: {
             provider: openCodeGoProviderId,
             kind: 'invalid_response',
@@ -1052,7 +1194,7 @@ describe('OpenCode Go', () => {
     )
   })
 
-  it.effect('responses: sanitizes streamed errors that echo credentials', () =>
+  it.effect('responses: redacts the credentials a streamed error echoes', () =>
     Effect.gen(function* () {
       const error = yield* run(
         'responses',
@@ -1069,7 +1211,7 @@ describe('OpenCode Go', () => {
 
       expect(error).toMatchObject({ provider: { provider: openCodeGoProviderId } })
       expect(error.message).not.toContain('go-key')
-      expect(error.message).not.toContain('private-upstream-text')
+      expect(error.message).toContain('[redacted]')
     })
   )
 

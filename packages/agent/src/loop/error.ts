@@ -7,7 +7,11 @@ import {
   type AgentErrorCode
 } from '@yolk-sdk/agent/protocol'
 
-export const LLMResponseIssue = Schema.Literal('missing_done')
+/**
+ * `missing_done`: the stream ended before its terminal event. `first_event_timeout`: it yielded no
+ * event before the loop's first-event deadline (`LoopConfigSettings.firstEventTimeoutMs`).
+ */
+export const LLMResponseIssue = Schema.Literals(['missing_done', 'first_event_timeout'])
 
 export type LLMResponseIssue = typeof LLMResponseIssue.Type
 

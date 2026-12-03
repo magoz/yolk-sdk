@@ -66,7 +66,7 @@ export { LLMProvider } from './services/llm-provider.ts'
 
 export type { LLMRequest } from './services/llm-provider.ts'
 
-export { LoopConfig } from './services/loop-config.ts'
+export { defaultFirstEventTimeoutMs, LoopConfig } from './services/loop-config.ts'
 
 export type { LoopConfigSettings } from './services/loop-config.ts'
 

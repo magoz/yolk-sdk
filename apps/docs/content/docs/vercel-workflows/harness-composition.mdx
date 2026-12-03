@@ -107,7 +107,7 @@ safe tool admission. See [Model step](./step-contracts#model-step).
 
 | Layer                                      | What it retries                                                                         |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `@yolk-sdk/agent/loop` `runModelTurn`      | Retryable LLM errors inside one invocation (`LoopConfig.maxRetries`)                    |
+| `@yolk-sdk/agent/loop` `runModelTurn`      | Retryable LLM errors and first-event stalls inside one invocation (`maxRetries`)        |
 | Workflow step `maxRetries`                 | Platform re-execution of the whole step; Next streamed steps set `0`                    |
 | `attemptModelTurn` `Retry` / `RecoverFull` | Classification after the inner stream; the host must schedule the next physical attempt |
 

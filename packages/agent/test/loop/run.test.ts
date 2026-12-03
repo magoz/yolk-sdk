@@ -1,5 +1,5 @@
 import { Deferred, Effect, Layer, Option, Predicate, Result, Stream } from 'effect'
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentContentCapabilities,
   AssistantAgentMessage,
@@ -1053,6 +1053,148 @@ describe('run', () => {
       expect(assistantContent(assistantMessageFromEvents(events))).toBe('ok')
     })
   )
+
+  describe('first-event deadline', () => {
+    /** A provider whose stream for each call is `streams[call]`; it records each request. */
+    const scripted = (
+      streams: ReadonlyArray<Stream.Stream<never> | 'reply'>,
+      requests: Array<LLMRequest>
+    ) =>
+      Layer.succeed(
+        LLMProvider,
+        LLMProvider.of({
+          stream: request => {
+            requests.push(request)
+
+            const stream = streams[requests.length - 1] ?? 'reply'
+
+            return stream === 'reply' ? Stream.fromIterable(Reply.text('ok').events) : stream
+          }
+        })
+      )
+
+    const turn = (
+      provider: Layer.Layer<LLMProvider>,
+      settings: { readonly maxRetries: number; readonly firstEventTimeoutMs: number }
+    ) =>
+      run({
+        messages: [UserMessage.make({ content: 'hello' })],
+        systemPrompt: 'Be brief.',
+        tools: [],
+        model: 'faux',
+        cacheKey: 'session-1'
+      }).pipe(
+        Stream.runCollect,
+        Effect.map(chunk => Array.from(chunk)),
+        Effect.result,
+        Effect.provide(
+          Layer.mergeAll(provider, TestToolExecutor.layer({})).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                ContextTransformer.identity,
+                LoopConfig.layer({
+                  maxTurns: 500,
+                  maxRetries: settings.maxRetries,
+                  retryBaseDelayMs: 0,
+                  toolConcurrency: 4,
+                  firstEventTimeoutMs: settings.firstEventTimeoutMs
+                })
+              )
+            )
+          )
+        )
+      )
+
+    it.live('retries a stream that yields nothing in time once, on a fresh route', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        const result = yield* turn(scripted([Stream.never], requests), {
+          maxRetries: 2,
+          firstEventTimeoutMs: 50
+        })
+
+        assert(Result.isSuccess(result), 'Expected the retry to answer')
+        expect(requests.map(request => request.freshRoute)).toEqual([undefined, true])
+        // Observable: the retry is an event naming the deadline.
+        expect(result.success.find(event => Predicate.isTagged(event, 'AgentRetry'))).toMatchObject(
+          {
+            attempt: 1,
+            reason: 'provider_error',
+            message: expect.stringContaining('first-event deadline')
+          }
+        )
+        expect(assistantContent(assistantMessageFromEvents(result.success))).toBe('ok')
+      })
+    )
+
+    it.live('fails with a timeout error when the fresh route stalls too', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        const result = yield* turn(scripted([Stream.never, Stream.never], requests), {
+          maxRetries: 2,
+          firstEventTimeoutMs: 50
+        })
+
+        assert(Result.isFailure(result), 'Expected the turn to fail')
+        expect(requests).toHaveLength(2)
+        expect(result.failure).toMatchObject({
+          _tag: 'LLMError',
+          cause: 'provider_error',
+          retryable: false,
+          responseIssue: 'first_event_timeout',
+          message: expect.stringContaining('fresh route')
+        })
+      })
+    )
+
+    it.live('counts the deadline in the retry budget', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        const result = yield* turn(scripted([Stream.never], requests), {
+          maxRetries: 0,
+          firstEventTimeoutMs: 50
+        })
+
+        expect(requests).toHaveLength(1)
+        expect(Result.isFailure(result) && result.failure).toMatchObject({
+          responseIssue: 'first_event_timeout'
+        })
+      })
+    )
+
+    it.live('never cuts a stream once it yielded an event', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        const [first, ...rest] = Reply.text('ok').events
+
+        // Silent for longer than the deadline, but after its first event.
+        const slowAfterFirst = Stream.fromIterable(first === undefined ? [] : [first]).pipe(
+          Stream.concat(Stream.fromEffect(Effect.sleep('120 millis')).pipe(Stream.drain)),
+          Stream.concat(Stream.fromIterable(rest))
+        )
+
+        const provider = Layer.succeed(
+          LLMProvider,
+          LLMProvider.of({
+            stream: request => {
+              requests.push(request)
+
+              return slowAfterFirst
+            }
+          })
+        )
+
+        const result = yield* turn(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
+
+        assert(Result.isSuccess(result), 'Expected the slow stream to finish')
+        expect(requests).toHaveLength(1)
+      })
+    )
+  })
 
   it.effect('uses provider retry-after metadata for retry delay', () =>
     Effect.gen(function* () {
