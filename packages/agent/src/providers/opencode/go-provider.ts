@@ -194,7 +194,7 @@ const requestWithSession = (
  * stream that fails with a reroutable code before emitting any event is sent once more under
  * `<session>.reroute`, which routes it afresh at the cost of that request's cached prefix: the
  * session it was sent under, its own or the one `requestWithSession` named. Errors after the first
- * event, and the second attempt's errors, propagate.
+ * event (a call's streamed input aside: display only), and the second attempt's errors, propagate.
  */
 const streamWithReroute = (
   provider: typeof LLMProvider.Service,
@@ -205,7 +205,14 @@ const streamWithReroute = (
     Ref.make(false).pipe(
       Effect.map(emitted =>
         provider.stream(request).pipe(
-          Stream.tap(() => Ref.set(emitted, true)),
+          // A call's streamed input is display only (the call comes whole at its end): a response
+          // malformed mid input is still rerouted.
+          Stream.tap(event =>
+            Predicate.isTagged(event, 'ToolInputStart') ||
+            Predicate.isTagged(event, 'ToolInputDelta')
+              ? Effect.void
+              : Ref.set(emitted, true)
+          ),
           Stream.catch(error =>
             Stream.unwrap(
               Ref.get(emitted).pipe(

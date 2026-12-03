@@ -1838,3 +1838,156 @@ describe('OpenCode Go reasoning effort levels', () => {
     })
   )
 })
+
+// A call's streamed input on each protocol (OpenCode Go runs all three): its deltas, joined, are
+// the call's raw arguments, and a provider sends one `ToolInputDelta` per call per network read, so
+// a large input is a few events per read, never one per fragment the model streamed.
+describe('OpenCode Go streamed tool input', () => {
+  /** An SSE body cut into network reads of `readBytes` (the last one shorter). */
+  const readsOf = (events: ReadonlyArray<unknown>, readBytes: number, done = false) => {
+    const text = [
+      ...events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+      ...(done ? ['data: [DONE]\n\n'] : [])
+    ].join('')
+
+    const bytes = new TextEncoder().encode(text)
+    const reads: Array<Uint8Array> = []
+
+    for (let start = 0; start < bytes.length; start += readBytes) {
+      reads.push(bytes.slice(start, start + readBytes))
+    }
+
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const read of reads) controller.enqueue(read)
+
+          controller.close()
+        }
+      }),
+      { headers: { 'content-type': 'text/event-stream' } }
+    )
+
+    return { response, reads: reads.length }
+  }
+
+  /** `text` as the model streams it: fragments of `size` characters. */
+  const fragmentsOf = (text: string, size: number) =>
+    Array.from({ length: Math.ceil(text.length / size) }, (_, index) =>
+      text.slice(index * size, (index + 1) * size)
+    )
+
+  /** One call (`call-1`) whose arguments stream as `fragments`, then end, per protocol. */
+  const streamedCall = (protocol: OpenCodeGoProtocol, fragments: ReadonlyArray<string>) => {
+    const args = fragments.join('')
+
+    switch (protocol) {
+      case 'chat-completions':
+        return {
+          events: [
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      { index: 0, id: 'call-1', function: { name: tool.name, arguments: '' } }
+                    ]
+                  }
+                }
+              ]
+            },
+            ...fragments.map(fragment => ({
+              choices: [
+                { delta: { tool_calls: [{ index: 0, function: { arguments: fragment } }] } }
+              ]
+            })),
+            { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+          ],
+          done: true
+        }
+      case 'messages':
+        return {
+          events: [
+            {
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'tool_use', id: 'call-1', name: tool.name }
+            },
+            ...fragments.map(fragment => ({
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'input_json_delta', partial_json: fragment }
+            })),
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
+            { type: 'message_stop' }
+          ],
+          done: false
+        }
+      case 'responses': {
+        const item = {
+          type: 'function_call',
+          id: 'fc_1',
+          call_id: 'call-1',
+          name: tool.name,
+          arguments: args
+        }
+
+        return {
+          events: [
+            {
+              type: 'response.output_item.added',
+              output_index: 0,
+              item: { ...item, arguments: '' }
+            },
+            ...fragments.map(fragment => ({
+              type: 'response.function_call_arguments.delta',
+              output_index: 0,
+              item_id: 'fc_1',
+              delta: fragment
+            })),
+            { type: 'response.output_item.done', output_index: 0, item },
+            { type: 'response.completed', response: { output: [item] } }
+          ],
+          done: false
+        }
+      }
+    }
+  }
+
+  const joinedInput = (events: ReadonlyArray<LLMEvent>, id: string) =>
+    events
+      .flatMap(event =>
+        Predicate.isTagged(event, 'ToolInputDelta') && event.id === id ? [event.delta] : []
+      )
+      .join('')
+
+  const rawArguments = (events: ReadonlyArray<LLMEvent>, id: string) =>
+    events.flatMap(event =>
+      Predicate.isTagged(event, 'ToolCall') && event.call.id === id
+        ? [JSON.stringify(event.call.params)]
+        : []
+    )
+
+  for (const protocol of protocols) {
+    it.effect(
+      `${protocol}: a 100 KB input is a few deltas per read, joined its raw arguments`,
+      () =>
+        Effect.gen(function* () {
+          const args = JSON.stringify({ query: 'x'.repeat(100 * 1024) })
+          const fixture = streamedCall(protocol, fragmentsOf(args, 8))
+          const { response, reads } = readsOf(fixture.events, 4096, fixture.done)
+
+          const events = Array.from(yield* run(protocol, response, [], { ...input, tools: [tool] }))
+
+          const deltas = events.filter(event => Predicate.isTagged(event, 'ToolInputDelta')).length
+
+          // One delta per call per read at most (12,802 fragments here, one each before).
+          expect(deltas).toBeLessThanOrEqual(reads)
+
+          expect(joinedInput(events, 'call-1')).toBe(args)
+          expect(rawArguments(events, 'call-1')).toEqual([args])
+        })
+    )
+  }
+})

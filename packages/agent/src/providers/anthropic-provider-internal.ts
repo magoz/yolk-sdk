@@ -57,6 +57,7 @@ import {
   providerFailureRetryable
 } from './provider-error.ts'
 import { validateProviderTranscript } from './transcript.ts'
+import { coalesceToolInputDeltas } from './tool-input-internal.ts'
 import { providerToolCallEvent } from './tool-call-internal.ts'
 import {
   isToolJsonSchemaOmittedNull,
@@ -2738,7 +2739,8 @@ export const streamAnthropicResponse = (
               const step = yield* processBodyChunk(emitData, state, chunk)
               yield* Ref.set(bodyStateRef, step.bodyState)
 
-              return step.events
+              // One delta per call per read (`coalesceToolInputDeltas`).
+              return coalesceToolInputDeltas(step.events)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))

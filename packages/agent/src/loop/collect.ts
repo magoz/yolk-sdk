@@ -127,15 +127,16 @@ const toModelTurnResult = (collection: ModelTurnCollection): ModelTurnResult => 
 }
 
 // `LLMReasoningReplay` alone published nothing visible: a turn that fails after only that is
-// redone from scratch rather than continued from a partial holding bare signed thinking.
+// redone from scratch rather than continued from a partial holding bare signed thinking. A call's
+// streamed input (`ToolInputStart`, `ToolInputDelta`) is display only: the partial never holds it
+// (the accumulator keeps the call once it ends), so a turn cut mid input is redone too, never
+// continued from an empty partial.
 const eventStartsOutput = (event: AgentEvent) =>
   Match.value(event).pipe(
     Match.tag(
       'LLMTextDelta',
       'LLMReasoningDelta',
       'AssistantMessage',
-      'ToolInputStart',
-      'ToolInputDelta',
       'ToolInputEnd',
       'ProviderToolResult',
       () => true

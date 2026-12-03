@@ -1454,6 +1454,52 @@ describe('OpenAI provider streaming', () => {
     })
   )
 
+  // A provider that numbers every call 0: a new id at a held index is a new call, never more
+  // arguments of the earlier one, and each call's joined input is its own raw arguments.
+  it.effect('starts a new call when an index is reused with a new id', () =>
+    Effect.gen(function* () {
+      const events = Array.from(
+        yield* collectStreamEvents(
+          chatSse([
+            chatChunk({
+              tool_calls: [
+                { index: 0, id: 'call_1', function: { name: 'first', arguments: '{"a"' } }
+              ]
+            }),
+            chatChunk({ tool_calls: [{ index: 0, function: { arguments: ':1}' } }] }),
+            chatChunk({
+              tool_calls: [
+                { index: 0, id: 'call_2', function: { name: 'second', arguments: '{"b"' } }
+              ]
+            }),
+            chatChunk({ tool_calls: [{ index: 0, function: { arguments: ':2}' } }] }),
+            chatChunk({}, 'tool_calls')
+          ])
+        )
+      )
+
+      const joined = (id: string) =>
+        events
+          .flatMap(event =>
+            Predicate.isTagged(event, 'ToolInputDelta') && event.id === id ? [event.delta] : []
+          )
+          .join('')
+
+      expect(
+        events.flatMap(event => (Predicate.isTagged(event, 'ToolInputStart') ? [event.id] : []))
+      ).toEqual(['call_1', 'call_2'])
+      expect([joined('call_1'), joined('call_2')]).toEqual(['{"a":1}', '{"b":2}'])
+      expect(
+        events.flatMap(event =>
+          Predicate.isTagged(event, 'ToolCall') ? [[event.call.id, event.call.params]] : []
+        )
+      ).toEqual([
+        ['call_1', { a: 1 }],
+        ['call_2', { b: 2 }]
+      ])
+    })
+  )
+
   it.effect('fails length finishes without completion', () =>
     Effect.gen(function* () {
       const error = yield* collectStreamEvents(

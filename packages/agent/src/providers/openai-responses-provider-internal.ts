@@ -63,6 +63,7 @@ import {
 import { openAiCodexQuotaResetsAtMs } from './quota-reset-internal.ts'
 import { requestCacheKeyHeaders, type CacheKeyHeaders } from './cache-key-headers.ts'
 import { validateProviderTranscript } from './transcript.ts'
+import { coalesceToolInputDeltas } from './tool-input-internal.ts'
 import { providerToolCallEvent } from './tool-call-internal.ts'
 import { withoutToolJsonSchemaOmittedNullMarker } from '../protocol/tool-json-schema-marker.ts'
 
@@ -1565,21 +1566,28 @@ const processSseData = (
         return { state, events: [] }
       }
 
+      // Arguments the item opens with are its input's first delta.
+      const opening = stringField(item, 'arguments') ?? ''
+
       return {
         state: {
           ...state,
+          // Keyed as its deltas name it: its item id, else its call id.
           streamingCallIds: new Map(state.streamingCallIds).set(
             stringField(item, 'id') ?? callId,
             callId
           )
         },
-        events: [LLMToolInputStart.make({ id: callId, name })]
+        events: [
+          LLMToolInputStart.make({ id: callId, name }),
+          ...(opening.length > 0 ? [LLMToolInputDelta.make({ id: callId, delta: opening })] : [])
+        ]
       }
     }
 
     if (parsed.type === 'response.function_call_arguments.delta') {
-      const itemId = stringField(parsed, 'item_id')
-      const callId = itemId === undefined ? undefined : state.streamingCallIds.get(itemId)
+      const key = stringField(parsed, 'item_id') ?? stringField(parsed, 'call_id')
+      const callId = key === undefined ? undefined : state.streamingCallIds.get(key)
       const delta = stringField(parsed, 'delta')
 
       return {
@@ -1891,7 +1899,8 @@ export const streamOpenAiResponsesResponse = (
               const step = yield* processBodyChunk(descriptor, state, chunk)
               yield* Ref.set(bodyStateRef, step.bodyState)
 
-              return step.events
+              // One delta per call per read (`coalesceToolInputDeltas`).
+              return coalesceToolInputDeltas(step.events)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))

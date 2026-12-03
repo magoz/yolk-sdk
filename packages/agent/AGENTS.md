@@ -50,13 +50,19 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   and the host's fallback and failure handling. The decode fails with the provider's own typed error
   (the chat provider's `invalid_tool_call`).
 - Providers stream a host tool call's input as it arrives, before the call: `LLMToolInputStart` (its
-  id and name), then an `LLMToolInputDelta` per arguments fragment, on every protocol that streams
-  them (Chat Completions' `tool_calls` deltas, once the call's id and name are both known, the
-  arguments before then as one delta; Messages' `input_json_delta` from `content_block_start`;
-  Responses' `function_call_arguments.delta` from `response.output_item.added`, by item id). The
-  call itself still comes whole, as `LLMToolCall`, and it alone is the call: the input events are
-  display only (a host shows a call being written), unthrottled (a host paces its own progress), and
-  never parsed. A response read whole (JSON, not a stream) streams none.
+  id and name), then `LLMToolInputDelta`s of its arguments, on every protocol that streams them
+  (Chat Completions' `tool_calls` deltas, once the call's id and name are both known, the arguments
+  before then as its first delta, a new id at a held index a new call; Messages' `input_json_delta`
+  from `content_block_start`; Responses' `function_call_arguments.delta` from
+  `response.output_item.added`, its opening arguments as the first delta, by `item_id`, else
+  `call_id`). Each call's deltas, joined, are its raw arguments, at most one per call per network
+  read (`coalesceToolInputDeltas`, `src/providers/tool-input-internal.ts`). The call itself still
+  comes whole, as `LLMToolCall`, and it alone is the call: the input events are display only (a host
+  shows a call being written) and never parsed. They do not count as the model's output having
+  started: the loop retries a stream cut mid input (`withProviderRetries`), OpenCode Go reroutes one
+  (`streamWithReroute`), and the harness redoes such a turn rather than continuing an empty partial
+  (`eventStartsOutput`, `loop/collect.ts`); only the first-event deadline and the context-overflow
+  compaction retry count them. A response read whole (JSON, not a stream) streams none.
 - Provider wire fixtures live under `src/providers/<vendor>/conformance/`; only agent `src` code
   there may import `@yolk-sdk/conformance/*` (tests may import it). The rule is stated once in
   `patterns/PACKAGE_ARCHITECTURE.md` (Dependency Direction) and boundary-enforced.

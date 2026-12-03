@@ -66,6 +66,7 @@ import {
 import { validateProviderTranscript } from '../transcript.ts'
 import { requestCacheKeyHeaders } from '../cache-key-headers.ts'
 import { invalidFieldOf } from '../invalid-field-internal.ts'
+import { coalesceToolInputDeltas } from '../tool-input-internal.ts'
 import { providerToolCallEvent } from '../tool-call-internal.ts'
 import { withoutToolJsonSchemaOmittedNullMarker } from '../../protocol/tool-json-schema-marker.ts'
 
@@ -1300,6 +1301,8 @@ type OpenAiChatStreamToolCall = {
   readonly arguments: string
   /** Whether its `ToolInputStart` was emitted: once its id and name were both known. */
   readonly inputStarted: boolean
+  /** Its place among the stream's calls, by arrival (two may share an `index`). */
+  readonly order: number
 }
 
 type OpenAiChatStreamState = {
@@ -1489,7 +1492,17 @@ const mergeChatToolCallDelta = (
   delta: typeof OpenAiChatDeltaToolCall.Type
 ): ChatToolCallMerge => {
   const index = delta.index ?? 0
-  const current = toolCalls.find(call => call.index === index)
+
+  const latest = toolCalls.reduce<OpenAiChatStreamToolCall | undefined>(
+    (found, call) => (call.index === index ? call : found),
+    undefined
+  )
+
+  // A new id where a call with another holds the index starts a new call (a provider that numbers
+  // every call 0): it never joins the earlier one's arguments.
+  const newId = nonEmptyOr(delta.id, undefined)
+  const reused = latest?.id !== undefined && newId !== undefined && newId !== latest.id
+  const current = reused ? undefined : latest
   const fragment = delta.function?.arguments ?? ''
 
   // Only the first chunk of a call carries its id and name; an empty one on a later chunk is
@@ -1512,9 +1525,22 @@ const mergeChatToolCallDelta = (
           ? [LLMToolInputDelta.make({ id, delta: fragment })]
           : []
 
-  const merged = { index, id, name, arguments: args, inputStarted: wasStarted || starts }
+  const merged: OpenAiChatStreamToolCall = {
+    index,
+    id,
+    name,
+    arguments: args,
+    inputStarted: wasStarted || starts,
+    order: current?.order ?? toolCalls.length
+  }
 
-  return { toolCalls: [...toolCalls.filter(call => call.index !== index), merged], events }
+  return {
+    toolCalls:
+      current === undefined
+        ? [...toolCalls, merged]
+        : toolCalls.map(call => (call === current ? merged : call)),
+    events
+  }
 }
 
 const decodeChatDeltaReasoning = (
@@ -1734,7 +1760,9 @@ const finalizeChatStreamState = (
       )
     }
 
-    const orderedCalls = [...state.toolCalls].sort((left, right) => left.index - right.index)
+    const orderedCalls = [...state.toolCalls].sort(
+      (left, right) => left.index - right.index || left.order - right.order
+    )
 
     const toolCallEvents = yield* Effect.forEach(orderedCalls, call => {
       const id = call.id
@@ -1853,7 +1881,8 @@ const streamOpenAiChatResponse = (
 
               yield* Ref.set(stateRef, step.state)
 
-              return step.events
+              // One delta per call per read (`coalesceToolInputDeltas`).
+              return coalesceToolInputDeltas(step.events)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))

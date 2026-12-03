@@ -690,14 +690,13 @@ describe('attemptModelTurn', () => {
     })
   )
 
-  it.effect('does not treat incomplete tool input as an executed call', () =>
+  // A call's streamed input is display only (the partial never holds it): a turn cut mid input is
+  // redone from scratch, never continued from an empty assistant turn (which Messages refuses).
+  it.effect('redoes a turn cut mid tool input, never continuing an empty partial', () =>
     Effect.gen(function* () {
       const outcome = yield* attemptModelTurn(turnConfig)
 
-      expect(outcome._tag).toBe('Continue')
-
-      if (!Predicate.isTagged(outcome, 'Continue')) return
-      expect(outcome.toolCalls).toEqual([])
+      expect(outcome._tag).toBe('RecoverFull')
     }).pipe(
       Effect.provide(
         providerLayer(Stream.make(LLMToolInputStart.make({ id: 'call_1', name: 'weather' })))
