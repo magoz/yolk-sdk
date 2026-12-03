@@ -517,7 +517,14 @@ const withProviderRetries = (
     Ref.make(false).pipe(
       Effect.map(emittedProviderEvent =>
         stream.pipe(
-          Stream.tap(() => Ref.set(emittedProviderEvent, true)),
+          // A call's streamed input is display only (the call comes whole at its end): a stream
+          // cut mid input is retried, and the host drops the shown input at `AgentRetry`.
+          Stream.tap(event =>
+            Predicate.isTagged(event, 'ToolInputStart') ||
+            Predicate.isTagged(event, 'ToolInputDelta')
+              ? Effect.void
+              : Ref.set(emittedProviderEvent, true)
+          ),
           Stream.catchTags({
             LLMError: error =>
               Stream.unwrap(

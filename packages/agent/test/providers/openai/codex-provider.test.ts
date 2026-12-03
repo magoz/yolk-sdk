@@ -795,6 +795,110 @@ describe('OpenAI Codex provider', () => {
     })
   )
 
+  // A host function call's input streams (Responses' `function_call_arguments.delta`, by its
+  // output item id) before the call itself, so a host shows it being written: one start from
+  // `output_item.added`, each arguments delta, then the call at its `output_item.done`.
+  it.effect('streams a function call’s input before the call, by its item id', () =>
+    Effect.gen(function* () {
+      const call = codexFunctionCall('call-1', 'save_page', '{"html":"<h1>Hi</h1>"}')
+
+      const response = responseFromSseEvents([
+        {
+          type: 'response.output_item.added',
+          output_index: 0,
+          item: { type: 'message', id: 'msg_1', role: 'assistant', content: [] }
+        },
+        {
+          type: 'response.output_item.added',
+          output_index: 1,
+          item: { type: 'function_call', id: 'fc_1', call_id: 'call-1', name: 'save_page' }
+        },
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '{"html":' },
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '' },
+        // An item it never saw open: not a call's input.
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_9', delta: 'x' },
+        {
+          type: 'response.function_call_arguments.delta',
+          item_id: 'fc_1',
+          delta: '"<h1>Hi</h1>"}'
+        },
+        { type: 'response.output_item.done', item: { ...call, id: 'fc_1' } },
+        completedCodexResponse({ ...call, id: 'fc_1' })
+      ])
+
+      const events = Array.from(yield* streamOpenAiCodexResponse(response).pipe(Stream.runCollect))
+
+      expect(
+        events.flatMap(event =>
+          Predicate.isTagged(event, 'ToolInputStart') ||
+          Predicate.isTagged(event, 'ToolInputDelta') ||
+          Predicate.isTagged(event, 'ToolCall')
+            ? [event]
+            : []
+        )
+      ).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call-1', name: 'save_page' },
+        // One network read here: its deltas joined into one (one per call per read).
+        { _tag: 'ToolInputDelta', id: 'call-1', delta: '{"html":"<h1>Hi</h1>"}' },
+        {
+          _tag: 'ToolCall',
+          call: { id: 'call-1', name: 'save_page', params: { html: '<h1>Hi</h1>' } }
+        }
+      ])
+    })
+  )
+
+  // Two calls streaming at once (the second without an item id, so its deltas name its call id),
+  // the first opening with arguments already: each call's input, joined, is its raw arguments.
+  it.effect('streams interleaved calls apart, each joined to its raw arguments', () =>
+    Effect.gen(function* () {
+      const first = codexFunctionCall('call-1', 'save_page', '{"html":"<h1>Hi</h1>"}')
+      const second = codexFunctionCall('call-2', 'search', '{"q":"yolk"}')
+
+      const response = responseFromSseEvents([
+        {
+          type: 'response.output_item.added',
+          output_index: 0,
+          item: { ...first, id: 'fc_1', arguments: '{"html":' }
+        },
+        {
+          type: 'response.output_item.added',
+          output_index: 1,
+          item: { ...second, arguments: '' }
+        },
+        { type: 'response.function_call_arguments.delta', call_id: 'call-2', delta: '{"q":' },
+        {
+          type: 'response.function_call_arguments.delta',
+          item_id: 'fc_1',
+          delta: '"<h1>Hi</h1>"}'
+        },
+        { type: 'response.function_call_arguments.delta', call_id: 'call-2', delta: '"yolk"}' },
+        { type: 'response.output_item.done', item: { ...first, id: 'fc_1' } },
+        { type: 'response.output_item.done', item: second },
+        completedCodexResponse({ ...first, id: 'fc_1' }, second)
+      ])
+
+      const events = Array.from(yield* streamOpenAiCodexResponse(response).pipe(Stream.runCollect))
+
+      const joined = (id: string) =>
+        events
+          .flatMap(event =>
+            Predicate.isTagged(event, 'ToolInputDelta') && event.id === id ? [event.delta] : []
+          )
+          .join('')
+
+      expect(
+        events.flatMap(event => (Predicate.isTagged(event, 'ToolInputStart') ? [event.id] : []))
+      ).toEqual(['call-1', 'call-2'])
+      expect([joined('call-1'), joined('call-2')]).toEqual([first.arguments, second.arguments])
+      expect(
+        events.flatMap(event =>
+          Predicate.isTagged(event, 'ToolCall') ? [JSON.stringify(event.call.params)] : []
+        )
+      ).toEqual([first.arguments, second.arguments])
+    })
+  )
+
   it.effect('recovers only missing function calls from the final Codex response', () =>
     Effect.gen(function* () {
       const firstCall = codexFunctionCall('call-1', 'search_one')

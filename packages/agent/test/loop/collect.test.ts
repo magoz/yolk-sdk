@@ -31,6 +31,8 @@ import {
   LLMReasoningReplay,
   LLMTextDelta,
   LLMToolCall,
+  LLMToolInputDelta,
+  LLMToolInputStart,
   makeAgentLoopLayer,
   runModelTurn
 } from '../../src/loop'
@@ -260,6 +262,43 @@ describe('collectModelTurnAttempt', () => {
       if (outcome.collection.partialAssistantMessage?._tag !== 'Assistant') return
       expect(assistantContent(outcome.collection.partialAssistantMessage)).toBe('partial')
     }).pipe(Effect.provide(loopLayer))
+  )
+
+  // A call's streamed input is display only (the partial never holds it): a turn cut mid input is
+  // redone from scratch, never continued from an empty partial (#514's review).
+  it.effect("does not count a call's streamed input alone as started output", () =>
+    Effect.gen(function* () {
+      const outcome = yield* collectModelTurnAttempt(
+        runModelTurn({
+          messages: [UserMessage.make({ content: 'hello' })],
+          systemPrompt: 'Be brief.',
+          tools: [],
+          model: 'faux',
+          turn: 1
+        })
+      ).pipe(
+        Effect.provide(
+          makeAgentLoopLayer({
+            provider: Layer.succeed(
+              LLMProvider,
+              LLMProvider.of({
+                stream: () =>
+                  Stream.make(
+                    LLMToolInputStart.make({ id: 'call_1', name: 'lookup' }),
+                    LLMToolInputDelta.make({ id: 'call_1', delta: '{"q":' })
+                  )
+              })
+            )
+          })
+        )
+      )
+
+      expect(outcome._tag).toBe('StreamFailed')
+
+      if (!Predicate.isTagged(outcome, 'StreamFailed')) return
+      expect(outcome.collection.outputStarted).toBe(false)
+      expect(outcome.collection.partialAssistantMessage).toBeUndefined()
+    })
   )
 
   it.effect('distinguishes onEvent sink failures from stream failures', () =>

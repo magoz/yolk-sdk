@@ -1928,13 +1928,24 @@ describe('Anthropic Claude provider', () => {
       const eventsChunk = yield* collectProviderEvents(response, requests)
       const events = Array.from(eventsChunk)
 
-      expect(events.map(event => event._tag)).toEqual(['ToolCall', 'Done'])
+      // Its input streams first (`content_block_start`, each `input_json_delta`), then the call.
+      expect(events.map(event => event._tag)).toEqual([
+        'ToolInputStart',
+        'ToolInputDelta',
+        'ToolInputDelta',
+        'ToolCall',
+        'Done'
+      ])
+      expect(events[0]).toMatchObject({ id: 'toolu_1', name: 'search' })
+      expect(
+        events.flatMap(event => (Predicate.isTagged(event, 'ToolInputDelta') ? [event.delta] : []))
+      ).toEqual(['{"query":', '"yolk"}'])
 
-      const toolCall = events[0]
+      const toolCall = events[3]
       expect(toolCall).toMatchObject({
         call: { id: 'toolu_1', name: 'search', params: { query: 'yolk' } }
       })
-      expect(events[1]).toMatchObject({ stopReason: 'tool_use' })
+      expect(events[4]).toMatchObject({ stopReason: 'tool_use' })
     })
   )
 

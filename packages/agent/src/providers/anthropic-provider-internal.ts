@@ -37,6 +37,8 @@ import {
   LLMReasoningDelta,
   LLMReasoningReplay,
   LLMTextDelta,
+  LLMToolInputDelta,
+  LLMToolInputStart,
   LLMUsage,
   type LLMEvent,
   type LLMRequest
@@ -55,6 +57,7 @@ import {
   providerFailureRetryable
 } from './provider-error.ts'
 import { validateProviderTranscript } from './transcript.ts'
+import { coalesceToolInputDeltas } from './tool-input-internal.ts'
 import { providerToolCallEvent } from './tool-call-internal.ts'
 import {
   isToolJsonSchemaOmittedNull,
@@ -2405,10 +2408,14 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
           return Effect.fail(invalidToolUseStartError())
         }
 
-        toolBlocks.set(index, {
-          id,
-          name: options.decodeToolName(name),
-          partialJson: ''
+        const toolName = options.decodeToolName(name)
+
+        toolBlocks.set(index, { id, name: toolName, partialJson: '' })
+
+        // Its input streams from here (`input_json_delta`), unthrottled: a host paces progress.
+        return Effect.succeed({
+          state,
+          events: [LLMToolInputStart.make({ id, name: toolName })]
         })
       }
 
@@ -2462,6 +2469,13 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
 
         if (current !== undefined) {
           toolBlocks.set(index, { ...current, partialJson: `${current.partialJson}${partialJson}` })
+
+          if (partialJson.length > 0) {
+            return Effect.succeed({
+              state,
+              events: [LLMToolInputDelta.make({ id: current.id, delta: partialJson })]
+            })
+          }
         }
       }
 
@@ -2725,7 +2739,8 @@ export const streamAnthropicResponse = (
               const step = yield* processBodyChunk(emitData, state, chunk)
               yield* Ref.set(bodyStateRef, step.bodyState)
 
-              return step.events
+              // One delta per call per read (`coalesceToolInputDeltas`).
+              return coalesceToolInputDeltas(step.events)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))

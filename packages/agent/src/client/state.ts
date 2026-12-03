@@ -1585,8 +1585,10 @@ const applyAgentEventUnchecked = (
         reasoning: ''
       })),
       Match.tag('LLMStreamStart', () => discardUnfinishedStream(state)),
+      // The retried attempt's output is superseded: only a call's streamed input can precede a
+      // retry (text or reasoning ends retries), and the retry streams its own.
+      Match.tag('AgentRetry', () => discardUnfinishedStream(state)),
       Match.tag(
-        'AgentRetry',
         'CompactionEnd',
         'CompactionStart',
         'LLMStreamEnd',

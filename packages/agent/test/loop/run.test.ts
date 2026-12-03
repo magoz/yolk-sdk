@@ -49,6 +49,12 @@ import {
   type RunConfig
 } from '../../src/loop'
 import { FauxProvider, Reply, TestToolExecutor } from '../../src/loop/testing'
+import {
+  buildAgentChatMessages,
+  makeAgentChatEventProjectionState,
+  markChatRunStart,
+  stepAgentChatProjectionAll
+} from '@yolk-sdk/agent/chat'
 
 const BaseLayer = Layer.mergeAll(ContextTransformer.identity, LoopConfig.defaultLayer)
 
@@ -1052,6 +1058,104 @@ describe('run', () => {
         delayMs: 0
       })
       expect(assistantContent(assistantMessageFromEvents(events))).toBe('ok')
+    })
+  )
+
+  // A call's streamed input is display only: a stream cut mid input is retried like one that sent
+  // nothing, and the host, which drops shown input at `AgentRetry`, shows the retry's call alone.
+  it.effect('retries a stream cut mid tool input, and the retry’s call stands alone', () =>
+    Effect.gen(function* () {
+      let calls = 0
+
+      const lookup = ToolDef.make({ name: 'lookup', description: 'Look up.', parameters: {} })
+      const retried = ToolCall.make({ id: 'call_2', name: 'lookup', params: { q: 'x' } })
+
+      const provider = Layer.succeed(
+        LLMProvider,
+        LLMProvider.of({
+          stream: () => {
+            calls++
+
+            if (calls === 1) {
+              return Stream.make(
+                LLMToolInputStart.make({ id: 'call_1', name: 'lookup' }),
+                LLMToolInputDelta.make({ id: 'call_1', delta: '{"q":' })
+              ).pipe(
+                Stream.concat(
+                  Stream.fail(
+                    new LLMError({ cause: 'overloaded', message: 'busy', retryable: true })
+                  )
+                )
+              )
+            }
+
+            if (calls === 2) {
+              return Stream.make(
+                LLMToolInputStart.make({ id: retried.id, name: retried.name }),
+                LLMToolInputDelta.make({ id: retried.id, delta: '{"q":"x"}' }),
+                LLMToolCall.make({ call: retried }),
+                LLMDone.make({ stopReason: 'tool_use' })
+              )
+            }
+
+            return Stream.fromIterable(Reply.text('found it').events)
+          }
+        })
+      )
+
+      const events = Array.from(
+        yield* run({
+          messages: [UserMessage.make({ content: 'look it up' })],
+          systemPrompt: 'Use tools.',
+          tools: [lookup],
+          model: 'faux'
+        }).pipe(
+          Stream.runCollect,
+          Effect.provide(
+            Layer.mergeAll(provider, TestToolExecutor.layer({ lookup: 'found' })).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  ContextTransformer.identity,
+                  LoopConfig.layer({
+                    maxTurns: 500,
+                    maxRetries: 1,
+                    retryBaseDelayMs: 0,
+                    toolConcurrency: 4
+                  })
+                )
+              )
+            )
+          )
+        )
+      )
+
+      expect(calls).toBe(3)
+      expect(events.find(event => Predicate.isTagged(event, 'AgentRetry'))).toMatchObject({
+        attempt: 1,
+        reason: 'overloaded'
+      })
+
+      const chat = stepAgentChatProjectionAll(
+        markChatRunStart(
+          makeAgentChatEventProjectionState(
+            buildAgentChatMessages({
+              messages: [],
+              userDraft: '',
+              assistantDraft: '',
+              reasoningDraft: '',
+              toolRuns: [],
+              error: null
+            })
+          )
+        ),
+        events
+      ).projection
+
+      const calledIds = chat.chatMessages.flatMap(message =>
+        message.parts.flatMap(part => (Predicate.isTagged(part, 'ToolCall') ? [part.call.id] : []))
+      )
+
+      expect(calledIds).toEqual([retried.id])
     })
   )
 
