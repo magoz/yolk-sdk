@@ -109,6 +109,7 @@ import { withInstructionMessages, type RunInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
 import { LoopConfig, type LoopConfigSettings } from './services/loop-config.ts'
+import { withLoopFirstEventDeadline } from './first-event-deadline.ts'
 import { ToolExecutor, unavailableToolExecutor } from './services/tool-executor.ts'
 
 export type AgentLoopRunId = string
@@ -2113,7 +2114,7 @@ export const runModelTurn = (
     Effect.gen(function* () {
       const contextTransformer = yield* ContextTransformer
       const loopConfig = yield* LoopConfig
-      const provider = yield* LLMProvider
+      const provider = withLoopFirstEventDeadline(yield* LLMProvider, loopConfig)
       const createdMessages = yield* Ref.make<ReadonlyArray<AgentMessage>>([])
       const usage = yield* Ref.make(zeroAgentUsage)
 
@@ -2199,7 +2200,7 @@ export const run = (
     Effect.gen(function* () {
       const contextTransformer = yield* ContextTransformer
       const loopConfig = yield* LoopConfig
-      const provider = yield* LLMProvider
+      const provider = withLoopFirstEventDeadline(yield* LLMProvider, loopConfig)
       const executor = yield* ToolExecutor
       const createdMessages = yield* Ref.make<ReadonlyArray<AgentMessage>>([])
       const usage = yield* Ref.make(zeroAgentUsage)

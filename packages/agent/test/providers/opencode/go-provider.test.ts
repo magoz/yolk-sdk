@@ -3,7 +3,11 @@ import { describe, expect, it } from '@effect/vitest'
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from 'effect/http'
 import {
   accumulateAssistantMessage,
+  ContextTransformer,
   LLMProvider,
+  LoopConfig,
+  run as runLoop,
+  ToolExecutor,
   type LLMEvent,
   type LLMRequest
 } from '@yolk-sdk/agent/loop'
@@ -804,6 +808,177 @@ describe('OpenCode Go', () => {
 
   // Go requires `x-opencode-session`: Chat Completions refuse a request without one (400
   // `MissingSessionID`). A request with no session of its own gets a fresh one.
+  // A stall before the first output times out under the first-event deadline (here the loop's,
+  // `firstEventTimeoutMs`, which applies `withFirstEventDeadline`): the same request is sent once
+  // more, under the same session (Go asks for a stable one per conversation).
+  describe('first-event deadline', () => {
+    const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
+      request?.headers['x-opencode-session']
+
+    const frame = (event: unknown, name?: string) =>
+      `${name === undefined ? '' : `event: ${name}\n`}data: ${JSON.stringify(event)}\n\n`
+
+    /**
+     * What each protocol sends before any output: Chat Completions an empty role delta, Messages
+     * `message_start` (with usage: Yolk emits a `Usage` event for it), a text block and a ping,
+     * Responses `response.created`, `in_progress` and a reasoning item. None of it is output, so
+     * none of it counts as the first event.
+     */
+    const envelopes: Readonly<Record<OpenCodeGoProtocol, ReadonlyArray<string>>> = {
+      'chat-completions': [
+        frame({ choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] })
+      ],
+      messages: [
+        frame(
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg-1',
+              type: 'message',
+              role: 'assistant',
+              content: [],
+              model: 'opaque-model-id',
+              usage: { input_tokens: 10, output_tokens: 1 }
+            }
+          },
+          'message_start'
+        ),
+        frame(
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          'content_block_start'
+        ),
+        frame({ type: 'ping' }, 'ping')
+      ],
+      responses: [
+        frame(
+          { type: 'response.created', response: { id: 'r', status: 'in_progress', output: [] } },
+          'response.created'
+        ),
+        frame(
+          {
+            type: 'response.in_progress',
+            response: { id: 'r', status: 'in_progress', output: [] }
+          },
+          'response.in_progress'
+        ),
+        frame(
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { id: 'rs-1', type: 'reasoning', summary: [] }
+          },
+          'response.output_item.added'
+        )
+      ]
+    }
+
+    /**
+     * Headers and the envelope, then nothing: an upstream server that never answers. `cancelled`
+     * records each body the client cancelled, which proves the stalled request was aborted.
+     */
+    const stalled = (protocol: OpenCodeGoProtocol, cancelled: Array<OpenCodeGoProtocol>) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: controller => {
+            for (const chunk of envelopes[protocol]) {
+              controller.enqueue(new TextEncoder().encode(chunk))
+            }
+          },
+          cancel: () => {
+            cancelled.push(protocol)
+          }
+        }),
+        { headers: { 'content-type': 'text/event-stream' } }
+      )
+
+    for (const protocol of protocols) {
+      it.live(`${protocol}: a stream stalled after its envelope is aborted and sent again`, () =>
+        Effect.gen(function* () {
+          const requests: Array<HttpClientRequest.HttpClientRequest> = []
+          const cancelled: Array<OpenCodeGoProtocol> = []
+
+          const events = yield* runQueued(
+            protocol,
+            [stalled(protocol, cancelled), success(protocol)],
+            requests,
+            runLoop({
+              messages: [UserMessage.make({ content: 'Hello' })],
+              systemPrompt: 'Be brief.',
+              tools: [],
+              model: 'opaque-model-id',
+              cacheKey: 'session-1'
+            }).pipe(
+              Stream.runCollect,
+              Effect.provide(
+                Layer.mergeAll(
+                  ContextTransformer.identity,
+                  LoopConfig.layer({
+                    maxTurns: 5,
+                    maxRetries: 2,
+                    retryBaseDelayMs: 0,
+                    toolConcurrency: 1,
+                    firstEventTimeoutMs: 50
+                  }),
+                  Layer.succeed(ToolExecutor, ToolExecutor.of({ execute: () => Effect.never }))
+                )
+              )
+            )
+          )
+
+          // The same request, under the same session; the stalled one's body was cancelled.
+          expect(requests.map(sessionOf)).toEqual(['session-1', 'session-1'])
+          expect(cancelled).toEqual([protocol])
+          expect(Array.from(events).map(event => event._tag)).toContain('AgentEnd')
+        })
+      )
+    }
+  })
+
+  // The wrapper's message is Yolk's own words: the provider, the cause and a failed response's
+  // HTTP status. Never a provider's text (it can echo the prompt): `provider.kind` and
+  // `provider.providerCode` carry the rest.
+  describe('error message', () => {
+    it.effect('names the cause and the HTTP status', () =>
+      Effect.gen(function* () {
+        const error = yield* run(
+          'chat-completions',
+          Response.json({ error: { message: 'private-upstream-text' } }, { status: 504 }),
+          []
+        ).pipe(Effect.flip)
+
+        expect(error).toMatchObject({
+          message: 'OpenCode Go provider_error: returned 504',
+          provider: { provider: openCodeGoProviderId, kind: 'server_error', status: 504 }
+        })
+      })
+    )
+
+    it.effect("keeps none of a streamed error's text, only its code", () =>
+      Effect.gen(function* () {
+        const error = yield* run(
+          'responses',
+          sse([
+            {
+              type: 'response.failed',
+              response: {
+                error: {
+                  code: 'server_error',
+                  message: 'Rejected go-key, header Bearer abc.def, prompt private-upstream-text'
+                }
+              }
+            }
+          ]),
+          []
+        ).pipe(Effect.flip)
+
+        expect(error).toMatchObject({
+          message: 'OpenCode Go provider_error',
+          provider: { provider: openCodeGoProviderId, providerCode: 'server_error' }
+        })
+      })
+    )
+  })
+
   describe('session header', () => {
     const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
       request?.headers['x-opencode-session']

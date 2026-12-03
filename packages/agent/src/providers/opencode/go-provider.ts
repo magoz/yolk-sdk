@@ -230,6 +230,28 @@ const streamWithReroute = (
     )
   )
 
+/**
+ * The wrapped error's message, in Yolk's own words only: `OpenCode Go <cause>`, then the HTTP
+ * status of a failed response (`returned 504`). Never the protocol layer's text, which can carry a
+ * provider's echoed message (and with it the prompt); `provider.kind` and `provider.providerCode`
+ * carry the rest. The API key and any bearer token are redacted all the same, as a defence.
+ */
+const errorMessage = (error: LLMError, apiKey: string) => {
+  const status = error.provider?.status
+
+  const message =
+    status !== undefined && status >= 400
+      ? `OpenCode Go ${error.cause}: returned ${status}`
+      : `OpenCode Go ${error.cause}`
+
+  const key = apiKey.trim()
+
+  return (key.length === 0 ? message : message.split(key).join('[redacted]')).replace(
+    /\bBearer\s+\S+/giu,
+    'Bearer [redacted]'
+  )
+}
+
 export const makeOpenCodeGoProviderLayer = (
   config: OpenCodeGoProviderConfig
 ): Layer.Layer<LLMProvider, LLMError, HttpClient.HttpClient> =>
@@ -244,7 +266,7 @@ export const makeOpenCodeGoProviderLayer = (
           Predicate.isTagged(error, 'LLMError') && error.provider !== undefined
             ? new LLMError({
                 cause: error.cause,
-                message: `OpenCode Go ${error.cause}`,
+                message: errorMessage(error, Redacted.value(config.apiKey)),
                 retryable: error.retryable,
                 provider: error.provider,
                 responseIssue: error.responseIssue

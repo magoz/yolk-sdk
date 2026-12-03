@@ -982,7 +982,7 @@ describe('the native Messages layer surfaces the envelope error.type', () => {
       expect(error).toMatchObject({
         cause: 'provider_error',
         retryable: false,
-        message: 'OpenCode Go provider_error',
+        message: 'OpenCode Go provider_error: returned 404',
         provider: {
           provider: 'opencode_go',
           kind: 'unknown',

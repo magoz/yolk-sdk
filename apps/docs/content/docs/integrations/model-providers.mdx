@@ -109,9 +109,16 @@ never retried. Go requires `x-opencode-session` on every request (Chat Completio
 without it with 400 `MissingSessionID`), and caches prompts per session. The session is the request
 `cacheKey`, else the `x-opencode-session` extra header; a request with neither gets a fresh id of
 its own, so it is accepted but shares no cache with other requests. Pass `cacheKey` to cache a
-conversation. A Messages or Responses stream cut before its terminal event that is not re-routed
-(output had begun, or the re-routed request was cut too) fails as non-retryable `invalid_response`
-with `responseIssue: 'missing_done'`, the loop's incomplete stream (Responses keep
+conversation. For a stuck upstream server, wrap the Go provider with `withFirstEventDeadline` (from
+`@yolk-sdk/agent/loop`; suggested `timeoutMs` `defaultFirstEventTimeoutMs`, 90 s), under your
+fallback route if you have one, or set `LoopConfig.firstEventTimeoutMs`: a stream with no output
+within it is sent again once under the same session, as Go asks for a stable one per conversation,
+and a second stall fails non-retryable (`responseIssue: 'first_event_timeout'`), for the fallback
+model. Errors read `OpenCode Go <cause>`, plus `: returned <status>` for a failed HTTP response, in
+Yolk's words only, beside `provider.kind`, `provider.status` and `provider.providerCode`. A Messages
+or Responses stream cut before its terminal event that is not re-routed (output had begun, or the
+re-routed request was cut too) fails as non-retryable `invalid_response` with
+`responseIssue: 'missing_done'`, the loop's incomplete stream (Responses keep
 `providerCode: 'incomplete_stream'`).
 
 Go reports safe failures under provider ID `opencode_go`. Credentials, model capabilities, supported

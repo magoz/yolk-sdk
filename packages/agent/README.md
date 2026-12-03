@@ -261,8 +261,8 @@ example a stream payload that is not JSON), a chat response that is not SSE, or 
 stream ending before its terminal event is retried once, before any event, under `<session>.reroute`
 so Go routes it to another upstream. The session is the request `cacheKey`, else the
 `x-opencode-session` extra header, else a fresh `yolk-request-<uuid>` for that request. Messages
-failures are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>`, with the
-failed check in `provider.providerCode`.
+failures are not re-routed. Errors carrying provider metadata read `OpenCode Go <cause>` (plus
+`: returned <status>` for a failed HTTP response), with the failed check in `provider.providerCode`.
 
 Request `reasoningEffort` becomes chat `reasoning_effort`, Messages `output_config.effort` (omitting
 `minimal`, rejecting `none`), or Responses `reasoning.effort` with `summary: 'auto'`.
@@ -515,6 +515,21 @@ and emits protocol-visible retry/error state:
   Completions sets `providerCode: 'invalid_tool_call'` (streamed and JSON); OpenCode Go chat's
   one-time re-route applies when that failure happens before any event.
 - `AgentRetry.provider` exposes current retry metadata and chosen `delayMs`.
+- Opt-in first-event deadline: `withFirstEventDeadline(provider, { timeoutMs, retries, onStall })`
+  (suggested `defaultFirstEventTimeoutMs`, 90 s; one retry by default, at most
+  `maxFirstEventDeadlineRetries`; `onStall` before each retry) cancels a stream with no model output
+  (any event but `Usage`) within it and retries the identical request; `Usage` before output is held
+  back and dropped with a stalled attempt. The last stall fails non-retryable with
+  `responseIssue: 'first_event_timeout'` and `firstEventStalls`; its retries log a warning and emit
+  no `AgentRetry`. Put it on each model under a host's fallback route, which treats
+  `first_event_timeout` as fallback-eligible (Yolk has no fallback-model layer), or set
+  `LoopConfig.firstEventTimeoutMs` for the loop's provider; use one, not both. The deadline must
+  exceed the longest silent prefill plus reasoning before a model's first output: use it with
+  streaming providers, above all a pinned-route one such as OpenCode Go.
+- OpenCode Go errors carrying provider metadata read `OpenCode Go <cause>`, plus
+  `: returned <status>` for a failed HTTP response: Yolk's own words only, never a provider's text
+  (which can echo the prompt); `provider.kind`, `provider.status` and `provider.providerCode` carry
+  the rest. The API key and bearer tokens are redacted from the message as a defence.
 - `AgentError.provider` preserves final terminal metadata.
 - `AgentErrorCode` includes `rate_limit`, `overloaded`, `context_overflow`, and generic
   `provider_error`.

@@ -7,7 +7,11 @@ import {
   type AgentErrorCode
 } from '@yolk-sdk/agent/protocol'
 
-export const LLMResponseIssue = Schema.Literal('missing_done')
+/**
+ * `missing_done`: the stream ended before its terminal event. `first_event_timeout`: it yielded no
+ * model output before its first-event deadline, on every attempt (`withFirstEventDeadline`).
+ */
+export const LLMResponseIssue = Schema.Literals(['missing_done', 'first_event_timeout'])
 
 export type LLMResponseIssue = typeof LLMResponseIssue.Type
 
@@ -23,7 +27,12 @@ export class LLMError extends Schema.TaggedError<LLMError>()('LLMError', {
   message: Schema.String,
   retryable: Schema.Boolean,
   provider: Schema.optional(ProviderErrorInfo),
-  responseIssue: Schema.optional(LLMResponseIssue)
+  responseIssue: Schema.optional(LLMResponseIssue),
+  /**
+   * How many attempts stalled before the first-event deadline (`withFirstEventDeadline`, whose
+   * retries are internal): set with `responseIssue: 'first_event_timeout'`.
+   */
+  firstEventStalls: Schema.optional(Schema.Number)
 }) {}
 
 export class FauxExhaustedError extends Schema.TaggedError<FauxExhaustedError>()(
