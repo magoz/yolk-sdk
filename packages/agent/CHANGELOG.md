@@ -1,5 +1,20 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.179
+
+### Minor Changes
+
+- 6bb309e: An opt-in first-event deadline. Breaking (0.x): new API (`withFirstEventDeadline`, `FirstEventDeadlineOptions` with `onStall`, `maxFirstEventDeadlineRetries`, `LoopConfigSettings.firstEventTimeoutMs`, `defaultFirstEventTimeoutMs`, `LLMError.firstEventStalls`) and a new `LLMResponseIssue` member, `first_event_timeout`, which code matching every member must now handle.
+
+  `withFirstEventDeadline(provider, { timeoutMs, retries })` decorates an `LLMProvider`: a stream with no model output (any event but `Usage`) within `timeoutMs` is cancelled, aborting its request, and the identical request is sent again (`retries`, default 1, at most `maxFirstEventDeadlineRetries`, 5, so `Infinity` cannot retry forever), logging a warning and calling `onStall` (`{ stall, timeoutMs }`) before each retry, so a host can show that it is retrying. `Usage` before the first output is held back until that output and dropped with a stalled attempt, so it is counted once. When the last attempt stalls too, the stream fails non-retryable with `provider_error`, `responseIssue: 'first_event_timeout'` and `firstEventStalls`; its retries are its own, outside `maxRetries`, and emit no `AgentRetry`. A stream that yielded output is never cut, and the provider's own errors pass through. Yolk has no fallback-model layer: a host with a fallback model wraps each model with it under its fallback route, which treats `first_event_timeout` as fallback-eligible. `LoopConfig.firstEventTimeoutMs` applies the same decorator, with one retry, to the loop's provider; use one, not both. `defaultFirstEventTimeoutMs` (90 s) is the suggested value: the deadline must exceed the longest silent prefill plus reasoning before a model's first output.
+
+- 6bb309e: OpenCode Go error messages name the HTTP status. Breaking (0.x): the message format changes. An error carrying provider metadata now reads `OpenCode Go <cause>: returned <status>` for a failed HTTP response (for example `OpenCode Go provider_error: returned 504`), and `OpenCode Go <cause>` otherwise, as before. These are Yolk's words only, never a provider's text; `provider.kind`, `provider.status` and `provider.providerCode` are unchanged, and the API key and bearer tokens are redacted from the message as a defence.
+
+### Patch Changes
+
+- 86627b8: OpenCode Go always sends `x-opencode-session`, which Go requires: Chat Completions refuse a request without it (400 `MissingSessionID`). The session is the request's `cacheKey`, else the host's `x-opencode-session` header; a request with neither now gets a fresh id of its own, accepted but sharing no prompt cache with other requests (Go caches per session). A malformed-response reroute goes under that session's `<session>.reroute`, the generated one included. The OpenCode Go conformance cases also name a synthetic session, so the chat case can pass live.
+  - @yolk-sdk/conformance@0.1.0-canary.179
+
 ## 0.1.0-canary.178
 
 ### Minor Changes
