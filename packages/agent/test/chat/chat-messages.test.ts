@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
+  AgentRetry,
   AgentError,
   AgentStart,
   AssistantMessageEvent,
@@ -171,6 +172,31 @@ describe('agent chat messages', () => {
         state: ChatToolState.Completed({ result, startedAtMs: 10, endedAtMs: 25 })
       })
     ])
+  })
+
+  // A provider error that cuts a call's streamed input is retried (#514): the retried attempt's
+  // input is superseded at `AgentRetry`, so a retry with a new call shows that call alone.
+  it('drops a cut call’s streamed input at its retry, leaving only the new call', () => {
+    const events = [
+      ToolInputStart.make({ id: 'call_1', name: 'lookup' }),
+      ToolInputDelta.make({ id: 'call_1', delta: '{"q":' }),
+      AgentRetry.make({ attempt: 1, reason: 'overloaded', delayMs: 0, message: 'busy' }),
+      ToolInputStart.make({ id: 'call_2', name: 'lookup' }),
+      ToolInputDelta.make({ id: 'call_2', delta: '{"q":"x"}' })
+    ]
+
+    const messages = events.reduce<ReadonlyArray<AgentChatMessage>>(
+      (current, event) => applyAgentEventToChatMessages(current, event),
+      []
+    )
+
+    expect(
+      messages.flatMap(message =>
+        message.parts.flatMap(part =>
+          Predicate.isTagged(part, 'ToolCall') ? [[part.call.id, part.state]] : []
+        )
+      )
+    ).toEqual([['call_2', ChatToolState.InputStreaming({ input: '{"q":"x"}' })]])
   })
 
   it('renders streamed tool input and provider-completed tools', () => {

@@ -285,6 +285,31 @@ describe('reduceAgentEvents', () => {
     expect(resumed.text).toBe('ok')
   })
 
+  // A provider error that cuts a call's streamed input is retried (#514): the retried attempt's
+  // input is superseded at `AgentRetry`, so a retry with a new call shows that call alone.
+  it('drops a cut call’s streamed input at its retry, leaving only the new call', () => {
+    const state = reduceAgentEvents([
+      AgentStart.make({}),
+      ToolInputStart.make({ id: 'call_1', name: 'lookup' }),
+      ToolInputDelta.make({ id: 'call_1', delta: '{"q":' }),
+      AgentRetry.make({ attempt: 1, reason: 'overloaded', delayMs: 0, message: 'busy' })
+    ])
+
+    expect(state.toolRuns).toEqual([])
+
+    const retried = reduceAgentEvents(
+      [
+        ToolInputStart.make({ id: 'call_2', name: 'lookup' }),
+        ToolInputDelta.make({ id: 'call_2', delta: '{"q":"x"}' })
+      ],
+      state
+    )
+
+    expect(retried.toolRuns).toEqual([
+      AgentToolRun.InputStreaming({ id: 'call_2', name: 'lookup', input: '{"q":"x"}' })
+    ])
+  })
+
   it('ignores duplicate events with the same event id', () => {
     const state = reduceAgentEvents([
       AgentStart.make({ eventId: 'workflow:1:0' }),

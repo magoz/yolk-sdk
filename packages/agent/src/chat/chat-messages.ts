@@ -2901,13 +2901,14 @@ export const applyExecutionEventToChatMessages = (
       ),
       // A tagged start's predecessor output is handled by execution routing (chat-core); a draft
       // still streaming then belongs to another run or a settled execution, so it is kept as done.
-      Match.tag('LLMStreamStart', current =>
-        current.executionId === undefined
+      // A retry's attempt is superseded: only a call's streamed input can precede a retry (text or
+      // reasoning ends retries), and the retry streams its own.
+      Match.tag('LLMStreamStart', 'AgentRetry', current =>
+        Predicate.isTagged(current, 'AgentRetry') || current.executionId === undefined
           ? discardUnfinishedStream(messages)
           : finalizeUnfinishedStream(messages)
       ),
       Match.tag(
-        'AgentRetry',
         'CompactionEnd',
         'CompactionStart',
         'LLMStreamEnd',

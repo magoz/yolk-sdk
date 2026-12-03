@@ -27,8 +27,10 @@ state show as a call being written. They are not throttled further.
 
 A call's streamed input is display only, and does not count as the model's output having started:
 
-- the loop retries a provider error that cuts a call's input (the host drops the shown input at
-  `AgentRetry`, as before), and OpenCode Go reroutes a response malformed mid input;
+- the loop retries a provider error that cuts a call's input, and OpenCode Go reroutes a response
+  malformed mid input; at `AgentRetry` the chat projection and the client state now drop the
+  retried attempt's unfinished stream (`discardUnfinishedStream`: only a call's streamed input can
+  precede a retry), so the retry's call shows alone;
 - a turn cut mid input is redone from scratch, never continued from an empty partial (the harness's
   partial holds no tool input, and Messages refuses an empty assistant turn).
 
