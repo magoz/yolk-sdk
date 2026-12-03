@@ -1,5 +1,14 @@
 # @yolk-sdk/files
 
+## 0.1.0-canary.179
+
+### Patch Changes
+
+- Updated dependencies [6bb309e]
+- Updated dependencies [86627b8]
+- Updated dependencies [6bb309e]
+  - @yolk-sdk/agent@0.1.0-canary.179
+
 ## 0.1.0-canary.178
 
 ### Minor Changes
