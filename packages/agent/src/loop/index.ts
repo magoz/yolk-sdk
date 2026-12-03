@@ -68,7 +68,11 @@ export type { LLMRequest } from './services/llm-provider.ts'
 
 export { defaultFirstEventTimeoutMs, LoopConfig } from './services/loop-config.ts'
 
-export { withFirstEventDeadline, type FirstEventDeadlineOptions } from './first-event-deadline.ts'
+export {
+  maxFirstEventDeadlineRetries,
+  withFirstEventDeadline,
+  type FirstEventDeadlineOptions
+} from './first-event-deadline.ts'
 
 export type { LoopConfigSettings } from './services/loop-config.ts'
 

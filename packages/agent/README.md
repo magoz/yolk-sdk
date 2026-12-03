@@ -515,8 +515,9 @@ and emits protocol-visible retry/error state:
   Completions sets `providerCode: 'invalid_tool_call'` (streamed and JSON); OpenCode Go chat's
   one-time re-route applies when that failure happens before any event.
 - `AgentRetry.provider` exposes current retry metadata and chosen `delayMs`.
-- Opt-in first-event deadline: `withFirstEventDeadline(provider, { timeoutMs, retries })` (suggested
-  `defaultFirstEventTimeoutMs`, 90 s; one retry by default) cancels a stream with no model output
+- Opt-in first-event deadline: `withFirstEventDeadline(provider, { timeoutMs, retries, onStall })`
+  (suggested `defaultFirstEventTimeoutMs`, 90 s; one retry by default, at most
+  `maxFirstEventDeadlineRetries`; `onStall` before each retry) cancels a stream with no model output
   (any event but `Usage`) within it and retries the identical request; `Usage` before output is held
   back and dropped with a stalled attempt. The last stall fails non-retryable with
   `responseIssue: 'first_event_timeout'` and `firstEventStalls`; its retries log a warning and emit

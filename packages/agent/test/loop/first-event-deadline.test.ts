@@ -6,6 +6,7 @@ import {
   LLMError,
   LLMProvider,
   LoopConfig,
+  maxFirstEventDeadlineRetries,
   run,
   withFirstEventDeadline,
   type LLMEvent,
@@ -85,6 +86,52 @@ describe('withFirstEventDeadline', () => {
 
       expect(withFirstEventDeadline(inner, { timeoutMs: 0 })).toBe(inner)
       expect(withFirstEventDeadline(inner, { timeoutMs: Number.POSITIVE_INFINITY })).toBe(inner)
+    })
+  )
+
+  it.live('caps its retries: `Infinity` retries five times, then fails', () =>
+    Effect.gen(function* () {
+      const requests: Array<LLMRequest> = []
+
+      const provider = withFirstEventDeadline(
+        scripted(
+          Array.from({ length: 10 }, () => Stream.never),
+          requests
+        ),
+        { timeoutMs: 20, retries: Number.POSITIVE_INFINITY }
+      )
+
+      const error = yield* provider.stream(request).pipe(Stream.runCollect, Effect.flip)
+
+      expect(requests).toHaveLength(1 + maxFirstEventDeadlineRetries)
+      expect(error).toMatchObject({
+        responseIssue: 'first_event_timeout',
+        firstEventStalls: 1 + maxFirstEventDeadlineRetries
+      })
+    })
+  )
+
+  it.live('calls onStall before each retry, never for the final stall', () =>
+    Effect.gen(function* () {
+      const stalls: Array<{ readonly stall: number; readonly timeoutMs: number }> = []
+      const requests: Array<LLMRequest> = []
+
+      const provider = withFirstEventDeadline(
+        scripted([Stream.never, Stream.never, Stream.never], requests),
+        {
+          timeoutMs: 20,
+          retries: 2,
+          onStall: stall => Effect.sync(() => stalls.push(stall))
+        }
+      )
+
+      yield* provider.stream(request).pipe(Stream.runCollect, Effect.flip)
+
+      expect(requests).toHaveLength(3)
+      expect(stalls).toEqual([
+        { stall: 1, timeoutMs: 20 },
+        { stall: 2, timeoutMs: 20 }
+      ])
     })
   )
 

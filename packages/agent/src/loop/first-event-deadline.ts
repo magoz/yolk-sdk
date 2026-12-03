@@ -12,8 +12,31 @@ export type FirstEventDeadlineOptions = {
    * sets no deadline.
    */
   readonly timeoutMs: number
-  /** How many times a stalled request is sent again, unchanged. Default 1. */
+  /**
+   * How many times a stalled request is sent again, unchanged. Default 1, capped at
+   * `maxFirstEventDeadlineRetries` (`Infinity` is the cap); a negative value or `NaN` is 0.
+   */
   readonly retries?: number
+  /**
+   * Called before each retry of a stalled request (`stall`: how many attempts stalled so far),
+   * never for the final stall, which fails the stream; a host can show "retrying" with it.
+   */
+  readonly onStall?: (stall: {
+    readonly stall: number
+    readonly timeoutMs: number
+  }) => Effect.Effect<void>
+}
+
+/** The most retries `withFirstEventDeadline` makes, whatever `retries` asks for. */
+export const maxFirstEventDeadlineRetries = 5
+
+/** `FirstEventDeadlineOptions.retries` as a count: floored, from 0 to the cap. */
+const retryCount = (retries: number | undefined) => {
+  if (retries === undefined) return 1
+
+  if (Number.isNaN(retries) || retries <= 0) return 0
+
+  return Math.min(Math.floor(retries), maxFirstEventDeadlineRetries)
 }
 
 /** One attempt yielded no output in time; only `withFirstEventDeadline` sees it. */
@@ -90,8 +113,9 @@ const firstEventTimeoutError = (timeoutMs: number, stalls: number) =>
 /**
  * A provider whose streams are under a first-event deadline: a stream that yields no model output
  * (any event but `Usage`) within `timeoutMs` is cancelled, which aborts its request, and the
- * identical request is sent again (`retries` times, default 1), logging a warning with the
- * deadline and the stall count. When the last attempt stalls too, the stream fails non-retryable
+ * identical request is sent again (`retries` times, default 1, at most
+ * `maxFirstEventDeadlineRetries`), logging a warning with the deadline and the stall count and
+ * calling `onStall`. When the last attempt stalls too, the stream fails non-retryable
  * with `provider_error`, `responseIssue: 'first_event_timeout'` and `firstEventStalls`, which a
  * host's fallback route can treat as fallback-eligible. A stream that yielded output is never cut,
  * and errors of the provider's own pass through unchanged.
@@ -108,7 +132,9 @@ export const withFirstEventDeadline = (
 
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return provider
 
-  const retries = Math.max(0, Math.floor(options.retries ?? 1))
+  const retries = retryCount(options.retries)
+
+  const onStall = options.onStall ?? (() => Effect.void)
 
   const attempt = (
     request: LLMRequest,
@@ -121,7 +147,7 @@ export const withFirstEventDeadline = (
               Effect.logWarning('Provider stream sent no output before the first-event deadline', {
                 firstEventTimeoutMs: timeoutMs,
                 stall: stalls + 1
-              })
+              }).pipe(Effect.andThen(onStall({ stall: stalls + 1, timeoutMs })))
             ).pipe(Stream.drain, Stream.concat(attempt(request, stalls + 1)))
           : Stream.fail(firstEventTimeoutError(timeoutMs, stalls + 1))
       )
