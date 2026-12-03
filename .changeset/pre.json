@@ -49,6 +49,7 @@
     "agent-status",
     "agent-steering",
     "agent-stream-heartbeats",
+    "agent-stream-tool-input",
     "agent-stream-usage-unavailable",
     "agent-tool-argument-type-hint",
     "agent-tool-file-stored",
