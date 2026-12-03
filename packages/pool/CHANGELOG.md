@@ -1,5 +1,12 @@
 # @yolk-sdk/pool
 
+## 0.1.0-canary.180
+
+### Patch Changes
+
+- Updated dependencies [b11f01b]
+  - @yolk-sdk/agent@0.1.0-canary.180
+
 ## 0.1.0-canary.179
 
 ### Patch Changes
