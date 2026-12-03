@@ -2,7 +2,6 @@ import {
   Array as Arr,
   Clock,
   Data,
-  Deferred,
   Effect,
   Match,
   Option,
@@ -110,6 +109,7 @@ import { withInstructionMessages, type RunInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
 import { LoopConfig, type LoopConfigSettings } from './services/loop-config.ts'
+import { withLoopFirstEventDeadline } from './first-event-deadline.ts'
 import { ToolExecutor, unavailableToolExecutor } from './services/tool-executor.ts'
 
 export type AgentLoopRunId = string
@@ -507,93 +507,16 @@ const failAgentLoopError = (
 const sleepStream = (delayMs: number): Stream.Stream<LLMEvent | AgentRetry, AgentLoopError> =>
   Stream.fromEffect(retrySleep(delayMs)).pipe(Stream.flatMap(() => Stream.empty))
 
-/** No model output before the deadline: retryable once, final after a retry or with none left. */
-const firstEventTimeoutError = (timeoutMs: number, retryable: boolean) =>
-  new LLMError({
-    cause: 'provider_error',
-    message: retryable
-      ? `The model sent nothing within ${timeoutMs} ms (first-event deadline)`
-      : `The model sent nothing within ${timeoutMs} ms (first-event deadline), with no retry left`,
-    retryable,
-    responseIssue: 'first_event_timeout'
-  })
-
-/**
- * Whether an event is the model's output, which ends the first-event deadline: anything but
- * `Usage`. A protocol's envelope yields no output (Chat Completions' empty role delta, Responses'
- * `response.created` and a reasoning item), except Messages' `message_start`, whose usage Yolk
- * reports as a `Usage` event before any output.
- */
-const isModelOutput = (event: LLMEvent) => !Predicate.isTagged(event, 'Usage')
-
-/**
- * Fails `stream` with `onTimeout` when it yields no model output (`isModelOutput`) within
- * `timeoutMs`, interrupting the pending pull, which cancels the request. Once it yielded some, the
- * deadline is gone. `Usage` before the first output is held back until that output, and dropped
- * with a stalled attempt, so a retried request's usage is counted once. A non-finite or
- * non-positive `timeoutMs` sets no deadline and changes nothing.
- */
-const withFirstEventDeadline = (
-  stream: Stream.Stream<LLMEvent, LLMProviderError>,
-  timeoutMs: number,
-  onTimeout: () => LLMError
-): Stream.Stream<LLMEvent, LLMProviderError> =>
-  !Number.isFinite(timeoutMs) || timeoutMs <= 0
-    ? stream
-    : Stream.unwrap(
-        Effect.gen(function* () {
-          const firstOutput = yield* Deferred.make<void>()
-          const heldUsage = yield* Ref.make<ReadonlyArray<LLMEvent>>([])
-
-          const release = (event: LLMEvent) =>
-            Effect.gen(function* () {
-              if (yield* Deferred.isDone(firstOutput)) return [event]
-
-              if (!isModelOutput(event)) {
-                yield* Ref.update(heldUsage, held => [...held, event])
-
-                return []
-              }
-
-              yield* Deferred.succeed(firstOutput, undefined)
-
-              return [...(yield* Ref.getAndSet(heldUsage, [])), event]
-            })
-
-          return stream.pipe(
-            Stream.mapEffect(release),
-            Stream.flatMap(Stream.fromIterable),
-            // A stream that ended with usage only (no output) still reports it.
-            Stream.concat(Stream.fromIterableEffect(Ref.getAndSet(heldUsage, []))),
-            Stream.interruptWhen(
-              Effect.sleep(`${timeoutMs} millis`).pipe(
-                Effect.andThen(Deferred.isDone(firstOutput)),
-                Effect.flatMap(yielded => (yielded ? Effect.never : Effect.fail(onTimeout())))
-              )
-            )
-          )
-        })
-      )
-
 const withProviderRetries = (
-  makeStream: () => Stream.Stream<LLMEvent, LLMProviderError>,
+  stream: Stream.Stream<LLMEvent, LLMProviderError>,
   loopConfig: TurnStreamInput['loopConfig'],
-  attempt: number,
-  stalledBefore: boolean
+  makeStream: () => Stream.Stream<LLMEvent, LLMProviderError>,
+  attempt: number
 ): Stream.Stream<LLMEvent | AgentRetry, AgentLoopError> =>
   Stream.unwrap(
     Ref.make(false).pipe(
-      Effect.map(emittedProviderEvent => {
-        // Opt-in: unset, no deadline (`defaultFirstEventTimeoutMs` is the suggested value).
-        const timeoutMs = loopConfig.firstEventTimeoutMs ?? Number.POSITIVE_INFINITY
-
-        // One retry of a stall, within the budget: the second stall, or a stall with no retry
-        // left, is final (`retryable: false`), so a host can switch to its fallback model.
-        const stallRetryable = !stalledBefore && attempt <= loopConfig.maxRetries
-
-        return withFirstEventDeadline(makeStream(), timeoutMs, () =>
-          firstEventTimeoutError(timeoutMs, stallRetryable)
-        ).pipe(
+      Effect.map(emittedProviderEvent =>
+        stream.pipe(
           Stream.tap(() => Ref.set(emittedProviderEvent, true)),
           Stream.catchTags({
             LLMError: error =>
@@ -609,7 +532,6 @@ const withProviderRetries = (
                       return failAgentLoopError(error)
                     }
 
-                    const stalled = error.responseIssue === 'first_event_timeout'
                     const delayMs = retryDelayMs(loopConfig.retryBaseDelayMs, attempt, error)
 
                     type AgentRetryFields = {
@@ -631,25 +553,10 @@ const withProviderRetries = (
                       retryFields.provider = error.provider
                     }
 
-                    // Observable beside the retry event: how long the stream stayed silent.
-                    const logStall = stalled
-                      ? Effect.logWarning('Provider stream sent no output before the deadline', {
-                          firstEventTimeoutMs: timeoutMs,
-                          attempt
-                        })
-                      : Effect.void
-
-                    return Stream.fromEffect(logStall).pipe(
-                      Stream.drain,
-                      Stream.concat(Stream.make(AgentRetry.make(retryFields))),
+                    return Stream.make(AgentRetry.make(retryFields)).pipe(
                       Stream.concat(sleepStream(delayMs)),
                       Stream.concat(
-                        withProviderRetries(
-                          makeStream,
-                          loopConfig,
-                          attempt + 1,
-                          stalledBefore || stalled
-                        )
+                        withProviderRetries(makeStream(), loopConfig, makeStream, attempt + 1)
                       )
                     )
                   })
@@ -659,7 +566,7 @@ const withProviderRetries = (
             FauxExhaustedError: failAgentLoopError
           })
         )
-      })
+      )
     )
   )
 
@@ -1957,7 +1864,7 @@ const makeLlmStream = (
     input.provider.stream(providerRequest(input.config, result.messages, input.currentMessages))
 
   return Stream.fromIterable(result.events)
-    .pipe(Stream.concat(withProviderRetries(makeStream, input.loopConfig, 1, false)))
+    .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
         if (!isLlmEvent(event)) {
@@ -1994,7 +1901,7 @@ const makeModelOnlyLlmStream = (
     input.provider.stream(providerRequest(input.config, result.messages, input.currentMessages))
 
   return Stream.fromIterable(result.events)
-    .pipe(Stream.concat(withProviderRetries(makeStream, input.loopConfig, 1, false)))
+    .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
         if (!isLlmEvent(event)) {
@@ -2207,7 +2114,7 @@ export const runModelTurn = (
     Effect.gen(function* () {
       const contextTransformer = yield* ContextTransformer
       const loopConfig = yield* LoopConfig
-      const provider = yield* LLMProvider
+      const provider = withLoopFirstEventDeadline(yield* LLMProvider, loopConfig)
       const createdMessages = yield* Ref.make<ReadonlyArray<AgentMessage>>([])
       const usage = yield* Ref.make(zeroAgentUsage)
 
@@ -2293,7 +2200,7 @@ export const run = (
     Effect.gen(function* () {
       const contextTransformer = yield* ContextTransformer
       const loopConfig = yield* LoopConfig
-      const provider = yield* LLMProvider
+      const provider = withLoopFirstEventDeadline(yield* LLMProvider, loopConfig)
       const executor = yield* ToolExecutor
       const createdMessages = yield* Ref.make<ReadonlyArray<AgentMessage>>([])
       const usage = yield* Ref.make(zeroAgentUsage)

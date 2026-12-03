@@ -35,18 +35,21 @@ The loop is four Effect Layers plus the stateless run functions:
 - A provider stream that ends with zero `Done` events fails as `LLMError` `invalid_response` /
   `retryable: false` with `responseIssue: 'missing_done'`. Multiple or mismatched `Done` events and
   provider terminals (content-filter, length, max_tokens) do not set `responseIssue`.
-- Opt-in first-event deadline: with `LoopConfig.firstEventTimeoutMs` set
-  (`defaultFirstEventTimeoutMs`, 90 s, is the suggested value; unset means none), a provider stream
-  that yields no model output (any event but `Usage`, which Messages reports at `message_start`)
-  within it is cancelled and the same request sent once more, within `maxRetries`: an `AgentRetry`
-  names the deadline and a warning logs `firstEventTimeoutMs`. `Usage` before the first output is
-  held back until that output and dropped with a stalled attempt, so it is counted once. A second
-  stall, or a stall with no retry left, fails as non-retryable `provider_error` with
-  `responseIssue: 'first_event_timeout'`: Yolk has no fallback-model layer, so a host with a
-  fallback model should treat it as fallback-eligible. A stream that yielded output is never cut.
-  The deadline must exceed the longest silent prefill plus reasoning before a model's first output;
-  set it for streaming providers, above all one that pins a conversation to a server (OpenCode Go),
-  and leave it unset for a non-streaming transport.
+- Opt-in first-event deadline, `withFirstEventDeadline(provider, { timeoutMs, retries })` (`retries`
+  default 1; `defaultFirstEventTimeoutMs`, 90 s, is the suggested `timeoutMs`): a provider decorator
+  that cancels a stream with no model output (any event but `Usage`, which Messages reports at
+  `message_start`) within `timeoutMs`, aborting its request, and sends the identical request again,
+  logging a warning. `Usage` before the first output is held back until that output and dropped with
+  a stalled attempt, so it is counted once. When the last attempt stalls too, it fails
+  non-retryable: `provider_error`, `responseIssue: 'first_event_timeout'`, `firstEventStalls` (its
+  retries are its own, outside `maxRetries`, and emit no `AgentRetry`). A stream that yielded output
+  is never cut; the provider's own errors pass through. A host with a fallback model wraps each
+  model with it under its fallback route
+  (`decorateLLMProvider(provider => withFirstEventDeadline(provider, options))` per model), which
+  treats `first_event_timeout` as fallback-eligible; one without sets
+  `LoopConfig.firstEventTimeoutMs`, which applies it to the loop's provider with one retry. Use one,
+  not both. The deadline must exceed the longest silent prefill plus reasoning before a model's
+  first output; leave it off for a non-streaming transport.
 
 Defaults: identity transformer, `LoopConfig.defaultLayer`, and `ToolExecutor.unavailable` when tools
 are omitted.

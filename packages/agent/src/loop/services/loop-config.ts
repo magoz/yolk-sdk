@@ -6,14 +6,13 @@ export type LoopConfigSettings = {
   readonly retryBaseDelayMs: number
   readonly toolConcurrency: number
   /**
-   * Opt-in first-event deadline: how long a provider stream may yield no model output (any event
-   * but `Usage`) before the loop cancels it. Unset, 0 or `Infinity`: none. The same request is
-   * sent once more, within `maxRetries`; a second stall, or a stall with no retry left, fails
+   * Opt-in first-event deadline for the loop's provider: `withFirstEventDeadline` with this
+   * `timeoutMs` and one retry (unset: none). A stream with no model output (any event but `Usage`)
+   * within it is cancelled and the identical request sent once more; a second stall fails
    * non-retryable (`responseIssue: 'first_event_timeout'`), which a host may answer with its
-   * fallback model. Only before the first output: a stream that yielded some is never cut. It must
-   * exceed the longest silent prefill plus reasoning the host's models take before their first
-   * output, or a slow but healthy request counts as stalled; leave it unset for a non-streaming
-   * transport.
+   * fallback model. It must exceed the longest silent prefill plus reasoning before a model's
+   * first output. A host that wraps its models with `withFirstEventDeadline` itself (under its
+   * fallback route) leaves this unset: use one, not both.
    */
   readonly firstEventTimeoutMs?: number
 }

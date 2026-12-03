@@ -808,8 +808,9 @@ describe('OpenCode Go', () => {
 
   // Go requires `x-opencode-session`: Chat Completions refuse a request without one (400
   // `MissingSessionID`). A request with no session of its own gets a fresh one.
-  // A stall before the first output is the loop's to time out (`firstEventTimeoutMs`); it retries
-  // the same request once, under the same session (Go asks for a stable one per conversation).
+  // A stall before the first output times out under the first-event deadline (here the loop's,
+  // `firstEventTimeoutMs`, which applies `withFirstEventDeadline`): the same request is sent once
+  // more, under the same session (Go asks for a stable one per conversation).
   describe('first-event deadline', () => {
     const sessionOf = (request: HttpClientRequest.HttpClientRequest | undefined) =>
       request?.headers['x-opencode-session']
@@ -927,7 +928,6 @@ describe('OpenCode Go', () => {
           // The same request, under the same session; the stalled one's body was cancelled.
           expect(requests.map(sessionOf)).toEqual(['session-1', 'session-1'])
           expect(cancelled).toEqual([protocol])
-          expect(Array.from(events).map(event => event._tag)).toContain('AgentRetry')
           expect(Array.from(events).map(event => event._tag)).toContain('AgentEnd')
         })
       )

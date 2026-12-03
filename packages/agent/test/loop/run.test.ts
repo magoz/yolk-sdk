@@ -1175,14 +1175,8 @@ describe('run', () => {
         assert(Result.isSuccess(result), 'Expected the retry to answer')
         expect(requests).toHaveLength(2)
         expect(requests[1]).toEqual(requests[0])
-        // Observable: the retry is an event naming the deadline.
-        expect(result.success.find(event => Predicate.isTagged(event, 'AgentRetry'))).toMatchObject(
-          {
-            attempt: 1,
-            reason: 'provider_error',
-            message: expect.stringContaining('first-event deadline')
-          }
-        )
+        // The decorator's own retry: no loop retry event (it logs a warning instead).
+        expect(result.success.some(event => Predicate.isTagged(event, 'AgentRetry'))).toBe(false)
         expect(assistantContent(assistantMessageFromEvents(result.success))).toBe('ok')
       })
     )
@@ -1203,12 +1197,13 @@ describe('run', () => {
           cause: 'provider_error',
           retryable: false,
           responseIssue: 'first_event_timeout',
-          message: expect.stringContaining('no retry left')
+          firstEventStalls: 2,
+          message: expect.stringContaining('2 times')
         })
       })
     )
 
-    it.live('counts the deadline in the retry budget', () =>
+    it.live("retries a stall itself, apart from the loop's retry budget", () =>
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
@@ -1217,12 +1212,9 @@ describe('run', () => {
           firstEventTimeoutMs: 50
         })
 
-        expect(requests).toHaveLength(1)
-        // No retry left: final, as a second stall would be.
-        expect(Result.isFailure(result) && result.failure).toMatchObject({
-          retryable: false,
-          responseIssue: 'first_event_timeout'
-        })
+        // `maxRetries: 0` leaves the loop no retries; the deadline's one is the decorator's.
+        expect(requests).toHaveLength(2)
+        expect(Result.isSuccess(result)).toBe(true)
       })
     )
 
