@@ -1,4 +1,5 @@
-import { Deferred, Effect, Layer, Option, Predicate, Result, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Option, Predicate, Result, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentContentCapabilities,
@@ -1104,6 +1105,63 @@ describe('run', () => {
           )
         )
       )
+
+    it.effect('has no deadline unless the config sets one', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        // Silent for two minutes (well past the suggested 60 s), then answers.
+        const silent = Stream.fromEffect(Effect.sleep('2 minutes')).pipe(
+          Stream.drain,
+          Stream.concat(Stream.fromIterable(Reply.text('ok').events))
+        )
+
+        const provider = Layer.succeed(
+          LLMProvider,
+          LLMProvider.of({
+            stream: request => {
+              requests.push(request)
+
+              return silent
+            }
+          })
+        )
+
+        const fiber = yield* run({
+          messages: [UserMessage.make({ content: 'hello' })],
+          systemPrompt: 'Be brief.',
+          tools: [],
+          model: 'faux'
+        }).pipe(
+          Stream.runCollect,
+          Effect.provide(
+            Layer.mergeAll(provider, TestToolExecutor.layer({})).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  ContextTransformer.identity,
+                  LoopConfig.layer({
+                    maxTurns: 500,
+                    maxRetries: 2,
+                    retryBaseDelayMs: 0,
+                    toolConcurrency: 4
+                  })
+                )
+              )
+            )
+          ),
+          Effect.forkChild
+        )
+
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('5 minutes')
+
+        const events = Array.from(yield* Fiber.join(fiber))
+
+        expect(requests).toHaveLength(1)
+        expect(events.some(event => Predicate.isTagged(event, 'AgentRetry'))).toBe(false)
+        expect(assistantContent(assistantMessageFromEvents(events))).toBe('ok')
+      })
+    )
 
     it.live('retries a stream that yields nothing in time once, on a fresh route', () =>
       Effect.gen(function* () {

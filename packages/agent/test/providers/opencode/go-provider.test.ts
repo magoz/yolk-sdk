@@ -843,49 +843,115 @@ describe('OpenCode Go', () => {
       })
     )
 
-    it.live('a stalled stream is sent again under the reroute by the loop, and answers', () =>
-      Effect.gen(function* () {
-        const requests: Array<HttpClientRequest.HttpClientRequest> = []
+    const frame = (event: unknown, name?: string) =>
+      `${name === undefined ? '' : `event: ${name}\n`}data: ${JSON.stringify(event)}\n\n`
 
-        // Headers, then nothing: an upstream server that never answers.
-        const stalled = () =>
-          new Response(new ReadableStream<Uint8Array>({ start: () => undefined }), {
-            headers: { 'content-type': 'text/event-stream' }
-          })
+    /**
+     * What each protocol sends before any output: Chat Completions an empty role delta, Messages
+     * `message_start` (with usage: Yolk emits a `Usage` event for it), a text block and a ping,
+     * Responses `response.created`, `in_progress` and a reasoning item. None of it is output, so
+     * none of it counts as the first event.
+     */
+    const envelopes: Readonly<Record<OpenCodeGoProtocol, ReadonlyArray<string>>> = {
+      'chat-completions': [
+        frame({ choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] })
+      ],
+      messages: [
+        frame(
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg-1',
+              type: 'message',
+              role: 'assistant',
+              content: [],
+              model: 'opaque-model-id',
+              usage: { input_tokens: 10, output_tokens: 1 }
+            }
+          },
+          'message_start'
+        ),
+        frame(
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          'content_block_start'
+        ),
+        frame({ type: 'ping' }, 'ping')
+      ],
+      responses: [
+        frame(
+          { type: 'response.created', response: { id: 'r', status: 'in_progress', output: [] } },
+          'response.created'
+        ),
+        frame(
+          {
+            type: 'response.in_progress',
+            response: { id: 'r', status: 'in_progress', output: [] }
+          },
+          'response.in_progress'
+        ),
+        frame(
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { id: 'rs-1', type: 'reasoning', summary: [] }
+          },
+          'response.output_item.added'
+        )
+      ]
+    }
 
-        const events = yield* runQueued(
-          'chat-completions',
-          [stalled(), success('chat-completions')],
-          requests,
-          runLoop({
-            messages: [UserMessage.make({ content: 'Hello' })],
-            systemPrompt: 'Be brief.',
-            tools: [],
-            model: 'opaque-model-id',
-            cacheKey: 'session-1'
-          }).pipe(
-            Stream.runCollect,
-            Effect.provide(
-              Layer.mergeAll(
-                ContextTransformer.identity,
-                LoopConfig.layer({
-                  maxTurns: 5,
-                  maxRetries: 2,
-                  retryBaseDelayMs: 0,
-                  toolConcurrency: 1,
-                  firstEventTimeoutMs: 50
-                }),
-                Layer.succeed(ToolExecutor, ToolExecutor.of({ execute: () => Effect.never }))
+    // Headers and the envelope, then nothing: an upstream server that never answers.
+    const stalled = (protocol: OpenCodeGoProtocol) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: controller => {
+            for (const chunk of envelopes[protocol]) {
+              controller.enqueue(new TextEncoder().encode(chunk))
+            }
+          }
+        }),
+        { headers: { 'content-type': 'text/event-stream' } }
+      )
+
+    for (const protocol of protocols) {
+      it.live(`${protocol}: a stream stalled after its envelope is re-sent under the reroute`, () =>
+        Effect.gen(function* () {
+          const requests: Array<HttpClientRequest.HttpClientRequest> = []
+
+          const events = yield* runQueued(
+            protocol,
+            [stalled(protocol), success(protocol)],
+            requests,
+            runLoop({
+              messages: [UserMessage.make({ content: 'Hello' })],
+              systemPrompt: 'Be brief.',
+              tools: [],
+              model: 'opaque-model-id',
+              cacheKey: 'session-1'
+            }).pipe(
+              Stream.runCollect,
+              Effect.provide(
+                Layer.mergeAll(
+                  ContextTransformer.identity,
+                  LoopConfig.layer({
+                    maxTurns: 5,
+                    maxRetries: 2,
+                    retryBaseDelayMs: 0,
+                    toolConcurrency: 1,
+                    firstEventTimeoutMs: 50
+                  }),
+                  Layer.succeed(ToolExecutor, ToolExecutor.of({ execute: () => Effect.never }))
+                )
               )
             )
           )
-        )
 
-        expect(requests.map(sessionOf)).toEqual(['session-1', 'session-1.reroute'])
-        expect(Array.from(events).map(event => event._tag)).toContain('AgentRetry')
-        expect(Array.from(events).map(event => event._tag)).toContain('AgentEnd')
-      })
-    )
+          expect(requests.map(sessionOf)).toEqual(['session-1', 'session-1.reroute'])
+          expect(Array.from(events).map(event => event._tag)).toContain('AgentRetry')
+          expect(Array.from(events).map(event => event._tag)).toContain('AgentEnd')
+        })
+      )
+    }
   })
 
   // The wrapper names the provider and the cause, and keeps what the protocol layer said (its own

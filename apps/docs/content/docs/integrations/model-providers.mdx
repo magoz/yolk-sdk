@@ -109,10 +109,11 @@ never retried. Go requires `x-opencode-session` on every request (Chat Completio
 without it with 400 `MissingSessionID`), and caches prompts per session. The session is the request
 `cacheKey`, else the `x-opencode-session` extra header; a request with neither gets a fresh id of
 its own, so it is accepted but shares no cache with other requests. Pass `cacheKey` to cache a
-conversation. A request the loop sends again after its stream stayed silent past the first-event
-deadline (`LoopConfig.firstEventTimeoutMs`, `LLMRequest.freshRoute`) goes under `<session>.reroute`
-too. Errors read `OpenCode Go <cause>: <detail>`: the protocol layer's message with the API key and
-bearer tokens redacted and capped at 300 characters, beside `provider.kind`, `provider.status` and
+conversation. Set the loop's opt-in first-event deadline (`LoopConfig.firstEventTimeoutMs`,
+suggested `defaultFirstEventTimeoutMs`) for Go: a stream with no output within it (a stuck upstream
+server) is sent again with `LLMRequest.freshRoute`, which goes under `<session>.reroute` too. Errors
+read `OpenCode Go <cause>: <detail>`: the protocol layer's message with the API key and bearer
+tokens redacted and capped at 300 characters, beside `provider.kind`, `provider.status` and
 `provider.providerCode`. A Messages or Responses stream cut before its terminal event that is not
 re-routed (output had begun, or the re-routed request was cut too) fails as non-retryable
 `invalid_response` with `responseIssue: 'missing_done'`, the loop's incomplete stream (Responses

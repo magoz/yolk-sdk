@@ -35,12 +35,15 @@ The loop is four Effect Layers plus the stateless run functions:
 - A provider stream that ends with zero `Done` events fails as `LLMError` `invalid_response` /
   `retryable: false` with `responseIssue: 'missing_done'`. Multiple or mismatched `Done` events and
   provider terminals (content-filter, length, max_tokens) do not set `responseIssue`.
-- A provider stream that yields no event within `LoopConfig.firstEventTimeoutMs` (default
-  `defaultFirstEventTimeoutMs`, 60 s; `Infinity` turns it off) is cancelled and sent once more with
-  `LLMRequest.freshRoute`, within `maxRetries`: an `AgentRetry` names the deadline and a warning
-  logs `firstEventTimeoutMs`. A second stall fails as non-retryable `provider_error` with
-  `responseIssue: 'first_event_timeout'`. A stream that yielded an event is never cut. A model that
-  thinks silently past the deadline counts as stalled.
+- Opt-in first-event deadline: with `LoopConfig.firstEventTimeoutMs` set
+  (`defaultFirstEventTimeoutMs`, 60 s, is the suggested value; unset means none), a provider stream
+  that yields no model output (any event but `Usage`, which Messages reports at `message_start`)
+  within it is cancelled and sent once more with `LLMRequest.freshRoute`, within `maxRetries`: an
+  `AgentRetry` names the deadline and a warning logs `firstEventTimeoutMs`. A second stall fails as
+  non-retryable `provider_error` with `responseIssue: 'first_event_timeout'`. A stream that yielded
+  output is never cut. Set it for streaming providers whose output starts early, above all one that
+  pins a conversation to a server (OpenCode Go); a model that thinks silently past it, or a
+  non-streaming transport, counts as stalled.
 
 Defaults: identity transformer, `LoopConfig.defaultLayer`, and `ToolExecutor.unavailable` when tools
 are omitted.

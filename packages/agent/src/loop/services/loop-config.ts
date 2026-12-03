@@ -6,16 +6,18 @@ export type LoopConfigSettings = {
   readonly retryBaseDelayMs: number
   readonly toolConcurrency: number
   /**
-   * How long a provider stream may yield no event before the loop cancels it
-   * (`defaultFirstEventTimeoutMs` when unset; `Infinity` or 0 turns it off). The request is sent
-   * once more on a fresh route (`LLMRequest.freshRoute`), within `maxRetries`; a second stall fails
-   * the turn. Only before the first event: a stream that yielded one is never cut. A model that
-   * thinks silently for longer than this before its first event counts as stalled.
+   * Opt-in first-event deadline: how long a provider stream may yield no model output (any event
+   * but `Usage`) before the loop cancels it. Unset, 0 or `Infinity`: none. The request is sent once
+   * more on a fresh route (`LLMRequest.freshRoute`), within `maxRetries`; a second stall fails the
+   * turn. Only before the first output: a stream that yielded some is never cut. Set it for
+   * streaming providers whose output starts early, above all one that pins a conversation to a
+   * server (OpenCode Go); a model that thinks silently past it (late reasoning summaries) or a
+   * non-streaming transport counts as stalled.
    */
   readonly firstEventTimeoutMs?: number
 }
 
-/** The first-event deadline when `LoopConfigSettings.firstEventTimeoutMs` is unset. */
+/** The suggested `LoopConfigSettings.firstEventTimeoutMs` for a host that sets one: 60 s. */
 export const defaultFirstEventTimeoutMs = 60_000
 
 export class LoopConfig extends Context.Service<LoopConfig, LoopConfigSettings>()(

@@ -109,11 +109,7 @@ import type { LLMEvent } from './llm-event.ts'
 import { withInstructionMessages, type RunInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
-import {
-  defaultFirstEventTimeoutMs,
-  LoopConfig,
-  type LoopConfigSettings
-} from './services/loop-config.ts'
+import { LoopConfig, type LoopConfigSettings } from './services/loop-config.ts'
 import { ToolExecutor, unavailableToolExecutor } from './services/tool-executor.ts'
 
 export type AgentLoopRunId = string
@@ -529,8 +525,17 @@ const firstEventTimeoutError = (timeoutMs: number, onFreshRoute: boolean) =>
   })
 
 /**
- * Fails `stream` with `onTimeout` when it yields no event within `timeoutMs`, interrupting the
- * pending pull (the request). Once it yielded one, the deadline is gone.
+ * Whether an event is the model's output, which ends the first-event deadline: anything but
+ * `Usage`. A protocol's envelope yields no output (Chat Completions' empty role delta, Responses'
+ * `response.created` and a reasoning item), except Messages' `message_start`, whose usage Yolk
+ * reports as a `Usage` event before any output.
+ */
+const isModelOutput = (event: LLMEvent) => !Predicate.isTagged(event, 'Usage')
+
+/**
+ * Fails `stream` with `onTimeout` when it yields no model output (`isModelOutput`) within
+ * `timeoutMs`, interrupting the pending pull (the request). Once it yielded some, the deadline is
+ * gone. A non-finite or non-positive `timeoutMs` sets none.
  */
 const withFirstEventDeadline = (
   stream: Stream.Stream<LLMEvent, LLMProviderError>,
@@ -543,7 +548,9 @@ const withFirstEventDeadline = (
         Deferred.make<void>().pipe(
           Effect.map(firstEvent =>
             stream.pipe(
-              Stream.tap(() => Deferred.succeed(firstEvent, undefined)),
+              Stream.tap(event =>
+                isModelOutput(event) ? Deferred.succeed(firstEvent, undefined) : Effect.void
+              ),
               Stream.interruptWhen(
                 Effect.sleep(`${timeoutMs} millis`).pipe(
                   Effect.andThen(Deferred.isDone(firstEvent)),
@@ -564,7 +571,8 @@ const withProviderRetries = (
   Stream.unwrap(
     Ref.make(false).pipe(
       Effect.map(emittedProviderEvent => {
-        const timeoutMs = loopConfig.firstEventTimeoutMs ?? defaultFirstEventTimeoutMs
+        // Opt-in: unset, no deadline (`defaultFirstEventTimeoutMs` is the suggested value).
+        const timeoutMs = loopConfig.firstEventTimeoutMs ?? Number.POSITIVE_INFINITY
 
         return withFirstEventDeadline(makeStream(freshRoute), timeoutMs, () =>
           firstEventTimeoutError(timeoutMs, freshRoute)
@@ -575,16 +583,18 @@ const withProviderRetries = (
               Stream.unwrap(
                 Ref.get(emittedProviderEvent).pipe(
                   Effect.map(emitted => {
+                    const stalled = error.responseIssue === 'first_event_timeout'
+
+                    // A stall follows no output by construction, at most `Usage` (Messages'
+                    // `message_start`), so it stays retryable after one.
                     if (
-                      emitted ||
+                      (emitted && !stalled) ||
                       !error.retryable ||
                       error.cause === 'context_overflow' ||
                       attempt > loopConfig.maxRetries
                     ) {
                       return failAgentLoopError(error)
                     }
-
-                    const stalled = error.responseIssue === 'first_event_timeout'
 
                     const delayMs = retryDelayMs(loopConfig.retryBaseDelayMs, attempt, error)
 

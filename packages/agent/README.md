@@ -515,10 +515,13 @@ and emits protocol-visible retry/error state:
   Completions sets `providerCode: 'invalid_tool_call'` (streamed and JSON); OpenCode Go chat's
   one-time re-route applies when that failure happens before any event.
 - `AgentRetry.provider` exposes current retry metadata and chosen `delayMs`.
-- A provider stream silent past `LoopConfig.firstEventTimeoutMs` (default 60 s) is cancelled and
-  retried once with `LLMRequest.freshRoute`, within `maxRetries`; a second stall fails with
-  `responseIssue: 'first_event_timeout'`. OpenCode Go sends a fresh-route request under
-  `<session>.reroute`; other providers resend it unchanged.
+- Opt-in: with `LoopConfig.firstEventTimeoutMs` set (suggested `defaultFirstEventTimeoutMs`, 60 s),
+  a provider stream with no model output (any event but `Usage`) within it is cancelled and retried
+  once with `LLMRequest.freshRoute`, within `maxRetries`; a second stall fails with
+  `responseIssue: 'first_event_timeout'`. Use it with streaming providers, above all a pinned-route
+  one: OpenCode Go sends a fresh-route request under `<session>.reroute`, other providers resend it
+  unchanged. Leave it unset for a model that may think silently longer (late Responses reasoning
+  summaries) or a non-streaming transport.
 - OpenCode Go errors read `OpenCode Go <cause>: <detail>`, the detail being the protocol layer's
   message with the API key and bearer tokens redacted, whitespace collapsed and capped at 300
   characters; `provider.kind`, `provider.status` and `provider.providerCode` are kept.
