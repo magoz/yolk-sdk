@@ -506,6 +506,8 @@ describe('OpenCode Go', () => {
 
       expect(events).toMatchObject([
         { _tag: 'ReasoningDelta', text: 'Search first.' },
+        { _tag: 'ToolInputStart', id: 'call-1', name: 'mcp_Search' },
+        { _tag: 'ToolInputDelta', id: 'call-1', delta: '{"query":"yolk"}' },
         { _tag: 'ToolCall', call },
         { _tag: 'Done', stopReason: 'tool_use' },
         {

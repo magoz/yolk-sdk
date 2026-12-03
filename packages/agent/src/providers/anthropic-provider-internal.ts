@@ -37,6 +37,8 @@ import {
   LLMReasoningDelta,
   LLMReasoningReplay,
   LLMTextDelta,
+  LLMToolInputDelta,
+  LLMToolInputStart,
   LLMUsage,
   type LLMEvent,
   type LLMRequest
@@ -2405,10 +2407,14 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
           return Effect.fail(invalidToolUseStartError())
         }
 
-        toolBlocks.set(index, {
-          id,
-          name: options.decodeToolName(name),
-          partialJson: ''
+        const toolName = options.decodeToolName(name)
+
+        toolBlocks.set(index, { id, name: toolName, partialJson: '' })
+
+        // Its input streams from here (`input_json_delta`), unthrottled: a host paces progress.
+        return Effect.succeed({
+          state,
+          events: [LLMToolInputStart.make({ id, name: toolName })]
         })
       }
 
@@ -2462,6 +2468,13 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
 
         if (current !== undefined) {
           toolBlocks.set(index, { ...current, partialJson: `${current.partialJson}${partialJson}` })
+
+          if (partialJson.length > 0) {
+            return Effect.succeed({
+              state,
+              events: [LLMToolInputDelta.make({ id: current.id, delta: partialJson })]
+            })
+          }
         }
       }
 

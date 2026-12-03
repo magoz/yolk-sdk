@@ -46,6 +46,8 @@ import {
   LLMProvider,
   LLMReasoningDelta,
   LLMTextDelta,
+  LLMToolInputDelta,
+  LLMToolInputStart,
   LLMUsage,
   type LLMEvent,
   type LLMRequest
@@ -1287,6 +1289,11 @@ type OpenAiResponsesSseState = StreamedOutput & {
   readonly hasReasoningDelta: boolean
   readonly reasoningSummaryPartKey: string | undefined
   readonly hasDone: boolean
+  /**
+   * The call id of each `function_call` item whose arguments stream (by output item id, from
+   * `response.output_item.added`), which its `response.function_call_arguments.delta` names.
+   */
+  readonly streamingCallIds: ReadonlyMap<string, string>
 }
 
 type OpenAiResponsesSseStep = {
@@ -1306,7 +1313,8 @@ const initialSseState: OpenAiResponsesSseState = {
   reasoningSummaryPartKey: undefined,
   toolCallIds: new Set(),
   functionCallItemIds: new Set(),
-  hasDone: false
+  hasDone: false,
+  streamingCallIds: new Map()
 }
 
 const initialBodyState: OpenAiResponsesBodyState = {
@@ -1545,6 +1553,44 @@ const processSseData = (
       }
     }
 
+    // A host `function_call` item opens: its input streams from here (`ToolInputStart`, then a
+    // `ToolInputDelta` per arguments delta), unthrottled: a host paces progress. The call itself
+    // is still emitted whole, at its `response.output_item.done`.
+    if (parsed.type === 'response.output_item.added') {
+      const item = jsonObjectFromField(parsed, 'item')
+      const callId = stringField(item, 'call_id')
+      const name = stringField(item, 'name')
+
+      if (stringField(item, 'type') !== 'function_call' || callId === undefined) {
+        return { state, events: [] }
+      }
+
+      return {
+        state: {
+          ...state,
+          streamingCallIds: new Map(state.streamingCallIds).set(
+            stringField(item, 'id') ?? callId,
+            callId
+          )
+        },
+        events: [LLMToolInputStart.make({ id: callId, name })]
+      }
+    }
+
+    if (parsed.type === 'response.function_call_arguments.delta') {
+      const itemId = stringField(parsed, 'item_id')
+      const callId = itemId === undefined ? undefined : state.streamingCallIds.get(itemId)
+      const delta = stringField(parsed, 'delta')
+
+      return {
+        state,
+        events:
+          callId === undefined || delta === undefined || delta.length === 0
+            ? []
+            : [LLMToolInputDelta.make({ id: callId, delta })]
+      }
+    }
+
     const outputItemDoneEvents = yield* Effect.gen(function* () {
       if (parsed.type !== 'response.output_item.done') {
         return []
@@ -1588,7 +1634,8 @@ const processSseData = (
             callItemId === undefined
               ? state.functionCallItemIds
               : new Set([...state.functionCallItemIds, callItemId]),
-          hasDone: state.hasDone
+          hasDone: state.hasDone,
+          streamingCallIds: state.streamingCallIds
         },
         events
       }
@@ -1619,7 +1666,8 @@ const processSseData = (
           reasoningSummaryPartKey: state.reasoningSummaryPartKey,
           toolCallIds: new Set([...state.toolCallIds, ...emittedToolCallIds]),
           functionCallItemIds: state.functionCallItemIds,
-          hasDone: true
+          hasDone: true,
+          streamingCallIds: state.streamingCallIds
         },
         events
       }

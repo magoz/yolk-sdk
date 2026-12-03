@@ -1396,12 +1396,60 @@ describe('OpenAI provider streaming', () => {
         ])
       )
 
+      // Its input streams as it arrives (each arguments fragment), then the call whole.
       expect(Array.from(events)).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call_1', name: 'search' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: '{"q' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: 'uery":"x"}' },
         {
           _tag: 'ToolCall',
           call: { id: 'call_1', name: 'search', params: { query: 'x' } }
         },
         { _tag: 'Done', stopReason: 'tool_use' }
+      ])
+    })
+  )
+
+  // A call's input streams once its id and name are both known: arguments that came first go
+  // as one delta then. Parallel calls stream apart, by index, each under its own id.
+  it.effect('streams tool input once a call’s id and name are known, per call', () =>
+    Effect.gen(function* () {
+      const events = yield* collectStreamEvents(
+        chatSse([
+          chatChunk({ tool_calls: [{ index: 0, function: { arguments: '{"a"' } }] }),
+          chatChunk({
+            tool_calls: [{ index: 0, id: 'call_1', function: { name: 'first', arguments: ':1' } }]
+          }),
+          chatChunk({
+            tool_calls: [{ index: 1, id: 'call_2', function: { name: 'second', arguments: '{' } }]
+          }),
+          chatChunk({ tool_calls: [{ index: 0, function: { arguments: '}' } }] }),
+          chatChunk({ tool_calls: [{ index: 1, function: { arguments: '}' } }] }),
+          chatChunk({}, 'tool_calls')
+        ])
+      )
+
+      expect(
+        Array.from(events).flatMap(event =>
+          Predicate.isTagged(event, 'ToolInputStart') || Predicate.isTagged(event, 'ToolInputDelta')
+            ? [event]
+            : []
+        )
+      ).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call_1', name: 'first' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: '{"a":1' },
+        { _tag: 'ToolInputStart', id: 'call_2', name: 'second' },
+        { _tag: 'ToolInputDelta', id: 'call_2', delta: '{' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: '}' },
+        { _tag: 'ToolInputDelta', id: 'call_2', delta: '}' }
+      ])
+      expect(
+        Array.from(events).flatMap(event =>
+          Predicate.isTagged(event, 'ToolCall') ? [[event.call.id, event.call.params]] : []
+        )
+      ).toEqual([
+        ['call_1', { a: 1 }],
+        ['call_2', {}]
       ])
     })
   )
@@ -1758,6 +1806,8 @@ describe('OpenAI provider streaming', () => {
       )
 
       expect(Array.from(events)).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call_1', name: 'lookup' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: '{"q":1}' },
         { _tag: 'ToolCall', call: { id: 'call_1', name: 'lookup', params: { q: 1 } } },
         { _tag: 'Done', stopReason: 'tool_use' },
         {
@@ -1828,7 +1878,10 @@ describe('OpenAI provider streaming', () => {
         ])
       )
 
+      // The later chunk's empty id and name start nothing again: one start, then its arguments.
       expect(Array.from(events)).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call_1', name: 'lookup' },
+        { _tag: 'ToolInputDelta', id: 'call_1', delta: '{"q":1}' },
         { _tag: 'ToolCall', call: { id: 'call_1', name: 'lookup', params: { q: 1 } } },
         { _tag: 'Done', stopReason: 'tool_use' }
       ])

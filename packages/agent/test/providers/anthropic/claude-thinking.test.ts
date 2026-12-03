@@ -248,6 +248,12 @@ describe('Anthropic Claude thinking', () => {
           _tag: 'ReasoningReplay',
           replay: { _tag: 'Signed', provider: 'anthropic_claude', signature: 'omitted-sig' }
         }),
+        expect.objectContaining({ _tag: 'ToolInputStart', id: 'toolu_1', name: 'weather' }),
+        expect.objectContaining({
+          _tag: 'ToolInputDelta',
+          id: 'toolu_1',
+          delta: '{"city":"Paris"}'
+        }),
         expect.objectContaining({ _tag: 'ToolCall' }),
         expect.objectContaining({ _tag: 'Done', stopReason: 'tool_use' })
       ])

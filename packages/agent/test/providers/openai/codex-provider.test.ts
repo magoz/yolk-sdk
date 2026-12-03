@@ -795,6 +795,59 @@ describe('OpenAI Codex provider', () => {
     })
   )
 
+  // A host function call's input streams (Responses' `function_call_arguments.delta`, by its
+  // output item id) before the call itself, so a host shows it being written: one start from
+  // `output_item.added`, each arguments delta, then the call at its `output_item.done`.
+  it.effect('streams a function call’s input before the call, by its item id', () =>
+    Effect.gen(function* () {
+      const call = codexFunctionCall('call-1', 'save_page', '{"html":"<h1>Hi</h1>"}')
+
+      const response = responseFromSseEvents([
+        {
+          type: 'response.output_item.added',
+          output_index: 0,
+          item: { type: 'message', id: 'msg_1', role: 'assistant', content: [] }
+        },
+        {
+          type: 'response.output_item.added',
+          output_index: 1,
+          item: { type: 'function_call', id: 'fc_1', call_id: 'call-1', name: 'save_page' }
+        },
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '{"html":' },
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_1', delta: '' },
+        // An item it never saw open: not a call's input.
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_9', delta: 'x' },
+        {
+          type: 'response.function_call_arguments.delta',
+          item_id: 'fc_1',
+          delta: '"<h1>Hi</h1>"}'
+        },
+        { type: 'response.output_item.done', item: { ...call, id: 'fc_1' } },
+        completedCodexResponse({ ...call, id: 'fc_1' })
+      ])
+
+      const events = Array.from(yield* streamOpenAiCodexResponse(response).pipe(Stream.runCollect))
+
+      expect(
+        events.flatMap(event =>
+          Predicate.isTagged(event, 'ToolInputStart') ||
+          Predicate.isTagged(event, 'ToolInputDelta') ||
+          Predicate.isTagged(event, 'ToolCall')
+            ? [event]
+            : []
+        )
+      ).toMatchObject([
+        { _tag: 'ToolInputStart', id: 'call-1', name: 'save_page' },
+        { _tag: 'ToolInputDelta', id: 'call-1', delta: '{"html":' },
+        { _tag: 'ToolInputDelta', id: 'call-1', delta: '"<h1>Hi</h1>"}' },
+        {
+          _tag: 'ToolCall',
+          call: { id: 'call-1', name: 'save_page', params: { html: '<h1>Hi</h1>' } }
+        }
+      ])
+    })
+  )
+
   it.effect('recovers only missing function calls from the final Codex response', () =>
     Effect.gen(function* () {
       const firstCall = codexFunctionCall('call-1', 'search_one')

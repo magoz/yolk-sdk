@@ -50,6 +50,8 @@ import {
   LLMProvider,
   LLMReasoningDelta,
   LLMTextDelta,
+  LLMToolInputDelta,
+  LLMToolInputStart,
   LLMUsage,
   type LLMEvent,
   type LLMRequest
@@ -1296,6 +1298,8 @@ type OpenAiChatStreamToolCall = {
   readonly id: string | undefined
   readonly name: string | undefined
   readonly arguments: string
+  /** Whether its `ToolInputStart` was emitted: once its id and name were both known. */
+  readonly inputStarted: boolean
 }
 
 type OpenAiChatStreamState = {
@@ -1468,23 +1472,49 @@ const chatStreamError = (context: ChatStreamContext, raw: string): Effect.Effect
 const nonEmptyOr = (value: string | null | undefined, current: string | undefined) =>
   value === undefined || value === null || value.length === 0 ? current : value
 
+/** A `tool_calls` delta merged: the calls so far, and the tool input events it streams. */
+type ChatToolCallMerge = {
+  readonly toolCalls: ReadonlyArray<OpenAiChatStreamToolCall>
+  readonly events: ReadonlyArray<LLMEvent>
+}
+
+/**
+ * One `tool_calls` delta merged into its call, and the tool input it streams: `ToolInputStart`
+ * once the call's id and name are both known (the arguments seen before it then follow as one
+ * `ToolInputDelta`), then a `ToolInputDelta` per arguments fragment. Unthrottled: a host that
+ * shows progress paces it. The call itself is still emitted whole at the stream's end.
+ */
 const mergeChatToolCallDelta = (
   toolCalls: ReadonlyArray<OpenAiChatStreamToolCall>,
   delta: typeof OpenAiChatDeltaToolCall.Type
-): ReadonlyArray<OpenAiChatStreamToolCall> => {
+): ChatToolCallMerge => {
   const index = delta.index ?? 0
   const current = toolCalls.find(call => call.index === index)
+  const fragment = delta.function?.arguments ?? ''
 
-  const merged = {
-    index,
-    // Only the first chunk of a call carries its id and name; an empty one on a later chunk is
-    // not a new value and must not erase them.
-    id: nonEmptyOr(delta.id, current?.id),
-    name: nonEmptyOr(delta.function?.name, current?.name),
-    arguments: `${current?.arguments ?? ''}${delta.function?.arguments ?? ''}`
-  }
+  // Only the first chunk of a call carries its id and name; an empty one on a later chunk is
+  // not a new value and must not erase them.
+  const id = nonEmptyOr(delta.id, current?.id)
+  const name = nonEmptyOr(delta.function?.name, current?.name)
+  const args = `${current?.arguments ?? ''}${fragment}`
+  const wasStarted = current?.inputStarted === true
+  const starts = !wasStarted && id !== undefined && name !== undefined
 
-  return [...toolCalls.filter(call => call.index !== index), merged]
+  const events: ReadonlyArray<LLMEvent> =
+    id === undefined
+      ? []
+      : starts
+        ? [
+            LLMToolInputStart.make({ id, name }),
+            ...(args.length > 0 ? [LLMToolInputDelta.make({ id, delta: args })] : [])
+          ]
+        : wasStarted && fragment.length > 0
+          ? [LLMToolInputDelta.make({ id, delta: fragment })]
+          : []
+
+  const merged = { index, id, name, arguments: args, inputStarted: wasStarted || starts }
+
+  return { toolCalls: [...toolCalls.filter(call => call.index !== index), merged], events }
 }
 
 const decodeChatDeltaReasoning = (
@@ -1553,7 +1583,10 @@ const processChatStreamPayload = (
       }
 
       for (const call of choice.delta?.tool_calls ?? []) {
-        toolCalls = mergeChatToolCallDelta(toolCalls, call)
+        const merged = mergeChatToolCallDelta(toolCalls, call)
+
+        toolCalls = merged.toolCalls
+        events.push(...merged.events)
       }
 
       if (

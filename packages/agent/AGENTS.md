@@ -49,6 +49,14 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   calls with an empty name, and the constructor's throw is a defect that skips the loop's retries
   and the host's fallback and failure handling. The decode fails with the provider's own typed error
   (the chat provider's `invalid_tool_call`).
+- Providers stream a host tool call's input as it arrives, before the call: `LLMToolInputStart` (its
+  id and name), then an `LLMToolInputDelta` per arguments fragment, on every protocol that streams
+  them (Chat Completions' `tool_calls` deltas, once the call's id and name are both known, the
+  arguments before then as one delta; Messages' `input_json_delta` from `content_block_start`;
+  Responses' `function_call_arguments.delta` from `response.output_item.added`, by item id). The
+  call itself still comes whole, as `LLMToolCall`, and it alone is the call: the input events are
+  display only (a host shows a call being written), unthrottled (a host paces its own progress), and
+  never parsed. A response read whole (JSON, not a stream) streams none.
 - Provider wire fixtures live under `src/providers/<vendor>/conformance/`; only agent `src` code
   there may import `@yolk-sdk/conformance/*` (tests may import it). The rule is stated once in
   `patterns/PACKAGE_ARCHITECTURE.md` (Dependency Direction) and boundary-enforced.
