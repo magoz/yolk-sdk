@@ -507,20 +507,14 @@ const failAgentLoopError = (
 const sleepStream = (delayMs: number): Stream.Stream<LLMEvent | AgentRetry, AgentLoopError> =>
   Stream.fromEffect(retrySleep(delayMs)).pipe(Stream.flatMap(() => Stream.empty))
 
-/**
- * The stream an attempt is sent on: `freshRoute` once an earlier attempt of the request stalled
- * (`LLMRequest.freshRoute`), and for every attempt after it.
- */
-type ProviderAttempt = (freshRoute: boolean) => Stream.Stream<LLMEvent, LLMProviderError>
-
-/** No event before the deadline: retryable on the first stall, final on a fresh route's. */
-const firstEventTimeoutError = (timeoutMs: number, onFreshRoute: boolean) =>
+/** No model output before the deadline: retryable once, final after a retry or with none left. */
+const firstEventTimeoutError = (timeoutMs: number, retryable: boolean) =>
   new LLMError({
     cause: 'provider_error',
-    message: onFreshRoute
-      ? `The model sent nothing within ${timeoutMs} ms (first-event deadline), on a fresh route too`
-      : `The model sent nothing within ${timeoutMs} ms (first-event deadline)`,
-    retryable: !onFreshRoute,
+    message: retryable
+      ? `The model sent nothing within ${timeoutMs} ms (first-event deadline)`
+      : `The model sent nothing within ${timeoutMs} ms (first-event deadline), with no retry left`,
+    retryable,
     responseIssue: 'first_event_timeout'
   })
 
@@ -534,8 +528,10 @@ const isModelOutput = (event: LLMEvent) => !Predicate.isTagged(event, 'Usage')
 
 /**
  * Fails `stream` with `onTimeout` when it yields no model output (`isModelOutput`) within
- * `timeoutMs`, interrupting the pending pull (the request). Once it yielded some, the deadline is
- * gone. A non-finite or non-positive `timeoutMs` sets none.
+ * `timeoutMs`, interrupting the pending pull, which cancels the request. Once it yielded some, the
+ * deadline is gone. `Usage` before the first output is held back until that output, and dropped
+ * with a stalled attempt, so a retried request's usage is counted once. A non-finite or
+ * non-positive `timeoutMs` sets no deadline and changes nothing.
  */
 const withFirstEventDeadline = (
   stream: Stream.Stream<LLMEvent, LLMProviderError>,
@@ -545,28 +541,45 @@ const withFirstEventDeadline = (
   !Number.isFinite(timeoutMs) || timeoutMs <= 0
     ? stream
     : Stream.unwrap(
-        Deferred.make<void>().pipe(
-          Effect.map(firstEvent =>
-            stream.pipe(
-              Stream.tap(event =>
-                isModelOutput(event) ? Deferred.succeed(firstEvent, undefined) : Effect.void
-              ),
-              Stream.interruptWhen(
-                Effect.sleep(`${timeoutMs} millis`).pipe(
-                  Effect.andThen(Deferred.isDone(firstEvent)),
-                  Effect.flatMap(yielded => (yielded ? Effect.never : Effect.fail(onTimeout())))
-                )
+        Effect.gen(function* () {
+          const firstOutput = yield* Deferred.make<void>()
+          const heldUsage = yield* Ref.make<ReadonlyArray<LLMEvent>>([])
+
+          const release = (event: LLMEvent) =>
+            Effect.gen(function* () {
+              if (yield* Deferred.isDone(firstOutput)) return [event]
+
+              if (!isModelOutput(event)) {
+                yield* Ref.update(heldUsage, held => [...held, event])
+
+                return []
+              }
+
+              yield* Deferred.succeed(firstOutput, undefined)
+
+              return [...(yield* Ref.getAndSet(heldUsage, [])), event]
+            })
+
+          return stream.pipe(
+            Stream.mapEffect(release),
+            Stream.flatMap(Stream.fromIterable),
+            // A stream that ended with usage only (no output) still reports it.
+            Stream.concat(Stream.fromIterableEffect(Ref.getAndSet(heldUsage, []))),
+            Stream.interruptWhen(
+              Effect.sleep(`${timeoutMs} millis`).pipe(
+                Effect.andThen(Deferred.isDone(firstOutput)),
+                Effect.flatMap(yielded => (yielded ? Effect.never : Effect.fail(onTimeout())))
               )
             )
           )
-        )
+        })
       )
 
 const withProviderRetries = (
-  makeStream: ProviderAttempt,
+  makeStream: () => Stream.Stream<LLMEvent, LLMProviderError>,
   loopConfig: TurnStreamInput['loopConfig'],
   attempt: number,
-  freshRoute: boolean
+  stalledBefore: boolean
 ): Stream.Stream<LLMEvent | AgentRetry, AgentLoopError> =>
   Stream.unwrap(
     Ref.make(false).pipe(
@@ -574,8 +587,12 @@ const withProviderRetries = (
         // Opt-in: unset, no deadline (`defaultFirstEventTimeoutMs` is the suggested value).
         const timeoutMs = loopConfig.firstEventTimeoutMs ?? Number.POSITIVE_INFINITY
 
-        return withFirstEventDeadline(makeStream(freshRoute), timeoutMs, () =>
-          firstEventTimeoutError(timeoutMs, freshRoute)
+        // One retry of a stall, within the budget: the second stall, or a stall with no retry
+        // left, is final (`retryable: false`), so a host can switch to its fallback model.
+        const stallRetryable = !stalledBefore && attempt <= loopConfig.maxRetries
+
+        return withFirstEventDeadline(makeStream(), timeoutMs, () =>
+          firstEventTimeoutError(timeoutMs, stallRetryable)
         ).pipe(
           Stream.tap(() => Ref.set(emittedProviderEvent, true)),
           Stream.catchTags({
@@ -583,12 +600,8 @@ const withProviderRetries = (
               Stream.unwrap(
                 Ref.get(emittedProviderEvent).pipe(
                   Effect.map(emitted => {
-                    const stalled = error.responseIssue === 'first_event_timeout'
-
-                    // A stall follows no output by construction, at most `Usage` (Messages'
-                    // `message_start`), so it stays retryable after one.
                     if (
-                      (emitted && !stalled) ||
+                      emitted ||
                       !error.retryable ||
                       error.cause === 'context_overflow' ||
                       attempt > loopConfig.maxRetries
@@ -596,6 +609,7 @@ const withProviderRetries = (
                       return failAgentLoopError(error)
                     }
 
+                    const stalled = error.responseIssue === 'first_event_timeout'
                     const delayMs = retryDelayMs(loopConfig.retryBaseDelayMs, attempt, error)
 
                     type AgentRetryFields = {
@@ -619,7 +633,7 @@ const withProviderRetries = (
 
                     // Observable beside the retry event: how long the stream stayed silent.
                     const logStall = stalled
-                      ? Effect.logWarning('Provider stream sent no event before the deadline', {
+                      ? Effect.logWarning('Provider stream sent no output before the deadline', {
                           firstEventTimeoutMs: timeoutMs,
                           attempt
                         })
@@ -634,7 +648,7 @@ const withProviderRetries = (
                           makeStream,
                           loopConfig,
                           attempt + 1,
-                          freshRoute || stalled
+                          stalledBefore || stalled
                         )
                       )
                     )
@@ -1917,8 +1931,7 @@ type ProviderRequestFields = { -readonly [Key in keyof LLMRequest]: LLMRequest[K
 const providerRequest = (
   config: RunConfig,
   messages: ReadonlyArray<AgentMessage>,
-  transcript: ReadonlyArray<AgentMessage>,
-  freshRoute: boolean
+  transcript: ReadonlyArray<AgentMessage>
 ): LLMRequest => {
   const request: ProviderRequestFields = {
     messages,
@@ -1932,10 +1945,6 @@ const providerRequest = (
     request.cacheKey = config.cacheKey
   }
 
-  if (freshRoute) {
-    request.freshRoute = true
-  }
-
   return request
 }
 
@@ -1944,10 +1953,8 @@ const makeLlmStream = (
   llmEvents: Ref.Ref<ReadonlyArray<LLMEvent>>,
   result: ContextTransformResult
 ): Stream.Stream<AgentEvent, AgentLoopError> => {
-  const makeStream: ProviderAttempt = freshRoute =>
-    input.provider.stream(
-      providerRequest(input.config, result.messages, input.currentMessages, freshRoute)
-    )
+  const makeStream = () =>
+    input.provider.stream(providerRequest(input.config, result.messages, input.currentMessages))
 
   return Stream.fromIterable(result.events)
     .pipe(Stream.concat(withProviderRetries(makeStream, input.loopConfig, 1, false)))
@@ -1983,10 +1990,8 @@ const makeModelOnlyLlmStream = (
   llmEvents: Ref.Ref<ReadonlyArray<LLMEvent>>,
   result: ContextTransformResult
 ): Stream.Stream<AgentEvent, AgentLoopError> => {
-  const makeStream: ProviderAttempt = freshRoute =>
-    input.provider.stream(
-      providerRequest(input.config, result.messages, input.currentMessages, freshRoute)
-    )
+  const makeStream = () =>
+    input.provider.stream(providerRequest(input.config, result.messages, input.currentMessages))
 
   return Stream.fromIterable(result.events)
     .pipe(Stream.concat(withProviderRetries(makeStream, input.loopConfig, 1, false)))

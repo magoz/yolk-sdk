@@ -1,5 +1,5 @@
 ---
-'@yolk-sdk/agent': patch
+'@yolk-sdk/agent': minor
 ---
 
-OpenCode Go errors keep what the protocol layer said: `OpenCode Go <cause>: <detail>` (for example `OpenCode Go provider_error: returned 504`), the detail with the API key and bearer tokens redacted, whitespace collapsed and capped at 300 characters, beside the kept `provider.kind`, `provider.status` and `provider.providerCode`. Before, every message was replaced by `OpenCode Go <cause>`.
+OpenCode Go error messages name the HTTP status. Breaking (0.x): the message format changes. An error carrying provider metadata now reads `OpenCode Go <cause>: returned <status>` for a failed HTTP response (for example `OpenCode Go provider_error: returned 504`), and `OpenCode Go <cause>` otherwise, as before. These are Yolk's words only, never a provider's text; `provider.kind`, `provider.status` and `provider.providerCode` are unchanged, and the API key and bearer tokens are redacted from the message as a defence.

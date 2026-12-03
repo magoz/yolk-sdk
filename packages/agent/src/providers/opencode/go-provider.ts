@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Predicate, Redacted, Ref, Stream } from 'effect'
+import { Effect, Layer, Predicate, Redacted, Ref, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import {
   decorateLLMProvider,
@@ -173,7 +173,7 @@ const sessionHeaderOf = (headers: Readonly<Record<string, string>> | undefined) 
  * with neither gets a fresh id of its own, so it is accepted, with no prompt cache across requests
  * (Go keeps one per session, on the upstream server it pins the session to).
  */
-const requestSession = (
+const requestWithSession = (
   request: LLMRequest,
   hostSession: string | undefined
 ): Effect.Effect<{ readonly request: LLMRequest; readonly session: string }> => {
@@ -187,22 +187,6 @@ const requestSession = (
     return { request: { ...request, cacheKey: session }, session }
   })
 }
-
-/**
- * The session a request is sent under (`requestSession`), moved to `<session>.reroute` when the
- * loop asks for a fresh route (`LLMRequest.freshRoute`: the previous attempt yielded nothing
- * before its first-event deadline), so it leaves the upstream server Go pinned the session to.
- */
-const requestWithSession = (request: LLMRequest, hostSession: string | undefined) =>
-  requestSession(request, hostSession).pipe(
-    Effect.map(sessioned => {
-      if (sessioned.request.freshRoute !== true) return sessioned
-
-      const session = `${sessioned.session}.reroute`
-
-      return { request: { ...sessioned.request, cacheKey: session }, session }
-    })
-  )
 
 /**
  * Go pins a session (`x-opencode-session`) to one upstream server for routing and prompt caching,
@@ -246,28 +230,26 @@ const streamWithReroute = (
     )
   )
 
-/** Longest detail an error keeps from the protocol layer's message. */
-const maxErrorDetailLength = 300
-
 /**
- * What the protocol layer said, for the wrapped error's message: its own words (`OpenCode Go
- * returned 504`), or a provider's echoed one, with the API key and any bearer token redacted,
- * whitespace collapsed and the length capped. `undefined` when it adds nothing to the cause.
+ * The wrapped error's message, in Yolk's own words only: `OpenCode Go <cause>`, then the HTTP
+ * status of a failed response (`returned 504`). Never the protocol layer's text, which can carry a
+ * provider's echoed message (and with it the prompt); `provider.kind` and `provider.providerCode`
+ * carry the rest. The API key and any bearer token are redacted all the same, as a defence.
  */
-const errorDetail = (message: string, cause: string, apiKey: string) => {
+const errorMessage = (error: LLMError, apiKey: string) => {
+  const status = error.provider?.status
+
+  const message =
+    status !== undefined && status >= 400
+      ? `OpenCode Go ${error.cause}: returned ${status}`
+      : `OpenCode Go ${error.cause}`
+
   const key = apiKey.trim()
 
-  const detail = (key.length === 0 ? message : message.split(key).join('[redacted]'))
-    .replace(/\bBearer\s+\S+/giu, 'Bearer [redacted]')
-    .replace(/\s+/gu, ' ')
-    .replace(/^OpenCode Go\s*/u, '')
-    .trim()
-
-  if (detail.length === 0 || detail === cause) return undefined
-
-  return detail.length <= maxErrorDetailLength
-    ? detail
-    : `${detail.slice(0, maxErrorDetailLength - 1)}…`
+  return (key.length === 0 ? message : message.split(key).join('[redacted]')).replace(
+    /\bBearer\s+\S+/giu,
+    'Bearer [redacted]'
+  )
 }
 
 export const makeOpenCodeGoProviderLayer = (
@@ -284,15 +266,7 @@ export const makeOpenCodeGoProviderLayer = (
           Predicate.isTagged(error, 'LLMError') && error.provider !== undefined
             ? new LLMError({
                 cause: error.cause,
-                message: Option.match(
-                  Option.fromUndefinedOr(
-                    errorDetail(error.message, error.cause, Redacted.value(config.apiKey))
-                  ),
-                  {
-                    onNone: () => `OpenCode Go ${error.cause}`,
-                    onSome: detail => `OpenCode Go ${error.cause}: ${detail}`
-                  }
-                ),
+                message: errorMessage(error, Redacted.value(config.apiKey)),
                 retryable: error.retryable,
                 provider: error.provider,
                 responseIssue: error.responseIssue

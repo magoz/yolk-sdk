@@ -1163,7 +1163,7 @@ describe('run', () => {
       })
     )
 
-    it.live('retries a stream that yields nothing in time once, on a fresh route', () =>
+    it.live('retries a stream that yields nothing in time once, as the same request', () =>
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
@@ -1173,7 +1173,8 @@ describe('run', () => {
         })
 
         assert(Result.isSuccess(result), 'Expected the retry to answer')
-        expect(requests.map(request => request.freshRoute)).toEqual([undefined, true])
+        expect(requests).toHaveLength(2)
+        expect(requests[1]).toEqual(requests[0])
         // Observable: the retry is an event naming the deadline.
         expect(result.success.find(event => Predicate.isTagged(event, 'AgentRetry'))).toMatchObject(
           {
@@ -1186,7 +1187,7 @@ describe('run', () => {
       })
     )
 
-    it.live('fails with a timeout error when the fresh route stalls too', () =>
+    it.live('fails non-retryable when the retry stalls too, for a host fallback', () =>
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
@@ -1202,7 +1203,7 @@ describe('run', () => {
           cause: 'provider_error',
           retryable: false,
           responseIssue: 'first_event_timeout',
-          message: expect.stringContaining('fresh route')
+          message: expect.stringContaining('no retry left')
         })
       })
     )
@@ -1217,8 +1218,44 @@ describe('run', () => {
         })
 
         expect(requests).toHaveLength(1)
+        // No retry left: final, as a second stall would be.
         expect(Result.isFailure(result) && result.failure).toMatchObject({
+          retryable: false,
           responseIssue: 'first_event_timeout'
+        })
+      })
+    )
+
+    it.live('counts the usage of a stalled attempt once: held back, then dropped', () =>
+      Effect.gen(function* () {
+        const requests: Array<LLMRequest> = []
+
+        const [usage] = Reply.usage({ input: 10, output: 0 }).events
+
+        // Usage before any output (as Messages' `message_start`), then nothing.
+        const stalledAfterUsage = Stream.fromIterable(usage === undefined ? [] : [usage]).pipe(
+          Stream.concat(Stream.never)
+        )
+
+        const provider = Layer.succeed(
+          LLMProvider,
+          LLMProvider.of({
+            stream: request => {
+              requests.push(request)
+
+              return requests.length === 1
+                ? stalledAfterUsage
+                : Stream.fromIterable(Reply.usage({ input: 10, output: 3 }).events)
+            }
+          })
+        )
+
+        const result = yield* turn(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
+
+        assert(Result.isSuccess(result), 'Expected the retry to answer')
+        expect(requests).toHaveLength(2)
+        expect(result.success.find(event => Predicate.isTagged(event, 'AgentEnd'))).toMatchObject({
+          usage: { input: { total: 10 }, output: { total: 3 } }
         })
       })
     )

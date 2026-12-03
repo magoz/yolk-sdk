@@ -415,8 +415,7 @@ describe('OpenCode Go faults through the real provider', () => {
         cause: 'invalid_response',
         retryable: false,
         responseIssue: 'missing_done',
-        message:
-          'OpenCode Go invalid_response: stream error: The provider stream ended before a terminal response event',
+        message: 'OpenCode Go invalid_response',
         provider: { provider: 'opencode_go', providerCode: 'incomplete_stream' }
       })
 

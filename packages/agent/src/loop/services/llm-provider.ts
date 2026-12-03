@@ -34,13 +34,6 @@ export type LLMRequest = {
    * request meant to reuse a conversation's cache should keep `auto` and instruct instead.
    */
   readonly toolChoice?: 'auto' | 'none'
-  /**
-   * Set by the loop when it sends a request again because the previous attempt yielded no event
-   * before the first-event deadline (`LoopConfigSettings.firstEventTimeoutMs`): a provider that
-   * pins a conversation to one server sends it on a fresh route (OpenCode Go:
-   * `<session>.reroute`), giving up that request's cached prefix. Others send it as before.
-   */
-  readonly freshRoute?: boolean
 }
 
 export class LLMProvider extends Context.Service<
