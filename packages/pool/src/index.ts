@@ -4,7 +4,8 @@ export {
   poolAuthCooldownMs,
   poolFailureCooldown,
   poolMaxCooldownMs,
-  poolQuotaRetryAfterFloorMs
+  poolQuotaRetryAfterFloorMs,
+  recordPoolReading
 } from './pool.ts'
 
 export type { Pool, PoolAccount, PoolAccountState, PoolOptions, PoolState } from './pool.ts'

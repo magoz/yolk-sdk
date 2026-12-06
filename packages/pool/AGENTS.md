@@ -8,10 +8,10 @@ windows (`windowDurationMinutes`, `models`) come from `@yolk-sdk/agent`.
 
 ## Subpaths
 
-| Subpath                | Source         | Role                                                                                      |
-| ---------------------- | -------------- | ----------------------------------------------------------------------------------------- |
-| `@yolk-sdk/pool`       | `src/index.ts` | `makePool`, `poolFailureCooldown`, pure `rankPool`/`staleQuotaCooldowns`, Schemas, errors |
-| `@yolk-sdk/pool/store` | `src/store.ts` | `PoolStoreApi`, `PoolStoredReading`, `makeMemoryPoolStore`, `poolStoreContract`           |
+| Subpath                | Source         | Role                                                                                     |
+| ---------------------- | -------------- | ---------------------------------------------------------------------------------------- |
+| `@yolk-sdk/pool`       | `src/index.ts` | `makePool`, `recordPoolReading`, `poolFailureCooldown`, pure `rankPool`, Schemas, errors |
+| `@yolk-sdk/pool/store` | `src/store.ts` | `PoolStoreApi`, `PoolStoredReading`, `makeMemoryPoolStore`, `poolStoreContract`          |
 
 ## Boundaries
 
@@ -26,9 +26,9 @@ windows (`windowDurationMinutes`, `models`) come from `@yolk-sdk/agent`.
   detection take `nowMs` and plain data. Keep behavior changes there and port new plugin tests as
   table tests (`test/rank.test.ts`); `test/rank.property.test.ts` holds the invariants.
 - Failover only for account-scoped failures before the first event (`poolFailureCooldown`: quota
-  reset, `Retry-After` of at least 30 minutes, `auth`). Never cool down or switch accounts for
-  transient failures, failures after an event, or interruptions: the loop's retry re-runs the pick,
-  and doing both multiplies attempts.
+  reset, `Retry-After` of at least 30 minutes, `auth`, HTTP `402`). Never cool down or switch
+  accounts for transient failures, failures after an event, or interruptions: the loop's retry
+  re-runs the pick, and doing both multiplies attempts.
 - Every account out fails `retryable: false` (else the loop sleeps until a far reset). Quota
   cooldowns carry `quotaResetsAtMs`; an auth-only outage reports `auth` without it.
 - Routes are `poolRoute(model)` (trimmed, lowercased); never fold reasoning effort into them.

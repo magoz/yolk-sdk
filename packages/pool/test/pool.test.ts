@@ -36,10 +36,16 @@ import {
   poolFailureCooldown,
   poolMaxCooldownMs,
   PoolQuotaCooldown,
+  recordPoolReading,
   type PoolAccount,
   type PoolOptions
 } from '@yolk-sdk/pool'
-import { makeMemoryPoolStore, PoolStoreError, type PoolStoreApi } from '@yolk-sdk/pool/store'
+import {
+  makeMemoryPoolStore,
+  PoolStoredReading,
+  PoolStoreError,
+  type PoolStoreApi
+} from '@yolk-sdk/pool/store'
 
 const t0 = Date.parse('2026-10-09T12:00:00.000Z')
 
@@ -249,6 +255,38 @@ describe('makePool', () => {
   it.effect('cools down rejected credentials and fails over', () =>
     Effect.gen(function* () {
       const primary = scripted('primary', 10, [fail(llmError({ kind: 'auth' }))])
+      const backup = scripted('backup', 0)
+      const { pool } = yield* setup({ accounts: [primary.account, backup.account] })
+
+      expect(texts(yield* Stream.runCollect(pool.provider.stream(request)))).toEqual([
+        'from backup'
+      ])
+      expect((yield* pool.state).accounts[0]?.cooldown).toEqual(
+        PoolAuthCooldown.make({
+          accountId: 'primary',
+          startedAtMs: t0,
+          untilMs: t0 + poolAuthCooldownMs
+        })
+      )
+    })
+  )
+
+  it.effect('cools down a lapsed plan (HTTP 402) as an auth failure and fails over', () =>
+    Effect.gen(function* () {
+      // Providers classify a 402 by its body or as `unknown`; the status alone makes it the
+      // account's, as a rejected credential is.
+      const paymentRequired = new LLMError({
+        cause: 'provider_error',
+        message: 'Anthropic Claude returned 402',
+        retryable: false,
+        provider: ProviderErrorInfo.make({
+          provider: 'anthropic_claude',
+          kind: 'unknown',
+          status: 402
+        })
+      })
+
+      const primary = scripted('primary', 10, [fail(paymentRequired)])
       const backup = scripted('backup', 0)
       const { pool } = yield* setup({ accounts: [primary.account, backup.account] })
 
@@ -833,6 +871,30 @@ describe('poolFailureCooldown', () => {
     expect(at({ retryAfterMs: Number.POSITIVE_INFINITY })).toBeUndefined()
   })
 
+  it('cools a 402 down as auth whatever its kind, and no other request rejection', () => {
+    const status = (code: number) =>
+      poolFailureCooldown(
+        new LLMError({
+          cause: 'provider_error',
+          message: `returned ${code}`,
+          retryable: false,
+          provider: ProviderErrorInfo.make({
+            provider: 'openai_codex',
+            kind: 'unknown',
+            status: code
+          })
+        }),
+        'a',
+        t0
+      )
+
+    expect(status(402)).toEqual(
+      PoolAuthCooldown.make({ accountId: 'a', startedAtMs: t0, untilMs: t0 + poolAuthCooldownMs })
+    )
+    expect(status(400)).toBeUndefined()
+    expect(status(404)).toBeUndefined()
+  })
+
   it('ignores an untrusted reset but keeps a trusted long Retry-After', () => {
     expect(
       poolFailureCooldown(
@@ -852,4 +914,204 @@ describe('poolFailureCooldown', () => {
       )?.untilMs
     ).toBe(t0 + 2 * hour)
   })
+})
+
+describe('recordPoolReading', () => {
+  const stored = (accountId: string, fetchedAtMs: number, resetsAtMs: number, usedPercent = 0) =>
+    PoolStoredReading.make({
+      accountId,
+      snapshot: snapshot(fetchedAtMs, weekly(usedPercent, resetsAtMs))
+    })
+
+  const quotaCooldown = PoolQuotaCooldown.make({
+    accountId: 'primary',
+    startedAtMs: t0,
+    untilMs: t0 + 3 * day
+  })
+
+  const cooldownsOf = (store: PoolStoreApi) =>
+    store
+      .load({ poolId: 'claude', route: 'claude-opus-5-5', accountIds: ['primary', 'backup'] })
+      .pipe(Effect.map(loaded => loaded.cooldowns))
+
+  it.effect('records a reading that a pool over the same store ranks by', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0)
+
+      const store = makeMemoryPoolStore()
+
+      yield* recordPoolReading({
+        store,
+        poolId: 'claude',
+        reading: stored('primary', t0, t0 + 4 * day)
+      })
+      yield* recordPoolReading({ store, poolId: 'claude', reading: stored('backup', t0, t0 + day) })
+
+      const primary = scripted('primary', 10)
+      const backup = scripted('backup', 0)
+      const { pool } = yield* setup({ accounts: [primary.account, backup.account], store })
+
+      expect(texts(yield* Stream.runCollect(pool.provider.stream(request)))).toEqual([
+        'from backup'
+      ])
+    })
+  )
+
+  it.effect('clears a quota cooldown that a newer reading shows to be over', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0 + 2 * minute)
+
+      const store = makeMemoryPoolStore()
+
+      yield* store.putCooldown(quotaCooldown)
+
+      // A reading from before the lockout proves nothing: the cooldown stays.
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 - minute, t0 + 3 * day)
+        })
+      ).toEqual([])
+      expect(yield* cooldownsOf(store)).toEqual([quotaCooldown])
+
+      // A reading after it that still shows the week used up keeps it too.
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + minute, t0 + 3 * day, 100)
+        })
+      ).toEqual([])
+
+      // A limit reset was spent: the newer reading shows quota left and clears it.
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + 2 * minute, t0 + 3 * day)
+        })
+      ).toEqual([quotaCooldown])
+      expect(yield* cooldownsOf(store)).toEqual([])
+    })
+  )
+
+  it.effect('judges by the latest stored reading, never an older one recorded late', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0 + 2 * minute)
+
+      const store = makeMemoryPoolStore()
+
+      yield* store.putReading(stored('primary', t0 + minute, t0 + 3 * day, 100))
+      yield* store.putCooldown(quotaCooldown)
+
+      // The late reading shows quota, but the store keeps the newer one, which shows none.
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + 30_000, t0 + 3 * day)
+        })
+      ).toEqual([])
+      expect(yield* cooldownsOf(store)).toEqual([quotaCooldown])
+    })
+  )
+
+  it.effect('never clears an auth cooldown, nor another account’s cooldown', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0 + 2 * minute)
+
+      const store = makeMemoryPoolStore()
+
+      const auth = PoolAuthCooldown.make({
+        accountId: 'primary',
+        startedAtMs: t0,
+        untilMs: t0 + poolAuthCooldownMs
+      })
+
+      const other = PoolQuotaCooldown.make({ ...quotaCooldown, accountId: 'backup' })
+
+      yield* store.putCooldown(auth)
+      yield* store.putCooldown(other)
+      yield* store.putReading(stored('backup', t0 + minute, t0 + 3 * day))
+
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + minute, t0 + 3 * day)
+        })
+      ).toEqual([])
+      expect(yield* cooldownsOf(store)).toEqual([auth, other])
+    })
+  )
+
+  it.effect('honours maxAgeMs and rejects an invalid one', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0 + 20 * minute)
+
+      const store = makeMemoryPoolStore()
+
+      yield* store.putCooldown(quotaCooldown)
+
+      // Fresh under the default 30 minutes, too old under 10.
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + minute, t0 + 3 * day),
+          maxAgeMs: 10 * minute
+        })
+      ).toEqual([])
+      expect(
+        yield* recordPoolReading({
+          store,
+          poolId: 'claude',
+          reading: stored('primary', t0 + minute, t0 + 3 * day)
+        })
+      ).toEqual([quotaCooldown])
+
+      const error = yield* recordPoolReading({
+        store,
+        poolId: 'claude',
+        reading: stored('primary', t0 + minute, t0 + 3 * day),
+        maxAgeMs: 0
+      }).pipe(Effect.flip)
+
+      expect(error).toMatchObject({ _tag: 'PoolConfigError', reason: 'invalid_max_age' })
+    })
+  )
+
+  it.effect('fails when the reading cannot be stored, and only logs a failed clear', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(t0 + 2 * minute)
+
+      const memory = makeMemoryPoolStore()
+
+      yield* memory.putCooldown(quotaCooldown)
+
+      const clearFails: PoolStoreApi = {
+        ...memory,
+        clearCooldown: () =>
+          Effect.fail(new PoolStoreError({ operation: 'clearCooldown', message: 'down' }))
+      }
+
+      const reading = stored('primary', t0 + minute, t0 + 3 * day)
+
+      expect(yield* recordPoolReading({ store: clearFails, poolId: 'claude', reading })).toEqual([])
+      expect(yield* cooldownsOf(memory)).toEqual([quotaCooldown])
+
+      const putFails: PoolStoreApi = {
+        ...memory,
+        putReading: () =>
+          Effect.fail(new PoolStoreError({ operation: 'putReading', message: 'down' }))
+      }
+
+      const error = yield* recordPoolReading({ store: putFails, poolId: 'claude', reading }).pipe(
+        Effect.flip
+      )
+
+      expect(error).toMatchObject({ _tag: 'PoolStoreError', operation: 'putReading' })
+    })
+  )
 })

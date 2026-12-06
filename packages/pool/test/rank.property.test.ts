@@ -148,7 +148,107 @@ const exhaustedByReading = (input: PoolRankInput, accountId: string) => {
   )
 }
 
+/**
+ * The resets an account ranks by, longest window first: for each of its two longest lengths among
+ * applicable windows, the soonest started reset (`Infinity` when none started or the length is
+ * missing, so not-started ranks last).
+ */
+const rankKey = (input: PoolRankInput, accountId: string): readonly [number, number] => {
+  const windows = (input.readings.get(accountId)?.windows ?? []).filter(
+    current =>
+      current.models.length === 0 || current.models.some(model => input.route.includes(model))
+  )
+
+  const lengths = [...new Set(windows.flatMap(current => current.durationMinutes ?? []))].sort(
+    (a, b) => b - a
+  )
+
+  const soonest = (length: number | undefined) =>
+    Math.min(
+      ...windows.flatMap(current =>
+        length !== undefined &&
+        current.durationMinutes === length &&
+        current.resetsAtMs !== undefined &&
+        current.resetsAtMs > input.nowMs
+          ? [current.resetsAtMs]
+          : []
+      )
+    )
+
+  return [soonest(lengths[0]), soonest(lengths[1])]
+}
+
+/**
+ * Fresh, available accounts with one weekly window resetting in one or two days and one five-hour
+ * window (maybe not started): weekly resets tie often, which is what the shorter window decides.
+ */
+const TieScenario = Schema.Struct({
+  accounts: Schema.Array(
+    Schema.Struct({
+      id: Schema.Literals(ids),
+      priority: small(3),
+      weeklyDays: Schema.Literals([1, 2]),
+      sessionHours: Schema.NullOr(Schema.Literals([1, 2, 3]))
+    })
+  ).check(Schema.isMinLength(2))
+})
+
+const tieInput = (scenario: typeof TieScenario.Type): PoolRankInput =>
+  toInput({
+    accounts: scenario.accounts.map(account => ({
+      id: account.id,
+      priority: account.priority,
+      available: true,
+      reading: {
+        ageMinutes: 0,
+        windows: [
+          { long: true, used: 10, resetHours: account.weeklyDays * 24, scoped: false },
+          { long: false, used: 10, resetHours: account.sessionHours, scoped: false }
+        ]
+      }
+    })),
+    pin: null,
+    route: 'claude-opus-5-5',
+    reserve: 0
+  })
+
+/** A Quota decision's account has the soonest resets among the usable accounts (`rankKey`). */
+const assertRanksBySoonestResets = (input: PoolRankInput) => {
+  const decision = rankPool(input)
+
+  if (decision?._tag !== 'Quota') {
+    return
+  }
+
+  const [longest, next] = rankKey(input, decision.accountId)
+
+  for (const account of input.accounts) {
+    if (input.unavailable.has(account.id) || !usableOnQuota(input, account.id)) {
+      continue
+    }
+
+    const [otherLongest, otherNext] = rankKey(input, account.id)
+
+    expect(otherLongest).toBeGreaterThanOrEqual(longest)
+
+    if (otherLongest === longest) {
+      expect(otherNext).toBeGreaterThanOrEqual(next)
+    }
+  }
+}
+
 describe('rankPool properties', () => {
+  it.prop(
+    'serves the usable account whose longest, then next shorter, window resets soonest',
+    [Arbitrary.schema(Scenario), Arbitrary.schema(TieScenario)],
+    ([scenario, ties]) => {
+      for (const input of [toInput(scenario), tieInput(ties)]) {
+        assertRanksBySoonestResets(input)
+      }
+    },
+    propertyOptions
+  )
+
   it.prop(
     'serves an available account whenever one exists, and only then',
     [Arbitrary.schema(Scenario)],
