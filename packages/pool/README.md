@@ -6,7 +6,9 @@ Several accounts of one provider (for example two Claude Max subscriptions) serv
 `LLMProvider`:
 
 - each request goes to the account whose longest usage window (usually the weekly one) resets
-  soonest and still has quota, so quota that would reset unused is spent first (expiring-first);
+  soonest and still has quota, so quota that would reset unused is spent first (expiring-first); on
+  a tie (resets compare by the minute), the account whose next shorter window (the five-hour one)
+  resets soonest;
 - without fresh usage readings, a route stays on the account that served it last (sticky
   fill-first);
 - when an account runs out of quota or its credentials are rejected before any output, it cools down
@@ -29,7 +31,7 @@ The package is runtime-neutral.
 
 | Subpath                | Purpose                                                                                 |
 | ---------------------- | --------------------------------------------------------------------------------------- |
-| `@yolk-sdk/pool`       | `makePool`, the pure ranking (`rankPool`, `staleQuotaCooldowns`), Schemas, and errors   |
+| `@yolk-sdk/pool`       | `makePool`, `recordPoolReading`, the pure ranking (`rankPool`, `staleQuotaCooldowns`)   |
 | `@yolk-sdk/pool/store` | `PoolStoreApi` port, `makeMemoryPoolStore`, and the `poolStoreContract` semantics cases |
 
 ## Usage
@@ -74,7 +76,7 @@ account's provider is built by the host with that account's credentials; the poo
 | --------------------- | --------------------------------------------------------------------- |
 | `id`                  | pool id; pins are keyed by pool id and route                          |
 | `accounts[].id`       | unique within the store; cooldowns and readings are keyed by it       |
-| `accounts[].priority` | breaks ranking ties and orders fill-first, higher first (default 0)   |
+| `accounts[].priority` | breaks remaining ties, orders fill-first, higher first (default 0)    |
 | `accounts[].provider` | the account's `LLMProvider` service                                   |
 | `store`               | a `PoolStoreApi` (`makeMemoryPoolStore` for one process)              |
 | `maxAgeMs`            | how old a reading may be and still rank accounts (default 30 minutes) |
@@ -86,7 +88,7 @@ account's provider is built by the host with that account's credentials; the poo
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `rate_limit` with `quotaResetsAtMs` (Claude, Codex quota) | Cooldown until the reset, next account                                                         |
 | `rate_limit` with `retryAfterMs` of 30 minutes or more    | Cooldown for that long, next account                                                           |
-| `auth`                                                    | 30-minute cooldown, next account                                                               |
+| `auth`, or HTTP `402` (a lapsed plan)                     | 30-minute cooldown, next account                                                               |
 | anything else, or any failure after an event              | Unchanged to the caller; the loop retries it only when it is retryable and nothing was emitted |
 | every account out on quota                                | `rate_limit`, `retryable: false`, earliest quota reset                                         |
 | every account out on rejected credentials only            | `auth` (`provider_error`), `retryable: false`                                                  |
@@ -126,7 +128,12 @@ Store failures never fail a request: the pool routes fill-first without state an
   account are separate grants.
 - Readings: poll each account's usage (`anthropic/usage`, `openai/codex-usage`, `xai/usage`,
   `opencode/usage` under `@yolk-sdk/agent/providers/`) on a schedule and call `recordReading`.
-  Readings older than `maxAgeMs` (default 30 minutes) are ignored.
+  Readings older than `maxAgeMs` (default 30 minutes) are ignored. A reading's `fetchedAt` (and a
+  reset given as `resetsAfterSeconds`) comes from the host's clock, while the pool judges by its own
+  `Clock`: run both on one clock. A process that polls without building providers calls
+  `recordPoolReading({ store, poolId, reading })` instead: it stores the reading and clears the
+  account's quota cooldown when the store's latest reading shows it over, returning the cooldowns it
+  removed.
 - Which accounts form a pool, labels, alerts, and UI.
 
 ## Boundaries

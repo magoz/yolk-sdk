@@ -104,7 +104,8 @@ const configError = (reason: PoolConfigError['reason'], message: string) =>
 /**
  * The cooldown an account-scoped failure puts its account in, or undefined when the failure is not
  * the account's (the loop's retry handles those): a `rate_limit` with a quota reset or a
- * `Retry-After` of at least `poolQuotaRetryAfterFloorMs` (quota), or `auth`.
+ * `Retry-After` of at least `poolQuotaRetryAfterFloorMs` (quota), or `auth` or an HTTP 402 (auth:
+ * the account's plan or billing lapsed, which no other account shares).
  */
 export const poolFailureCooldown = (
   error: LLMError,
@@ -117,7 +118,7 @@ export const poolFailureCooldown = (
     return undefined
   }
 
-  if (info.kind === 'auth') {
+  if (info.kind === 'auth' || info.status === 402) {
     return PoolAuthCooldown.make({
       accountId,
       startedAtMs: nowMs,
@@ -166,6 +167,108 @@ const minUntil = (cooldowns: ReadonlyArray<PoolCooldown>) =>
 
 const emptySnapshot: PoolStoreSnapshot = { pin: undefined, cooldowns: [], readings: [] }
 
+// Host store messages may carry connection details: log the operation only.
+const logStoreFailure = (operation: PoolStoreError['operation']) => () =>
+  Effect.logWarning(`pool: store ${operation} failed`)
+
+const readingsOf = (stored: ReadonlyArray<PoolStoredReading>) => {
+  const readings = new Map<string, PoolReading>()
+
+  for (const current of stored) {
+    const reading = poolReadingFromSnapshot(current.snapshot)
+
+    if (reading !== undefined) {
+      readings.set(current.accountId, reading)
+    }
+  }
+
+  return readings
+}
+
+/**
+ * Clears the active quota cooldowns that fresh readings show to be over (`staleQuotaCooldowns`),
+ * each only as observed. Returns the stale ones (the caller treats them as over either way) and
+ * the ones this call removed; a clear the store refused (the cooldown changed) or failed (logged)
+ * is left for the next pick.
+ */
+const clearStaleCooldowns = (input: {
+  readonly store: PoolStoreApi
+  readonly cooldowns: ReadonlyArray<PoolCooldown>
+  readonly readings: ReadonlyMap<string, PoolReading>
+  readonly nowMs: number
+  readonly maxAgeMs: number
+}) => {
+  const stale = staleQuotaCooldowns(input)
+
+  const clear = (cooldown: PoolCooldown) =>
+    input.store
+      .clearCooldown({
+        accountId: cooldown.accountId,
+        startedAtMs: cooldown.startedAtMs,
+        authUntilMs: Predicate.isTagged(cooldown, 'PoolQuotaCooldown')
+          ? cooldown.authUntilMs
+          : undefined
+      })
+      .pipe(
+        Effect.tap(cleared =>
+          cleared
+            ? Effect.logInfo(
+                `pool: cleared cooldown (until ${iso(cooldown.untilMs)}): a newer reading shows quota left`
+              ).pipe(Effect.annotateLogs({ account: cooldown.accountId }))
+            : Effect.void
+        ),
+        Effect.catch(() => logStoreFailure('clearCooldown')().pipe(Effect.as(false))),
+        Effect.map(cleared => (cleared ? [cooldown] : []))
+      )
+
+  return Effect.forEach(stale, clear).pipe(
+    Effect.map(results => ({ stale, cleared: results.flat() }))
+  )
+}
+
+const validMaxAgeMs = (maxAgeMs: number | undefined) => {
+  const value = maxAgeMs ?? defaultPoolMaxAgeMs
+
+  return Number.isFinite(value) && value > 0
+    ? Effect.succeed(value)
+    : configError('invalid_max_age', 'maxAgeMs must be a positive number')
+}
+
+/**
+ * Records an account's usage reading straight into a pool store, without building providers (for a
+ * host process that polls usage apart from requests, such as one object per pool), then clears the
+ * account's quota cooldown when the store's latest reading shows it to be over, as the next pick
+ * would. Returns the cooldowns it removed. Pass the pools' `maxAgeMs` (default 30 minutes).
+ *
+ * Unlike `Pool.recordReading` it cannot tell whether the account belongs to a pool: the host
+ * records only its own accounts. A failed clear is logged, and the next pick tries again.
+ */
+export const recordPoolReading = (input: {
+  readonly store: PoolStoreApi
+  /** Names the pool in logs; cooldowns and readings are per account, whatever the pool. */
+  readonly poolId: string
+  readonly reading: PoolStoredReading
+  readonly maxAgeMs?: number
+}): Effect.Effect<ReadonlyArray<PoolCooldown>, PoolConfigError | PoolStoreError> =>
+  Effect.gen(function* () {
+    const maxAgeMs = yield* validMaxAgeMs(input.maxAgeMs)
+    const accountIds = [input.reading.accountId]
+
+    yield* input.store.putReading(input.reading)
+
+    const stored = yield* input.store.state({ poolId: input.poolId, accountIds })
+
+    const { cleared } = yield* clearStaleCooldowns({
+      store: input.store,
+      cooldowns: stored.cooldowns,
+      readings: readingsOf(stored.readings),
+      nowMs: yield* Clock.currentTimeMillis,
+      maxAgeMs
+    })
+
+    return cleared
+  }).pipe(Effect.annotateLogs({ pool: input.poolId }))
+
 /**
  * Pools several subscription accounts of one provider behind one `LLMProvider` (ADR 0011).
  *
@@ -192,12 +295,8 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
       return yield* configError('no_accounts', `Pool ${poolId} needs at least one account`)
     }
 
-    const maxAgeMs = options.maxAgeMs ?? defaultPoolMaxAgeMs
+    const maxAgeMs = yield* validMaxAgeMs(options.maxAgeMs)
     const reservePercent = options.reservePercent ?? 0
-
-    if (!Number.isFinite(maxAgeMs) || maxAgeMs <= 0) {
-      return yield* configError('invalid_max_age', 'maxAgeMs must be a positive number')
-    }
 
     if (!Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent >= 100) {
       return yield* configError(
@@ -245,24 +344,6 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
             )
           )
         )
-
-    // Host store messages may carry connection details: log the operation only.
-    const logStoreFailure = (operation: PoolStoreError['operation']) => () =>
-      Effect.logWarning(`pool: store ${operation} failed`)
-
-    const readingsOf = (snapshot: PoolStoreSnapshot) => {
-      const readings = new Map<string, PoolReading>()
-
-      for (const stored of snapshot.readings) {
-        const reading = poolReadingFromSnapshot(stored.snapshot)
-
-        if (reading !== undefined) {
-          readings.set(stored.accountId, reading)
-        }
-      }
-
-      return readings
-    }
 
     const moveReason = (input: {
       readonly decision: PoolDecision
@@ -439,38 +520,15 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
         Effect.gen(function* () {
           const nowMs = yield* Clock.currentTimeMillis
           const snapshot = yield* loadSnapshot(input.route)
-          const readings = readingsOf(snapshot)
+          const readings = readingsOf(snapshot.readings)
 
-          const stale = staleQuotaCooldowns({
+          const { stale } = yield* clearStaleCooldowns({
+            store,
             cooldowns: snapshot.cooldowns,
             readings,
             nowMs,
             maxAgeMs
           })
-
-          yield* Effect.forEach(
-            stale,
-            cooldown =>
-              store
-                .clearCooldown({
-                  accountId: cooldown.accountId,
-                  startedAtMs: cooldown.startedAtMs,
-                  authUntilMs: Predicate.isTagged(cooldown, 'PoolQuotaCooldown')
-                    ? cooldown.authUntilMs
-                    : undefined
-                })
-                .pipe(
-                  Effect.flatMap(cleared =>
-                    cleared
-                      ? Effect.logInfo(
-                          `pool: cleared cooldown (until ${iso(cooldown.untilMs)}): a newer reading shows quota left`
-                        ).pipe(Effect.annotateLogs({ account: cooldown.accountId }))
-                      : Effect.void
-                  ),
-                  Effect.catch(logStoreFailure('clearCooldown'))
-                ),
-            { discard: true }
-          )
 
           const cooldowns = [
             ...snapshot.cooldowns.filter(

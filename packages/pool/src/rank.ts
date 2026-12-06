@@ -114,13 +114,42 @@ type AccountRank =
   | { readonly kind: 'unknown' }
   /** An applicable started window is used up to the reserve. */
   | { readonly kind: 'exhausted' }
-  | { readonly kind: 'usable'; readonly resetsAtMs: number | undefined }
+  | {
+      readonly kind: 'usable'
+      /** The soonest started reset among the longest applicable windows. */
+      readonly resetsAtMs: number | undefined
+      /** The same among the next shorter applicable windows (the five-hour one beside a week). */
+      readonly nextResetsAtMs: number | undefined
+    }
+
+/** The soonest reset among the started windows of exactly `durationMinutes`. */
+const soonestStartedReset = (
+  windows: ReadonlyArray<PoolWindow>,
+  durationMinutes: number | undefined,
+  nowMs: number
+) => {
+  let soonest: number | undefined
+
+  for (const window of windows) {
+    if (
+      window.durationMinutes === durationMinutes &&
+      hasStarted(window, nowMs) &&
+      window.resetsAtMs !== undefined &&
+      (soonest === undefined || window.resetsAtMs < soonest)
+    ) {
+      soonest = window.resetsAtMs
+    }
+  }
+
+  return soonest
+}
 
 /**
- * The reset of the account's longest window with a length that applies to the route (undefined
- * when it has not started, or no applicable window has a length). Unusable when no window applies
- * or an applicable started window is used up to the reserve; a window whose reset has passed counts
- * as fresh, whatever the reading said.
+ * The resets the account ranks by, among its windows with a length that apply to the route: the
+ * soonest started one of the longest windows, then of the next shorter ones (undefined when none
+ * of that length has started, or no such length exists). Unusable when no window applies or an
+ * applicable started window is used up to the reserve; a window whose reset has passed counts as
+ * fresh, whatever the reading said.
  */
 const accountRank = (
   reading: PoolReading,
@@ -128,59 +157,81 @@ const accountRank = (
   nowMs: number,
   reservePercent: number
 ): AccountRank => {
-  let usable = false
-  let longest = 0
-  let resetsAtMs: number | undefined
+  const applicable = reading.windows.filter(window => appliesTo(window, route))
 
-  for (const window of reading.windows) {
-    if (!appliesTo(window, route)) {
-      continue
-    }
-
-    const started = hasStarted(window, nowMs)
-
-    if (started && window.usedPercent >= 100 - reservePercent) {
-      return { kind: 'exhausted' }
-    }
-
-    usable = true
-
-    if (window.durationMinutes === undefined) {
-      continue
-    }
-
-    if (window.durationMinutes > longest) {
-      longest = window.durationMinutes
-      resetsAtMs = started ? window.resetsAtMs : undefined
-    } else if (
-      window.durationMinutes === longest &&
-      started &&
-      window.resetsAtMs !== undefined &&
-      (resetsAtMs === undefined || window.resetsAtMs < resetsAtMs)
-    ) {
-      resetsAtMs = window.resetsAtMs
-    }
+  if (applicable.length === 0) {
+    return { kind: 'unknown' }
   }
 
-  return usable ? { kind: 'usable', resetsAtMs } : { kind: 'unknown' }
+  if (
+    applicable.some(
+      window => hasStarted(window, nowMs) && window.usedPercent >= 100 - reservePercent
+    )
+  ) {
+    return { kind: 'exhausted' }
+  }
+
+  const [longest, next] = Array.from(
+    new Set(applicable.flatMap(window => window.durationMinutes ?? []))
+  ).sort((a, b) => b - a)
+
+  return {
+    kind: 'usable',
+    resetsAtMs: longest === undefined ? undefined : soonestStartedReset(applicable, longest, nowMs),
+    nextResetsAtMs: next === undefined ? undefined : soonestStartedReset(applicable, next, nowMs)
+  }
 }
 
-type Ranked = { readonly candidate: PoolCandidate; readonly resetsAtMs: number | undefined }
+type Ranked = {
+  readonly candidate: PoolCandidate
+  readonly resetsAtMs: number | undefined
+  readonly nextResetsAtMs: number | undefined
+}
 
 /** Code-unit id order, so ties never depend on locale. */
 const idBefore = (a: string, b: string) => a < b
 
 /**
- * Started windows by soonest reset, then windows that have not started; ties by higher priority,
- * then lower id.
+ * Resets are compared by the minute they fall in: providers round them to the hour, but a reading
+ * that reports only `resetsAfterSeconds` puts them where its fetch time lands, seconds apart, and
+ * those still tie. Flooring keeps the order transitive.
+ */
+const resetGranularityMs = 60_000
+
+const resetMinute = (ms: number | undefined) =>
+  ms === undefined ? undefined : Math.floor(ms / resetGranularityMs)
+
+/**
+ * Whether reset `a` ranks before reset `b`: the sooner of two started resets (by the minute), a
+ * started one before one that has not started (undefined); undefined when they tie.
+ */
+const resetBefore = (resetA: number | undefined, resetB: number | undefined) => {
+  const a = resetMinute(resetA)
+  const b = resetMinute(resetB)
+
+  if (a !== undefined && b !== undefined) {
+    return a === b ? undefined : a < b
+  }
+
+  return a === b ? undefined : a !== undefined
+}
+
+/**
+ * Started longest windows by soonest reset (by the minute), then longest windows that have not
+ * started; ties by the next shorter window the same way (resets fall on the hour, so weekly ties
+ * happen), then by higher priority, then lower id.
  */
 const ranksBefore = (a: Ranked, b: Ranked) => {
-  if (a.resetsAtMs !== undefined && b.resetsAtMs !== undefined) {
-    if (a.resetsAtMs !== b.resetsAtMs) {
-      return a.resetsAtMs < b.resetsAtMs
-    }
-  } else if (a.resetsAtMs !== undefined || b.resetsAtMs !== undefined) {
-    return a.resetsAtMs !== undefined
+  const byLongest = resetBefore(a.resetsAtMs, b.resetsAtMs)
+
+  if (byLongest !== undefined) {
+    return byLongest
+  }
+
+  const byNext = resetBefore(a.nextResetsAtMs, b.nextResetsAtMs)
+
+  if (byNext !== undefined) {
+    return byNext
   }
 
   if (a.candidate.priority !== b.candidate.priority) {
@@ -209,10 +260,11 @@ const fillFirst = (candidates: ReadonlyArray<PoolCandidate>): PoolCandidate | un
 
 /**
  * Expiring-first: the available account whose longest applicable window resets soonest and still
- * has quota. When no available account is usable by a fresh reading (within `maxAgeMs`), it routes
- * stickily: the pin while it is available, else fill-first, preferring accounts that no fresh
- * reading shows used up; those serve only when nothing else is left, so the provider's own answer
- * decides. Undefined when no account is available.
+ * has quota (on a tie, the one whose next shorter window resets soonest). When no available account
+ * is usable by a fresh reading (within `maxAgeMs`), it routes stickily: the pin while it is
+ * available, else fill-first, preferring accounts that no fresh reading shows used up; those serve
+ * only when nothing else is left, so the provider's own answer decides. Undefined when no account
+ * is available.
  */
 export const rankPool = (input: PoolRankInput): PoolDecision | undefined => {
   const candidates = input.accounts.filter(account => !input.unavailable.has(account.id))
@@ -237,7 +289,11 @@ export const rankPool = (input: PoolRankInput): PoolDecision | undefined => {
       continue
     }
 
-    const next: Ranked = { candidate, resetsAtMs: rank.resetsAtMs }
+    const next: Ranked = {
+      candidate,
+      resetsAtMs: rank.resetsAtMs,
+      nextResetsAtMs: rank.nextResetsAtMs
+    }
 
     if (best === undefined || ranksBefore(next, best)) {
       best = next

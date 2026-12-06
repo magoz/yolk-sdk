@@ -26,7 +26,7 @@ policy in process, not a gateway.
 | Failover    | Only account-scoped failures before the first event; everything else goes to the loop's retry unchanged                        |
 | Exhausted   | All accounts out: `rate_limit`, `retryable: false`, earliest quota reset (`auth` when only auth cooldowns remain)              |
 | State       | `PoolStoreApi` port (pins, cooldowns, readings); in-memory store and `poolStoreContract` cases in `./store`                    |
-| Readings    | Pushed by the host (`recordReading`); never fetched on the request path                                                        |
+| Readings    | Pushed by the host (`recordReading`, or `recordPoolReading` straight into a store); never fetched on the request path          |
 | Reset hints | `ProviderErrorInfo.quotaResetsAtMs` (epoch ms, like `retryAfterMs`), from Claude and Codex quota errors; kind stays rate_limit |
 | Usage       | `ProviderSubscriptionUsageWindow.models`; Claude windows gain durations and model-scoped weekly limits                         |
 | Host-owned  | Accounts, credentials and their refresh, persistence, reading schedule, labels, UI                                             |
@@ -56,7 +56,13 @@ Every request:
      reset has passed counts as fresh;
    - rank by the reset of each account's longest applicable window, soonest first; accounts whose
      longest window has not started (no reset, or a reset in the past) come after them;
-   - ties go to the higher priority, then the lower account id;
+   - ties go to the next shorter applicable window (the five-hour one beside a week) the same way:
+     its soonest started reset first, then one that has not started; then to the higher priority,
+     then the lower account id. Providers round resets to the hour, so weekly resets tie, and the
+     five-hour quota that resets first is the one that would go unused first (not in the plugin,
+     whose ties go to priority). Resets compare by the minute they fall in (floored, so the order
+     stays transitive): a reading that reports only `resetsAfterSeconds` places a reset by its fetch
+     time, seconds from another account's, and those still tie;
    - a window applies when it has no `models` or the route contains one of them (case-insensitive).
 3. Serve the top-ranked account and pin the route to it. The ranking only changes at a window reset,
    at exhaustion, or when a reading moves a reset, so pins stay put and prompt caches survive.
@@ -66,6 +72,11 @@ Every request:
    `429` cools the account down). The pool knows why an account is out, so there is no grace period
    and no cooldown-length heuristic. A pin to an account no longer configured moves at once.
 5. A pin is written only when it changes, and every move is logged with its reason.
+
+Reading times come from the host's clock (`fetchedAt`, and the resets `resetsAfterSeconds` counts
+from it), while the pool judges freshness, resets and cooldowns by its own `Clock`: the host's
+polling and the pool should run on one clock (one process, or hosts whose clocks are synchronized),
+or readings look older or newer than they are.
 
 A fresh reading with `fetchedAt` later than a quota cooldown's `startedAt` that shows quota left on
 every account-wide window (none started and fully used; model-scoped windows block only their
@@ -89,11 +100,17 @@ emitted:
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `rate_limit` with `quotaResetsAtMs`                | Quota cooldown until that reset, next account                                                   |
 | `rate_limit` with `retryAfterMs` of 30 min or more | Quota cooldown for that long, next account                                                      |
-| `auth`                                             | Auth cooldown (30 min), next account                                                            |
+| `auth`, or HTTP `402`                              | Auth cooldown (30 min), next account                                                            |
 | anything else, or any failure after an event       | Unchanged to the caller; no cooldown                                                            |
 | interruption                                       | Unchanged; never a cooldown                                                                     |
 | no candidate left                                  | `rate_limit`, `retryable: false`, earliest quota reset (`auth` when only auth cooldowns remain) |
 | hint not finite or more than a year ahead          | That hint is ignored; another trusted hint (a long `retryAfterMs`) still applies                |
+
+A `402` (a lapsed plan or billing) belongs to the account as a rejected credential does, and no
+other account shares it, so the pool cools it down like `auth` whatever kind the provider classified
+it as (CLIProxyAPI benches `402` like `401` and `403`). The protocol keeps classifying it by status
+and body: hosts outside a pool (a Gateway out of funds) must not read it as a credential to
+reconnect.
 
 The 30-minute line is the plugin's `QuotaCooldownFloor`: provider quota lockouts are hours away,
 transient rate limits are seconds or minutes. A non-retryable error when every account is out keeps
@@ -139,6 +156,12 @@ its database:
   it is model-scoped, so it cools the whole account;
 
 - readings: the latest `ProviderSubscriptionUsageSnapshot` per account.
+
+A host that polls usage apart from requests (one process or object per pool, holding no providers)
+records readings with `recordPoolReading`: it writes the reading to the store, then clears the
+account's quota cooldown when the store's latest reading shows it to be over, by the same rule and
+compare-and-clear as a pick, so a settings page shows it at once. A pick still clears what a reading
+recorded with `Pool.recordReading` disproves.
 
 The in-memory store serves tests and single-process hosts. `poolStoreContract` pins the semantics
 every store must meet; hosts run its cases against their implementation. Store failures never fail a

@@ -221,6 +221,109 @@ describe('rankPool with fresh readings (expiring-first)', () => {
     ).toBe('primary')
   })
 
+  // Not in the plugin: resets fall on the hour, so weekly ties are common, and the five-hour
+  // window that resets first is the quota that would go unused first.
+  it('breaks a weekly tie by the five-hour window that resets soonest, before priority', () => {
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour))
+        })
+      })
+    ).toEqual(PoolDecision.Quota({ accountId: 'backup', resetsAtMs: t0 + 2 * day }))
+    // A started five-hour window ranks before one that has not started.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(0))
+        })
+      })?.accountId
+    ).toBe('backup')
+    // Equal five-hour resets, or none started, fall through to priority.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour))
+        })
+      })?.accountId
+    ).toBe('primary')
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(0), session(0)),
+          primary: reading(weekly(0), session(0))
+        })
+      })?.accountId
+    ).toBe('primary')
+  })
+
+  it('ties resets within the same minute, as readings timed by their fetch report them', () => {
+    // primary's week resets 20 s sooner; within the minute that is a tie, so backup's sooner
+    // five-hour window decides.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day + 20_000), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour))
+        })
+      })
+    ).toEqual(PoolDecision.Quota({ accountId: 'backup', resetsAtMs: t0 + 2 * day + 20_000 }))
+    // A minute apart, the sooner week wins.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day + minute), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour))
+        })
+      })?.accountId
+    ).toBe('primary')
+    // Five-hour resets 20 s apart tie too: priority decides.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour + 20_000))
+        })
+      })?.accountId
+    ).toBe('primary')
+  })
+
+  it('breaks the tie by the next shorter window when the longest have not started', () => {
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(0), session(10, t0 + hour)),
+          primary: reading(weekly(0), session(0))
+        })
+      })
+    ).toEqual(PoolDecision.Quota({ accountId: 'backup', resetsAtMs: undefined }))
+  })
+
+  it('uses the soonest reset among equally long shorter windows that apply', () => {
+    const scopedSession = (resetsAtMs: number, model: string): PoolWindow => ({
+      durationMinutes: 300,
+      usedPercent: 10,
+      resetsAtMs,
+      models: [model]
+    })
+
+    const entries = readings({
+      // backup's sooner five-hour window limits fable only.
+      backup: reading(
+        weekly(10, t0 + 2 * day),
+        session(10, t0 + 3 * hour),
+        scopedSession(t0 + hour, 'fable')
+      ),
+      primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 2 * hour))
+    })
+
+    expect(rank({ route: 'claude-fable-5', readings: entries })?.accountId).toBe('backup')
+    expect(rank({ route: 'claude-opus-5-5', readings: entries })?.accountId).toBe('primary')
+  })
+
   it('blocks on windows without a length but ranks only by windows with one', () => {
     const monthly = (usedPercent: number, resetsAtMs: number): PoolWindow => ({
       usedPercent,
