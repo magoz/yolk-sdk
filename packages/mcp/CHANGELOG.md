@@ -1,5 +1,12 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.181
+
+### Patch Changes
+
+- @yolk-sdk/agent@0.1.0-canary.181
+- @yolk-sdk/conformance@0.1.0-canary.181
+
 ## 0.1.0-canary.180
 
 ### Patch Changes
