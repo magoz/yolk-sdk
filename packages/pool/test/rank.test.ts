@@ -260,6 +260,37 @@ describe('rankPool with fresh readings (expiring-first)', () => {
     ).toBe('primary')
   })
 
+  it('ties resets within the same minute, as readings timed by their fetch report them', () => {
+    // primary's week resets 20 s sooner; within the minute that is a tie, so backup's sooner
+    // five-hour window decides.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day + 20_000), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour))
+        })
+      })
+    ).toEqual(PoolDecision.Quota({ accountId: 'backup', resetsAtMs: t0 + 2 * day + 20_000 }))
+    // A minute apart, the sooner week wins.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day + minute), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + 4 * hour))
+        })
+      })?.accountId
+    ).toBe('primary')
+    // Five-hour resets 20 s apart tie too: priority decides.
+    expect(
+      rank({
+        readings: readings({
+          backup: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour)),
+          primary: reading(weekly(10, t0 + 2 * day), session(10, t0 + hour + 20_000))
+        })
+      })?.accountId
+    ).toBe('primary')
+  })
+
   it('breaks the tie by the next shorter window when the longest have not started', () => {
     expect(
       rank({

@@ -192,10 +192,23 @@ type Ranked = {
 const idBefore = (a: string, b: string) => a < b
 
 /**
- * Whether reset `a` ranks before reset `b`: the sooner of two started resets, a started one before
- * one that has not started (undefined); undefined when they tie.
+ * Resets are compared by the minute they fall in: providers round them to the hour, but a reading
+ * that reports only `resetsAfterSeconds` puts them where its fetch time lands, seconds apart, and
+ * those still tie. Flooring keeps the order transitive.
  */
-const resetBefore = (a: number | undefined, b: number | undefined) => {
+const resetGranularityMs = 60_000
+
+const resetMinute = (ms: number | undefined) =>
+  ms === undefined ? undefined : Math.floor(ms / resetGranularityMs)
+
+/**
+ * Whether reset `a` ranks before reset `b`: the sooner of two started resets (by the minute), a
+ * started one before one that has not started (undefined); undefined when they tie.
+ */
+const resetBefore = (resetA: number | undefined, resetB: number | undefined) => {
+  const a = resetMinute(resetA)
+  const b = resetMinute(resetB)
+
   if (a !== undefined && b !== undefined) {
     return a === b ? undefined : a < b
   }
@@ -204,9 +217,9 @@ const resetBefore = (a: number | undefined, b: number | undefined) => {
 }
 
 /**
- * Started longest windows by soonest reset, then longest windows that have not started; ties by
- * the next shorter window the same way (resets fall on the hour, so weekly ties happen), then by
- * higher priority, then lower id.
+ * Started longest windows by soonest reset (by the minute), then longest windows that have not
+ * started; ties by the next shorter window the same way (resets fall on the hour, so weekly ties
+ * happen), then by higher priority, then lower id.
  */
 const ranksBefore = (a: Ranked, b: Ranked) => {
   const byLongest = resetBefore(a.resetsAtMs, b.resetsAtMs)

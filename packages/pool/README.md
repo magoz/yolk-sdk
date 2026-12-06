@@ -7,7 +7,8 @@ Several accounts of one provider (for example two Claude Max subscriptions) serv
 
 - each request goes to the account whose longest usage window (usually the weekly one) resets
   soonest and still has quota, so quota that would reset unused is spent first (expiring-first); on
-  a tie, the account whose next shorter window (the five-hour one) resets soonest;
+  a tie (resets compare by the minute), the account whose next shorter window (the five-hour one)
+  resets soonest;
 - without fresh usage readings, a route stays on the account that served it last (sticky
   fill-first);
 - when an account runs out of quota or its credentials are rejected before any output, it cools down
@@ -127,10 +128,12 @@ Store failures never fail a request: the pool routes fill-first without state an
   account are separate grants.
 - Readings: poll each account's usage (`anthropic/usage`, `openai/codex-usage`, `xai/usage`,
   `opencode/usage` under `@yolk-sdk/agent/providers/`) on a schedule and call `recordReading`.
-  Readings older than `maxAgeMs` (default 30 minutes) are ignored. A process that polls without
-  building providers calls `recordPoolReading({ store, poolId, reading })` instead: it stores the
-  reading and clears the account's quota cooldown when the store's latest reading shows it over,
-  returning the cooldowns it removed.
+  Readings older than `maxAgeMs` (default 30 minutes) are ignored. A reading's `fetchedAt` (and a
+  reset given as `resetsAfterSeconds`) comes from the host's clock, while the pool judges by its own
+  `Clock`: run both on one clock. A process that polls without building providers calls
+  `recordPoolReading({ store, poolId, reading })` instead: it stores the reading and clears the
+  account's quota cooldown when the store's latest reading shows it over, returning the cooldowns it
+  removed.
 - Which accounts form a pool, labels, alerts, and UI.
 
 ## Boundaries

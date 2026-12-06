@@ -60,7 +60,9 @@ Every request:
      its soonest started reset first, then one that has not started; then to the higher priority,
      then the lower account id. Providers round resets to the hour, so weekly resets tie, and the
      five-hour quota that resets first is the one that would go unused first (not in the plugin,
-     whose ties go to priority);
+     whose ties go to priority). Resets compare by the minute they fall in (floored, so the order
+     stays transitive): a reading that reports only `resetsAfterSeconds` places a reset by its fetch
+     time, seconds from another account's, and those still tie;
    - a window applies when it has no `models` or the route contains one of them (case-insensitive).
 3. Serve the top-ranked account and pin the route to it. The ranking only changes at a window reset,
    at exhaustion, or when a reading moves a reset, so pins stay put and prompt caches survive.
@@ -70,6 +72,11 @@ Every request:
    `429` cools the account down). The pool knows why an account is out, so there is no grace period
    and no cooldown-length heuristic. A pin to an account no longer configured moves at once.
 5. A pin is written only when it changes, and every move is logged with its reason.
+
+Reading times come from the host's clock (`fetchedAt`, and the resets `resetsAfterSeconds` counts
+from it), while the pool judges freshness, resets and cooldowns by its own `Clock`: the host's
+polling and the pool should run on one clock (one process, or hosts whose clocks are synchronized),
+or readings look older or newer than they are.
 
 A fresh reading with `fetchedAt` later than a quota cooldown's `startedAt` that shows quota left on
 every account-wide window (none started and fully used; model-scoped windows block only their

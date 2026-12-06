@@ -10,7 +10,8 @@ limit, a weekly limit, sometimes per-model limits. With several accounts of one 
 
 - each request goes to the account whose longest usage window (usually the weekly one) resets
   soonest and still has quota, so quota that would reset unused is spent first (expiring-first); on
-  a tie, the account whose next shorter window (the five-hour one) resets soonest;
+  a tie (resets compare by the minute), the account whose next shorter window (the five-hour one)
+  resets soonest;
 - without fresh usage readings, a route stays on the account that served it last (sticky
   fill-first);
 - when an account runs out of quota or its credentials are rejected before any output, it cools
@@ -81,7 +82,8 @@ Readings come from the usage helpers in
 [Read subscription allowance](./model-providers#read-subscription-allowance). A window with
 `models` limits only those models, and a window without `windowDurationMinutes` (OpenCode Go's
 month) can block a used-up account but never ranks. Readings older than `maxAgeMs` (default 30
-minutes) are ignored.
+minutes) are ignored. A reading's `fetchedAt` (and a reset given as `resetsAfterSeconds`) comes from
+your clock, while the pool judges by its own `Clock`: run your polling and the pool on one clock.
 
 ## Failover and retries
 

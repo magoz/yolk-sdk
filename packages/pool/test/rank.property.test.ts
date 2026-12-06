@@ -175,7 +175,10 @@ const rankKey = (input: PoolRankInput, accountId: string): readonly [number, num
       )
     )
 
-  return [soonest(lengths[0]), soonest(lengths[1])]
+  // Resets rank by the minute they fall in.
+  const minute = (ms: number) => Math.floor(ms / 60_000)
+
+  return [minute(soonest(lengths[0])), minute(soonest(lengths[1]))]
 }
 
 /**
