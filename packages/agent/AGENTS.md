@@ -602,7 +602,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `invalid_response` with `responseIssue: 'missing_done'`; a `max_tokens` or `content_filter` stop
   reason seen first fails as that terminal instead, without `responseIssue`. Only Claude's JSON
   fallback still accepts a body without `stop_reason` (`requireJsonStopReason`); do not change
-  either without a changeset.
+  either without a changeset. Claude tools carry `eager_input_streaming: true`
+  (`anthropicToolEagerInputStreaming`: `eagerInputStreaming`, default on for Claude, off for native
+  Messages, never for Sonnet 4.5, which rejects it), so their input is unvalidated: a tool block
+  closing with input that is not JSON fails at the message end (`invalidToolInput`), like unsigned
+  thinking, so a `max_tokens` or `content_filter` stop wins.
 - Codex, Grok, and Go share the private OpenAI Responses lowering/stream parser in
   `src/providers/openai-responses-provider-internal.ts`; public vendor wrappers supply their own
   endpoint, required auth headers, output-limit policy, provider id, and display name, and own

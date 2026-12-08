@@ -46,6 +46,14 @@ export type AnthropicClaudeProviderConfig = {
    * on reasoning parts and sent back unchanged either way.
    */
   readonly thinking?: AnthropicClaudeThinkingConfig
+  /**
+   * Default `true`: every tool carries `eager_input_streaming: true`, so Anthropic streams a
+   * tool's input (`ToolInputDelta`) as the model writes it instead of buffering each parameter
+   * until it is complete, which leaves a long argument silent for minutes. Not sent for Claude
+   * Sonnet 4.5, which rejects the field. The input is then unvalidated: a call `max_tokens` cuts
+   * fails as that `max_tokens` stop. `false` keeps Anthropic's buffered tool input.
+   */
+  readonly eagerInputStreaming?: boolean
 }
 
 type AnthropicCacheControl = {
@@ -129,6 +137,7 @@ type AnthropicTool = {
   readonly name: string
   readonly description: string
   readonly input_schema: Schema.Json
+  readonly eager_input_streaming?: true
   readonly cache_control?: AnthropicCacheControl
 }
 
@@ -159,6 +168,7 @@ export const toAnthropicClaudeRequestBody = (
     readonly stream?: boolean
     readonly promptCacheTtl?: AnthropicPromptCacheTtl
     readonly thinking?: AnthropicClaudeThinkingConfig
+    readonly eagerInputStreaming?: boolean
   }
 ): Effect.Effect<AnthropicRequestBody, LLMError> => toClaudeRequestBody(request, config)
 
