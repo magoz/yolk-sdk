@@ -747,6 +747,10 @@ adaptive thinking summaries. The Claude provider keeps each thinking block's sig
 `AssistantReasoningPart.replay` (streamed as the `LLMReasoningReplay` agent event) and sends the
 block back unchanged, in produced order. Never edit a reasoning part that has `replay`.
 
+`AnthropicClaudeProviderConfig.eagerInputStreaming` (default `true`; never sent for Claude Sonnet
+4.5) sends `eager_input_streaming: true` on every tool so tool input streams as the model writes it.
+See [Tool input streaming](../integrations/model-providers#tool-input-streaming).
+
 `toOpenAiRequestBody`, `toAnthropicClaudeRequestBody`, and `toXAiGrokRequestBody` require matching
 limit configuration. `toOpenAiCodexRequestBody` accepts the optional ignored compatibility field but
 sends no output limit. Yolk does not infer limits from model ids. Generic OpenAI-compatible hosts may

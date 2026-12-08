@@ -343,6 +343,14 @@ Reasoning from another provider is never sent to Claude. Never edit, truncate or
 part that has `replay`: Anthropic rejects modified thinking blocks. Hosts that rewrite history per
 request can skip parts whose `replay.provider` is `anthropicClaudeReasoningReplayProvider`.
 
+The Claude provider sends `eager_input_streaming: true` on every tool, so Anthropic streams a tool's
+input as the model writes it (`ToolInputDelta`) instead of buffering each parameter until it is
+complete, which leaves a long argument silent for minutes. Claude Sonnet 4.5 rejects the field and
+keeps buffered input. The input then arrives unvalidated: a call cut by `max_tokens` (or
+`content_filter`) fails as that stop, and input that is not JSON at a normal end still fails the
+turn. `eagerInputStreaming: false` turns it off; native Messages transports (OpenCode Go) never send
+it.
+
 ### Prompt caching
 
 Provider prompt caching is always on (ADR 0008). Set `cacheKey` (for example the session id) on

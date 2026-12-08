@@ -93,6 +93,8 @@ export type AnthropicClaudeProviderConfig = {
   readonly promptCacheTtl?: AnthropicPromptCacheTtl
   /** Absent: no `thinking` field, so the model's own default applies. */
   readonly thinking?: AnthropicThinkingConfig
+  /** Default `true`: `eager_input_streaming` on every tool (`anthropicToolEagerInputStreaming`). */
+  readonly eagerInputStreaming?: boolean
 }
 
 type AnthropicCacheControl = {
@@ -198,6 +200,7 @@ type AnthropicTool = {
   readonly name: string
   readonly description: string
   readonly input_schema: Schema.Json
+  readonly eager_input_streaming?: true
   readonly cache_control?: AnthropicCacheControl
 }
 
@@ -1613,22 +1616,41 @@ const toAnthropicMessage = (
     Match.exhaustive
   )
 
+/**
+ * Whether Claude tools carry `eager_input_streaming: true`, so Anthropic streams each tool's input
+ * as the model writes it instead of buffering every parameter until it is complete (a long
+ * argument otherwise arrives after minutes of silence). On by default for the Claude subscription,
+ * off for native Messages backends: OpenCode Go's Messages endpoint accepts it (checked live with
+ * Claude Haiku 5.5 on 2026-12-08), but no known host runs a Go model through Messages, so it stays
+ * off there. Claude Sonnet 4.5 rejects the field (it streams eagerly only under the legacy
+ * `fine-grained-tool-streaming-2025-05-14` beta), so its tools stay buffered. The input then
+ * arrives unvalidated: a call `max_tokens` (or `content_filter`) cuts ends as partial JSON, which
+ * the stream reports as that stop.
+ */
+const anthropicToolEagerInputStreaming = (model: string, enabled: boolean) =>
+  enabled && !/sonnet-4[-.]5(?!\d)/.test(model.toLowerCase())
+
 const toAnthropicTool = (
   tool: ToolDef,
-  claudeCompatibility: boolean
+  claudeCompatibility: boolean,
+  eagerInputStreaming: boolean
 ): Effect.Effect<AnthropicTool, LLMError> =>
   Schema.decodeUnknownEffect(Schema.Json)(tool.parameters).pipe(
     Effect.mapError(
       schemaErrorToLlmError('provider_error', 'Invalid Anthropic Claude tool parameters JSON')
     ),
-    Effect.map(parameters => ({
-      name: claudeCompatibility ? prefixClaudeToolName(tool.name) : tool.name,
-      description: tool.description,
-      // Claude compatibility consumes the omitted-null marker; neither path sends it.
-      input_schema: withoutToolJsonSchemaOmittedNullMarker(
-        claudeCompatibility ? anthropicToolInputSchema(parameters) : parameters
-      )
-    }))
+    Effect.map(parameters => {
+      const lowered: AnthropicTool = {
+        name: claudeCompatibility ? prefixClaudeToolName(tool.name) : tool.name,
+        description: tool.description,
+        // Claude compatibility consumes the omitted-null marker; neither path sends it.
+        input_schema: withoutToolJsonSchemaOmittedNullMarker(
+          claudeCompatibility ? anthropicToolInputSchema(parameters) : parameters
+        )
+      }
+
+      return eagerInputStreaming ? { ...lowered, eager_input_streaming: true } : lowered
+    })
   )
 
 const anthropicCacheControl = (ttl: AnthropicPromptCacheTtl | undefined): AnthropicCacheControl =>
@@ -1763,6 +1785,7 @@ export const toAnthropicRequestBody = (
     readonly claudeCompatibility?: boolean
     readonly promptCacheTtl?: AnthropicPromptCacheTtl
     readonly thinking?: AnthropicThinkingConfig
+    readonly eagerInputStreaming?: boolean
   }
 ): Effect.Effect<AnthropicRequestBody, LLMError> =>
   Effect.gen(function* () {
@@ -1828,8 +1851,13 @@ export const toAnthropicRequestBody = (
       return body
     }
 
+    const eagerInputStreaming = anthropicToolEagerInputStreaming(
+      request.model,
+      config.eagerInputStreaming ?? claudeCompatibility
+    )
+
     const tools = yield* Effect.forEach(request.tools, tool =>
-      toAnthropicTool(tool, claudeCompatibility)
+      toAnthropicTool(tool, claudeCompatibility, eagerInputStreaming)
     )
 
     const markedTools = tools.map((tool, index) =>
@@ -2276,6 +2304,8 @@ type AnthropicSseState = {
   readonly hasFinalUsage: boolean
   /** A thinking block closed without the signature its replay needs. */
   readonly hasUnsignedThinking: boolean
+  /** The parse error of the first tool block that closed with input that is not JSON. */
+  readonly invalidToolInput?: LLMError
   readonly stopReason?: string
   readonly usage: AnthropicUsageComponents
 }
@@ -2285,6 +2315,7 @@ type AnthropicSseStateFields = {
   hasDone: boolean
   hasFinalUsage: boolean
   hasUnsignedThinking: boolean
+  invalidToolInput?: LLMError
   stopReason?: string
   usage: AnthropicUsageComponents
 }
@@ -2507,16 +2538,30 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
       if (toolBlock === undefined) return Effect.succeed({ state, events: [] })
 
       return parseToolParams(toolBlock.partialJson).pipe(
-        Effect.flatMap(params =>
-          providerToolCallEvent(
-            { id: toolBlock.id, name: toolBlock.name, params },
-            invalidToolUseStartError
-          )
-        ),
-        Effect.map(event => {
-          if (index !== undefined) toolBlocks.delete(index)
+        Effect.result,
+        Effect.flatMap((params): Effect.Effect<AnthropicSseStep, LLMError> => {
+          // Eager input streaming sends input unvalidated, so a call cut by `max_tokens` closes
+          // here as partial JSON. Fails once the message ends, so that stop (or `content_filter`)
+          // wins.
+          if (Result.isFailure(params)) {
+            if (index !== undefined) toolBlocks.delete(index)
 
-          return { state: { ...state, hasToolCall: true }, events: [event] }
+            return Effect.succeed({
+              state: { ...state, invalidToolInput: state.invalidToolInput ?? params.failure },
+              events: []
+            })
+          }
+
+          return providerToolCallEvent(
+            { id: toolBlock.id, name: toolBlock.name, params: params.success },
+            invalidToolUseStartError
+          ).pipe(
+            Effect.map(event => {
+              if (index !== undefined) toolBlocks.delete(index)
+
+              return { state: { ...state, hasToolCall: true }, events: [event] }
+            })
+          )
         })
       )
     }
@@ -2562,6 +2607,10 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
 
       if (state.hasUnsignedThinking) {
         return Effect.fail(unsignedThinkingError())
+      }
+
+      if (state.invalidToolInput !== undefined) {
+        return Effect.fail(state.invalidToolInput)
       }
 
       const stopReason = state.hasToolCall ? 'tool_use' : 'stop'
@@ -2710,6 +2759,10 @@ const finalizeBodyState = (
 
     if (sseState.hasUnsignedThinking) {
       return yield* Effect.fail(unsignedThinkingError())
+    }
+
+    if (sseState.invalidToolInput !== undefined) {
+      return yield* Effect.fail(sseState.invalidToolInput)
     }
 
     if (!sseState.hasDone) {
