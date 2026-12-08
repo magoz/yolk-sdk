@@ -1620,10 +1620,12 @@ const toAnthropicMessage = (
  * Whether Claude tools carry `eager_input_streaming: true`, so Anthropic streams each tool's input
  * as the model writes it instead of buffering every parameter until it is complete (a long
  * argument otherwise arrives after minutes of silence). On by default for the Claude subscription,
- * off for native Messages backends (not proven to accept the field). Claude Sonnet 4.5 rejects the
- * field (it streams eagerly only under the legacy `fine-grained-tool-streaming-2025-05-14` beta),
- * so its tools stay buffered. The input then arrives unvalidated: a call `max_tokens` cuts ends as
- * partial JSON, which the stream reports as the `max_tokens` stop.
+ * off for native Messages backends: OpenCode Go's Messages endpoint accepts it (checked live with
+ * Claude Haiku 5.5 on 2026-12-08), but no known host runs a Go model through Messages, so it stays
+ * off there. Claude Sonnet 4.5 rejects the field (it streams eagerly only under the legacy
+ * `fine-grained-tool-streaming-2025-05-14` beta), so its tools stay buffered. The input then
+ * arrives unvalidated: a call `max_tokens` (or `content_filter`) cuts ends as partial JSON, which
+ * the stream reports as that stop.
  */
 const anthropicToolEagerInputStreaming = (model: string, enabled: boolean) =>
   enabled && !/sonnet-4[-.]5(?!\d)/.test(model.toLowerCase())

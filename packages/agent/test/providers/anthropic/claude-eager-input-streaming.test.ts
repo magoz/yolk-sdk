@@ -11,6 +11,7 @@ import {
   type AnthropicClaudeProviderConfig
 } from '../../../src/providers/anthropic/claude-provider.ts'
 import { toAnthropicRequestBody } from '../../../src/providers/anthropic-provider-internal.ts'
+import { makeAnthropicMessagesProviderLayer } from '../../../src/providers/anthropic-messages-provider-internal.ts'
 
 const maxTokens = 123
 
@@ -170,14 +171,25 @@ describe('Anthropic Claude eager input streaming', () => {
         'claude-sonnet-4-6',
         'claude-haiku-4-5',
         'claude-haiku-4-5-20251001',
-        'claude-haiku-5-5'
+        'claude-haiku-5-5',
+        // Near misses of the Sonnet 4.5 gate.
+        'claude-sonnet-4-50',
+        'claude-opus-4-5',
+        'claude-opus-4-5-20251101'
       ]) {
         const body = yield* toAnthropicClaudeRequestBody(request(model), { maxTokens })
 
         expect(eagerFlags(body.tools), model).toEqual([true, true])
       }
 
-      for (const model of ['claude-sonnet-4-5', 'claude-sonnet-4-5-20250929']) {
+      for (const model of [
+        'claude-sonnet-4-5',
+        'claude-sonnet-4-5-20250929',
+        'Claude-Sonnet-4-5',
+        'claude-sonnet-4.5',
+        'claude-sonnet-4-5@20250929',
+        'anthropic.claude-sonnet-4-5-20250929-v1:0'
+      ]) {
         const body = yield* toAnthropicClaudeRequestBody(request(model), { maxTokens })
 
         expect(body.tools?.length, model).toBe(2)
@@ -289,6 +301,96 @@ describe('Anthropic Claude eager input streaming', () => {
         expect(seen.at(-1)).toMatchObject({ _tag: 'Usage', usage: { output: { total: 8 } } })
         expect(toolCalls(seen)).toEqual([])
       }
+    })
+  )
+
+  it.effect('fails the turn on invalid input even when a later sibling call is valid', () =>
+    Effect.gen(function* () {
+      const seen: Array<LLMEvent> = []
+
+      const error = yield* streamClaude(
+        [
+          { type: 'message_start', message: { usage: { input_tokens: 5, output_tokens: 1 } } },
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'tool_use', id: 'toolu_1', name: 'mcp_Write_file', input: {} }
+          },
+          {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'input_json_delta', partial_json: '{"path":"a' }
+          },
+          { type: 'content_block_stop', index: 0 },
+          {
+            type: 'content_block_start',
+            index: 1,
+            content_block: { type: 'tool_use', id: 'toolu_2', name: 'mcp_Search', input: {} }
+          },
+          {
+            type: 'content_block_delta',
+            index: 1,
+            delta: { type: 'input_json_delta', partial_json: '{"query":"yolk"}' }
+          },
+          { type: 'content_block_stop', index: 1 },
+          {
+            type: 'message_delta',
+            delta: { stop_reason: 'tool_use' },
+            usage: { output_tokens: 9 }
+          },
+          { type: 'message_stop' }
+        ],
+        [],
+        {},
+        'claude-opus-5-5',
+        event => seen.push(event)
+      ).pipe(Effect.flip)
+
+      expect(error).toMatchObject({ _tag: 'LLMError', cause: 'invalid_response' })
+      expect(error.message).toMatch(/^Invalid Anthropic Claude tool arguments JSON/)
+      // The valid sibling still streams as a call; the failed turn never runs it.
+      expect(toolCalls(seen)).toEqual([
+        { id: 'toolu_2', name: 'search', params: { query: 'yolk' } }
+      ])
+    })
+  )
+
+  it.effect('defers invalid input on native Messages too, so max_tokens wins there', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.gen(function* () {
+        const provider = yield* LLMProvider
+
+        return yield* provider
+          .stream({
+            model: 'claude-haiku-5-5',
+            systemPrompt: '',
+            messages: [UserMessage.make({ content: 'Write the page.' })],
+            tools: [writeFileTool]
+          })
+          .pipe(Stream.runCollect)
+      }).pipe(
+        Effect.provide(
+          makeAnthropicMessagesProviderLayer({
+            providerId: 'opencode_go',
+            providerName: 'OpenCode Go',
+            messagesUrl: 'https://example.test/v1/messages',
+            maxTokens,
+            headers: { 'x-api-key': 'key' }
+          }).pipe(
+            Layer.provide(
+              chunkedHttpClientLayer(toolUseEvents(eagerFragments.slice(0, 8), 'max_tokens'), [])
+            )
+          )
+        ),
+        Effect.flip
+      )
+
+      expect(error).toMatchObject({
+        _tag: 'LLMError',
+        cause: 'invalid_response',
+        retryable: false,
+        message: 'OpenCode Go stopped after reaching max_tokens'
+      })
     })
   )
 })

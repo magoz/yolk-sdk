@@ -259,8 +259,8 @@ By default Anthropic buffers each tool parameter until the model finishes it, so
 large argument sends no input for minutes and then all of it at once. The Claude provider sets
 `eager_input_streaming: true` on every tool, so the input streams as it is written
 (`ToolInputDelta`). Claude Sonnet 4.5 rejects the field, so its tools stay buffered. Eager input is
-not validated: a call cut by `max_tokens` fails the turn as that `max_tokens` stop rather than as
-invalid JSON. Set `eagerInputStreaming: false` on `makeAnthropicClaudeProviderLayer` to keep
+not validated: a call cut by `max_tokens` (or `content_filter`) fails the turn as that stop rather
+than as invalid JSON. Set `eagerInputStreaming: false` on `makeAnthropicClaudeProviderLayer` to keep
 buffered input. Native Messages transports (OpenCode Go) do not send the field.
 
 ## Prompt caching
