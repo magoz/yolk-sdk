@@ -9,7 +9,7 @@ import {
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
-import { LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
+import { isLlmHeartbeat, LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import {
   openAiCodexProviderId,
@@ -18,7 +18,7 @@ import {
 import { makeOpenAiCodexProviderLayer } from '@yolk-sdk/agent/providers/openai/codex-provider'
 
 /** A keepalive (`Heartbeat`) says nothing about the mapping: these tests read model events. */
-const isModelEvent = (event: LLMEvent) => !Predicate.isTagged(event, 'Heartbeat')
+const isModelEvent = (event: LLMEvent) => !isLlmHeartbeat(event)
 
 type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest

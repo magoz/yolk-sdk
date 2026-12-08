@@ -63,9 +63,15 @@ The loop is four Effect Layers plus the stateless run functions:
   `timeoutMs` for the stream's next event of any kind (`Heartbeat` and `Usage` included), from the
   request's start to the stream's end, interrupts the pull, cancelling the request, and fails with a
   retryable `provider_error` `LLMError`, `responseIssue: 'connection_idle'`. Each pull is timed, not
-  the time between events, so the consumer's processing never counts. It only fails: the loop
-  retries it while the stream showed no output, the host retries the turn otherwise.
-  `agentLoopErrorToAgentError` keeps `responseIssue` on the `AgentError`.
+  the time between events, so the consumer's processing never counts, and the provider's stream is
+  built and acquired inside the first timed pull. It only fails. `withProviderRetries` resends the
+  request only when the stream had emitted nothing but a call's streamed input and keepalives (any
+  other event, `Usage` included, counts as started; Messages report usage at `message_start`, so an
+  idle Messages stream is not retried by the loop): hosts retry the turn on `connection_idle`. Put
+  it closest to the provider, inside any other decorator such as `withFirstEventDeadline`, which
+  holds pre-output `Usage` back. `agentLoopErrorToAgentError` keeps `responseIssue` on the
+  `AgentError`. `isLlmHeartbeat` is the one keepalive predicate: every "has the stream started"
+  check uses it.
 
 Defaults: identity transformer, `LoopConfig.defaultLayer`, and `ToolExecutor.unavailable` when tools
 are omitted.

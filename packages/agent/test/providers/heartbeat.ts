@@ -1,11 +1,10 @@
-import { Predicate, Stream } from 'effect'
-import type { LLMEvent, LLMHeartbeat } from '@yolk-sdk/agent/loop'
+import { Stream } from 'effect'
+import { isLlmHeartbeat, type LLMEvent, type LLMHeartbeat } from '@yolk-sdk/agent/loop'
 
 /** Every event but a keepalive (`Heartbeat`): what a provider test asserts about the model. */
 export type ModelEvent = Exclude<LLMEvent, LLMHeartbeat>
 
-export const isModelEvent = (event: LLMEvent): event is ModelEvent =>
-  !Predicate.isTagged(event, 'Heartbeat')
+export const isModelEvent = (event: LLMEvent): event is ModelEvent => !isLlmHeartbeat(event)
 
 /**
  * A provider stream without its keepalives, for tests of what the model said: how many

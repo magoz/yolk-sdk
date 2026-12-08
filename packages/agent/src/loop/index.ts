@@ -28,7 +28,8 @@ export {
   LLMToolCall,
   LLMToolInputDelta,
   LLMToolInputStart,
-  LLMUsage
+  LLMUsage,
+  isLlmHeartbeat
 } from './llm-event.ts'
 
 export { collectModelTurn, collectModelTurnAttempt } from './collect.ts'

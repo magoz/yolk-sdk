@@ -2,6 +2,7 @@ import { Effect, Layer, Predicate, Redacted, Ref, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import {
   decorateLLMProvider,
+  isLlmHeartbeat,
   LLMError,
   type LLMEvent,
   type LLMProvider,
@@ -211,7 +212,7 @@ const streamWithReroute = (
           Stream.tap(event =>
             Predicate.isTagged(event, 'ToolInputStart') ||
             Predicate.isTagged(event, 'ToolInputDelta') ||
-            Predicate.isTagged(event, 'Heartbeat')
+            isLlmHeartbeat(event)
               ? Effect.void
               : Ref.set(emitted, true)
           ),

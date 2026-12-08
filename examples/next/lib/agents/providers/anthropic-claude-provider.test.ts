@@ -14,13 +14,13 @@ import {
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
-import { LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
+import { isLlmHeartbeat, LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import { anthropicClaudeProviderId } from '@yolk-sdk/agent/providers/anthropic/claude'
 import { makeAnthropicClaudeProviderLayer } from '@yolk-sdk/agent/providers/anthropic/claude-provider'
 
 /** A keepalive (`Heartbeat`) says nothing about the mapping: these tests read model events. */
-const isModelEvent = (event: LLMEvent) => !Predicate.isTagged(event, 'Heartbeat')
+const isModelEvent = (event: LLMEvent) => !isLlmHeartbeat(event)
 
 type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest

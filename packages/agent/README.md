@@ -528,14 +528,19 @@ and emits protocol-visible retry/error state:
   streaming providers, above all a pinned-route one such as OpenCode Go.
 - Streaming providers emit `LLMHeartbeat` (tag `Heartbeat`) for a body read with no other event
   (Anthropic's `ping`, SSE comments, ignored, unknown or partial frames), at most one per read. It
-  is never output (no agent event, no retry, reroute, failover or first-event deadline counts it),
-  but code matching `LLMEvent` exhaustively must handle it.
+  is never output (no agent event, no retry, reroute, failover or first-event deadline counts it;
+  `isLlmHeartbeat` is the predicate to skip it with), but code matching `LLMEvent` exhaustively must
+  handle it.
 - Opt-in stream liveness deadline: `withStreamLivenessDeadline(provider, { timeoutMs })` (suggested
   `defaultStreamLivenessTimeoutMs`, 15 minutes) cancels a stream that sends no event at all,
   `Heartbeat` and `Usage` included, for `timeoutMs` (the wait for the provider only, from the
-  request's start) and fails it retryable with `responseIssue: 'connection_idle'`. Retrying the turn
-  is the host's; `AgentError.responseIssue` carries the issue (`missing_done`,
-  `first_event_timeout`, `connection_idle`).
+  request's start, its stream's acquisition included) and fails it retryable with
+  `responseIssue: 'connection_idle'`. The loop's own retry resends the request only when the stream
+  had emitted nothing but a call's streamed input and keepalives (`Usage` counts as started, and
+  Anthropic Messages report it at `message_start`), so retrying the turn is the host's;
+  `AgentError.responseIssue` carries the issue (`missing_done`, `first_event_timeout`,
+  `connection_idle`). Put it closest to the provider, inside `withFirstEventDeadline`, which holds
+  pre-output `Usage` back.
 - OpenCode Go errors carrying provider metadata read `OpenCode Go <cause>`, plus
   `: returned <status>` for a failed HTTP response: Yolk's own words only, never a provider's text
   (which can echo the prompt); `provider.kind`, `provider.status` and `provider.providerCode` carry

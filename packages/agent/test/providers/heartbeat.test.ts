@@ -2,7 +2,12 @@ import { Effect, Layer, Redacted, Stream } from 'effect'
 import type * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { LLMProvider, type LLMEvent, type LLMProviderError } from '@yolk-sdk/agent/loop'
+import {
+  isLlmHeartbeat,
+  LLMProvider,
+  type LLMEvent,
+  type LLMProviderError
+} from '@yolk-sdk/agent/loop'
 import { UserMessage } from '@yolk-sdk/agent/protocol'
 import { streamAnthropicClaudeResponse } from '../../src/providers/anthropic/claude-provider.ts'
 import { streamOpenAiCodexResponse } from '../../src/providers/openai/codex-provider.ts'
@@ -13,27 +18,22 @@ import {
 } from '../../src/providers/opencode/go-provider.ts'
 import { isModelEvent } from './heartbeat.ts'
 
-/**
- * Every streaming provider emits one `Heartbeat` for a body read that produced no other event (a
- * `ping`, an SSE comment, an unknown frame, part of a frame), at most one per read, and none for a
- * read that produced an event; its model events are those of the same body read whole.
- */
+const encoder = new TextEncoder()
+
+const encoded = (chunks: ReadonlyArray<string>) => chunks.map(chunk => encoder.encode(chunk))
 
 /** A body delivered one read per chunk. */
-const chunkedBody = (chunks: ReadonlyArray<string>, contentType = 'text/event-stream') => {
-  const encoder = new TextEncoder()
-
-  return new Response(
+const chunkedBody = (chunks: ReadonlyArray<Uint8Array>, contentType = 'text/event-stream') =>
+  new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
-        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+        for (const chunk of chunks) controller.enqueue(chunk)
 
         controller.close()
       }
     }),
     { status: 200, headers: { 'content-type': contentType } }
   )
-}
 
 const webResponse = (response: Response) =>
   HttpClientResponse.fromWeb(HttpClientRequest.get('https://example.com'), response)
@@ -58,12 +58,39 @@ const expectHeartbeats = (
   expectedTags: ReadonlyArray<string>
 ) =>
   Effect.gen(function* () {
-    const chunked = Array.from(yield* Stream.runCollect(streamBody(chunkedBody(chunks))))
-    const whole = Array.from(yield* Stream.runCollect(streamBody(chunkedBody([chunks.join('')]))))
+    const chunked = Array.from(yield* Stream.runCollect(streamBody(chunkedBody(encoded(chunks)))))
+
+    const whole = Array.from(
+      yield* Stream.runCollect(streamBody(chunkedBody(encoded([chunks.join('')]))))
+    )
 
     expect(tags(chunked)).toEqual(expectedTags)
     expect(tags(whole)).not.toContain('Heartbeat')
     expect(chunked.filter(isModelEvent)).toEqual(whole)
+  })
+
+const heartbeatCount = (streamBody: StreamBody, chunks: ReadonlyArray<Uint8Array>) =>
+  Stream.runCollect(streamBody(chunkedBody(chunks))).pipe(
+    Effect.map(events => Array.from(events).filter(isLlmHeartbeat).length)
+  )
+
+/**
+ * A last read that ends inside a multi-byte character (`é` cut after its first byte) is one read:
+ * one heartbeat, as many as the same read with the character whole. The decoder's flush of the
+ * cut character at the end of the body is no read.
+ */
+const expectOneHeartbeatForACutCharacter = (
+  streamBody: StreamBody,
+  chunks: ReadonlyArray<string>
+) =>
+  Effect.gen(function* () {
+    const whole = encoder.encode(': keepalive é')
+    const cut = whole.slice(0, -1)
+
+    const before = yield* heartbeatCount(streamBody, encoded(chunks))
+
+    expect(yield* heartbeatCount(streamBody, [...encoded(chunks), whole])).toBe(before + 1)
+    expect(yield* heartbeatCount(streamBody, [...encoded(chunks), cut])).toBe(before + 1)
   })
 
 const providerRequest = {
@@ -139,13 +166,14 @@ const messagesTags = [
   'Done'
 ]
 
+// Every streaming provider emits one `Heartbeat` for a body read that produced no other event (a
+// `ping`, an SSE comment, an unknown frame, part of a frame), at most one per read, and none for a
+// read that produced an event; its model events are those of the same body read whole.
 describe('provider heartbeats', () => {
+  const claude: StreamBody = response => streamAnthropicClaudeResponse(webResponse(response))
+
   it.effect('Anthropic Claude: pings, comments, unknown and partial frames', () =>
-    expectHeartbeats(
-      response => streamAnthropicClaudeResponse(webResponse(response)),
-      messagesChunks,
-      messagesTags
-    )
+    expectHeartbeats(claude, messagesChunks, messagesTags)
   )
 
   it.effect('Anthropic Messages (OpenCode Go messages): the same body', () =>
@@ -185,18 +213,16 @@ describe('provider heartbeats', () => {
     'Usage'
   ]
 
+  const chat = throughProvider(response =>
+    makeOpenAiProviderLayer({
+      apiKey: Redacted.make('test-key'),
+      maxCompletionTokens: 64,
+      streaming: true
+    }).pipe(Layer.provide(fakeHttpClient(response)))
+  )
+
   it.effect('OpenAI Chat Completions: comments, empty, unknown and partial frames', () =>
-    expectHeartbeats(
-      throughProvider(response =>
-        makeOpenAiProviderLayer({
-          apiKey: Redacted.make('test-key'),
-          maxCompletionTokens: 64,
-          streaming: true
-        }).pipe(Layer.provide(fakeHttpClient(response)))
-      ),
-      chatChunks,
-      chatTags
-    )
+    expectHeartbeats(chat, chatChunks, chatTags)
   )
 
   const responsesEvent = (data: Schema.JsonObject) =>
@@ -229,15 +255,21 @@ describe('provider heartbeats', () => {
     'Usage'
   ]
 
+  const codex: StreamBody = response => streamOpenAiCodexResponse(webResponse(response))
+
   it.effect('OpenAI Responses (Codex): comments, unknown and partial frames', () =>
-    expectHeartbeats(
-      response => streamOpenAiCodexResponse(webResponse(response)),
-      responsesChunks,
-      responsesTags
-    )
+    expectHeartbeats(codex, responsesChunks, responsesTags)
   )
 
   it.effect('OpenAI Responses (OpenCode Go responses): the same body', () =>
     expectHeartbeats(throughProvider(goLayer('responses')), responsesChunks, responsesTags)
+  )
+
+  it.effect('a last read cut inside a character is one heartbeat, in every reader', () =>
+    Effect.gen(function* () {
+      yield* expectOneHeartbeatForACutCharacter(claude, messagesChunks)
+      yield* expectOneHeartbeatForACutCharacter(chat, chatChunks)
+      yield* expectOneHeartbeatForACutCharacter(codex, responsesChunks)
+    })
   )
 })

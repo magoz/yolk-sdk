@@ -1,5 +1,6 @@
 import { Clock, Effect, Match, Predicate, Ref, Stream } from 'effect'
 import {
+  isLlmHeartbeat,
   LLMError,
   type LLMEvent,
   type LLMProvider,
@@ -476,9 +477,7 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
           Effect.map(emitted =>
             input.account.provider.stream(input.request).pipe(
               // A keepalive (`Heartbeat`) is no output: the account may still fail over after it.
-              Stream.tap(event =>
-                Predicate.isTagged(event, 'Heartbeat') ? Effect.void : Ref.set(emitted, true)
-              ),
+              Stream.tap(event => (isLlmHeartbeat(event) ? Effect.void : Ref.set(emitted, true))),
               Stream.catchTags({
                 LLMError: error =>
                   Stream.unwrap(

@@ -135,10 +135,16 @@ failover or first-event deadline counts it as a started stream.
 `defaultStreamLivenessTimeoutMs`, 15 minutes) reads them: a stream that sends no event of any kind,
 `Heartbeat` and `Usage` included, for `timeoutMs`, from the request's start to its end, is cancelled
 and fails with a retryable `provider_error` (`responseIssue: 'connection_idle'`). The consumer's own
-processing time is not counted. It only fails: the loop retries it while the stream showed no
-output, and the host retries the turn otherwise (`AgentError.responseIssue` names it). A
-non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest
-wait, or leave it off there.
+processing time is not counted. It only fails. The loop's own retry resends the request only when
+the stream had emitted nothing but a call's streamed input and keepalives: any other event counts
+as started, `Usage` included, and Anthropic Messages report usage at `message_start`, so an idle
+Messages stream is never retried by the loop. Retry the turn in the host on `connection_idle`
+(`AgentError.responseIssue` names it). Put the deadline closest to the provider, inside any other
+decorator (`withFirstEventDeadline(withStreamLivenessDeadline(provider, ...), ...)`): a decorator
+around it may hold events back, as the first-event deadline holds `Usage` before the first output.
+A non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest
+wait, or leave it off there. Wrappers of your own that ask whether a stream has started should skip
+keepalives with `isLlmHeartbeat`.
 
 Go reports safe failures under provider ID `opencode_go`. Credentials, model capabilities, supported
 reasoning efforts, allowance polling/persistence, and UI remain host-owned. Read allowance with

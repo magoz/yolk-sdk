@@ -34,8 +34,6 @@ import { TestToolExecutor } from '../../src/loop/testing'
 import { makeContextOverflowRetryProvider } from '../../src/compaction'
 import { ContextOverflowRetryCompactionResult } from '../../src/compaction/retry.ts'
 
-/** A `Heartbeat` is a keepalive: never output, never an agent event, never held back. */
-
 const heartbeat = () => LLMHeartbeat.make({})
 
 const request: LLMRequest = {
@@ -65,7 +63,7 @@ const runLayer = (provider: typeof LLMProvider.Service, tools: Record<string, st
 const assistantMessages = (events: ReadonlyArray<AgentEvent>) =>
   events.flatMap(event => (Predicate.isTagged(event, 'AssistantMessage') ? [event.message] : []))
 
-describe('Heartbeat', () => {
+describe('Heartbeat: a keepalive, never output, never an agent event, never held back', () => {
   it('adds nothing to the assistant message', () => {
     const call = ToolCall.make({ id: 'call_1', name: 'lookup', params: {} })
 

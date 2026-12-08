@@ -1,3 +1,4 @@
+import { Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   AgentUsage,
@@ -93,3 +94,11 @@ export const LLMEvent = Schema.Union([
 ])
 
 export type LLMEvent = typeof LLMEvent.Type
+
+/**
+ * Whether an event is a keepalive (`LLMHeartbeat`): never output. Every check of whether a stream
+ * has started (a retry, a reroute, a failover, a deadline) must skip it; use this predicate, not
+ * the tag, so a new wrapper cannot forget it.
+ */
+export const isLlmHeartbeat = (event: LLMEvent): event is LLMHeartbeat =>
+  Predicate.isTagged(event, 'Heartbeat')

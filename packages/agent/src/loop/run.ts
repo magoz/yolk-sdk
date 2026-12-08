@@ -104,7 +104,7 @@ import {
   type LLMProviderError,
   ToolError
 } from './error.ts'
-import type { LLMEvent } from './llm-event.ts'
+import { isLlmHeartbeat, type LLMEvent } from './llm-event.ts'
 import { withInstructionMessages, type RunInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
@@ -525,7 +525,7 @@ const withProviderRetries = (
           Stream.tap(event =>
             Predicate.isTagged(event, 'ToolInputStart') ||
             Predicate.isTagged(event, 'ToolInputDelta') ||
-            Predicate.isTagged(event, 'Heartbeat')
+            isLlmHeartbeat(event)
               ? Effect.void
               : Ref.set(emittedProviderEvent, true)
           ),
@@ -1879,7 +1879,7 @@ const makeLlmStream = (
     .pipe(
       Stream.tap(event => {
         // A keepalive carries nothing the turn keeps.
-        if (!isLlmEvent(event) || Predicate.isTagged(event, 'Heartbeat')) {
+        if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
 
@@ -1917,7 +1917,7 @@ const makeModelOnlyLlmStream = (
     .pipe(
       Stream.tap(event => {
         // A keepalive carries nothing the turn keeps.
-        if (!isLlmEvent(event) || Predicate.isTagged(event, 'Heartbeat')) {
+        if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
 

@@ -1,6 +1,6 @@
 import { Data, Deferred, Effect, Predicate, Ref, Stream } from 'effect'
 import { LLMError, type LLMProviderError } from './error.ts'
-import type { LLMEvent } from './llm-event.ts'
+import { isLlmHeartbeat, type LLMEvent } from './llm-event.ts'
 import type { LLMProvider, LLMRequest } from './services/llm-provider.ts'
 import type { LoopConfigSettings } from './services/loop-config.ts'
 
@@ -49,7 +49,7 @@ class FirstEventStalled extends Data.TaggedError('FirstEventStalled') {}
  * whose usage the provider reports as a `Usage` event before any output.
  */
 const isModelOutput = (event: LLMEvent) =>
-  !Predicate.isTagged(event, 'Usage') && !Predicate.isTagged(event, 'Heartbeat')
+  !Predicate.isTagged(event, 'Usage') && !isLlmHeartbeat(event)
 
 /**
  * One attempt under the deadline: fails `FirstEventStalled` when `stream` yields no model output
@@ -70,7 +70,7 @@ const attemptWithDeadline = (
 
       const release = (event: LLMEvent) =>
         Effect.gen(function* () {
-          if (Predicate.isTagged(event, 'Heartbeat') || (yield* Deferred.isDone(firstOutput))) {
+          if (isLlmHeartbeat(event) || (yield* Deferred.isDone(firstOutput))) {
             return [event]
           }
 

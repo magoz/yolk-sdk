@@ -37,13 +37,21 @@ const streamLivenessError = (timeoutMs: number) =>
  * the provider is timed, never the consumer's: while the consumer holds an event, the stream is
  * not pulled, and that time is not the provider's silence.
  *
- * It only fails: retrying is the caller's (the loop's `withProviderRetries` retries it while the
- * stream showed no output; a host retries the turn otherwise). It reads the keepalives streaming
- * providers emit as `Heartbeat`, so it tells a live-but-silent stream (a model writing a large
- * tool input, which providers buffer) from a dead connection. A non-streamed (JSON) response sends
- * nothing until it is whole: keep the deadline above its longest wait, or leave it off there.
- * Composes with `withFirstEventDeadline` either way round: that deadline passes `Heartbeat`
- * through.
+ * It only fails; retrying is the caller's. The loop's own retry (`withProviderRetries`) resends
+ * the request only when the stream had emitted nothing but a call's streamed input and keepalives:
+ * any other event, `Usage` included, counts as started, and Anthropic Messages (Claude, OpenCode
+ * Go `messages`) report usage at `message_start`, so an idle Messages stream is never retried by
+ * the loop. A host that wants a stalled turn retried retries it on `connection_idle`.
+ *
+ * It reads the keepalives streaming providers emit as `Heartbeat`, so it tells a live-but-silent
+ * stream (a model writing a large tool input, which providers buffer) from a dead connection. A
+ * non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest
+ * wait, or leave it off there.
+ *
+ * Put it closest to the provider, inside any other decorator:
+ * `withFirstEventDeadline(withStreamLivenessDeadline(provider, ...), ...)`. A decorator around it
+ * may hold events back (the first-event deadline holds `Usage` before the first output), and a
+ * liveness deadline outside one would take that held time for silence.
  */
 export const withStreamLivenessDeadline = (
   provider: typeof LLMProvider.Service,
@@ -55,8 +63,11 @@ export const withStreamLivenessDeadline = (
 
   return {
     stream: request =>
-      // Each pull is timed, not the time between events (see above).
-      Stream.transformPull(provider.stream(request), pull =>
+      // Each pull is timed, not the time between events (see above). `transformPull` acquires
+      // its stream's pull before the first timed pull, and a stream may do its work there
+      // (`Stream.fromPull` runs its effect then): unwrapped, the provider's stream is built and
+      // acquired inside the first pull (`Channel.unwrap`), so the deadline covers it too.
+      Stream.transformPull(Stream.unwrap(Effect.sync(() => provider.stream(request))), pull =>
         Effect.succeed(
           pull.pipe(
             Effect.timeoutOrElse({

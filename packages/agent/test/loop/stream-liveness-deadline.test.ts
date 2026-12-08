@@ -24,6 +24,7 @@ import {
   LoopConfig,
   run,
   withFirstEventDeadline,
+  isLlmHeartbeat,
   withStreamLivenessDeadline,
   type LLMError,
   type LLMEvent,
@@ -52,6 +53,14 @@ const provider = (stream: Stream.Stream<LLMEvent, LLMError>): typeof LLMProvider
 })
 
 const timeoutMs = defaultStreamLivenessTimeoutMs
+
+/** Messages' `message_start` usage, before any output. */
+const startUsage = LLMUsage.make({
+  usage: AgentUsage.make({
+    input: AgentInputUsage.make({ total: 3 }),
+    output: AgentOutputUsage.make({ total: 0 })
+  })
+})
 
 const expectConnectionIdle = (error: unknown) =>
   expect(error).toMatchObject({
@@ -144,6 +153,28 @@ describe('withStreamLivenessDeadline', () => {
     })
   )
 
+  // `Stream.fromPull` runs its effect when its pull is acquired, before any pull: the deadline must
+  // time that acquisition too (Effect's `transformPull` acquires before the first timed pull).
+  it.effect('counts a stream whose pull acquisition stalls, and interrupts the acquisition', () =>
+    Effect.gen(function* () {
+      const interrupted = yield* Ref.make(false)
+
+      const stalledAcquisition: Stream.Stream<LLMEvent, LLMError> = Stream.fromPull(
+        Effect.never.pipe(Effect.onInterrupt(() => Ref.set(interrupted, true)))
+      )
+
+      const fiber = yield* withStreamLivenessDeadline(provider(stalledAcquisition), { timeoutMs })
+        .stream(request)
+        .pipe(Stream.runCollect, Effect.flip, Effect.forkChild)
+
+      yield* Effect.yieldNow
+      yield* TestClock.adjust(timeoutMs)
+
+      expectConnectionIdle(yield* Fiber.join(fiber))
+      expect(yield* Ref.get(interrupted)).toBe(true)
+    })
+  )
+
   it.effect('counts usage as a sign of life too', () =>
     Effect.gen(function* () {
       const usage = LLMUsage.make({
@@ -205,15 +236,17 @@ describe('withStreamLivenessDeadline', () => {
     })
   )
 
-  it.effect('sees heartbeats through a first-event deadline, which still fires', () =>
+  // The recommended order: the liveness deadline closest to the provider. Outside the first-event
+  // deadline it would not see the `Usage` that deadline holds back before the first output.
+  it.effect('inside a first-event deadline: keepalives keep it quiet, the other still fires', () =>
     Effect.gen(function* () {
       const keepalives = Stream.fromEffectRepeat(
         Effect.sleep('30 seconds').pipe(Effect.as(heartbeat()))
       )
 
-      const fiber = yield* withStreamLivenessDeadline(
-        withFirstEventDeadline(provider(keepalives), { timeoutMs: 90_000, retries: 0 }),
-        { timeoutMs: 60_000 }
+      const fiber = yield* withFirstEventDeadline(
+        withStreamLivenessDeadline(provider(keepalives), { timeoutMs: 60_000 }),
+        { timeoutMs: 90_000, retries: 0 }
       )
         .stream(request)
         .pipe(Stream.runCollect, Effect.flip, Effect.forkChild)
@@ -222,6 +255,25 @@ describe('withStreamLivenessDeadline', () => {
       yield* TestClock.adjust('90 seconds')
 
       expect(yield* Fiber.join(fiber)).toMatchObject({ responseIssue: 'first_event_timeout' })
+    })
+  )
+
+  it.effect('inside a first-event deadline: a silent connection fails connection_idle', () =>
+    Effect.gen(function* () {
+      const fiber = yield* withFirstEventDeadline(
+        withStreamLivenessDeadline(provider(Stream.never), { timeoutMs: 60_000 }),
+        { timeoutMs: 90_000, retries: 0 }
+      )
+        .stream(request)
+        .pipe(Stream.runCollect, Effect.flip, Effect.forkChild)
+
+      yield* Effect.yieldNow
+      yield* TestClock.adjust('60 seconds')
+
+      expect(yield* Fiber.join(fiber)).toMatchObject({
+        responseIssue: 'connection_idle',
+        retryable: true
+      })
     })
   )
 })
@@ -273,6 +325,38 @@ describe('withStreamLivenessDeadline in the loop', () => {
     })
   )
 
+  // The loop's retry counts any event but a call's streamed input and keepalives as started,
+  // `Usage` included, and Messages reports usage at `message_start`: an idle Messages stream is the
+  // host's to retry.
+  it.effect('a silence after usage is not retried by the loop: the host retries it', () =>
+    Effect.gen(function* () {
+      const requests: Array<LLMRequest> = []
+
+      const inner: typeof LLMProvider.Service = {
+        stream: current => {
+          requests.push(current)
+
+          return requests.length === 1
+            ? Stream.make(startUsage, heartbeat()).pipe(Stream.concat(Stream.never))
+            : answer
+        }
+      }
+
+      const fiber = yield* run({ ...request }).pipe(
+        Stream.runCollect,
+        Effect.flip,
+        Effect.provide(loopLayer(inner)),
+        Effect.forkChild
+      )
+
+      yield* Effect.yieldNow
+      yield* TestClock.adjust(timeoutMs)
+
+      expectConnectionIdle(yield* Fiber.join(fiber))
+      expect(requests).toHaveLength(1)
+    })
+  )
+
   it.effect('a silence after only a call’s input is retried by the loop', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
@@ -310,11 +394,9 @@ describe('withStreamLivenessDeadline in the loop', () => {
   )
 })
 
-/**
- * Through a real provider: Anthropic `ping`s every 20 ms keep a 200 ms deadline from firing over a
- * 400 ms silence of the model (without heartbeats the provider emits nothing then, and it fails);
- * the same silence without pings fails it.
- */
+// Through the real Claude provider, on the test clock: Anthropic `ping`s every 30 s keep the
+// default deadline from firing over a 20-minute silence of the model (without heartbeats the
+// provider emits nothing then, and it fails); the same silence without pings fails it.
 describe('withStreamLivenessDeadline over Anthropic pings', () => {
   const encoder = new TextEncoder()
 
@@ -329,9 +411,9 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
       Stream.concat(
         pings
           ? Stream.fromEffectRepeat(
-              Effect.sleep('20 millis').pipe(Effect.as(sse({ type: 'ping' })))
-            ).pipe(Stream.take(20))
-          : Stream.fromEffect(Effect.sleep('400 millis')).pipe(Stream.drain)
+              Effect.sleep('30 seconds').pipe(Effect.as(sse({ type: 'ping' })))
+            ).pipe(Stream.take(40))
+          : Stream.fromEffect(Effect.sleep('20 minutes')).pipe(Stream.drain)
       ),
       Stream.concat(
         Stream.make(
@@ -351,6 +433,7 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
       )
     )
 
+  // The body runs on the test's services (its `TestClock`), through a web `ReadableStream`.
   const claude = (pings: boolean) =>
     makeAnthropicClaudeProviderLayer({
       token: new OAuthAccessToken({
@@ -364,13 +447,15 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
         Layer.succeed(
           HttpClient.HttpClient,
           HttpClient.make(current =>
-            Effect.succeed(
-              HttpClientResponse.fromWeb(
-                current,
-                new Response(Stream.toReadableStream(body(pings)), {
-                  status: 200,
-                  headers: { 'content-type': 'text/event-stream' }
-                })
+            Stream.toReadableStreamEffect(body(pings)).pipe(
+              Effect.map(readable =>
+                HttpClientResponse.fromWeb(
+                  current,
+                  new Response(readable, {
+                    status: 200,
+                    headers: { 'content-type': 'text/event-stream' }
+                  })
+                )
               )
             )
           )
@@ -378,32 +463,49 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
       )
     )
 
+  // A web stream hands each read over through promises: let them settle (a real millisecond, a
+  // few times) before the clock moves on. The deadlines themselves run on the test clock.
+  const settle = Effect.repeat(TestClock.withLive(Effect.sleep('1 millis')), { times: 4 })
+
   const stream = (pings: boolean) =>
     Effect.gen(function* () {
       const inner = yield* LLMProvider
 
-      return yield* withStreamLivenessDeadline(inner, { timeoutMs: 200 })
+      const fiber = yield* withStreamLivenessDeadline(inner, { timeoutMs })
         .stream(request)
-        .pipe(Stream.runCollect, Effect.exit)
+        .pipe(Stream.runCollect, Effect.exit, Effect.forkChild)
+
+      for (let step = 0; step < 50; step++) {
+        yield* settle
+        yield* TestClock.adjust('30 seconds')
+      }
+
+      yield* settle
+
+      return yield* Fiber.join(fiber)
     }).pipe(Effect.provide(claude(pings)))
 
-  it.live('pings keep a silent model alive', () =>
+  it.effect('pings keep a silent model alive', () =>
     Effect.gen(function* () {
       const exit = yield* stream(true)
 
       expect(Exit.isSuccess(exit)).toBe(true)
 
       if (Exit.isSuccess(exit)) {
-        expect(
-          Array.from(exit.value)
-            .filter(event => !Predicate.isTagged(event, 'Heartbeat'))
-            .map(event => event._tag)
-        ).toEqual(['Usage', 'TextDelta', 'Usage', 'Done'])
+        const events = Array.from(exit.value)
+
+        expect(events.filter(isLlmHeartbeat).length).toBeGreaterThanOrEqual(40)
+        expect(events.filter(event => !isLlmHeartbeat(event)).map(event => event._tag)).toEqual([
+          'Usage',
+          'TextDelta',
+          'Usage',
+          'Done'
+        ])
       }
     })
   )
 
-  it.live('the same silence without pings fails connection_idle', () =>
+  it.effect('the same silence without pings fails connection_idle', () =>
     Effect.gen(function* () {
       const exit = yield* stream(false)
 
