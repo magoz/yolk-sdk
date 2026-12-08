@@ -70,7 +70,7 @@ const llmEventStartsOutput = (event: LLMEvent) =>
       'ProviderToolResult',
       () => true
     ),
-    Match.tag('Done', 'Usage', () => false),
+    Match.tag('Done', 'Usage', 'Heartbeat', () => false),
     Match.exhaustive
   )
 

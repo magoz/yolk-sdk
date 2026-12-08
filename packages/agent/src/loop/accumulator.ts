@@ -96,7 +96,7 @@ const applyAssistantLlmEventMutable = (parts: Array<AssistantPart>, event: LLMEv
 
       return parts
     }),
-    Match.tag('Done', 'ToolInputDelta', 'ToolInputStart', 'Usage', () => parts),
+    Match.tag('Done', 'ToolInputDelta', 'ToolInputStart', 'Usage', 'Heartbeat', () => parts),
     Match.exhaustive
   )
 
@@ -115,7 +115,7 @@ export const applyAssistantLlmEvent = (
       ProviderToolCallPart.make({ call: current.call }),
       ProviderToolResultPart.make({ toolCallId: current.call.id, result: current.result })
     ]),
-    Match.tag('Done', 'ToolInputDelta', 'ToolInputStart', 'Usage', () => parts),
+    Match.tag('Done', 'ToolInputDelta', 'ToolInputStart', 'Usage', 'Heartbeat', () => parts),
     Match.exhaustive
   )
 

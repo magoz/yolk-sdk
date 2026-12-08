@@ -21,6 +21,7 @@ import {
   makeOpenAiProviderLayer,
   toOpenAiRequestBody as lowerOpenAiRequestBody
 } from '../../../src/providers/openai/provider.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 const openAiTestMaxOutputTokens = 123
 
@@ -1197,7 +1198,7 @@ describe('OpenAI provider streaming', () => {
           model: 'gpt-test',
           systemPrompt: 'Be brief.'
         })
-        .pipe(Stream.runCollect)
+        .pipe(withoutHeartbeats, Stream.runCollect)
     }).pipe(
       Effect.provide(
         makeStreamingProviderLayer(makeHttpClientLayer(response, []), reasoningContent)

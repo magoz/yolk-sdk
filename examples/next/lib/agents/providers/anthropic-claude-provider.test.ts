@@ -14,10 +14,13 @@ import {
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
-import { LLMProvider } from '@yolk-sdk/agent/loop'
+import { LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import { anthropicClaudeProviderId } from '@yolk-sdk/agent/providers/anthropic/claude'
 import { makeAnthropicClaudeProviderLayer } from '@yolk-sdk/agent/providers/anthropic/claude-provider'
+
+/** A keepalive (`Heartbeat`) says nothing about the mapping: these tests read model events. */
+const isModelEvent = (event: LLMEvent) => !Predicate.isTagged(event, 'Heartbeat')
 
 type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest
@@ -148,7 +151,7 @@ describe('AnthropicClaudeProviderLayer', () => {
             model: 'claude-sonnet-4-6',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const requestBody = readCapturedBody(requests)
@@ -229,7 +232,7 @@ describe('AnthropicClaudeProviderLayer', () => {
             model: 'claude-sonnet-4-6',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       expect(readCapturedBody(requests)).toMatchObject({
@@ -301,7 +304,7 @@ describe('AnthropicClaudeProviderLayer', () => {
             model: 'claude-sonnet-4-6',
             systemPrompt: 'Use tools.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -347,7 +350,7 @@ describe('AnthropicClaudeProviderLayer', () => {
             model: 'claude-sonnet-4-6',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)

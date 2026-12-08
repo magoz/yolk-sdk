@@ -3,6 +3,7 @@ import * as Schema from 'effect/Schema'
 import {
   AgentAbortReason,
   AgentError,
+  AgentResponseIssue,
   ProviderErrorInfo,
   type AgentErrorCode
 } from '@yolk-sdk/agent/protocol'
@@ -10,8 +11,10 @@ import {
 /**
  * `missing_done`: the stream ended before its terminal event. `first_event_timeout`: it yielded no
  * model output before its first-event deadline, on every attempt (`withFirstEventDeadline`).
+ * `connection_idle`: it sent nothing, not even a `Heartbeat`, for its liveness deadline
+ * (`withStreamLivenessDeadline`). The protocol's `AgentResponseIssue`, which `AgentError` carries.
  */
-export const LLMResponseIssue = Schema.Literals(['missing_done', 'first_event_timeout'])
+export const LLMResponseIssue = AgentResponseIssue
 
 export type LLMResponseIssue = typeof LLMResponseIssue.Type
 
@@ -99,6 +102,7 @@ export const agentLoopErrorToAgentError = (error: AgentLoopError): AgentError =>
         message: string
         retryable: boolean
         provider?: AgentError['provider']
+        responseIssue?: AgentError['responseIssue']
       }
 
       return AgentError.make(
@@ -111,6 +115,10 @@ export const agentLoopErrorToAgentError = (error: AgentLoopError): AgentError =>
 
           if (current.provider !== undefined) {
             fields.provider = current.provider
+          }
+
+          if (current.responseIssue !== undefined) {
+            fields.responseIssue = current.responseIssue
           }
 
           return fields

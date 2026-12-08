@@ -66,7 +66,7 @@ import {
 import { validateProviderTranscript } from '../transcript.ts'
 import { requestCacheKeyHeaders } from '../cache-key-headers.ts'
 import { invalidFieldOf } from '../invalid-field-internal.ts'
-import { coalesceToolInputDeltas } from '../tool-input-internal.ts'
+import { bodyChunkEvents } from '../heartbeat-internal.ts'
 import { providerToolCallEvent } from '../tool-call-internal.ts'
 import { withoutToolJsonSchemaOmittedNullMarker } from '../../protocol/tool-json-schema-marker.ts'
 
@@ -1881,8 +1881,8 @@ const streamOpenAiChatResponse = (
 
               yield* Ref.set(stateRef, step.state)
 
-              // One delta per call per read (`coalesceToolInputDeltas`).
-              return coalesceToolInputDeltas(step.events)
+              // One delta per call per read, or one `Heartbeat` for a read without events.
+              return bodyChunkEvents(step.events)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))

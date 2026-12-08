@@ -72,6 +72,7 @@ import {
   type XAiGrokConformanceSettings
 } from '../../src/providers/xai/conformance/index.ts'
 import { makeXAiGrokProviderLayer } from '../../src/providers/xai/grok-provider.ts'
+import { withoutHeartbeats } from './heartbeat.ts'
 
 const now = new Date('2026-09-30T12:00:00.000Z')
 
@@ -347,7 +348,7 @@ const describeFamily = <Req>(family: Family<Req>) => {
             messages: [UserMessage.make({ content: 'Say hello.' })],
             tools: []
           })
-          .pipe(Stream.runCollect)
+          .pipe(withoutHeartbeats, Stream.runCollect)
       )
     }).pipe(
       Effect.provide(family.providerLayer.pipe(Layer.provide(ReplayHttpClient.layer([fixture]))))

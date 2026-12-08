@@ -38,19 +38,34 @@ The loop is four Effect Layers plus the stateless run functions:
 - Opt-in first-event deadline, `withFirstEventDeadline(provider, { timeoutMs, retries, onStall })`
   (`retries` default 1, at most `maxFirstEventDeadlineRetries`, 5; `defaultFirstEventTimeoutMs`, 90
   s, is the suggested `timeoutMs`): a provider decorator that cancels a stream with no model output
-  (any event but `Usage`, which Messages reports at `message_start`) within `timeoutMs`, aborting
-  its request, and sends the identical request again, logging a warning and calling `onStall`
-  (`{ stall, timeoutMs }`, before each retry), with which a host can show that it is retrying.
-  `Usage` before the first output is held back until that output and dropped with a stalled attempt,
-  so it is counted once. When the last attempt stalls too, it fails non-retryable: `provider_error`,
-  `responseIssue: 'first_event_timeout'`, `firstEventStalls` (its retries are its own, outside
-  `maxRetries`, and emit no `AgentRetry`). A stream that yielded output is never cut; the provider's
-  own errors pass through. A host with a fallback model wraps each model with it under its fallback
-  route (`decorateLLMProvider(provider => withFirstEventDeadline(provider, options))` per model),
-  which treats `first_event_timeout` as fallback-eligible; one without sets
+  (any event but `Usage`, which Messages reports at `message_start`, and `Heartbeat`) within
+  `timeoutMs`, aborting its request, and sends the identical request again, logging a warning and
+  calling `onStall` (`{ stall, timeoutMs }`, before each retry), with which a host can show that it
+  is retrying. `Usage` before the first output is held back until that output and dropped with a
+  stalled attempt, so it is counted once. When the last attempt stalls too, it fails non-retryable:
+  `provider_error`, `responseIssue: 'first_event_timeout'`, `firstEventStalls` (its retries are its
+  own, outside `maxRetries`, and emit no `AgentRetry`). A stream that yielded output is never cut;
+  the provider's own errors pass through. A host with a fallback model wraps each model with it
+  under its fallback route
+  (`decorateLLMProvider(provider => withFirstEventDeadline(provider, options))` per model), which
+  treats `first_event_timeout` as fallback-eligible; one without sets
   `LoopConfig.firstEventTimeoutMs`, which applies it to the loop's provider with one retry. Use one,
   not both. The deadline must exceed the longest silent prefill plus reasoning before a model's
-  first output; leave it off for a non-streaming transport.
+  first output; leave it off for a non-streaming transport. A `Heartbeat` passes through it at once,
+  neither ending its wait nor held back.
+- `LLMHeartbeat` (tag `Heartbeat`) is a provider keepalive: streaming providers emit one for a body
+  read that produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame,
+  part of one), at most one per read. It is never output: `run` emits no agent event for it and
+  keeps it out of the assistant message, and the retry, the first-event deadline and the overflow
+  compaction retry do not count it as a started stream.
+- Opt-in stream liveness deadline, `withStreamLivenessDeadline(provider, { timeoutMs })`
+  (`defaultStreamLivenessTimeoutMs`, 15 minutes, is the suggested `timeoutMs`): a wait of
+  `timeoutMs` for the stream's next event of any kind (`Heartbeat` and `Usage` included), from the
+  request's start to the stream's end, interrupts the pull, cancelling the request, and fails with a
+  retryable `provider_error` `LLMError`, `responseIssue: 'connection_idle'`. Each pull is timed, not
+  the time between events, so the consumer's processing never counts. It only fails: the loop
+  retries it while the stream showed no output, the host retries the turn otherwise.
+  `agentLoopErrorToAgentError` keeps `responseIssue` on the `AgentError`.
 
 Defaults: identity transformer, `LoopConfig.defaultLayer`, and `ToolExecutor.unavailable` when tools
 are omitted.

@@ -11,6 +11,7 @@ import * as Socket from 'effect/socket/Socket'
 import {
   LLMDone,
   LLMError,
+  LLMHeartbeat,
   LLMProvider,
   LLMReasoningDelta,
   LLMTextDelta,
@@ -837,7 +838,12 @@ const makeDirectCodexWsProvider = (config: CodexWsConfig) =>
             Effect.gen(function* () {
               const msg = parseWsJson(data)
 
-              if (msg === undefined) return
+              // A message that maps to no event still shows the socket is alive (`LLMHeartbeat`).
+              if (msg === undefined) {
+                yield* Queue.offer(queue, LLMHeartbeat.make({}))
+
+                return
+              }
 
               const count = yield* Ref.get(toolCallCount)
               const result = mapWsMessage(msg, count)
@@ -867,7 +873,9 @@ const makeDirectCodexWsProvider = (config: CodexWsConfig) =>
                   })
                 ),
                 Match.tag('Error', ({ error }) => Queue.failCause(queue, Cause.fail(error))),
-                Match.tag('Skip', () => Effect.void),
+                Match.tag('Skip', () =>
+                  Queue.offer(queue, LLMHeartbeat.make({})).pipe(Effect.asVoid)
+                ),
                 Match.exhaustive
               )
             })

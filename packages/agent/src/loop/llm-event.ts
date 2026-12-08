@@ -66,6 +66,19 @@ export class LLMUsage extends Schema.TaggedClass<LLMUsage>()('Usage', {
   usage: AgentUsage
 }) {}
 
+/**
+ * The provider's connection is alive but the read produced no other event: an Anthropic `ping`,
+ * an SSE comment (`:`), an empty, ignored or unknown frame, or part of one. Streaming providers
+ * emit at most one per body chunk read, and none for a read that produced another event.
+ *
+ * Never model output: the loop drops it (no agent event, not in the assistant message), and it
+ * neither ends the first-event deadline nor marks a stream as started for retries, rerouting or
+ * the overflow compaction retry. Its only reader is the stream liveness deadline
+ * (`withStreamLivenessDeadline`), which tells a live-but-silent stream (a model writing a large
+ * tool input, which providers buffer) from a dead connection.
+ */
+export class LLMHeartbeat extends Schema.TaggedClass<LLMHeartbeat>()('Heartbeat', {}) {}
+
 export const LLMEvent = Schema.Union([
   LLMTextDelta,
   LLMReasoningDelta,
@@ -75,7 +88,8 @@ export const LLMEvent = Schema.Union([
   LLMToolInputStart,
   LLMToolInputDelta,
   LLMProviderToolResult,
-  LLMUsage
+  LLMUsage,
+  LLMHeartbeat
 ])
 
 export type LLMEvent = typeof LLMEvent.Type

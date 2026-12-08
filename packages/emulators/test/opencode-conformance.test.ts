@@ -445,7 +445,8 @@ describe('OpenCode Go faults through the real provider', () => {
         const { events, error } = yield* failThroughProvider(emulator)
 
         expectMissingDone(error)
-        expect(events).toEqual([])
+        // Keepalives (a body read without an event) are no event: the stream is re-routed.
+        expect(events.filter(event => !Predicate.isTagged(event, 'Heartbeat'))).toEqual([])
         expect(emulator.responses.ledger.entries().map(entry => entry.fault)).toEqual([
           'truncate-after-chunks',
           'truncate-after-chunks'

@@ -24,6 +24,7 @@ import {
   streamOpenAiCodexResponse,
   toOpenAiCodexRequestBody as lowerOpenAiCodexRequestBody
 } from '../../../src/providers/openai/codex-provider.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 const openAiCodexTestMaxOutputTokens = 123
 
@@ -175,7 +176,11 @@ describe('OpenAI Codex provider', () => {
             ? responseFromText(JSON.stringify({ output }))
             : responseFromSseEvents([completedCodexResponse(...output)])
 
-        const events = yield* streamOpenAiCodexResponse(response).pipe(Stream.runCollect)
+        const events = yield* streamOpenAiCodexResponse(response).pipe(
+          withoutHeartbeats,
+          Stream.runCollect
+        )
+
         expect(events.map(event => event._tag)).toEqual(['TextDelta', 'ToolCall', 'Done'])
         expect(
           events.flatMap(event => (Predicate.isTagged(event, 'TextDelta') ? [event.text] : []))

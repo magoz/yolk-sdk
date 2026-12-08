@@ -63,6 +63,19 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   (`streamWithReroute`), and the harness redoes such a turn rather than continuing an empty partial
   (`eventStartsOutput`, `loop/collect.ts`); only the first-event deadline and the context-overflow
   compaction retry count them. A response read whole (JSON, not a stream) streams none.
+- Streaming providers emit one `LLMHeartbeat` (tag `Heartbeat`, no fields) for a body read that
+  produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame, part of
+  one), never more than one per read and none for a read with events (`bodyChunkEvents`,
+  `src/providers/heartbeat-internal.ts`; a new streaming provider must use it too). It is never
+  output: `toLlmEvent` emits no agent event, the accumulator and the turn's kept events skip it, and
+  every "has the stream started" check ignores it (`withProviderRetries`, the first-event deadline,
+  which passes it through unheld, `llmEventStartsOutput`, Go's `streamWithReroute`, the pool's
+  failover). Its reader is `withStreamLivenessDeadline` (`loop/stream-liveness-deadline.ts`): each
+  pull is timed (`Stream.transformPull` + `Effect.timeoutOrElse`), so the consumer's time never
+  counts; a silent pull fails retryable `provider_error`, `responseIssue: 'connection_idle'`.
+  Provider tests that assert model events filter keepalives (`withoutHeartbeats`,
+  `test/providers/heartbeat.ts`; chunking decides how many), and conformance `tagsOf` drops them;
+  `test/providers/heartbeat.test.ts` pins them per protocol.
 - Provider wire fixtures live under `src/providers/<vendor>/conformance/`; only agent `src` code
   there may import `@yolk-sdk/conformance/*` (tests may import it). The rule is stated once in
   `patterns/PACKAGE_ARCHITECTURE.md` (Dependency Direction) and boundary-enforced.
@@ -456,14 +469,17 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `message_stop` without a `message_delta` output count) emits `LLMDone.usageUnavailable: true`,
   never a failure; the loop forwards it on `LLMStreamEnd`. Set it only where the request asked for
   usage and none (or not the final report) arrived; never add an event tag for it (hosts match
-  `LLMEvent`/`AgentEvent` exhaustively). Optional `LLMError.responseIssue` means one thing:
-  `missing_done` is set solely when a provider stream ends with zero `Done` events, by the kernel,
-  or by a provider parser whose wire requires a terminal event that never came before any `Done`
-  (Anthropic Messages, Claude included: no `message_stop`; Responses without EOF completion, Grok
-  and Go `responses`: no `response.completed`, keeping `providerCode: 'incomplete_stream'`), so
-  direct provider consumers see it too. Codex's EOF completion emits a `Done`, so its cut streams
-  never carry it. It stays `invalid_response` / `retryable: false`. Multiple `Done`, mismatched
-  `Done`, content-filter, length, and max_tokens terminals must not set it.
+  `LLMEvent`/`AgentEvent` exhaustively). Optional `LLMError.responseIssue` (protocol
+  `AgentResponseIssue`, copied onto `AgentError.responseIssue` by `agentLoopErrorToAgentError`):
+  `first_event_timeout` only from `withFirstEventDeadline`, `connection_idle` only from
+  `withStreamLivenessDeadline`, and `missing_done` is set solely when a provider stream ends with
+  zero `Done` events, by the kernel, or by a provider parser whose wire requires a terminal event
+  that never came before any `Done` (Anthropic Messages, Claude included: no `message_stop`;
+  Responses without EOF completion, Grok and Go `responses`: no `response.completed`, keeping
+  `providerCode: 'incomplete_stream'`), so direct provider consumers see it too. Codex's EOF
+  completion emits a `Done`, so its cut streams never carry it. It stays `invalid_response` /
+  `retryable: false`. Multiple `Done`, mismatched `Done`, content-filter, length, and max_tokens
+  terminals must not set it.
 - Subscription quota exhaustion (ADR 0011): `ProviderErrorInfo.quotaResetsAtMs` is set only on
   `rate_limit` failures that signal an exhausted subscription quota, parsed by
   `providers/quota-reset-internal.ts` (Claude unified rate-limit headers of a `429`: rejected

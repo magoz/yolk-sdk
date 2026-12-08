@@ -121,6 +121,25 @@ re-routed request was cut too) fails as non-retryable `invalid_response` with
 `responseIssue: 'missing_done'`, the loop's incomplete stream (Responses keep
 `providerCode: 'incomplete_stream'`).
 
+### Keepalives and the liveness deadline
+
+A model writing a large tool input can stream nothing for minutes (Anthropic buffers the input:
+138–147 s measured), while the provider keeps the connection alive: Anthropic and OpenCode Go
+Messages send a `ping` every 30 s, Vercel AI Gateway (chat and messages) an SSE comment every 15 s,
+Codex SSE comments. Every streaming provider emits one `LLMHeartbeat` (tag `Heartbeat`) for a body
+read that produced no other event (a `ping`, a comment, an empty, ignored or unknown frame, part of
+one), at most one per read. It is never model output: the loop drops it, and no retry, reroute,
+failover or first-event deadline counts it as a started stream.
+
+`withStreamLivenessDeadline(provider, { timeoutMs })` (from `@yolk-sdk/agent/loop`; suggested
+`defaultStreamLivenessTimeoutMs`, 15 minutes) reads them: a stream that sends no event of any kind,
+`Heartbeat` and `Usage` included, for `timeoutMs`, from the request's start to its end, is cancelled
+and fails with a retryable `provider_error` (`responseIssue: 'connection_idle'`). The consumer's own
+processing time is not counted. It only fails: the loop retries it while the stream showed no
+output, and the host retries the turn otherwise (`AgentError.responseIssue` names it). A
+non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest
+wait, or leave it off there.
+
 Go reports safe failures under provider ID `opencode_go`. Credentials, model capabilities, supported
 reasoning efforts, allowance polling/persistence, and UI remain host-owned. Read allowance with
 `fetchOpenCodeGoSubscriptionUsage` from `@yolk-sdk/agent/providers/opencode/usage`.

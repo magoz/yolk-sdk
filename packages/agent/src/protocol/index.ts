@@ -104,6 +104,7 @@ export {
   AgentError,
   AgentErrorCode,
   AgentEvent,
+  AgentResponseIssue,
   AgentRetry,
   AgentStart,
   AssistantMessageEvent,

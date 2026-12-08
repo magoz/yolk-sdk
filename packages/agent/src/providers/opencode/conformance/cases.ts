@@ -176,7 +176,9 @@ const collectEvents = (
     return yield* Ref.get(seen)
   }).pipe(Effect.provide(providerLayer(settings, protocol)))
 
-const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> => events.map(event => event._tag)
+/** The model's event tags: keepalives (`Heartbeat`) vary with the network and claim nothing. */
+const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> =>
+  events.flatMap(event => (Predicate.isTagged(event, 'Heartbeat') ? [] : [event._tag]))
 
 const textOf = (events: ReadonlyArray<LLMEvent>): string =>
   events.flatMap(event => (event instanceof LLMTextDelta ? [event.text] : [])).join('')

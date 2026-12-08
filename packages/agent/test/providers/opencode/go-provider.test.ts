@@ -30,6 +30,7 @@ import {
   type OpenCodeGoProtocol,
   type OpenCodeGoProviderConfig
 } from '@yolk-sdk/agent/providers/opencode/go-provider'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 const protocols: ReadonlyArray<OpenCodeGoProtocol> = ['chat-completions', 'messages', 'responses']
 
@@ -80,6 +81,7 @@ const run = (
 
     return yield* provider.stream(request).pipe(
       Stream.tap(event => Effect.sync(() => observedTags.push(event._tag))),
+      withoutHeartbeats,
       Stream.runCollect
     )
   }).pipe(
@@ -157,7 +159,7 @@ const streamOnce = (request: LLMRequest) =>
   Effect.gen(function* () {
     const provider = yield* LLMProvider
 
-    return yield* provider.stream(request).pipe(Stream.runCollect)
+    return yield* provider.stream(request).pipe(withoutHeartbeats, Stream.runCollect)
   })
 
 const tool = ToolDef.make({

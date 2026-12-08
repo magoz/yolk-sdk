@@ -26,6 +26,7 @@ import {
   streamAnthropicClaudeResponse,
   toAnthropicClaudeRequestBody as lowerAnthropicClaudeRequestBody
 } from '../../../src/providers/anthropic/claude-provider.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 const anthropicTestMaxTokens = 123
 
@@ -255,7 +256,7 @@ const collectProviderEvents = (response: Response, requests: Array<CapturedReque
           messages: [UserMessage.make({ content: 'hello' })],
           tools: []
         })
-        .pipe(Stream.runCollect)
+        .pipe(withoutHeartbeats, Stream.runCollect)
     }).pipe(Effect.provide(providerLayer))
   })
 
