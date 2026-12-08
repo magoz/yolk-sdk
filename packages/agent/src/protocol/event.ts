@@ -81,6 +81,25 @@ export const AgentAbortReason = Schema.Literals(['user', 'system', 'max_turns'])
 
 export type AgentAbortReason = typeof AgentAbortReason.Type
 
+/**
+ * What was wrong with a provider's response stream, beside the error's `code`:
+ * - `missing_done`: the stream ended before its terminal event.
+ * - `first_event_timeout`: it yielded no model output before its first-event deadline, on every
+ *   attempt (`withFirstEventDeadline`).
+ * - `connection_idle`: it sent nothing at all, not even a keepalive, for the stream liveness
+ *   deadline (`withStreamLivenessDeadline`): the connection is presumed dead.
+ *
+ * The loop's `LLMError.responseIssue` and the `AgentError` it becomes share this list; hosts word
+ * a failure by it.
+ */
+export const AgentResponseIssue = Schema.Literals([
+  'missing_done',
+  'first_event_timeout',
+  'connection_idle'
+])
+
+export type AgentResponseIssue = typeof AgentResponseIssue.Type
+
 export const ProviderFailureKind = Schema.Literals([
   'rate_limit',
   'overloaded',
@@ -173,7 +192,12 @@ export class AgentError extends Schema.TaggedClass<AgentError>()('AgentError', {
   retryable: Schema.Boolean,
   provider: Schema.optional(ProviderErrorInfo),
   /** Set with code `aborted`; absent on events recorded before it existed. */
-  abortReason: Schema.optional(AgentAbortReason)
+  abortReason: Schema.optional(AgentAbortReason),
+  /**
+   * The provider stream's issue (`LLMError.responseIssue`) when a model request failed with one;
+   * absent otherwise and on events recorded before it existed.
+   */
+  responseIssue: Schema.optional(AgentResponseIssue)
 }) {}
 
 export class AgentEnd extends Schema.TaggedClass<AgentEnd>()('AgentEnd', {

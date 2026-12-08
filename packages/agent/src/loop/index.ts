@@ -20,6 +20,7 @@ export type { AgentLoopError, LLMProviderError } from './error.ts'
 export {
   LLMDone,
   LLMEvent,
+  LLMHeartbeat,
   LLMProviderToolResult,
   LLMReasoningDelta,
   LLMReasoningReplay,
@@ -27,7 +28,8 @@ export {
   LLMToolCall,
   LLMToolInputDelta,
   LLMToolInputStart,
-  LLMUsage
+  LLMUsage,
+  isLlmHeartbeat
 } from './llm-event.ts'
 
 export { collectModelTurn, collectModelTurnAttempt } from './collect.ts'
@@ -73,6 +75,12 @@ export {
   withFirstEventDeadline,
   type FirstEventDeadlineOptions
 } from './first-event-deadline.ts'
+
+export {
+  defaultStreamLivenessTimeoutMs,
+  withStreamLivenessDeadline,
+  type StreamLivenessDeadlineOptions
+} from './stream-liveness-deadline.ts'
 
 export type { LoopConfigSettings } from './services/loop-config.ts'
 

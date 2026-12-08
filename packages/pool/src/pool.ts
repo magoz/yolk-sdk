@@ -1,5 +1,6 @@
 import { Clock, Effect, Match, Predicate, Ref, Stream } from 'effect'
 import {
+  isLlmHeartbeat,
   LLMError,
   type LLMEvent,
   type LLMProvider,
@@ -274,11 +275,11 @@ export const recordPoolReading = (input: {
  *
  * Each request goes to the account whose longest usage window resets soonest and still has quota
  * (expiring-first), or, without fresh readings, stays on the route's pinned account. An
- * account-scoped failure before the first event (an exhausted quota, rejected credentials) cools
- * the account down and the same request moves to the next account; every other failure, and any
- * failure after an event, reaches the caller unchanged. With every account out it fails
- * `rate_limit` (non-retryable) carrying the earliest quota reset, or `auth` when only auth
- * cooldowns remain.
+ * account-scoped failure before the first event (an exhausted quota, rejected credentials; a
+ * keepalive `Heartbeat` is no event here) cools the account down and the same request moves to the
+ * next account; every other failure, and any failure after an event, reaches the caller
+ * unchanged. With every account out it fails `rate_limit` (non-retryable) carrying the earliest
+ * quota reset, or `auth` when only auth cooldowns remain.
  *
  * Store failures never fail a request: reads fall back to stateless fill-first and writes are
  * logged.
@@ -475,7 +476,8 @@ export const makePool = (options: PoolOptions): Effect.Effect<Pool, PoolConfigEr
         Ref.make(false).pipe(
           Effect.map(emitted =>
             input.account.provider.stream(input.request).pipe(
-              Stream.tap(() => Ref.set(emitted, true)),
+              // A keepalive (`Heartbeat`) is no output: the account may still fail over after it.
+              Stream.tap(event => (isLlmHeartbeat(event) ? Effect.void : Ref.set(emitted, true))),
               Stream.catchTags({
                 LLMError: error =>
                   Stream.unwrap(

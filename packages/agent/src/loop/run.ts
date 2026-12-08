@@ -104,7 +104,7 @@ import {
   type LLMProviderError,
   ToolError
 } from './error.ts'
-import type { LLMEvent } from './llm-event.ts'
+import { isLlmHeartbeat, type LLMEvent } from './llm-event.ts'
 import { withInstructionMessages, type RunInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
@@ -425,7 +425,8 @@ const toLlmEvent = (event: LLMEvent): ReadonlyArray<AgentEvent> =>
       ProviderToolResult.make({ call: current.call, result: current.result })
     ]),
     Match.tag('Usage', current => [UsageUpdate.make({ usage: current.usage })]),
-    Match.tag('Done', () => []),
+    // A keepalive is no output: it never reaches the host as an agent event.
+    Match.tag('Done', 'Heartbeat', () => []),
     Match.exhaustive
   )
 
@@ -441,6 +442,7 @@ const isLlmEvent = (event: LLMEvent | AgentEvent | AgentRetry): event is LLMEven
       'ToolInputDelta',
       'ProviderToolResult',
       'Usage',
+      'Heartbeat',
       () => true
     ),
     Match.orElse(() => false)
@@ -518,10 +520,12 @@ const withProviderRetries = (
       Effect.map(emittedProviderEvent =>
         stream.pipe(
           // A call's streamed input is display only (the call comes whole at its end): a stream
-          // cut mid input is retried, and the host drops the shown input at `AgentRetry`.
+          // cut mid input is retried, and the host drops the shown input at `AgentRetry`. A
+          // keepalive (`Heartbeat`) is no output either.
           Stream.tap(event =>
             Predicate.isTagged(event, 'ToolInputStart') ||
-            Predicate.isTagged(event, 'ToolInputDelta')
+            Predicate.isTagged(event, 'ToolInputDelta') ||
+            isLlmHeartbeat(event)
               ? Effect.void
               : Ref.set(emittedProviderEvent, true)
           ),
@@ -1874,7 +1878,8 @@ const makeLlmStream = (
     .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
-        if (!isLlmEvent(event)) {
+        // A keepalive carries nothing the turn keeps.
+        if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
 
@@ -1911,7 +1916,8 @@ const makeModelOnlyLlmStream = (
     .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
-        if (!isLlmEvent(event)) {
+        // A keepalive carries nothing the turn keeps.
+        if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
 

@@ -526,14 +526,30 @@ and emits protocol-visible retry/error state:
 - Opt-in first-event deadline: `withFirstEventDeadline(provider, { timeoutMs, retries, onStall })`
   (suggested `defaultFirstEventTimeoutMs`, 90 s; one retry by default, at most
   `maxFirstEventDeadlineRetries`; `onStall` before each retry) cancels a stream with no model output
-  (any event but `Usage`) within it and retries the identical request; `Usage` before output is held
-  back and dropped with a stalled attempt. The last stall fails non-retryable with
-  `responseIssue: 'first_event_timeout'` and `firstEventStalls`; its retries log a warning and emit
-  no `AgentRetry`. Put it on each model under a host's fallback route, which treats
+  (any event but `Usage` and `Heartbeat`) within it and retries the identical request; `Usage`
+  before output is held back and dropped with a stalled attempt. The last stall fails non-retryable
+  with `responseIssue: 'first_event_timeout'` and `firstEventStalls`; its retries log a warning and
+  emit no `AgentRetry`. Put it on each model under a host's fallback route, which treats
   `first_event_timeout` as fallback-eligible (Yolk has no fallback-model layer), or set
   `LoopConfig.firstEventTimeoutMs` for the loop's provider; use one, not both. The deadline must
   exceed the longest silent prefill plus reasoning before a model's first output: use it with
   streaming providers, above all a pinned-route one such as OpenCode Go.
+- Streaming providers emit `LLMHeartbeat` (tag `Heartbeat`) for a body read with no other event
+  (Anthropic's `ping`, SSE comments, ignored, unknown or partial frames), at most one per read. It
+  is never output (no agent event, no retry, reroute, failover or first-event deadline counts it;
+  `isLlmHeartbeat` is the predicate to skip it with), but code matching `LLMEvent` exhaustively must
+  handle it.
+- Opt-in stream liveness deadline: `withStreamLivenessDeadline(provider, { timeoutMs })` (suggested
+  `defaultStreamLivenessTimeoutMs`, 15 minutes) cancels a stream that sends no event at all,
+  `Heartbeat` and `Usage` included, for `timeoutMs` (the wait for the provider only, from the
+  request's start, its stream's acquisition included) and fails it retryable with
+  `responseIssue: 'connection_idle'`. Once a `Usage` (or any event but a call's streamed input and
+  keepalives) reached the loop, the loop does not retry; before that, `connection_idle` is eligible
+  for the loop's configured retry (Anthropic Messages report usage at `message_start`, unless
+  `withFirstEventDeadline` holds it back before the first output). Hosts should retry the turn
+  themselves; `AgentError.responseIssue` carries the issue (`missing_done`, `first_event_timeout`,
+  `connection_idle`). Put it closest to the provider, inside `withFirstEventDeadline`, which holds
+  pre-output `Usage` back.
 - OpenCode Go errors carrying provider metadata read `OpenCode Go <cause>`, plus
   `: returned <status>` for a failed HTTP response: Yolk's own words only, never a provider's text
   (which can echo the prompt); `provider.kind`, `provider.status` and `provider.providerCode` carry

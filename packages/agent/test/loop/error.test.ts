@@ -6,6 +6,7 @@ import {
   agentLoopErrorToAgentError,
   FauxExhaustedError,
   LLMError,
+  LLMResponseIssue,
   ToolError
 } from '../../src/loop'
 import { AgentError, ProviderErrorInfo, ProviderStreamDiagnostics } from '@yolk-sdk/agent/protocol'
@@ -151,9 +152,38 @@ describe('LLMError', () => {
       })
       expect(agentLoopErrorToAgentError(decoded)).toMatchObject({
         code: 'invalid_response',
-        retryable: false
+        retryable: false,
+        responseIssue: 'missing_done'
       })
-      expect('responseIssue' in agentLoopErrorToAgentError(decoded)).toBe(false)
+    })
+  )
+
+  it.effect('carries every responseIssue onto the AgentError, and round-trips it there', () =>
+    Effect.gen(function* () {
+      for (const responseIssue of LLMResponseIssue.literals) {
+        const agentError = agentLoopErrorToAgentError(
+          new LLMError({
+            cause: 'provider_error',
+            message: 'stream issue',
+            retryable: responseIssue === 'connection_idle',
+            responseIssue
+          })
+        )
+
+        expect(agentError.responseIssue).toBe(responseIssue)
+
+        const decoded = yield* Schema.decodeUnknownEffect(AgentError)(
+          yield* Schema.encodeUnknownEffect(AgentError)(agentError)
+        )
+
+        expect(decoded.responseIssue).toBe(responseIssue)
+      }
+
+      const plain = agentLoopErrorToAgentError(
+        new LLMError({ cause: 'provider_error', message: 'no issue', retryable: true })
+      )
+
+      expect('responseIssue' in plain).toBe(false)
     })
   )
 

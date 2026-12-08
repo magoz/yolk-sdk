@@ -4,6 +4,7 @@ import { HttpClient, HttpClientResponse, type HttpClientRequest } from 'effect/h
 import {
   LLMDone,
   LLMError,
+  LLMHeartbeat,
   LLMProvider,
   LLMReasoningDelta,
   LLMTextDelta,
@@ -20,6 +21,7 @@ import {
   makePreStreamFallbackProvider,
   mapWsMessage,
   toWsRequestBody,
+  wsMessageStep,
   type WsResult
 } from '../src/codex-ws-provider.ts'
 
@@ -213,6 +215,31 @@ describe('Codex WS proxy fallback', () => {
     expect(fallbackCalls).toBe(1)
     expect(fallbackErrors).toEqual([directError])
     expect(collected.map(event => event._tag)).toEqual(['TextDelta', 'Done'])
+  })
+
+  it('falls back after a keepalive: a heartbeat is no event', async () => {
+    let fallbackCalls = 0
+
+    const direct = LLMProvider.of({
+      stream: () => Stream.make(LLMHeartbeat.make({})).pipe(Stream.concat(Stream.fail(directError)))
+    })
+
+    const fallback = LLMProvider.of({
+      stream: () => {
+        fallbackCalls += 1
+
+        return Stream.make(LLMTextDelta.make({ text: 'ok' }), LLMDone.make({ stopReason: 'stop' }))
+      }
+    })
+
+    const provider = makePreStreamFallbackProvider(direct, fallback, () => {})
+
+    const collected = Array.from(
+      await Effect.runPromise(provider.stream(request).pipe(Stream.runCollect))
+    )
+
+    expect(fallbackCalls).toBe(1)
+    expect(collected.map(event => event._tag)).toEqual(['Heartbeat', 'TextDelta', 'Done'])
   })
 
   it('does not fallback after direct emitted events', async () => {
@@ -601,5 +628,39 @@ describe('Codex WS provider error omission', () => {
     expect(JSON.stringify(result.failure.provider)).toBe(
       '{"provider":"openai_codex","kind":"server_error","status":500}'
     )
+  })
+})
+
+describe('Codex WS keepalives', () => {
+  const eventTags = (step: ReturnType<typeof wsMessageStep>) =>
+    Predicate.isTagged(step, 'Error') ? [] : step.events.map(event => event._tag)
+
+  it('makes exactly one heartbeat of a message it skips', () => {
+    for (const message of [
+      { type: 'response.created' },
+      { type: 'response.output_item.added' },
+      { type: 'response.future_event' },
+      {}
+    ]) {
+      const step = wsMessageStep(JSON.stringify(message), 0)
+
+      expect(step._tag).toBe('Events')
+      expect(eventTags(step)).toEqual(['Heartbeat'])
+    }
+  })
+
+  it('makes exactly one heartbeat of a message that is not a JSON object', () => {
+    for (const data of ['not json', '[1, 2]', '']) {
+      expect(eventTags(wsMessageStep(data, 0))).toEqual(['Heartbeat'])
+    }
+  })
+
+  it('makes no heartbeat of a message with events', () => {
+    const step = wsMessageStep(
+      JSON.stringify({ type: 'response.output_text.delta', delta: 'hello' }),
+      0
+    )
+
+    expect(eventTags(step)).toEqual(['TextDelta'])
   })
 })

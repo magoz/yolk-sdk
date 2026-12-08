@@ -20,15 +20,16 @@ import {
   type ConformanceMismatch
 } from '@yolk-sdk/conformance/case'
 import {
+  isLlmHeartbeat,
   LLMDone,
   LLMError,
+  type LLMEvent,
   LLMProvider,
+  type LLMProviderError,
+  type LLMRequest,
   LLMTextDelta,
   LLMToolCall,
-  LLMUsage,
-  type LLMEvent,
-  type LLMProviderError,
-  type LLMRequest
+  LLMUsage
 } from '@yolk-sdk/agent/loop'
 import { ToolDef, UserMessage, type AgentReasoningEffort } from '@yolk-sdk/agent/protocol'
 import { makeOpenAiProviderLayer, type OpenAiProviderConfig } from '../provider.ts'
@@ -141,7 +142,9 @@ const userRequest = (model: string, prompt: string): LLMRequest => ({
   tools: []
 })
 
-const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> => events.map(event => event._tag)
+/** The model's event tags: keepalives (`Heartbeat`) vary with the network and claim nothing. */
+const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> =>
+  events.flatMap(event => (isLlmHeartbeat(event) ? [] : [event._tag]))
 
 const textOf = (events: ReadonlyArray<LLMEvent>): string =>
   events.flatMap(event => (event instanceof LLMTextDelta ? [event.text] : [])).join('')

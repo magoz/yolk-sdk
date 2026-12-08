@@ -34,12 +34,13 @@ import {
   type ConformanceMismatch
 } from '@yolk-sdk/conformance/case'
 import {
+  isLlmHeartbeat,
   LLMDone,
-  LLMProvider,
-  LLMTextDelta,
   type LLMEvent,
+  LLMProvider,
   type LLMProviderError,
-  type LLMRequest
+  type LLMRequest,
+  LLMTextDelta
 } from '@yolk-sdk/agent/loop'
 import {
   AssistantAgentMessage,
@@ -176,7 +177,9 @@ const collectEvents = (
     return yield* Ref.get(seen)
   }).pipe(Effect.provide(providerLayer(settings, protocol)))
 
-const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> => events.map(event => event._tag)
+/** The model's event tags: keepalives (`Heartbeat`) vary with the network and claim nothing. */
+const tagsOf = (events: ReadonlyArray<LLMEvent>): Array<string> =>
+  events.flatMap(event => (isLlmHeartbeat(event) ? [] : [event._tag]))
 
 const textOf = (events: ReadonlyArray<LLMEvent>): string =>
   events.flatMap(event => (event instanceof LLMTextDelta ? [event.text] : [])).join('')

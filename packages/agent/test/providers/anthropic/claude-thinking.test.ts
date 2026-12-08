@@ -24,6 +24,7 @@ import {
   type AnthropicClaudeProviderConfig
 } from '../../../src/providers/anthropic/claude-provider.ts'
 import { toAnthropicRequestBody } from '../../../src/providers/anthropic-provider-internal.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 const maxTokens = 123
 
@@ -148,7 +149,7 @@ const streamClaude = (
           messages: [UserMessage.make({ content: 'Weather in Paris?' })],
           tools: []
         })
-        .pipe(Stream.runCollect)
+        .pipe(withoutHeartbeats, Stream.runCollect)
     )
   }).pipe(
     Effect.provide(
@@ -569,7 +570,10 @@ describe('Anthropic Claude thinking', () => {
             messages: [UserMessage.make({ content: 'hi' })],
             tools: []
           })
-          .pipe(Stream.runForEach(event => Effect.sync(() => seen.push(event))))
+          .pipe(
+            withoutHeartbeats,
+            Stream.runForEach(event => Effect.sync(() => seen.push(event)))
+          )
       }).pipe(
         Effect.provide(
           makeAnthropicClaudeProviderLayer({ token: token(), maxTokens }).pipe(

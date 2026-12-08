@@ -63,6 +63,30 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   (`streamWithReroute`), and the harness redoes such a turn rather than continuing an empty partial
   (`eventStartsOutput`, `loop/collect.ts`); only the first-event deadline and the context-overflow
   compaction retry count them. A response read whole (JSON, not a stream) streams none.
+- Streaming providers emit one `LLMHeartbeat` (tag `Heartbeat`, no fields) for a body read that
+  produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame, part of
+  one), never more than one per read and none for a read with events (`bodyChunkEvents`,
+  `src/providers/heartbeat-internal.ts`; a new streaming provider must use it too). It is never
+  output: `toLlmEvent` emits no agent event, the accumulator and the turn's kept events skip it, and
+  every "has the stream started" check ignores it through the one exported predicate,
+  `isLlmHeartbeat` (`loop/llm-event.ts`; never the tag by hand, so a new wrapper cannot forget it):
+  `withProviderRetries`, the first-event deadline (which passes it through unheld), Go's
+  `streamWithReroute`, the pool's failover, the Cloudflare Codex WS fallback, conformance `tagsOf`;
+  `llmEventStartsOutput` lists it in its exhaustive match. Bodies are decoded by `decodeBodyReads`,
+  which tells the decoder's final flush (a cut multi-byte character) from a read, so the flush makes
+  no heartbeat. Its reader is `withStreamLivenessDeadline` (`loop/stream-liveness-deadline.ts`):
+  each pull is timed (`Stream.transformPull` + `Effect.timeoutOrElse`) over the provider's stream
+  wrapped in `Stream.unwrap`, so building and acquiring it (a `Stream.fromPull` does its work there)
+  is inside the first timed pull, and the consumer's time never counts; a silent pull fails
+  retryable `provider_error`, `responseIssue: 'connection_idle'`. Once a `Usage` (or any event but
+  streamed input and keepalives) reached the loop, the loop does not retry it; before that it is
+  eligible for the loop's configured retry (Messages send `Usage` at `message_start`, but
+  `withFirstEventDeadline` holds it back before the first output), so docs state that rule and say
+  hosts retry the turn themselves; never "never retried". It goes closest to the provider: a
+  decorator around it may hold events back (the first-event deadline holds pre-output `Usage`).
+  Provider tests that assert model events filter keepalives (`withoutHeartbeats`,
+  `test/providers/heartbeat.ts`; chunking decides how many), and conformance `tagsOf` drops them;
+  `test/providers/heartbeat.test.ts` pins them per protocol.
 - Provider wire fixtures live under `src/providers/<vendor>/conformance/`; only agent `src` code
   there may import `@yolk-sdk/conformance/*` (tests may import it). The rule is stated once in
   `patterns/PACKAGE_ARCHITECTURE.md` (Dependency Direction) and boundary-enforced.
@@ -455,8 +479,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   context-window errors; Grok pins the flag off; the JSON recovery stays unmarked); Messages/Claude
   `message_stop` without a `message_delta` output count) emits `LLMDone.usageUnavailable: true`,
   never a failure; the loop forwards it on `LLMStreamEnd`. Set it only where the request asked for
-  usage and none (or not the final report) arrived; never add an event tag for it (hosts match
-  `LLMEvent`/`AgentEvent` exhaustively). Optional `LLMError.responseIssue` means one thing:
+  usage and none (or not the final report) arrived; never add an event tag for missing usage. Any
+  new `LLMEvent` or `AgentEvent` tag breaks hosts that match exhaustively: it needs the owner's
+  approval and a minor changeset flagged breaking; `LLMHeartbeat` (`Heartbeat`, approved 2026-12-08,
+  #519) is such a case. Optional `LLMError.responseIssue` (protocol `AgentResponseIssue`, copied
+  onto `AgentError.responseIssue` by `agentLoopErrorToAgentError`): `first_event_timeout` only from
+  `withFirstEventDeadline`, `connection_idle` only from `withStreamLivenessDeadline`, and
   `missing_done` is set solely when a provider stream ends with zero `Done` events, by the kernel,
   or by a provider parser whose wire requires a terminal event that never came before any `Done`
   (Anthropic Messages, Claude included: no `message_stop`; Responses without EOF completion, Grok

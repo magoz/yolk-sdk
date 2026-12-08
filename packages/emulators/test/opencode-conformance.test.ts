@@ -12,12 +12,13 @@ import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import { formatConformanceReport, runConformance } from '@yolk-sdk/conformance/runner'
 import {
+  isLlmHeartbeat,
   LLMDone,
   LLMError,
+  type LLMEvent,
   LLMProvider,
   LLMTextDelta,
-  LLMUsage,
-  type LLMEvent
+  LLMUsage
 } from '@yolk-sdk/agent/loop'
 import { UserMessage } from '@yolk-sdk/agent/protocol'
 import { isWireStreamResponse } from '@yolk-sdk/conformance/fixture'
@@ -445,7 +446,8 @@ describe('OpenCode Go faults through the real provider', () => {
         const { events, error } = yield* failThroughProvider(emulator)
 
         expectMissingDone(error)
-        expect(events).toEqual([])
+        // Keepalives (a body read without an event) are no event: the stream is re-routed.
+        expect(events.filter(event => !isLlmHeartbeat(event))).toEqual([])
         expect(emulator.responses.ledger.entries().map(entry => entry.fault)).toEqual([
           'truncate-after-chunks',
           'truncate-after-chunks'

@@ -22,6 +22,7 @@ import {
   toXAiGrokRequestBody
 } from '../../../src/providers/xai/grok-provider.ts'
 import { xAiGrokProviderId, xAiGrokResponsesUrl } from '../../../src/providers/xai/grok.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
 
 type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest
@@ -80,7 +81,11 @@ describe('xAI Grok subscription provider', () => {
             ? responseFromText(JSON.stringify({ output }))
             : responseFromSseEvents([{ type: 'response.completed', response: { output } }])
 
-        const events = yield* streamXAiGrokResponse(response).pipe(Stream.runCollect)
+        const events = yield* streamXAiGrokResponse(response).pipe(
+          withoutHeartbeats,
+          Stream.runCollect
+        )
+
         expect(events.map(event => event._tag)).toEqual(['TextDelta', 'ToolCall', 'Done'])
         expect(
           events.flatMap(event => (Predicate.isTagged(event, 'TextDelta') ? [event.text] : []))

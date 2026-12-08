@@ -11,6 +11,8 @@ import * as Socket from 'effect/socket/Socket'
 import {
   LLMDone,
   LLMError,
+  isLlmHeartbeat,
+  LLMHeartbeat,
   LLMProvider,
   LLMReasoningDelta,
   LLMTextDelta,
@@ -692,6 +694,24 @@ const acquireCodexWebSocket = (config: CodexWsConfig) =>
     )
   )
 
+/** What one WS message does to the stream: `mapWsMessage` without its `Skip`. */
+export type WsStep = Exclude<WsResult, { readonly _tag: 'Skip' }>
+
+/**
+ * One WS message as the stream sees it. A message that maps to no event (unparsable, or one
+ * `mapWsMessage` skips) still shows the socket is alive: exactly one `LLMHeartbeat`, never model
+ * output.
+ */
+export const wsMessageStep = (data: string, streamedToolCallCount: number): WsStep => {
+  const msg = parseWsJson(data)
+  const result = msg === undefined ? WsResult.Skip() : mapWsMessage(msg, streamedToolCallCount)
+
+  return Match.value(result).pipe(
+    Match.tag('Skip', (): WsStep => WsResult.Events({ events: [LLMHeartbeat.make({})] })),
+    Match.orElse(step => step)
+  )
+}
+
 /**
  * Create an Effect Socket from the Cloudflare fetch-upgraded WebSocket.
  *
@@ -835,12 +855,8 @@ const makeDirectCodexWsProvider = (config: CodexWsConfig) =>
 
           const handleMessage = (data: string) =>
             Effect.gen(function* () {
-              const msg = parseWsJson(data)
-
-              if (msg === undefined) return
-
               const count = yield* Ref.get(toolCallCount)
-              const result = mapWsMessage(msg, count)
+              const result = wsMessageStep(data, count)
 
               yield* Match.value(result).pipe(
                 Match.tag('Events', ({ events }) =>
@@ -867,7 +883,6 @@ const makeDirectCodexWsProvider = (config: CodexWsConfig) =>
                   })
                 ),
                 Match.tag('Error', ({ error }) => Queue.failCause(queue, Cause.fail(error))),
-                Match.tag('Skip', () => Effect.void),
                 Match.exhaustive
               )
             })
@@ -915,7 +930,10 @@ export const makePreStreamFallbackProvider = (
         Ref.make(false).pipe(
           Effect.map(emittedEvent =>
             direct.stream(request).pipe(
-              Stream.tap(() => Ref.set(emittedEvent, true)),
+              // A keepalive (`Heartbeat`) is no event: the fallback still runs after one.
+              Stream.tap(event =>
+                isLlmHeartbeat(event) ? Effect.void : Ref.set(emittedEvent, true)
+              ),
               Stream.catchTag('LLMError', error =>
                 Stream.unwrap(
                   Ref.get(emittedEvent).pipe(

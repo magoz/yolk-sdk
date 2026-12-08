@@ -1,13 +1,13 @@
 import { Data, Deferred, Effect, Predicate, Ref, Stream } from 'effect'
 import { LLMError, type LLMProviderError } from './error.ts'
-import type { LLMEvent } from './llm-event.ts'
+import { isLlmHeartbeat, type LLMEvent } from './llm-event.ts'
 import type { LLMProvider, LLMRequest } from './services/llm-provider.ts'
 import type { LoopConfigSettings } from './services/loop-config.ts'
 
 export type FirstEventDeadlineOptions = {
   /**
-   * How long a stream may yield no model output (any event but `Usage`). It must exceed the
-   * longest silent prefill plus reasoning before the model's first output
+   * How long a stream may yield no model output (any event but `Usage` and `Heartbeat`). It must
+   * exceed the longest silent prefill plus reasoning before the model's first output
    * (`defaultFirstEventTimeoutMs` is the suggested value). 0, a negative or a non-finite value
    * sets no deadline.
    */
@@ -43,19 +43,22 @@ const retryCount = (retries: number | undefined) => {
 class FirstEventStalled extends Data.TaggedError('FirstEventStalled') {}
 
 /**
- * Whether an event is the model's output, which ends the deadline: anything but `Usage`. A
- * protocol's envelope yields no output (Chat Completions' empty role delta, Responses'
- * `response.created` and a reasoning item), except Messages' `message_start`, whose usage the
- * provider reports as a `Usage` event before any output.
+ * Whether an event is the model's output, which ends the deadline: anything but `Usage` and a
+ * keepalive (`Heartbeat`). A protocol's envelope yields no output (Chat Completions' empty role
+ * delta, Responses' `response.created` and a reasoning item), except Messages' `message_start`,
+ * whose usage the provider reports as a `Usage` event before any output.
  */
-const isModelOutput = (event: LLMEvent) => !Predicate.isTagged(event, 'Usage')
+const isModelOutput = (event: LLMEvent) =>
+  !Predicate.isTagged(event, 'Usage') && !isLlmHeartbeat(event)
 
 /**
  * One attempt under the deadline: fails `FirstEventStalled` when `stream` yields no model output
  * within `timeoutMs`, interrupting the pending pull, which cancels the request. Once it yielded
  * some, the deadline is gone. `Usage` before the first output is held back until that output (a
  * stalled attempt's is dropped with it, so a retried request's usage is counted once), and
- * released at the end of a stream that yielded none.
+ * released at the end of a stream that yielded none. A `Heartbeat` passes straight through: it
+ * neither ends the wait nor is held. A liveness deadline goes inside this one, closest to the
+ * provider (`withStreamLivenessDeadline`), where nothing is held back from it.
  */
 const attemptWithDeadline = (
   stream: Stream.Stream<LLMEvent, LLMProviderError>,
@@ -68,7 +71,9 @@ const attemptWithDeadline = (
 
       const release = (event: LLMEvent) =>
         Effect.gen(function* () {
-          if (yield* Deferred.isDone(firstOutput)) return [event]
+          if (isLlmHeartbeat(event) || (yield* Deferred.isDone(firstOutput))) {
+            return [event]
+          }
 
           if (!isModelOutput(event)) {
             yield* Ref.update(heldUsage, held => [...held, event])
@@ -112,8 +117,8 @@ const firstEventTimeoutError = (timeoutMs: number, stalls: number) =>
 
 /**
  * A provider whose streams are under a first-event deadline: a stream that yields no model output
- * (any event but `Usage`) within `timeoutMs` is cancelled, which aborts its request, and the
- * identical request is sent again (`retries` times, default 1, at most
+ * (any event but `Usage` and `Heartbeat`) within `timeoutMs` is cancelled, which aborts its
+ * request, and the identical request is sent again (`retries` times, default 1, at most
  * `maxFirstEventDeadlineRetries`), logging a warning with the deadline and the stall count and
  * calling `onStall`. When the last attempt stalls too, the stream fails non-retryable
  * with `provider_error`, `responseIssue: 'first_event_timeout'` and `firstEventStalls`, which a

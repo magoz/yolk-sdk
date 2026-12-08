@@ -9,13 +9,16 @@ import {
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
-import { LLMProvider } from '@yolk-sdk/agent/loop'
+import { isLlmHeartbeat, LLMProvider, type LLMEvent } from '@yolk-sdk/agent/loop'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import {
   openAiCodexProviderId,
   openAiCodexResponsesUrl
 } from '@yolk-sdk/agent/providers/openai/codex'
 import { makeOpenAiCodexProviderLayer } from '@yolk-sdk/agent/providers/openai/codex-provider'
+
+/** A keepalive (`Heartbeat`) says nothing about the mapping: these tests read model events. */
+const isModelEvent = (event: LLMEvent) => !isLlmHeartbeat(event)
 
 type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest
@@ -225,7 +228,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const requestBody = readCapturedBody(requests)
@@ -279,7 +282,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Use tools.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const requestBody = readCapturedBody(requests)
@@ -328,7 +331,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.5',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       expect(readCapturedBody(requests)).toMatchObject({
@@ -375,7 +378,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Use tools.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -414,7 +417,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Use tools.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -442,7 +445,7 @@ describe('OpenAiCodexProviderLayer', () => {
             reasoningEffort: 'high',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       expect(readCapturedBody(requests)).toMatchObject({
@@ -469,7 +472,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.result)
 
       expect(Result.isFailure(result)).toBe(true)
@@ -515,7 +518,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -557,7 +560,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -599,7 +602,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)
@@ -635,7 +638,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)
@@ -677,7 +680,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Use tools.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)
@@ -710,7 +713,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)
@@ -749,7 +752,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.take(1), Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.take(1), Stream.runCollect)
       }).pipe(Effect.provide(layer), Effect.timeoutOption('1 second'))
 
       if (Option.isNone(eventsOption)) {
@@ -793,7 +796,7 @@ describe('OpenAiCodexProviderLayer', () => {
             model: 'gpt-5.4',
             systemPrompt: 'Be brief.'
           })
-          .pipe(Stream.take(1), Stream.runCollect)
+          .pipe(Stream.filter(isModelEvent), Stream.take(1), Stream.runCollect)
       }).pipe(Effect.provide(layer))
 
       const events = Array.from(eventsChunk)

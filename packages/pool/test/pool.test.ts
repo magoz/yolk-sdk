@@ -16,6 +16,7 @@ import {
   ContextTransformer,
   LLMDone,
   LLMError,
+  LLMHeartbeat,
   LLMProvider,
   LLMTextDelta,
   LoopConfig,
@@ -62,6 +63,8 @@ type Outcome =
   | { readonly kind: 'reply' }
   | { readonly kind: 'fail'; readonly error: LLMError }
   | { readonly kind: 'fail_after_event'; readonly error: LLMError }
+  /** Sends a keepalive (`Heartbeat`, no event of the model's), then fails. */
+  | { readonly kind: 'fail_after_heartbeat'; readonly error: LLMError }
   /** Moves the test clock forward, then fails before any event. */
   | { readonly kind: 'fail_later'; readonly afterMs: number; readonly error: LLMError }
   /** Runs `gate` (the call is in flight until it completes), then fails before any event. */
@@ -114,6 +117,12 @@ const scripted = (id: string, priority: number, outcomes: ReadonlyArray<Outcome>
 
           if (outcome.kind === 'fail_after_event') {
             return Stream.make(text).pipe(Stream.concat(Stream.fail(outcome.error)))
+          }
+
+          if (outcome.kind === 'fail_after_heartbeat') {
+            return Stream.make(LLMHeartbeat.make({})).pipe(
+              Stream.concat(Stream.fail(outcome.error))
+            )
           }
 
           if (outcome.kind === 'fail_later') {
@@ -225,6 +234,22 @@ describe('makePool', () => {
       ])
       expect(primary.calls).toHaveLength(1)
       expect(backup.calls).toHaveLength(2)
+    })
+  )
+
+  it.effect('fails over after a keepalive: a Heartbeat is no event', () =>
+    Effect.gen(function* () {
+      const primary = scripted('primary', 10, [
+        { kind: 'fail_after_heartbeat', error: quotaExhausted(t0 + day) }
+      ])
+
+      const backup = scripted('backup', 0)
+      const { pool } = yield* setup({ accounts: [primary.account, backup.account] })
+
+      expect(texts(yield* Stream.runCollect(pool.provider.stream(request)))).toEqual([
+        'from backup'
+      ])
+      expect(backup.calls).toHaveLength(1)
     })
   )
 

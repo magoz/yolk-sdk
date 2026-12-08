@@ -57,7 +57,7 @@ import {
   providerFailureRetryable
 } from './provider-error.ts'
 import { validateProviderTranscript } from './transcript.ts'
-import { coalesceToolInputDeltas } from './tool-input-internal.ts'
+import { bodyChunkEvents, decodeBodyReads } from './heartbeat-internal.ts'
 import { providerToolCallEvent } from './tool-call-internal.ts'
 import {
   isToolJsonSchemaOmittedNull,
@@ -2785,15 +2785,15 @@ export const streamAnthropicResponse = (
           Stream.mapError(
             toHttpClientLlmError('Could not read Anthropic Claude stream', true, 'stream')
           ),
-          Stream.decodeText,
-          Stream.mapEffect(chunk =>
+          decodeBodyReads,
+          Stream.mapEffect(body =>
             Effect.gen(function* () {
               const state = yield* Ref.get(bodyStateRef)
-              const step = yield* processBodyChunk(emitData, state, chunk)
+              const step = yield* processBodyChunk(emitData, state, body.text)
               yield* Ref.set(bodyStateRef, step.bodyState)
 
-              // One delta per call per read (`coalesceToolInputDeltas`).
-              return coalesceToolInputDeltas(step.events)
+              // One delta per call per read, or one `Heartbeat` for a read without events.
+              return bodyChunkEvents(step.events, body)
             })
           ),
           Stream.flatMap(events => Stream.fromIterable(events))
