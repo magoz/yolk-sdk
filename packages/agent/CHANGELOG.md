@@ -1,5 +1,27 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.182
+
+### Minor Changes
+
+- ab82b31: Stream Claude tool input as the model writes it.
+
+  By default Anthropic buffers each tool parameter until the model finishes it: a call writing a 40–60 KB argument sent no `input_json_delta` for over two minutes (only `ping`s), then all of it at once, so hosts saw no progress and output-silence deadlines fired. The Claude provider now sends `eager_input_streaming: true` on every tool definition, so `ToolInputDelta`s arrive continuously. Claude Sonnet 4.5 (`claude-sonnet-4-5*`) rejects the field and keeps buffered input. `AnthropicClaudeProviderConfig.eagerInputStreaming: false` (also on `toAnthropicClaudeRequestBody`) turns it off. Native Messages transports (OpenCode Go `messages`) do not send it.
+
+  Eager input is not validated by Anthropic. A tool block whose accumulated input is not JSON now fails the turn when the message ends instead of at the block's end, so a call cut by `max_tokens` (or `content_filter`) reports that stop, not a JSON parse error. Invalid input at a normal end still fails with the same `invalid_response` error as before. This applies to every Messages stream, OpenCode Go's included.
+
+- 9931da0: Streaming providers report keepalives (`isLlmHeartbeat` tells them apart), and a stream liveness deadline tells a live-but-silent stream from a dead connection. Breaking (0.x): a new `LLMEvent` member, `LLMHeartbeat` (`_tag: 'Heartbeat'`, no fields), and a new `LLMResponseIssue` member, `connection_idle`, which code matching every member (`Match.exhaustive`, `Match.tagsExhaustive`) must now handle.
+
+  Providers buffer a large tool input and send no delta for minutes (Anthropic: 138–147 s measured), but keep the connection alive meanwhile: Anthropic and OpenCode Go Messages send a `ping` every 30 s, Vercel AI Gateway and Codex an SSE comment. Yolk dropped them while parsing. Every streaming provider (Anthropic Claude and Messages, OpenAI Chat Completions, Vercel AI Gateway and OpenCode Go chat, OpenAI Responses for Codex, Grok and OpenCode Go) now emits one `Heartbeat` for a body read that produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame, part of a frame), at most one per read and none for a read with events. It is never model output: the loop emits no agent event for it and keeps it out of the assistant message, and it does not mark a stream as started for the loop's retries, OpenCode Go's reroute, the context-overflow compaction retry or a pool's failover; `withFirstEventDeadline` passes it straight through without ending its wait or holding it back.
+
+  `withStreamLivenessDeadline(provider, { timeoutMs })` (`defaultStreamLivenessTimeoutMs`, 15 minutes, is the suggested value) decorates an `LLMProvider`: a wait of `timeoutMs` for the stream's next event of any kind, `Heartbeat` and `Usage` included, from the request's start to the stream's end, cancels the request and fails with a retryable `provider_error` `LLMError` carrying `responseIssue: 'connection_idle'`. Only the wait for the provider is timed, never the consumer's processing. It only fails. Once a `Usage` (or any event other than a call's streamed input and keepalives) reaches the loop, the loop does not retry; before that, `connection_idle` is eligible for the loop's configured retry. Anthropic Messages report usage at `message_start`, unless `withFirstEventDeadline` holds it back before the first output. Hosts should retry the turn themselves on `connection_idle`. Put it closest to the provider, inside any other decorator (`withFirstEventDeadline(withStreamLivenessDeadline(provider, ...), ...)`): a decorator around it may hold events back, as the first-event deadline holds `Usage` before the first output. A non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest wait, or leave it off there.
+
+  `AgentError` has an optional `responseIssue` (the new protocol `AgentResponseIssue`, which `LLMResponseIssue` now is), and `agentLoopErrorToAgentError` copies it from the `LLMError`, so a host can word `missing_done`, `first_event_timeout` and `connection_idle` failures from the agent event.
+
+### Patch Changes
+
+- @yolk-sdk/conformance@0.1.0-canary.182
+
 ## 0.1.0-canary.181
 
 ### Patch Changes

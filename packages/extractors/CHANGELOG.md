@@ -1,5 +1,11 @@
 # @yolk-sdk/extractors
 
+## 0.1.0-canary.182
+
+### Patch Changes
+
+- @yolk-sdk/knowledge@0.1.0-canary.182
+
 ## 0.1.0-canary.181
 
 ### Patch Changes
