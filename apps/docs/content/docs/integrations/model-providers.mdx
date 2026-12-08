@@ -135,11 +135,12 @@ failover or first-event deadline counts it as a started stream.
 `defaultStreamLivenessTimeoutMs`, 15 minutes) reads them: a stream that sends no event of any kind,
 `Heartbeat` and `Usage` included, for `timeoutMs`, from the request's start to its end, is cancelled
 and fails with a retryable `provider_error` (`responseIssue: 'connection_idle'`). The consumer's own
-processing time is not counted. It only fails. The loop's own retry resends the request only when
-the stream had emitted nothing but a call's streamed input and keepalives: any other event counts
-as started, `Usage` included, and Anthropic Messages report usage at `message_start`, so an idle
-Messages stream is never retried by the loop. Retry the turn in the host on `connection_idle`
-(`AgentError.responseIssue` names it). Put the deadline closest to the provider, inside any other
+processing time is not counted. It only fails. Once a `Usage` (or any event other than a call's
+streamed input and keepalives) reaches the loop, the loop does not retry; before that,
+`connection_idle` is eligible for the loop's configured retry. Anthropic Messages report usage at
+`message_start`, so a Messages stream that stalls after it reaches the loop with `Usage`, unless
+`withFirstEventDeadline` held that `Usage` back before the first output. Retry the turn in the host
+on `connection_idle` (`AgentError.responseIssue` names it). Put the deadline closest to the provider, inside any other
 decorator (`withFirstEventDeadline(withStreamLivenessDeadline(provider, ...), ...)`): a decorator
 around it may hold events back, as the first-event deadline holds `Usage` before the first output.
 A non-streamed (JSON) response sends nothing until it is whole: keep the deadline above its longest

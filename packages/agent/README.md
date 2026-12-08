@@ -535,10 +535,11 @@ and emits protocol-visible retry/error state:
   `defaultStreamLivenessTimeoutMs`, 15 minutes) cancels a stream that sends no event at all,
   `Heartbeat` and `Usage` included, for `timeoutMs` (the wait for the provider only, from the
   request's start, its stream's acquisition included) and fails it retryable with
-  `responseIssue: 'connection_idle'`. The loop's own retry resends the request only when the stream
-  had emitted nothing but a call's streamed input and keepalives (`Usage` counts as started, and
-  Anthropic Messages report it at `message_start`), so retrying the turn is the host's;
-  `AgentError.responseIssue` carries the issue (`missing_done`, `first_event_timeout`,
+  `responseIssue: 'connection_idle'`. Once a `Usage` (or any event but a call's streamed input and
+  keepalives) reached the loop, the loop does not retry; before that, `connection_idle` is eligible
+  for the loop's configured retry (Anthropic Messages report usage at `message_start`, unless
+  `withFirstEventDeadline` holds it back before the first output). Hosts should retry the turn
+  themselves; `AgentError.responseIssue` carries the issue (`missing_done`, `first_event_timeout`,
   `connection_idle`). Put it closest to the provider, inside `withFirstEventDeadline`, which holds
   pre-output `Usage` back.
 - OpenCode Go errors carrying provider metadata read `OpenCode Go <cause>`, plus

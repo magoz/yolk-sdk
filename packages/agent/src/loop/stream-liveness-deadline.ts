@@ -37,11 +37,13 @@ const streamLivenessError = (timeoutMs: number) =>
  * the provider is timed, never the consumer's: while the consumer holds an event, the stream is
  * not pulled, and that time is not the provider's silence.
  *
- * It only fails; retrying is the caller's. The loop's own retry (`withProviderRetries`) resends
- * the request only when the stream had emitted nothing but a call's streamed input and keepalives:
- * any other event, `Usage` included, counts as started, and Anthropic Messages (Claude, OpenCode
- * Go `messages`) report usage at `message_start`, so an idle Messages stream is never retried by
- * the loop. A host that wants a stalled turn retried retries it on `connection_idle`.
+ * It only fails. The loop's own retry (`withProviderRetries`) decides by what reached it: once a
+ * `Usage` (or any event but a call's streamed input and keepalives) reached the loop, it does not
+ * retry; before that, `connection_idle` is eligible for the loop's configured retry (`maxRetries`).
+ * Anthropic Messages (Claude, OpenCode Go `messages`) report usage at `message_start`, so a
+ * Messages stream that stalls after it is not retried, unless a decorator held that `Usage` back
+ * (`withFirstEventDeadline` does, before the first output). Hosts should retry the turn themselves
+ * on `connection_idle`.
  *
  * It reads the keepalives streaming providers emit as `Heartbeat`, so it tells a live-but-silent
  * stream (a model writing a large tool input, which providers buffer) from a dead connection. A

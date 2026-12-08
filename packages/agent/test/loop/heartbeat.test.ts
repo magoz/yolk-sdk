@@ -14,6 +14,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import {
   accumulateAssistantMessage,
+  isLlmHeartbeat,
   ContextTransformer,
   LLMDone,
   LLMError,
@@ -78,7 +79,7 @@ describe('Heartbeat: a keepalive, never output, never an agent event, never held
     ]
 
     expect(accumulateAssistantMessage(events)).toEqual(
-      accumulateAssistantMessage(events.filter(event => !Predicate.isTagged(event, 'Heartbeat')))
+      accumulateAssistantMessage(events.filter(event => !isLlmHeartbeat(event)))
     )
   })
 

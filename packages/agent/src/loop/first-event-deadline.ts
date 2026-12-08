@@ -57,7 +57,8 @@ const isModelOutput = (event: LLMEvent) =>
  * some, the deadline is gone. `Usage` before the first output is held back until that output (a
  * stalled attempt's is dropped with it, so a retried request's usage is counted once), and
  * released at the end of a stream that yielded none. A `Heartbeat` passes straight through: it
- * neither ends the wait nor is held, so a liveness deadline around this one still sees it.
+ * neither ends the wait nor is held. A liveness deadline goes inside this one, closest to the
+ * provider (`withStreamLivenessDeadline`), where nothing is held back from it.
  */
 const attemptWithDeadline = (
   stream: Stream.Stream<LLMEvent, LLMProviderError>,

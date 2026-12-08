@@ -78,11 +78,13 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   each pull is timed (`Stream.transformPull` + `Effect.timeoutOrElse`) over the provider's stream
   wrapped in `Stream.unwrap`, so building and acquiring it (a `Stream.fromPull` does its work there)
   is inside the first timed pull, and the consumer's time never counts; a silent pull fails
-  retryable `provider_error`, `responseIssue: 'connection_idle'`. The loop retries that only when
-  the stream had shown nothing but streamed input and keepalives (`Usage`, which Messages send at
-  `message_start`, counts as started), so docs must say hosts retry the turn. It goes closest to the
-  provider: a decorator around it may hold events back (the first-event deadline holds pre-output
-  `Usage`). Provider tests that assert model events filter keepalives (`withoutHeartbeats`,
+  retryable `provider_error`, `responseIssue: 'connection_idle'`. Once a `Usage` (or any event but
+  streamed input and keepalives) reached the loop, the loop does not retry it; before that it is
+  eligible for the loop's configured retry (Messages send `Usage` at `message_start`, but
+  `withFirstEventDeadline` holds it back before the first output), so docs state that rule and say
+  hosts retry the turn themselves; never "never retried". It goes closest to the provider: a
+  decorator around it may hold events back (the first-event deadline holds pre-output `Usage`).
+  Provider tests that assert model events filter keepalives (`withoutHeartbeats`,
   `test/providers/heartbeat.ts`; chunking decides how many), and conformance `tagsOf` drops them;
   `test/providers/heartbeat.test.ts` pins them per protocol.
 - Provider wire fixtures live under `src/providers/<vendor>/conformance/`; only agent `src` code

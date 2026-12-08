@@ -102,7 +102,7 @@ describe('withStreamLivenessDeadline', () => {
 
       const events = Array.from(yield* Fiber.join(fiber))
 
-      expect(events.filter(event => Predicate.isTagged(event, 'Heartbeat'))).toHaveLength(40)
+      expect(events.filter(isLlmHeartbeat)).toHaveLength(40)
       expect(events.slice(-2).map(event => event._tag)).toEqual(['TextDelta', 'Done'])
     })
   )
@@ -325,10 +325,9 @@ describe('withStreamLivenessDeadline in the loop', () => {
     })
   )
 
-  // The loop's retry counts any event but a call's streamed input and keepalives as started,
-  // `Usage` included, and Messages reports usage at `message_start`: an idle Messages stream is the
-  // host's to retry.
-  it.effect('a silence after usage is not retried by the loop: the host retries it', () =>
+  // Once a `Usage` (or any event but a call's streamed input and keepalives) reached the loop, its
+  // retry counts the stream as started: Messages report usage at `message_start`.
+  it.effect('a silence after usage reached the loop is not retried by the loop', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 
@@ -354,6 +353,63 @@ describe('withStreamLivenessDeadline in the loop', () => {
 
       expectConnectionIdle(yield* Fiber.join(fiber))
       expect(requests).toHaveLength(1)
+    })
+  )
+
+  // In the recommended composition the first-event deadline holds that `Usage` back before the
+  // first output, so nothing reached the loop: the silence is eligible for its retry, and the
+  // stalled attempt's usage is dropped with it.
+  it.effect('liveness inside a first-event deadline: usage, then a silence, is retried', () =>
+    Effect.gen(function* () {
+      const requests: Array<LLMRequest> = []
+
+      const inner: typeof LLMProvider.Service = {
+        stream: current => {
+          requests.push(current)
+
+          return requests.length === 1
+            ? Stream.make(startUsage, heartbeat()).pipe(Stream.concat(Stream.never))
+            : answer
+        }
+      }
+
+      const composed = withFirstEventDeadline(
+        withStreamLivenessDeadline(inner, { timeoutMs: 60_000 }),
+        { timeoutMs: 90_000, retries: 0 }
+      )
+
+      const fiber = yield* run({ ...request }).pipe(
+        Stream.runCollect,
+        Effect.provide(
+          Layer.mergeAll(Layer.succeed(LLMProvider, composed), TestToolExecutor.layer({})).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                ContextTransformer.identity,
+                LoopConfig.layer({
+                  maxTurns: 10,
+                  maxRetries: 1,
+                  retryBaseDelayMs: 0,
+                  toolConcurrency: 4
+                })
+              )
+            )
+          )
+        ),
+        Effect.forkChild
+      )
+
+      yield* Effect.yieldNow
+      yield* TestClock.adjust('60 seconds')
+
+      const events = Array.from(yield* Fiber.join(fiber))
+      const retryAt = events.findIndex(event => Predicate.isTagged(event, 'AgentRetry'))
+
+      expect(requests).toHaveLength(2)
+      expect(events[retryAt]).toMatchObject({ reason: 'provider_error' })
+      expect(events.slice(0, retryAt).some(event => Predicate.isTagged(event, 'UsageUpdate'))).toBe(
+        false
+      )
+      expect(events.at(-1)?._tag).toBe('AgentEnd')
     })
   )
 
@@ -463,9 +519,31 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
       )
     )
 
-  // A web stream hands each read over through promises: let them settle (a real millisecond, a
-  // few times) before the clock moves on. The deadlines themselves run on the test clock.
-  const settle = Effect.repeat(TestClock.withLive(Effect.sleep('1 millis')), { times: 4 })
+  // A web stream hands each read over through promises, which the test clock does not drive. After
+  // each step the test waits, a real millisecond at a time, for proof the step was taken: a sleep
+  // pending at each offset in `dueIn` from now (the body's next ping; the deadline re-armed by the
+  // pull after the last event), or the stream ended. Every deadline runs on the test clock, so the
+  // outcome never depends on how long a turn takes.
+  const settle = (fiber: Fiber.Fiber<unknown>, dueIn: ReadonlyArray<number>) =>
+    TestClock.testClockWith(clock =>
+      Effect.gen(function* () {
+        for (let turn = 0; turn < 1000; turn++) {
+          const state = clock.stateUnsafe()
+
+          const taken = dueIn.every(offset =>
+            state.sleeps.some(([at]) => at === state.timestamp + offset)
+          )
+
+          if (taken || fiber.pollUnsafe() !== undefined) return
+
+          yield* TestClock.withLive(Effect.sleep('1 millis'))
+        }
+
+        return expect.fail('the stream did not take the step within 1000 turns')
+      })
+    )
+
+  const pingMs = 30_000
 
   const stream = (pings: boolean) =>
     Effect.gen(function* () {
@@ -475,12 +553,19 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
         .stream(request)
         .pipe(Stream.runCollect, Effect.exit, Effect.forkChild)
 
-      for (let step = 0; step < 50; step++) {
-        yield* settle
-        yield* TestClock.adjust('30 seconds')
+      if (!pings) {
+        // The model's silence: the first pull's deadline fires, nothing re-arms it.
+        yield* TestClock.adjust(timeoutMs)
+
+        return yield* Fiber.join(fiber)
       }
 
-      yield* settle
+      yield* settle(fiber, [pingMs])
+
+      for (let ping = 1; ping <= 40; ping++) {
+        yield* TestClock.adjust(pingMs)
+        yield* settle(fiber, ping < 40 ? [pingMs, timeoutMs] : [])
+      }
 
       return yield* Fiber.join(fiber)
     }).pipe(Effect.provide(claude(pings)))
