@@ -2,6 +2,7 @@ import { Data } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   AgentStatus,
+  AssistantInterruption,
   BackgroundToolAccepted,
   Content,
   InputRequest,
@@ -9,6 +10,7 @@ import {
   InteractionRequest,
   InteractionResponse,
   MessageEnvelopeSchema,
+  NoteMessage,
   QuestionRequest,
   QuestionResponse,
   SubagentStatusEntry,
@@ -130,11 +132,22 @@ export type AgentChatPart = typeof AgentChatPartSchema.Type
 
 export const AgentChatPart = Data.taggedEnum<AgentChatPart>()
 
-export const AgentChatMessageSchema = Schema.Struct({
+/**
+ * What a `note` chat message holds beside its text (ADR 0023): the protocol `NoteMessage`'s own
+ * fields, so a UI renders the sender's card and `toAgentMessages` rebuilds the note.
+ */
+export const AgentChatNoteSchema = Schema.Struct({
+  from: NoteMessage.fields.from,
+  inReplyTo: NoteMessage.fields.inReplyTo,
+  hop: NoteMessage.fields.hop
+})
+
+export type AgentChatNote = typeof AgentChatNoteSchema.Type
+
+const chatMessageFields = {
   id: Schema.String,
   turnId: Schema.String,
   sequence: Schema.Number,
-  role: Schema.Literals(['user', 'assistant', 'system']),
   ...MessageEnvelopeSchema.fields,
   parts: Schema.Array(AgentChatPartSchema),
   /**
@@ -142,15 +155,38 @@ export const AgentChatMessageSchema = Schema.Struct({
    * rendered; `toAgentMessages` emits them right after this message, so a transcript rebuilt from
    * chat messages keeps them and the loop does not re-append them.
    */
-  instructionsAfter: Schema.optional(Schema.Array(UserMessage)),
-  /**
-   * The live projection's mark on an assistant message a tool-batch or request event created (the
-   * model's answer was not there yet) and no `AssistantMessage` has placed into since: a batch
-   * delivered ahead of its answer, which a turn whose start was missed starts before. Never set by
-   * `buildAgentChatMessages`; not rendered.
-   */
-  toolBatch: Schema.optional(Schema.Literal(true))
-})
+  instructionsAfter: Schema.optional(Schema.Array(UserMessage))
+}
+
+/**
+ * A chat message: a user, assistant or system (tool result, error) message, or a note (ADR 0023)
+ * from a subagent, another agent or a schedule, never the user, which always carries its sender
+ * (`note`). Notes never start a chat turn (`turnId`); edit acts on user messages only.
+ */
+export const AgentChatMessageSchema = Schema.Union([
+  Schema.Struct({
+    ...chatMessageFields,
+    role: Schema.Literals(['user', 'assistant', 'system']),
+    /** The assistant answer was cut before it finished (`AssistantAgentMessage.interrupted`). */
+    interrupted: Schema.optional(AssistantInterruption),
+    /**
+     * The live projection's mark on an assistant message a tool-batch or request event created
+     * (the model's answer was not there yet) and no `AssistantMessage` has placed into since: a
+     * batch delivered ahead of its answer, which a turn whose start was missed starts before. Never
+     * set by `buildAgentChatMessages`; not rendered.
+     */
+    toolBatch: Schema.optional(Schema.Literal(true))
+  }),
+  Schema.Struct({
+    ...chatMessageFields,
+    role: Schema.Literal('note'),
+    /** The note's sender and reply. */
+    note: AgentChatNoteSchema,
+    /** Never set on a note: kept so every chat message reads the same fields. */
+    interrupted: Schema.optional(Schema.Undefined),
+    toolBatch: Schema.optional(Schema.Undefined)
+  })
+])
 
 export type AgentChatMessage = typeof AgentChatMessageSchema.Type
 

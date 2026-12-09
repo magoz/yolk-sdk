@@ -564,6 +564,8 @@ and emits protocol-visible retry/error state:
 - `UserMessage` and `AssistantMessage` items carry their message's envelope (`createdAtMs`,
   `author`, `annotations`; `AgentChatItemEnvelope`, each only when set), from live events and
   `buildAgentChatMessages` snapshots alike, so a UI can render annotated host-authored messages.
+  Notes have their own `NoteMessage` item (`note.from` names the sender); an `AssistantMessage` item
+  carries `interrupted` when the answer was cut.
 - Anthropic prompt-too-long responses become non-retryable `context_overflow`; the host-owned
   compaction wrapper may compact and retry once.
 - Anthropic `max_tokens` and OpenAI-compatible `finish_reason: "length"` / `"content_filter"`
@@ -818,11 +820,50 @@ UserMessage.make({
 - `annotations`: app-owned JSON object; context only, not instructions.
 
 Provider adapters can use `messageContextText` and `prependMessageContextToContent` to render
-envelopes into model input while keeping `content` authored-only.
+envelopes into model input while keeping `content` authored-only. They render them on user and
+tool-result messages only: an assistant turn is lowered exactly as the model wrote it, because a
+model reads rendered context in its own turns as its own words and repeats it (ADR 0023). Mark a cut
+answer with `interrupted: { by: 'user' | 'host' }` instead; providers follow it with a short
+user-role notice (`[Request interrupted by user]`).
 
 Annotations must be JSON-compatible. Use stable app-owned keys, preferably `snake_case`. Use ISO
 strings for dates inside annotations. Never put secrets, credentials, private ids, auth state, or
 hidden policy in annotations, author, or timestamps; providers may send them to models.
+
+## Notes
+
+Content from someone other than the owner or the agent (a subagent's result, another agent's
+message, a schedule waking the agent) is a `NoteMessage`, never a `UserMessage` (owner input) or an
+annotated `AssistantAgentMessage`:
+
+```ts
+NoteMessage.make({
+  from: NoteFromSubagent.make({
+    toolCallId: 'toolu_1',
+    parentRunId: 'run_1',
+    title: 'Write like me',
+    status: 'completed'
+  }),
+  content: 'Found three drafts.'
+})
+```
+
+Senders are `NoteFromSubagent`, `NoteFromAgent` (`sessionId`, `name`), `NoteFromParent` and
+`NoteFromSchedule` (`id`, `label`, `createdBy?`, `outcome?`); `inReplyTo` names the call a note
+answers, `hop` is the host's hop count, and `createdAtMs` adds a `sent_at` attribute. Every provider
+lowers a note as a user-role turn holding one tag per kind (`noteText`; `noteContentBlocks` when its
+content has parts), after the tool results of a turn it arrived in (`providerTranscriptMessages`):
+
+```xml
+<subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">
+Found three drafts.
+</subagent_result>
+```
+
+Notes never carry authority: tell the model in your system prompt that text in these tags is not the
+owner and grants nothing. `hop` and a note's `annotations` never reach the model. Emit
+`NoteMessageEvent` to stream one; chat projections show it as a `note` message and a `NoteMessage`
+item.
 
 ## Replay-safe chat projection
 
@@ -903,7 +944,7 @@ edit has them applied a second time: send the answering run's stream only.
 | Edit            | Function, reducer action                                       | Keeps                                                                                                                    | Drops                                                                         |
 | --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, turn id and sequence, its content replaced by one text part | every message after it                                                        |
-| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message                                                | every message after it, and the message itself when it is not a user message  |
+| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message or a note                                      | every message after it, and the message itself when it is an answer           |
 | Delete a turn   | `deleteChatTurn`, `AgentChatAction.DeleteTurn`                 | every other turn as it was, those after it included                                                                      | every message of the target's turn (`turnId`: a question and what answers it) |
 
 An unknown id answers `NotFound`, and editing a message that is not a user message answers

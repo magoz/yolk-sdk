@@ -1,8 +1,9 @@
-import { Array as Arr, Data, Match, Option, Predicate } from 'effect'
+import { Array as Arr, Data, Match, Option, Predicate, Struct } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   contentText,
   type AgentRetry,
+  type AssistantInterruption,
   type InputRequest,
   type InputResponse,
   type InteractionRequest,
@@ -16,7 +17,7 @@ import {
   type Content,
   type ToolCall
 } from '@yolk-sdk/agent/protocol'
-import type { AgentChatMessage, ChatToolState } from './chat-schemas.ts'
+import type { AgentChatMessage, AgentChatNote, ChatToolState } from './chat-schemas.ts'
 
 export type ToolDuration =
   | { readonly _tag: 'Known'; readonly milliseconds: number }
@@ -129,7 +130,20 @@ export type AgentChatItem =
       readonly id: string
       readonly messageId: string
       readonly content: Content
+      /** The answer was cut before it finished; absent otherwise. */
+      readonly interrupted?: AssistantInterruption
     } & AgentChatItemEnvelope)
+  /**
+   * A note (ADR 0023): a subagent's result, another agent's message, a schedule waking the agent.
+   * Never the user's: render it as its sender's card (`note.from`), not a user bubble.
+   */
+  | ({
+      readonly _tag: 'NoteMessage'
+      readonly id: string
+      readonly messageId: string
+      readonly content: Content
+      readonly note: AgentChatNote
+    } & Omit<AgentChatItemEnvelope, 'author'>)
   | {
       readonly _tag: 'Reasoning'
       readonly id: string
@@ -360,6 +374,7 @@ const textItemFromPart = (
           })
         )
       case 'system':
+      case 'note':
         return Option.none()
     }
   }
@@ -374,15 +389,30 @@ const textItemFromPart = (
           ...chatItemEnvelope(message)
         })
       )
-    case 'assistant':
+    case 'assistant': {
+      const fields: AssistantMessageItemFields = {
+        id: part.id,
+        messageId: message.id,
+        content: part.content,
+        ...chatItemEnvelope(message)
+      }
+
+      if (message.interrupted !== undefined) fields.interrupted = message.interrupted
+
+      return Option.some(AgentChatItem.AssistantMessage(fields))
+    }
+
+    case 'note':
       return Option.some(
-        AgentChatItem.AssistantMessage({
+        AgentChatItem.NoteMessage({
           id: part.id,
           messageId: message.id,
           content: part.content,
-          ...chatItemEnvelope(message)
+          note: message.note,
+          ...Struct.omit(chatItemEnvelope(message), ['author'])
         })
       )
+
     case 'system':
       return Option.none()
   }
@@ -392,6 +422,13 @@ type ChatItemEnvelopeFields = {
   createdAtMs?: number
   author?: MessageAuthor
   annotations?: MessageAnnotations
+}
+
+type AssistantMessageItemFields = ChatItemEnvelopeFields & {
+  id: string
+  messageId: string
+  content: Content
+  interrupted?: AssistantInterruption
 }
 
 const chatItemEnvelope = (message: AgentChatMessage): AgentChatItemEnvelope => {

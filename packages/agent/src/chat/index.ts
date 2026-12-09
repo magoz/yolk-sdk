@@ -28,6 +28,7 @@ export {
   AgentChatExecutionOutputSchema,
   AgentChatExecutionsSchema,
   AgentChatMessageSchema,
+  AgentChatNoteSchema,
   AgentChatPart,
   AgentChatPartSchema,
   AgentChatStateSchema,
@@ -40,6 +41,7 @@ export {
 export type {
   AgentChatEventProjectionState,
   AgentChatMessage,
+  AgentChatNote,
   AgentChatState,
   AgentChatTurnStart,
   ChatPartState

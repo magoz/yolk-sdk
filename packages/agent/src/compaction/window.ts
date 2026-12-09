@@ -1,8 +1,10 @@
 import {
   CompactionEnd,
   CompactionStart,
+  assistantHostToolCalls,
   isInstructionMessage,
   latestInstructionMessages,
+  staysInToolResultWindow,
   type AgentEvent,
   type AgentMessage
 } from '@yolk-sdk/agent/protocol'
@@ -93,6 +95,41 @@ const skippedCompactionResult = (
     beforeTokens
   })
 
+/**
+ * Whether the message at `index` needs the messages before it: a tool result, or a note that
+ * arrived while an assistant turn's calls still waited for their results (providers move it after
+ * them, `providerTranscriptMessages`).
+ */
+const isInToolResultWindowAt = (messages: ReadonlyArray<AgentMessage>, index: number) => {
+  const message = messages[index]
+
+  if (message === undefined || !staysInToolResultWindow(message)) return false
+
+  if (Predicate.isTagged(message, 'ToolResult')) return true
+
+  let start = index - 1
+
+  while (start >= 0) {
+    const earlier = messages[start]
+
+    if (earlier === undefined || !staysInToolResultWindow(earlier)) break
+
+    start -= 1
+  }
+
+  const turn = messages[start]
+
+  if (turn === undefined || !Predicate.isTagged(turn, 'Assistant')) return false
+
+  const answered = new Set(
+    messages
+      .slice(start + 1, index)
+      .flatMap(earlier => (Predicate.isTagged(earlier, 'ToolResult') ? [earlier.toolCallId] : []))
+  )
+
+  return assistantHostToolCalls(turn).some(call => !answered.has(call.id))
+}
+
 export const windowTailStartIndex = (
   messages: ReadonlyArray<AgentMessage>,
   tailMessageCount: number
@@ -101,7 +138,10 @@ export const windowTailStartIndex = (
   const initialIndex = Math.max(1, messages.length - tailCount)
   let index = initialIndex
 
-  while (index > 1 && messages[index]?._tag === 'ToolResult') {
+  // Never start the tail inside an assistant turn's tool-result window: its results (and notes
+  // among them) need the turn's calls. Back to the first message if need be: an empty compacted
+  // window is skipped (`empty_window`), never a summary that drops the calls.
+  while (index > 0 && isInToolResultWindowAt(messages, index)) {
     index -= 1
   }
 

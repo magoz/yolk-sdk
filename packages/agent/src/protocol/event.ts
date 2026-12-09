@@ -4,6 +4,7 @@ import {
   AssistantAgentMessage,
   AgentMessage,
   AssistantReasoningReplay,
+  NoteMessage,
   UserMessage
 } from './message.ts'
 import {
@@ -415,6 +416,19 @@ export class UserMessageEvent extends Schema.TaggedClass<UserMessageEvent>()('Us
   message: UserMessage
 }) {}
 
+/**
+ * A note (ADR 0023) the host appended to the transcript: a subagent's result, another agent's
+ * message, a schedule waking the agent. Never owner input: reducers append it as its own message
+ * kind, never as a user message. Like `UserMessage`, a host event with a stable `eventId` the host
+ * supplies; the client state keeps it in `liveMessages` until the run's terminal event, as it keeps
+ * a `UserMessage`'s. Unlike `UserMessage`, it bounds no model turn and keeps a streaming draft: a
+ * note can arrive while the model streams or tools run (the chat shows it before that response).
+ */
+export class NoteMessageEvent extends Schema.TaggedClass<NoteMessageEvent>()('NoteMessage', {
+  ...EventIdentity,
+  message: NoteMessage
+}) {}
+
 export class AssistantMessageEvent extends Schema.TaggedClass<AssistantMessageEvent>()(
   'AssistantMessage',
   {
@@ -727,6 +741,7 @@ export const AgentEvent = Schema.Union([
   ToolInputEnd,
   LLMStreamEnd,
   UserMessageEvent,
+  NoteMessageEvent,
   AssistantMessageEvent,
   ToolApprovalRequested,
   ToolApprovalGranted,

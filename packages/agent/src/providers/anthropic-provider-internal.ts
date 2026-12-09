@@ -18,14 +18,18 @@ import {
   filePartText,
   isTextDocumentMimeType,
   messageContextText,
+  noteContentBlocks,
+  noteText,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
+  providerTranscriptMessages,
   RedactedReasoningReplay,
   SignedReasoningReplay,
   type AgentMessage,
   type AssistantAgentMessage,
   type AssistantPart,
   type Content,
+  type NoteMessage,
   type ContentPart,
   type ProviderFailureKind,
   type ToolDef
@@ -1504,15 +1508,15 @@ const replayedReasoningBlock = (
 const textBlocks = (text: string): ReadonlyArray<AnthropicTextBlock> =>
   text.length === 0 ? [] : [{ type: 'text', text }]
 
-/** Text first, then host tool calls; reasoning is not sent. */
+/**
+ * Text first, then host tool calls; reasoning is not sent. Exactly what the model wrote: no
+ * envelope context text (ADR 0023), which the model would read as its own words and imitate.
+ */
 const flattenedAssistantMessage = (
   message: AssistantAgentMessage,
   claudeCompatibility: boolean
 ): Effect.Effect<AnthropicMessage, LLMError> =>
-  contentToText(
-    prependMessageContextToContent(assistantContent(message), messageContextText(message)),
-    'Assistant'
-  ).pipe(
+  contentToText(assistantContent(message), 'Assistant').pipe(
     Effect.flatMap(text =>
       Effect.forEach(assistantHostToolCalls(message), call =>
         toolCallToAnthropicBlock(call, claudeCompatibility)
@@ -1558,6 +1562,25 @@ const orderedAssistantMessage = (
       )
   ).pipe(Effect.map(groups => ({ role: 'assistant' as const, content: groups.flat() })))
 
+/**
+ * A note's user-turn content (ADR 0023): its tag around the body, lowered as any user content,
+ * with the text made from documents and file labels escaped with it (`noteContentBlocks`).
+ */
+const noteToAnthropicContent = (
+  note: NoteMessage
+): Effect.Effect<string | ReadonlyArray<AnthropicToolResultContentBlock>, LLMError> =>
+  Predicate.isString(note.content)
+    ? Effect.succeed(noteText(note))
+    : Effect.forEach(note.content, contentPartToAnthropicBlock).pipe(
+        Effect.map(blocks =>
+          noteContentBlocks<AnthropicToolResultContentBlock>(note, blocks, {
+            text: block => (block.type === 'text' ? block.text : undefined),
+            withText: (block, text) => (block.type === 'text' ? { ...block, text } : block),
+            make: text => ({ type: 'text', text })
+          })
+        )
+      )
+
 const toAnthropicMessage = (
   message: AgentMessage,
   claudeCompatibility: boolean,
@@ -1570,14 +1593,18 @@ const toAnthropicMessage = (
         prependMessageContextToContent(current.content, messageContextText(current))
       ).pipe(Effect.map(content => ({ role: 'user' as const, content })))
     ),
-    // Without replayable reasoning the flattened shape stays byte-identical, so earlier
-    // conversations keep their prompt cache.
     Match.tag('Assistant', current =>
       current.parts.some(
         part => replayedReasoningBlock(part, reasoningReplayProvider) !== undefined
       )
         ? orderedAssistantMessage(current, claudeCompatibility, reasoningReplayProvider)
         : flattenedAssistantMessage(current, claudeCompatibility)
+    ),
+    // A user turn holding the note's tag (ADR 0023); Anthropic merges it with the turns around it.
+    Match.tag('Note', current =>
+      noteToAnthropicContent(current).pipe(
+        Effect.map(content => ({ role: 'user' as const, content }))
+      )
     ),
     Match.tag('ToolResult', current =>
       contentToAnthropicContent(
@@ -1793,8 +1820,16 @@ export const toAnthropicRequestBody = (
     const cacheControl = anthropicCacheControl(config.promptCacheTtl)
     yield* validateProviderTranscript(request.messages)
 
-    const rawMessages = yield* Effect.forEach(request.messages, message =>
-      toAnthropicMessage(message, claudeCompatibility, anthropicReasoningReplayProvider(config))
+    const loweredMessages = yield* Effect.forEach(
+      providerTranscriptMessages(request.messages),
+      message =>
+        toAnthropicMessage(message, claudeCompatibility, anthropicReasoningReplayProvider(config))
+    )
+
+    // An answer cut before it wrote anything (`interrupted`, its notice after it) lowers to no
+    // blocks, and Anthropic rejects an empty assistant turn.
+    const rawMessages = loweredMessages.filter(
+      message => message.role !== 'assistant' || message.content.length > 0
     )
 
     const system: ReadonlyArray<AnthropicSystemBlock> = claudeCompatibility

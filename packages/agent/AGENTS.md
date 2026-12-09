@@ -430,10 +430,28 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   normalizes every property exactly once, against its declaring object's `required`; never normalize
   merged union properties again. `outputSchema` keeps the marker; HITL response schemas are lowered
   without it (`responseJsonSchemaFromSchema`). See `patterns/AI_TOOL_SCHEMAS.md`.
-- `AgentMessage` envelope fields are optional and model-visible: `createdAtMs`,
-  `author.displayName`, and JSON `annotations`; preserve them through protocol round-trips.
-- Provider lowering renders message envelopes via `messageContextText` +
-  `prependMessageContextToContent`; annotations are context only, not instructions.
+- `AgentMessage` envelope fields are optional: `createdAtMs`, `author.displayName`, and JSON
+  `annotations`; preserve them through protocol round-trips. They are model-visible on `User` and
+  `ToolResult` messages only: provider lowering renders them there via `messageContextText` +
+  `prependMessageContextToContent` (context only, not instructions), and never into an assistant
+  turn, which is exactly what the model wrote (ADR 0023: the model imitated rendered annotations). A
+  cut answer is the typed `AssistantAgentMessage.interrupted`, never an annotation.
+- Notes (ADR 0023, `protocol/note.ts`): `NoteMessage` (tag `Note`) is content from someone other
+  than the owner or the agent (`from`: `Subagent`, `Agent`, `Parent`, `Schedule`). Owner input is
+  `User` and nothing else: never treat a note as one, and never add a note marker to `User` instead.
+  Every provider lowers a note as a user-role turn holding one closed tag per kind (escaped
+  attributes, only a closing-tag `<` escaped in bodies; never `developer`/`system`): `noteText` for
+  a string note, else `noteContentBlocks` over its own lowered blocks, so text it makes from
+  documents and file labels is escaped with the body (escaping runs over the body's text joined, a
+  `</` split across parts included). Before lowering, `providerTranscriptMessages` moves notes that
+  arrived among an assistant turn's tool results after the last one and adds the interruption
+  notice; a new provider must call both. Anthropic and Chat Completions drop an assistant turn that
+  lowers to nothing (an answer cut before any output). A note stays in a tool-result window
+  (`staysInToolResultWindow`) but is no result. `hop` and `annotations` on a note are never
+  model-visible. Compaction attributes notes with `noteSourceLabel`. Tests:
+  `test/protocol/note.test.ts`, `test/providers/note-lowering.test.ts`,
+  `test/chat/chat-notes.test.ts`, `test/compaction/compaction-notes.test.ts`,
+  `test/loop/notes.test.ts`.
 - `Content = string | ContentPart[]`; parts include text, image, document, and audio. Media parts
   carry `InlineBase64`, `Url`, or host-owned `Ref` sources. Use protocol helpers (non-exhaustive:
   source factories, text/preview/parts, emptiness/append, hydration, document inference, attachment
@@ -482,8 +500,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   usage and none (or not the final report) arrived; never add an event tag for missing usage. Any
   new `LLMEvent` or `AgentEvent` tag breaks hosts that match exhaustively: it needs the owner's
   approval and a minor changeset flagged breaking; `LLMHeartbeat` (`Heartbeat`, approved 2026-12-08,
-  #519) is such a case. Optional `LLMError.responseIssue` (protocol `AgentResponseIssue`, copied
-  onto `AgentError.responseIssue` by `agentLoopErrorToAgentError`): `first_event_timeout` only from
+  #519) and `NoteMessageEvent` (`NoteMessage`, approved 2026-12-09, ADR 0023) are such cases.
+  Optional `LLMError.responseIssue` (protocol `AgentResponseIssue`, copied onto
+  `AgentError.responseIssue` by `agentLoopErrorToAgentError`): `first_event_timeout` only from
   `withFirstEventDeadline`, `connection_idle` only from `withStreamLivenessDeadline`, and
   `missing_done` is set solely when a provider stream ends with zero `Done` events, by the kernel,
   or by a provider parser whose wire requires a terminal event that never came before any `Done`
@@ -676,11 +695,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   send it to another provider (a foreign signature always fails). Only the Claude subscription
   provider captures and replays (`anthropic_claude`, `anthropicClaudeReasoningReplayProvider`),
   failing a turn whose thinking block ends unsigned; native Messages does neither. Assistant
-  messages without replayable reasoning keep the flattened byte-identical lowering.
-  `AnthropicClaudeProviderConfig.thinking` sends `thinking: { type: 'adaptive', display }` and, with
-  `prefixMismatchBehavior`, `block_binding` plus the `thinking-binding-controls-2026-08-01` beta.
-  React `toAgentMessages` rebuilds reasoning from chat parts without `replay`: hosts that resend
-  history must keep the protocol messages.
+  messages without replayable reasoning keep the flattened lowering (text, then host calls; no
+  envelope text since ADR 0023). `AnthropicClaudeProviderConfig.thinking` sends
+  `thinking: { type: 'adaptive', display }` and, with `prefixMismatchBehavior`, `block_binding` plus
+  the `thinking-binding-controls-2026-08-01` beta. React `toAgentMessages` rebuilds reasoning from
+  chat parts without `replay`: hosts that resend history must keep the protocol messages.
 - Durable replay may use `LLMTextDelta.textSoFar` / `LLMReasoningDelta.reasoningSoFar`; chat
   projection prefers snapshots and de-dupes by `eventId`.
 - Events carry optional `executionId`/`streamId` (one execution of a model step, its run; the
@@ -890,6 +909,25 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `toAgentMessages` emits them back), and `buildAgentChatItems` copies them onto
   `UserMessage`/`AssistantMessage` items (`AgentChatItemEnvelope`, each field only when set) so
   hosts render annotated host messages from items. Tests: `test/chat/chat-items.test.ts`.
+- Notes reach the chat as `role: 'note'` messages, the `AgentChatMessageSchema` variant that
+  requires `note` (its sender), and a `NoteMessage` item; they take the current turn id and never
+  start a turn (edit acts on user messages only; regenerating from a note keeps it, as from a user
+  message). The `NoteMessage` event appends one (`appendProtocolMessage`) before the chat's live
+  tail (`liveTailStart`: a response still streaming, unplaced tool batches), so tail rules (retry
+  discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
+  turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
+  the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
+  the last user message does not append it again: it is built in the terminal's order in its card's
+  ids (`reusedNoteCard`: the build's turn and instructions; the terminal decides every instruction
+  it holds, and the card keeps before them only the ones it does not hold, each occurrence once),
+  and a shown message the terminal lacks stays after the shown note it followed, in its turn
+  (`shownNoteCards`: `Equal.equals` on the note as it was sent, queues in `Hash.hash` buckets, once
+  each). Known limit: a note shown mid-stream in a turn whose terminal commits another execution's
+  answer ends up after that answer. Inserted notes take the next `sequence`, so array order, not
+  `sequence`, is display order. `interrupted` and `toolBatch` exist only on the
+  user/assistant/system variant (`undefined` on notes). Drop one with `withoutChatMessageField`
+  (`Struct.omit` over the union merges its variants). The Cloudflare WebSocket transport refuses a
+  transcript whose latest user input or note is a note (it would resend the older user message).
 - `UserMessageEvent` is the replay-safe durable-stream projection for host-promoted user input.
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,

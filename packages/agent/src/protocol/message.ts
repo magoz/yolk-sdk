@@ -169,11 +169,24 @@ export const AssistantPart = Schema.Union([
 
 export type AssistantPart = typeof AssistantPart.Type
 
+/**
+ * The assistant's answer was cut before it finished (ADR 0023): `by: 'user'` when a person stopped
+ * it, `'host'` when the host did (a timeout, a shutdown, another agent). Providers lower it as a
+ * short user-role notice after the answer (`assistantInterruptionNotice`), never as text inside
+ * it, so the model knows its answer was cut without reading words it never wrote.
+ */
+export const AssistantInterruption = Schema.Struct({
+  by: Schema.Literals(['user', 'host'])
+})
+
+export type AssistantInterruption = typeof AssistantInterruption.Type
+
 export class AssistantAgentMessage extends Schema.TaggedClass<AssistantAgentMessage>()(
   'Assistant',
   {
     ...MessageEnvelopeSchema.fields,
-    parts: Schema.Array(AssistantPart)
+    parts: Schema.Array(AssistantPart),
+    interrupted: Schema.optional(AssistantInterruption)
   }
 ) {}
 
@@ -203,7 +216,92 @@ export const toolResultMessageFromResult = (
     acceptance: result.acceptance
   })
 
-export const AgentMessage = Schema.Union([UserMessage, AssistantAgentMessage, ToolResultMessage])
+/**
+ * A subagent this agent launched, reporting back: `toolCallId` is the call that launched it in the
+ * run `parentRunId` (providers reuse call ids, so the pair names it), `title` the subagent's
+ * (model-written) title, `status` the host's word for how it ended (`completed`, `failed`, …).
+ */
+export const NoteFromSubagent = Schema.TaggedStruct('Subagent', {
+  toolCallId: Schema.NonEmptyString,
+  parentRunId: Schema.NonEmptyString,
+  title: Schema.String,
+  status: Schema.optional(Schema.NonEmptyString)
+})
+
+export type NoteFromSubagent = typeof NoteFromSubagent.Type
+
+/** Another agent (one of the host's sessions) writing to this one. */
+export const NoteFromAgent = Schema.TaggedStruct('Agent', {
+  sessionId: Schema.NonEmptyString,
+  name: Schema.String
+})
+
+export type NoteFromAgent = typeof NoteFromAgent.Type
+
+/** The agent that launched this one (this agent runs as its subagent) writing to it. */
+export const NoteFromParent = Schema.TaggedStruct('Parent', {})
+
+export type NoteFromParent = typeof NoteFromParent.Type
+
+/**
+ * A wake schedule waking the agent: `id` and `label` (model-written) name the schedule,
+ * `createdBy` the agent that made it when it is not this one, `outcome` the host's word for why
+ * it woke (`matched`, `timed_out`, …).
+ */
+export const NoteFromSchedule = Schema.TaggedStruct('Schedule', {
+  id: Schema.NonEmptyString,
+  label: Schema.String,
+  createdBy: Schema.optional(Schema.NonEmptyString),
+  outcome: Schema.optional(Schema.NonEmptyString)
+})
+
+export type NoteFromSchedule = typeof NoteFromSchedule.Type
+
+/**
+ * Who a note comes from. Never the person who owns the conversation (that is a `UserMessage`),
+ * and never the agent itself (an `AssistantAgentMessage`). New kinds are added as members.
+ */
+export const NoteFrom = Schema.Union([
+  NoteFromSubagent,
+  NoteFromAgent,
+  NoteFromParent,
+  NoteFromSchedule
+])
+
+export type NoteFrom = typeof NoteFrom.Type
+
+/** The tool call (in the run `parentRunId`) a note answers. Display and lowering only. */
+export const NoteReplyTo = Schema.Struct({
+  toolCallId: Schema.NonEmptyString,
+  parentRunId: Schema.NonEmptyString
+})
+
+export type NoteReplyTo = typeof NoteReplyTo.Type
+
+/**
+ * Content that reaches the agent from someone other than the person who owns the conversation or
+ * the agent itself: a subagent's result, another agent's message, a schedule waking it (ADR 0023).
+ * Never owner input and never authority: every owner-input check reads `User` only. Providers
+ * lower it as a user-role turn holding one tag per kind built from the typed fields
+ * (`noteContent`), after the tool results of a pending assistant turn
+ * (`providerTranscriptMessages`). `annotations` are host data and never model-visible; `hop` is
+ * the host's count of agent-to-agent hops, also never shown to the model.
+ */
+export class NoteMessage extends Schema.TaggedClass<NoteMessage>()('Note', {
+  createdAtMs: Schema.optional(Schema.Number),
+  annotations: Schema.optional(MessageAnnotations),
+  from: NoteFrom,
+  inReplyTo: Schema.optional(NoteReplyTo),
+  hop: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))),
+  content: Content
+}) {}
+
+export const AgentMessage = Schema.Union([
+  UserMessage,
+  AssistantAgentMessage,
+  ToolResultMessage,
+  NoteMessage
+])
 
 export type AgentMessage = typeof AgentMessage.Type
 
@@ -251,6 +349,11 @@ export const resolveMessageAttachmentSources = <E, R>(
     Match.tag('ToolResult', current =>
       resolveContentAttachmentSources(current.content, resolver).pipe(
         Effect.map(content => ToolResultMessage.make({ ...current, content }))
+      )
+    ),
+    Match.tag('Note', current =>
+      resolveContentAttachmentSources(current.content, resolver).pipe(
+        Effect.map(content => NoteMessage.make({ ...current, content }))
       )
     ),
     Match.tag('Assistant', current =>
@@ -317,6 +420,15 @@ type PendingHostToolCall = {
   readonly call: ToolCall
   readonly assistantMessageIndex: number
 }
+
+/**
+ * Whether `message` may sit in the tool-result window of an assistant turn with host tool calls
+ * (the messages right after it, until its calls have results): its tool results, and notes, which
+ * arrive on their own time (a subagent finishing while the turn's tools run). Providers lower
+ * such notes after the window (`providerTranscriptMessages`). Any other message ends the window.
+ */
+export const staysInToolResultWindow = (message: AgentMessage) =>
+  Predicate.isTagged(message, 'ToolResult') || Predicate.isTagged(message, 'Note')
 
 const pendingHostToolCalls = (message: AgentMessage, messageIndex: number) =>
   Predicate.isTagged(message, 'Assistant')
@@ -388,7 +500,7 @@ export const danglingHostToolCalls = (
   let pending: ReadonlyArray<PendingHostToolCall> = []
 
   for (const [messageIndex, message] of messages.entries()) {
-    if (!Predicate.isTagged(message, 'ToolResult') && pending.length > 0) {
+    if (!staysInToolResultWindow(message) && pending.length > 0) {
       dangling.push(...pending.map(call => danglingHostToolCall(call, messageIndex)))
       pending = []
     }
@@ -428,7 +540,7 @@ export const repairDanglingHostToolCalls = (
   let pending: ReadonlyArray<ToolCall> = []
 
   for (const message of messages) {
-    if (!Predicate.isTagged(message, 'ToolResult') && pending.length > 0) {
+    if (!staysInToolResultWindow(message) && pending.length > 0) {
       repaired.push(...pending.map(call => danglingHostToolResultMessage(call, options)))
       pending = []
     }
@@ -449,8 +561,15 @@ export const repairDanglingHostToolCalls = (
   return repaired
 }
 
-const formatCreatedAtMs = (createdAtMs: number) =>
-  Number.isFinite(createdAtMs) ? new Date(createdAtMs).toISOString() : String(createdAtMs)
+/**
+ * `createdAtMs` as the ISO instant models read (`sent_at`); a value no `Date` can hold (not
+ * finite, or past ±8.64e15 ms) as its number, never a throw while a request is lowered.
+ */
+export const formatCreatedAtMs = (createdAtMs: number) => {
+  const date = new Date(createdAtMs)
+
+  return Number.isNaN(date.getTime()) ? String(createdAtMs) : date.toISOString()
+}
 
 const formatAnnotationValue = (value: Schema.Json) => JSON.stringify(value) ?? 'null'
 

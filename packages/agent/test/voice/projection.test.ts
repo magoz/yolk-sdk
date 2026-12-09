@@ -4,6 +4,9 @@ import {
   AssistantAgentMessage,
   AssistantTextPart,
   HostToolCallPart,
+  NoteFromAgent,
+  NoteMessage,
+  TextPart,
   ToolCall,
   UserMessage,
   validateNoDanglingHostToolCalls,
@@ -276,6 +279,20 @@ describe('voiceSeedTextsFromMessages', () => {
     expect(voiceSeedTextsFromMessages(messages)).toEqual([
       { role: 'user', text: 'Hi' },
       { role: 'assistant', text: 'Hello!' }
+    ])
+  })
+
+  it('seeds a note as user-role text holding its tag, never the user', () => {
+    const note = NoteMessage.make({
+      from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+      content: [TextPart.make({ text: 'Lunch ' }), TextPart.make({ text: 'at noon?' })]
+    })
+
+    expect(voiceSeedTextsFromMessages([note])).toEqual([
+      {
+        role: 'user',
+        text: '<agent_message from="Home" session="s1">\nLunch at noon?\n</agent_message>'
+      }
     ])
   })
 })

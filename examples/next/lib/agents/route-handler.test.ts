@@ -48,7 +48,7 @@ const decodeEvents = (body: string) =>
 const messageContent = (message: AgentMessage) =>
   Match.value(message).pipe(
     Match.tag('Assistant', current => assistantContent(current)),
-    Match.tag('ToolResult', 'User', current => current.content),
+    Match.tag('ToolResult', 'User', 'Note', current => current.content),
     Match.exhaustive
   )
 

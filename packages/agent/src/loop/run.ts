@@ -61,6 +61,7 @@ import {
   SubagentCompleted,
   SubagentStarted,
   assistantHostToolCalls,
+  staysInToolResultWindow,
   type ToolCall,
   type AgentReasoningEffort,
   type HitlRequest,
@@ -375,7 +376,7 @@ const validateContent = (message: AgentMessage, capabilities: AgentModelCapabili
 
 const contentPartsFromMessage = (message: AgentMessage) =>
   Match.value(message).pipe(
-    Match.tag('User', 'ToolResult', current => contentParts(current.content)),
+    Match.tag('User', 'ToolResult', 'Note', current => contentParts(current.content)),
     Match.tag('Assistant', current =>
       current.parts.flatMap(part =>
         Predicate.isTagged(part, 'Text') ? contentParts(part.content) : []
@@ -1553,16 +1554,15 @@ const toolResultIds = (messages: ReadonlyArray<AgentMessage>): ReadonlySet<strin
 
 /**
  * Host tool calls without a result. A call is settled only by a result in its result window: the
- * consecutive `ToolResult` messages right after its assistant message (the transcript rule of
- * `danglingHostToolCalls`). A provider-reused call id is never settled by an earlier call's result.
+ * consecutive `ToolResult` messages (and notes, which may arrive among them) right after its
+ * assistant message (`staysInToolResultWindow`, the transcript rule of `danglingHostToolCalls`). A
+ * provider-reused call id is never settled by an earlier call's result.
  */
 const pendingHostToolCalls = (messages: ReadonlyArray<AgentMessage>) =>
   messages.flatMap((message, index) => {
     if (!Predicate.isTagged(message, 'Assistant')) return []
 
-    const window = Arr.takeWhile(messages.slice(index + 1), later =>
-      Predicate.isTagged(later, 'ToolResult')
-    )
+    const window = Arr.takeWhile(messages.slice(index + 1), staysInToolResultWindow)
 
     const completed = toolResultIds(window)
 

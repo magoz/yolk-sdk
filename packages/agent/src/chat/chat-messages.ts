@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Equal, Match, Option, Predicate, Struct } from 'effect'
+import { Array as Arr, Data, Equal, Hash, Match, Option, Predicate, Struct } from 'effect'
 import type { AgentToolRun } from '@yolk-sdk/agent/client'
 import { isActiveToolRun, toolRunCall, toolRunId, toolRunRequestId } from '../client/state.ts'
 import {
@@ -7,6 +7,7 @@ import {
   AssistantReasoningPart,
   AssistantTextPart,
   HostToolCallPart,
+  NoteMessage,
   ProviderToolCallPart,
   ProviderToolResultPart,
   type InputRequest,
@@ -36,6 +37,7 @@ import {
   ChatToolState,
   type AgentChatExecutionOutput,
   type AgentChatMessage,
+  type AgentChatNote,
   type ChatPartState
 } from './chat-schemas.ts'
 
@@ -146,6 +148,17 @@ type ChatMessageEnvelopeFields = {
   annotations?: MessageEnvelope['annotations']
 }
 
+/** A note's envelope: `createdAtMs` and `annotations` (a note has no `author`: `from` is). */
+const noteEnvelope = (message: MessageEnvelope) => {
+  const fields: Omit<ChatMessageEnvelopeFields, 'author'> = {}
+
+  if (message.createdAtMs !== undefined) fields.createdAtMs = message.createdAtMs
+
+  if (message.annotations !== undefined) fields.annotations = message.annotations
+
+  return fields
+}
+
 const chatMessageEnvelope = (message: MessageEnvelope) => {
   const fields: ChatMessageEnvelopeFields = {}
 
@@ -163,6 +176,66 @@ const chatMessageEnvelope = (message: MessageEnvelope) => {
 
   return fields
 }
+
+/**
+ * `message` without its optional `field` (`Struct.omit` over the union would merge its variants;
+ * a note never holds either field).
+ */
+const withoutChatMessageField = (
+  message: AgentChatMessage,
+  field: 'interrupted' | 'toolBatch'
+): AgentChatMessage => (message.role === 'note' ? message : Struct.omit(message, [field]))
+
+/** `chatMessage` with the answer's `interrupted`, absent when the answer has none. */
+const withAssistantInterruption = (
+  chatMessage: AgentChatMessage,
+  message: AssistantAgentMessage
+): AgentChatMessage => {
+  if (chatMessage.role === 'note') return chatMessage
+
+  const rest =
+    chatMessage.interrupted === undefined ? chatMessage : Struct.omit(chatMessage, ['interrupted'])
+
+  return message.interrupted === undefined ? rest : { ...rest, interrupted: message.interrupted }
+}
+
+/** The note's own fields (`AgentChatNote`), each only when set. */
+type ChatNoteFields = {
+  from: NoteMessage['from']
+  inReplyTo?: NoteMessage['inReplyTo']
+  hop?: NoteMessage['hop']
+}
+
+const chatNote = (message: NoteMessage): AgentChatNote => {
+  const note: ChatNoteFields = { from: message.from }
+
+  if (message.inReplyTo !== undefined) note.inReplyTo = message.inReplyTo
+
+  if (message.hop !== undefined) note.hop = message.hop
+
+  return note
+}
+
+/** A note's chat message (ADR 0023): its own role, never a user message, in the turn `turnId`. */
+const noteChatMessage = (
+  message: NoteMessage,
+  sequence: number,
+  currentTurnId: string
+): AgentChatMessage => ({
+  id: messageId(sequence, 'note'),
+  turnId: currentTurnId,
+  sequence,
+  role: 'note',
+  ...noteEnvelope(message),
+  note: chatNote(message),
+  parts: [
+    AgentChatPart.Text({
+      id: `message-${sequence}-note-text`,
+      content: message.content,
+      state: 'done'
+    })
+  ]
+})
 
 const userChatMessage = (message: UserMessage, sequence: number): AgentChatMessage => ({
   id: messageId(sequence, 'user'),
@@ -783,14 +856,18 @@ const assistantChatMessage = (
     sequence,
     pairing: unpaired
   })
-): AgentChatMessage => ({
-  id: messageId(sequence, 'assistant'),
-  turnId: currentTurnId,
-  sequence,
-  role: 'assistant',
-  ...chatMessageEnvelope(message),
-  parts
-})
+): AgentChatMessage =>
+  withAssistantInterruption(
+    {
+      id: messageId(sequence, 'assistant'),
+      turnId: currentTurnId,
+      sequence,
+      role: 'assistant',
+      ...chatMessageEnvelope(message),
+      parts
+    },
+    message
+  )
 
 const hasStreamingPart = (message: AgentChatMessage) =>
   message.parts.some(
@@ -824,7 +901,7 @@ const isBatchOnlyMessage = (message: AgentChatMessage) =>
 
 /** `message` without the tool-batch mark: an answer placed into it. */
 const placedMessage = (message: AgentChatMessage): AgentChatMessage =>
-  message.toolBatch === undefined ? message : Struct.omit(message, ['toolBatch'])
+  message.toolBatch === undefined ? message : withoutChatMessageField(message, 'toolBatch')
 
 /**
  * The chat's trailing tool-batch messages (`isBatchOnlyMessage`), first to last
@@ -1210,7 +1287,11 @@ export const regenerateChatMessagesFrom = (
   }
 
   return RegenerateChatMessagesResult.Regenerated({
-    messages: messages.slice(0, target.role === 'user' ? targetIndex + 1 : targetIndex)
+    // From a user message or a note, its answer is regenerated; from an answer, the answer.
+    messages: messages.slice(
+      0,
+      target.role === 'user' || target.role === 'note' ? targetIndex + 1 : targetIndex
+    )
   })
 }
 
@@ -1979,10 +2060,20 @@ const appendOrReplaceAssistantMessage = (
       ]
     },
     onSome: assistantIndex =>
-      updateMessageAt(gathered.messages, assistantIndex, current => ({
-        ...placedMessage(current),
-        parts: partsFromAssistantMessage(message, current.sequence, current.parts, acceptedCallIds)
-      }))
+      updateMessageAt(gathered.messages, assistantIndex, current =>
+        withAssistantInterruption(
+          {
+            ...placedMessage(current),
+            parts: partsFromAssistantMessage(
+              message,
+              current.sequence,
+              current.parts,
+              acceptedCallIds
+            )
+          },
+          message
+        )
+      )
   })
 }
 
@@ -2127,6 +2218,32 @@ const isUnfinishedStreamPart = (part: AgentChatPart) =>
   ((Predicate.isTagged(part, 'Text') || Predicate.isTagged(part, 'Reasoning')) &&
     part.state === 'streaming') ||
   (Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'InputStreaming'))
+
+/**
+ * Where the chat's live tail starts: its trailing assistant messages still streaming (text,
+ * reasoning or a call's input) and tool batches no answer placed yet (`isBatchOnlyMessage`). A
+ * note arriving meanwhile (a subagent finishing while the model streams) goes before them.
+ */
+const liveTailStart = (messages: ReadonlyArray<AgentChatMessage>) => {
+  let index = messages.length
+
+  while (index > 0) {
+    const message = messages[index - 1]
+
+    if (
+      message === undefined ||
+      !(
+        (message.role === 'assistant' && message.parts.some(isUnfinishedStreamPart)) ||
+        isBatchOnlyMessage(message)
+      )
+    )
+      break
+
+    index -= 1
+  }
+
+  return index
+}
 
 /**
  * A model response ends with its `AssistantMessage`, so a response still streaming at the tail
@@ -2444,25 +2561,200 @@ const settleUnfinishedStream = (
   })
 }
 
+type NoteChatMessage = Extract<AgentChatMessage, { readonly role: 'note' }>
+
+/** The note a note chat message shows, its content as the note held it. */
+const noteOfChatMessage = (message: NoteChatMessage): NoteMessage => {
+  const only = message.parts[0]
+
+  return NoteMessage.make({
+    ...noteEnvelope(message),
+    ...message.note,
+    content:
+      message.parts.length === 1 && only !== undefined && Predicate.isTagged(only, 'Text')
+        ? only.content
+        : collectContent(message.parts)
+  })
+}
+
+/** Shown note cards, each equal note's card indices in a queue read from `next`. */
+type NoteCardQueue = { readonly note: NoteMessage; readonly indices: Array<number>; next: number }
+
+/**
+ * For each note of `runMessages` (by index) the chat already shows after its last user message (a
+ * `NoteMessage` event brought it before a host put it in the terminal's messages too): the index
+ * of its card, each card matched once and in the order shown (`Equal.equals`, `Hash.hash` buckets).
+ */
+const shownNoteCards = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  runMessages: ReadonlyArray<AgentMessage>
+): ReadonlyMap<number, number> => {
+  const matched = new Map<number, number>()
+
+  if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return matched
+
+  const buckets = new Map<number, Array<NoteCardQueue>>()
+
+  const queueOf = (note: NoteMessage) =>
+    buckets.get(Hash.hash(note))?.find(queue => Equal.equals(queue.note, note))
+
+  for (let index = lastUserIndex(messages) + 1; index < messages.length; index += 1) {
+    const message = messages[index]
+
+    if (message?.role !== 'note') continue
+
+    const note = noteOfChatMessage(message)
+    const queue = queueOf(note)
+
+    if (queue !== undefined) {
+      queue.indices.push(index)
+      continue
+    }
+
+    const bucket = buckets.get(Hash.hash(note))
+    const created: NoteCardQueue = { note, indices: [index], next: 0 }
+
+    if (bucket === undefined) buckets.set(Hash.hash(note), [created])
+    else bucket.push(created)
+  }
+
+  runMessages.forEach((message, runIndex) => {
+    if (!Predicate.isTagged(message, 'Note')) return
+
+    const queue = queueOf(message)
+    const index = queue?.indices[queue.next]
+
+    if (queue === undefined || index === undefined) return
+
+    queue.next += 1
+    matched.set(runIndex, index)
+  })
+
+  return matched
+}
+
+/**
+ * Counts of equal messages (`Equal.equals`, in `Hash.hash` buckets), taken one occurrence at a
+ * time.
+ */
+const makeOccurrences = <A>(values: ReadonlyArray<A>) => {
+  type Count = { readonly value: A; count: number }
+
+  const buckets = new Map<number, Array<Count>>()
+
+  const countOf = (value: A) =>
+    buckets.get(Hash.hash(value))?.find(current => Equal.equals(current.value, value))
+
+  for (const value of values) {
+    const count = countOf(value)
+
+    if (count !== undefined) {
+      count.count += 1
+      continue
+    }
+
+    const bucket = buckets.get(Hash.hash(value))
+
+    if (bucket === undefined) buckets.set(Hash.hash(value), [{ value, count: 1 }])
+    else bucket.push({ value, count: 1 })
+  }
+
+  return {
+    /** Takes one occurrence of `value`; `false` when none is left. */
+    take: (value: A) => {
+      const count = countOf(value)
+
+      if (count === undefined || count.count === 0) return false
+
+      count.count -= 1
+
+      return true
+    }
+  }
+}
+
+/**
+ * A terminal's note built in place of the card that showed it: the build's turn and instructions
+ * and the card's ids (message and parts) and sequence, as a snapshot build of the chat's transcript
+ * would have them. The terminal decides every instruction it holds (where it is and its state, the
+ * latest of a key winning); the card keeps, before the build's, only the instructions the
+ * terminal does not hold (`held`, each occurrence once), which the chat showed before it.
+ */
+const reusedNoteCard = (
+  built: AgentChatMessage,
+  card: AgentChatMessage,
+  held: { readonly take: (instruction: UserMessage) => boolean }
+): AgentChatMessage => {
+  const reused: AgentChatMessage = {
+    ...built,
+    id: card.id,
+    sequence: card.sequence,
+    parts: built.parts.map((part, index) => {
+      const shown = card.parts[index]
+
+      return shown === undefined ? part : { ...part, id: shown.id }
+    })
+  }
+
+  const instructions = [
+    ...(card.instructionsAfter ?? []).filter(instruction => !held.take(instruction)),
+    ...(built.instructionsAfter ?? [])
+  ]
+
+  return instructions.length === 0 ? reused : { ...reused, instructionsAfter: instructions }
+}
+
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
   runMessages: ReadonlyArray<AgentMessage>
 ) => {
+  const turnFrom = lastUserIndex(messages) + 1
+
   const hasAssistantAfterLastUser =
-    findLastMessageIndex(
-      messages,
-      message => message.role === 'assistant',
-      lastUserIndex(messages) + 1
-    ) !== -1
+    findLastMessageIndex(messages, message => message.role === 'assistant', turnFrom) !== -1
 
   if (runMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
   }
 
+  // Notes the chat already shows are built again in the terminal's order, in their cards (ids
+  // kept), so a note never shows twice and the chat reads as a snapshot build does.
+  const shown = shownNoteCards(messages, runMessages)
+  const shownIndices = new Set(shown.values())
+
+  // A shown message the terminal does not hold stays right after the shown note it followed
+  // (where it was when it followed none), so both orders hold where they say anything.
+  const followers = new Map<number, Array<AgentChatMessage>>()
+  const moved = new Set<number>()
+  let anchor: number | undefined
+
+  for (let index = turnFrom; index < messages.length; index += 1) {
+    const message = messages[index]
+
+    if (shownIndices.has(index)) {
+      anchor = index
+      continue
+    }
+
+    if (anchor === undefined || message === undefined) continue
+
+    const following = followers.get(anchor)
+
+    if (following === undefined) followers.set(anchor, [message])
+    else following.push(message)
+
+    moved.add(index)
+  }
+
+  const kept =
+    shownIndices.size === 0
+      ? messages
+      : messages.filter((_, index) => !shownIndices.has(index) && !moved.has(index))
+
   // After the chat's messages, in the last question's turn (never a trailing error message's):
   // ids built from 0 would repeat earlier ones, and a repeated id or turn id makes delete,
   // regenerate and edit act on the wrong message. Results pair with calls by input index.
-  return buildChatMessagesAt(
+  const built = buildChatMessagesAt(
     {
       messages: runMessages,
       userDraft: '',
@@ -2472,11 +2764,46 @@ const appendRunMessagesIfEmpty = (
       error: null
     },
     {
-      chat: messages,
+      chat: kept,
       sequence: nextMessageSequence(messages),
       turnId: messages[lastUserIndex(messages)]?.turnId ?? lastTurnId(messages)
     }
   )
+
+  if (shown.size === 0) return built
+
+  // Each terminal note builds exactly one note chat message, in order.
+  const noteRunIndices = runMessages.flatMap((message, index) =>
+    Predicate.isTagged(message, 'Note') ? [index] : []
+  )
+
+  let note = 0
+  const held = makeOccurrences<UserMessage>(runMessages.filter(isInstructionMessage))
+
+  return [
+    ...built.slice(0, kept.length),
+    ...built.slice(kept.length).flatMap(message => {
+      if (message.role !== 'note') return [message]
+
+      const cardIndex = shown.get(noteRunIndices[note] ?? -1)
+      note += 1
+
+      const card = cardIndex === undefined ? undefined : messages[cardIndex]
+
+      if (cardIndex === undefined || card === undefined) return [message]
+
+      const reused = reusedNoteCard(message, card, held)
+
+      // Followers show in the reused card's turn, so deleting a turn takes what it shows.
+      return [
+        reused,
+        ...(followers.get(cardIndex) ?? []).map(follower => ({
+          ...follower,
+          turnId: reused.turnId
+        }))
+      ]
+    })
+  ]
 }
 
 export const appendProtocolMessage = (
@@ -2496,6 +2823,22 @@ export const appendProtocolMessage = (
       ...messages,
       assistantChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
     ]),
+    // A note never starts a turn. It goes before the chat's live tail, which the tail rules
+    // (retry discard, missed starts, early tool batches) must keep finding last.
+    Match.tag('Note', current => {
+      const at = liveTailStart(messages)
+      const before = messages.slice(0, at)
+
+      return [
+        ...before,
+        noteChatMessage(
+          current,
+          sequence,
+          lastTurnId(before) ?? messages[at]?.turnId ?? turnId(sequence)
+        ),
+        ...messages.slice(at)
+      ]
+    }),
     Match.tag('ToolResult', current => {
       const result = toolResultFromMessage(current)
 
@@ -2702,7 +3045,9 @@ export const applyExecutionEventToChatMessages = (
       Match.tag('ToolInputEnd', current =>
         upsertModelToolCallPart(current.call, ChatToolState.Called())
       ),
-      Match.tag('UserMessage', current => appendProtocolMessage(messages, current.message)),
+      Match.tag('UserMessage', 'NoteMessage', current =>
+        appendProtocolMessage(messages, current.message)
+      ),
       Match.tag('AssistantMessage', current =>
         appendOrReplaceAssistantMessage(messages, current.message, model())
       ),
@@ -2949,19 +3294,14 @@ const chatMessagesFromProtocolMessage = ({
       isInstructionMessage(current) ? [] : [userChatMessage(current, sequence)]
     ),
     Match.tag('Assistant', current => [
-      {
-        id: messageId(sequence, 'assistant'),
-        turnId: currentTurnId,
+      assistantChatMessage(
+        current,
         sequence,
-        role: 'assistant',
-        ...chatMessageEnvelope(current),
-        parts: assistantPartsFromMessage({
-          message: current,
-          sequence,
-          pairing: { inputIndex, sources }
-        })
-      }
+        currentTurnId,
+        assistantPartsFromMessage({ message: current, sequence, pairing: { inputIndex, sources } })
+      )
     ]),
+    Match.tag('Note', current => [noteChatMessage(current, sequence, currentTurnId)]),
     Match.tag('ToolResult', current =>
       pairedResults.has(inputIndex)
         ? []
@@ -3294,7 +3634,15 @@ const assistantMessageFromParts = (message: AgentChatMessage) => {
   }
 
   return Option.some(
-    AssistantAgentMessage.make({ ...chatMessageEnvelope(message), parts: assistantParts })
+    AssistantAgentMessage.make(
+      message.interrupted === undefined
+        ? { ...chatMessageEnvelope(message), parts: assistantParts }
+        : {
+            ...chatMessageEnvelope(message),
+            parts: assistantParts,
+            interrupted: message.interrupted
+          }
+    )
   )
 }
 
@@ -3361,6 +3709,8 @@ const ownProtocolMessages = (message: AgentChatMessage): ReadonlyArray<AgentMess
       ]
     case 'system':
       return collectToolResultMessages(message.parts)
+    case 'note':
+      return [noteOfChatMessage(message)]
   }
 }
 

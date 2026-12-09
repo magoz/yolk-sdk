@@ -41,6 +41,7 @@ import type {
   HitlResponse,
   InputResponse,
   InteractionResponse,
+  NoteMessage,
   QuestionResponse,
   ToolApprovalResponse,
   UserMessage
@@ -478,16 +479,22 @@ const parseWebSocketServerMessage = (
     )
   })
 
-const isUserMessage = (message: AgentMessage): message is UserMessage =>
-  Predicate.isTagged(message, 'User')
+const isUserInputOrNote = (message: AgentMessage): message is UserMessage | NoteMessage =>
+  (Predicate.isTagged(message, 'User') && message.instruction === undefined) ||
+  Predicate.isTagged(message, 'Note')
 
+/**
+ * The user input to send: the transcript's latest user input (never a host instruction). This
+ * transport only appends user input, so a transcript whose latest user input or note is a note
+ * (regenerating an answer to a note) has nothing to send: sending the older user message would
+ * repeat it as new owner input.
+ */
 const lastUserMessage = (
   messages: AgentTranscript
 ): Effect.Effect<UserMessage, AgentTransportError> => {
-  const reversed = messages.slice().reverse()
-  const message = reversed.find(isUserMessage)
+  const latest = messages.slice().reverse().find(isUserInputOrNote)
 
-  if (message === undefined) {
+  if (latest === undefined) {
     return Effect.fail(
       new AgentTransportError({
         message: 'Cloudflare WebSocket transport requires a user message',
@@ -496,7 +503,17 @@ const lastUserMessage = (
     )
   }
 
-  return Effect.succeed(message)
+  if (Predicate.isTagged(latest, 'Note')) {
+    return Effect.fail(
+      new AgentTransportError({
+        message:
+          'Cloudflare WebSocket transport cannot send a transcript whose latest user input or note is a note',
+        cause: messages
+      })
+    )
+  }
+
+  return Effect.succeed(latest)
 }
 
 const makeClientInputJson = (

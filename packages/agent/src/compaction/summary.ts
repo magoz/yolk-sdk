@@ -4,6 +4,7 @@ import {
   assistantContent,
   contentPreview,
   contentText,
+  noteSourceLabel,
   type AgentMessage,
   type AssistantPart,
   type Content,
@@ -121,6 +122,11 @@ export const formatAgentMessageForCompaction = (
 ) => {
   return Match.value(message).pipe(
     Match.tag('User', current => `[User]: ${compactionContentText(current.content)}`),
+    // Attributed to its sender, never to the user (ADR 0023).
+    Match.tag(
+      'Note',
+      current => `[${noteSourceLabel(current)}]: ${compactionContentText(current.content)}`
+    ),
     Match.tag('Assistant', current =>
       current.parts
         .map(part => formatAssistantPartForCompaction(part, options))
@@ -185,6 +191,14 @@ export const previewAgentMessage = (
       current =>
         `Assistant: ${truncateSummaryPreview(
           contentText(assistantContent(current)) || contentPreview(assistantContent(current)),
+          maxCharacters
+        )}`
+    ),
+    Match.tag(
+      'Note',
+      current =>
+        `${noteSourceLabel(current)}: ${truncateSummaryPreview(
+          contentText(current.content) || contentPreview(current.content),
           maxCharacters
         )}`
     ),

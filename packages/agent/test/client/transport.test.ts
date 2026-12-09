@@ -20,8 +20,13 @@ import {
   ToolApprovalRequest,
   ToolApprovalResponse,
   ToolCall,
+  AssistantAgentMessage,
+  AssistantTextPart,
+  NoteFromAgent,
+  NoteMessage,
   UserMessage,
-  zeroAgentUsage
+  zeroAgentUsage,
+  type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import {
   agentRunEndpointWithStartIndex,
@@ -30,6 +35,7 @@ import {
   agentRunStreamTailIndexFromHeaders,
   appendAgentMessage,
   cancelAgentRun,
+  type AgentTranscript,
   collectAgentEvents,
   streamAgentEventStreamUntilTerminal,
   streamAgentRunHitlResponseEventStreamUntilTerminal,
@@ -1244,6 +1250,88 @@ describe('collectAgentEvents', () => {
       })
     }
   })
+  it('sends the latest user input, never a later host instruction', async () => {
+    const originalWebSocket = globalThis.WebSocket
+    FakeWebSocket.instances = []
+    Object.defineProperty(globalThis, 'WebSocket', { value: FakeWebSocket, configurable: true })
+
+    try {
+      const messages = transcriptOf(
+        NoteMessage.make({
+          from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+          content: 'Hi'
+        }),
+        UserMessage.make({ content: 'hello' }),
+        UserMessage.make({ content: 'Catalog.', instruction: { key: 'catalog', state: 1 } })
+      )
+
+      const eventsPromise = collectEventStream(
+        streamCloudflareAgentEventStream({
+          webSocketUrl: 'wss://worker.example/connect/session_1',
+          messages
+        })
+      )
+
+      await waitForSocket()
+
+      const socket = firstSocket()
+      socket.emitMessage(SessionSnapshot.make({ revision: 7, messages: [] }))
+
+      await waitForSent(socket)
+
+      socket.emitMessage(AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage }))
+      await eventsPromise
+
+      expect(socket.sent).toEqual([
+        '{"_tag":"UserInput","message":{"_tag":"User","content":"hello"},"expectedRevision":7}'
+      ])
+    } finally {
+      Object.defineProperty(globalThis, 'WebSocket', {
+        value: originalWebSocket,
+        configurable: true
+      })
+    }
+  })
+
+  it('never resends an older user message when the latest user input or note is a note', async () => {
+    const originalWebSocket = globalThis.WebSocket
+    FakeWebSocket.instances = []
+    Object.defineProperty(globalThis, 'WebSocket', { value: FakeWebSocket, configurable: true })
+
+    try {
+      // A note answered, then regenerated from it: the answer follows the note.
+      const messages = transcriptOf(
+        UserMessage.make({ content: 'hello' }),
+        NoteMessage.make({
+          from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+          content: 'Lunch?'
+        }),
+        AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'Sure.' })] })
+      )
+
+      const result = Effect.runPromise(
+        streamCloudflareAgentEventStream({
+          webSocketUrl: 'wss://worker.example/connect/session_1',
+          messages
+        }).pipe(Stream.runCollect, Effect.flip)
+      )
+
+      await waitForSocket()
+
+      const socket = firstSocket()
+      socket.emitMessage(SessionSnapshot.make({ revision: 7, messages: [] }))
+
+      expect((await result).message).toBe(
+        'Cloudflare WebSocket transport cannot send a transcript whose latest user input or note is a note'
+      )
+      expect(socket.sent).toEqual([])
+    } finally {
+      Object.defineProperty(globalThis, 'WebSocket', {
+        value: originalWebSocket,
+        configurable: true
+      })
+    }
+  })
 })
 
 class FakeWebSocket {
@@ -1298,6 +1386,12 @@ class FakeWebSocket {
     }
   }
 }
+
+const transcriptOf = (first: AgentMessage, ...rest: ReadonlyArray<AgentMessage>): AgentTranscript =>
+  rest.reduce<AgentTranscript>(
+    (transcript, message) => appendAgentMessage(transcript, message),
+    appendAgentMessage([], first)
+  )
 
 const collectEventStream = async <A, E>(stream: Stream.Stream<A, E, never>) =>
   Array.from(await Effect.runPromise(stream.pipe(Stream.runCollect)))
