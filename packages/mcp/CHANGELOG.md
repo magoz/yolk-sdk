@@ -1,5 +1,13 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.183
+
+### Patch Changes
+
+- Updated dependencies [25655ce]
+  - @yolk-sdk/agent@0.1.0-canary.183
+  - @yolk-sdk/conformance@0.1.0-canary.183
+
 ## 0.1.0-canary.182
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.183
+
+### Minor Changes
+
+- 25655ce: Notes: a first-class message for content from someone other than the owner or the agent (ADR 0023). Breaking (0.x): `AgentMessage` gains a fourth member, `NoteMessage` (`_tag: 'Note'`), `AgentEvent` a new member, `NoteMessageEvent` (`_tag: 'NoteMessage'`), `AgentChatItem` a `NoteMessage` item and `AgentChatMessage.role` a `'note'` value; code matching every member (`Match.exhaustive`, `Match.tagsExhaustive`, `switch` on `role`) must handle them.
+
+  A `NoteMessage` carries `from`, a tagged sender (`NoteFromSubagent { toolCallId, parentRunId, title, status? }`, `NoteFromAgent { sessionId, name }`, `NoteFromParent`, `NoteFromSchedule { id, label, createdBy?, outcome? }`), `inReplyTo?` (`{ toolCallId, parentRunId }`), `hop?`, `content`, `createdAtMs?` and `annotations?`. It is never owner input: every `User` check ignores it. Anthropic Messages (Claude subscription included), OpenAI Responses (Codex, Grok, OpenCode Go) and Chat Completions lower it as a user-role turn holding one closed tag per kind built from the typed fields (`noteText`, and `noteContentBlocks` over the provider's own blocks for a body with parts: `<subagent_result from="…" status="…" in_reply_to="…">`, `<agent_message>`, `<parent_message>`, `<wake>`; attributes escaped, in bodies only a closing tag's `<`, also in text made from documents and file labels and across parts; never the developer or system role); `hop` and a note's `annotations` never reach the model. A note may arrive among an assistant turn's tool results without making its calls dangling (`staysInToolResultWindow`); `providerTranscriptMessages` moves it after the last result before lowering. Attachment resolution, capability checks, compaction (a note is summarized as its sender, `noteSourceLabel`, never as the user), voice seeds, the client and chat reducers (`AgentChatMessageSchema` is now a union whose `note` variant requires `AgentChatMessage.note`; a `NoteMessage` item; a note bounds no turn, keeps a streaming draft and goes before the chat's live tail; regenerating from a note keeps it) and `toAgentMessages` handle it.
+
+  Assistant turns are lowered exactly as the model wrote them: no provider renders `messageContextText` (author, `sent_at`, annotations) into assistant content any more, since the model read it as its own words and repeated it. User and tool-result messages keep their envelope text. A cut answer is marked with the new `AssistantAgentMessage.interrupted` (`{ by: 'user' | 'host' }`); providers follow it with a user-role notice (`[Request interrupted by user]`, `[Request interrupted]`), after its tool results, and the chat keeps it on assistant messages and items. Anthropic and Chat Completions drop an assistant turn that lowers to nothing (an answer cut before any output). The Cloudflare WebSocket transport refuses a transcript whose latest user input or note is a note instead of resending the older user message, and sends the latest user input, never a host instruction. `sent_at` formatting no longer throws on a `createdAtMs` no `Date` can hold. Window compaction never starts its tail inside a tool-result window, even at the first message. Annotated assistant messages lower differently once, so conversations holding them write the prompt cache again on their next request.
+
+### Patch Changes
+
+- @yolk-sdk/conformance@0.1.0-canary.183
+
 ## 0.1.0-canary.182
 
 ### Minor Changes
