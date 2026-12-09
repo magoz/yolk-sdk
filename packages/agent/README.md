@@ -844,16 +844,15 @@ NoteMessage.make({
     title: 'Write like me',
     status: 'completed'
   }),
-  createdAtMs: Date.now(),
   content: 'Found three drafts.'
 })
 ```
 
 Senders are `NoteFromSubagent`, `NoteFromAgent` (`sessionId`, `name`), `NoteFromParent` and
 `NoteFromSchedule` (`id`, `label`, `createdBy?`, `outcome?`); `inReplyTo` names the call a note
-answers and `hop` is the host's hop count. Every provider lowers a note as a user-role turn holding
-one tag per kind (`noteContent`), after the tool results of a turn it arrived in
-(`providerTranscriptMessages`):
+answers, `hop` is the host's hop count, and `createdAtMs` adds a `sent_at` attribute. Every provider
+lowers a note as a user-role turn holding one tag per kind (`noteText`; `noteContentBlocks` when its
+content has parts), after the tool results of a turn it arrived in (`providerTranscriptMessages`):
 
 ```xml
 <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">
@@ -945,7 +944,7 @@ edit has them applied a second time: send the answering run's stream only.
 | Edit            | Function, reducer action                                       | Keeps                                                                                                                    | Drops                                                                         |
 | --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, turn id and sequence, its content replaced by one text part | every message after it                                                        |
-| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message                                                | every message after it, and the message itself when it is not a user message  |
+| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message or a note                                      | every message after it, and the message itself when it is an answer           |
 | Delete a turn   | `deleteChatTurn`, `AgentChatAction.DeleteTurn`                 | every other turn as it was, those after it included                                                                      | every message of the target's turn (`turnId`: a question and what answers it) |
 
 An unknown id answers `NotFound`, and editing a message that is not a user message answers

@@ -34,12 +34,14 @@ import {
   filePartText,
   isTextDocumentMimeType,
   messageContextText,
-  noteContent,
+  noteContentBlocks,
+  noteText,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
   providerTranscriptMessages,
   type AgentMessage,
   type AgentReasoningEffort,
+  type NoteMessage,
   type Content,
   type ContentPart,
   type ProviderStreamInvalidField,
@@ -924,6 +926,34 @@ const toolCallToOpenAiToolCall = (
     }
   })
 
+/**
+ * A note's user-message content (ADR 0023): its tag around the body, lowered as any user content,
+ * with the text made from documents and file labels escaped with it (`noteContentBlocks`).
+ */
+const noteToUserContent = (
+  note: NoteMessage,
+  providerName: string,
+  supportsPdfAttachments: boolean,
+  resolvePdfUrl: ResolvePdfUrl | undefined
+): Effect.Effect<OpenAiUserContent, LLMError> =>
+  Predicate.isString(note.content)
+    ? Effect.succeed(noteText(note))
+    : Effect.forEach(note.content, part =>
+        contentPartToUserPart(part, providerName, supportsPdfAttachments, resolvePdfUrl)
+      ).pipe(
+        Effect.map(parts =>
+          noteContentBlocks<OpenAiTextContentPart | OpenAiImageContentPart | OpenAiFileContentPart>(
+            note,
+            parts,
+            {
+              text: part => (part.type === 'text' ? part.text : undefined),
+              withText: (part, text) => (part.type === 'text' ? { ...part, text } : part),
+              make: text => ({ type: 'text', text })
+            }
+          )
+        )
+      )
+
 const toOpenAiLoweredMessage = (
   message: AgentMessage,
   providerName: string,
@@ -948,12 +978,7 @@ const toOpenAiLoweredMessage = (
     ),
     // A user message holding the note's tag (ADR 0023), never a system or developer message.
     Match.tag('Note', current =>
-      contentToUserContent(
-        noteContent(current),
-        providerName,
-        supportsPdfAttachments,
-        resolvePdfUrl
-      ).pipe(
+      noteToUserContent(current, providerName, supportsPdfAttachments, resolvePdfUrl).pipe(
         Effect.map((content): LoweredOpenAiMessage => ({
           message: { role: 'user' as const, content },
           supplements: []

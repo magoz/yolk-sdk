@@ -403,17 +403,16 @@ const textItemFromPart = (
     }
 
     case 'note':
-      return message.note === undefined
-        ? Option.none()
-        : Option.some(
-            AgentChatItem.NoteMessage({
-              id: part.id,
-              messageId: message.id,
-              content: part.content,
-              note: message.note,
-              ...Struct.omit(chatItemEnvelope(message), ['author'])
-            })
-          )
+      return Option.some(
+        AgentChatItem.NoteMessage({
+          id: part.id,
+          messageId: message.id,
+          content: part.content,
+          note: message.note,
+          ...Struct.omit(chatItemEnvelope(message), ['author'])
+        })
+      )
+
     case 'system':
       return Option.none()
   }

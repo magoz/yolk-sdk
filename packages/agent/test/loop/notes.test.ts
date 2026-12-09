@@ -10,8 +10,11 @@ import {
   NoteMessage,
   ToolCall,
   ToolResultMessage,
+  ToolDef,
   UserMessage,
-  inlineBase64Source
+  inlineBase64Source,
+  type AgentEvent,
+  type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import { ContextTransformer, LoopConfig, run, type LLMRequest } from '../../src/loop'
 import { FauxProvider, Reply, TestToolExecutor } from '../../src/loop/testing'
@@ -23,39 +26,66 @@ const from = NoteFromSubagent.make({ toolCallId: 'toolu_1', parentRunId: 'run_1'
 const call = ToolCall.make({ id: 'call_1', name: 'weather', params: { city: 'Paris' } })
 
 describe('loop with notes (ADR 0023)', () => {
-  it.effect(
-    'a note among tool results neither re-runs the settled call nor breaks the request',
-    () =>
-      Effect.gen(function* () {
-        const requests: Array<LLMRequest> = []
-        const note = NoteMessage.make({ from, content: 'Done.' })
+  const resumeRun = (messages: ReadonlyArray<AgentMessage>, requests: Array<LLMRequest>) =>
+    run({
+      messages,
+      systemPrompt: 'Be brief.',
+      tools: [ToolDef.make({ name: 'weather', description: 'Weather.', parameters: {} })],
+      model: 'faux',
+      resume: true
+    }).pipe(
+      Stream.runCollect,
+      Effect.provide(
+        Layer.mergeAll(
+          FauxProvider.layerWithRequests({ responses: [Reply.text('Sunny.')], requests }),
+          TestToolExecutor.layer({ weather: 'Sunny' })
+        ).pipe(Layer.provideMerge(BaseLayer))
+      )
+    )
 
-        const events = yield* run({
-          messages: [
-            UserMessage.make({ content: 'Weather?' }),
-            AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] }),
-            note,
-            ToolResultMessage.make({ toolCallId: call.id, content: 'Sunny' })
-          ],
-          systemPrompt: 'Be brief.',
-          tools: [],
-          model: 'faux'
-        }).pipe(
-          Stream.runCollect,
-          Effect.provide(
-            Layer.mergeAll(
-              FauxProvider.layerWithRequests({ responses: [Reply.text('Sunny.')], requests }),
-              TestToolExecutor.layer({})
-            ).pipe(Layer.provideMerge(BaseLayer))
-          )
-        )
+  const started = (events: Iterable<AgentEvent>) =>
+    Array.from(events).filter(event => Predicate.isTagged(event, 'ToolExecutionStarted')).length
 
-        expect(events.some(event => Predicate.isTagged(event, 'ToolExecutionStarted'))).toBe(false)
-        expect(requests).toHaveLength(1)
-        expect(requests[0]?.messages).toContain(note)
-        // The loop never emits a user message for a note it was given.
-        expect(events.some(event => Predicate.isTagged(event, 'UserMessage'))).toBe(false)
-      })
+  it.effect('on resume, a note among tool results never re-runs the settled call', () =>
+    Effect.gen(function* () {
+      const requests: Array<LLMRequest> = []
+      const note = NoteMessage.make({ from, content: 'Done.' })
+
+      const events = yield* resumeRun(
+        [
+          UserMessage.make({ content: 'Weather?' }),
+          AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] }),
+          note,
+          ToolResultMessage.make({ toolCallId: call.id, content: 'Sunny' })
+        ],
+        requests
+      )
+
+      expect(started(events)).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.messages).toContain(note)
+      // The loop never emits a user message for a note it was given.
+      expect(Array.from(events).some(event => Predicate.isTagged(event, 'UserMessage'))).toBe(false)
+    })
+  )
+
+  it.effect('on resume, a call only a note follows is still pending and runs', () =>
+    Effect.gen(function* () {
+      const requests: Array<LLMRequest> = []
+      const note = NoteMessage.make({ from, content: 'Done.' })
+
+      const events = yield* resumeRun(
+        [
+          UserMessage.make({ content: 'Weather?' }),
+          AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] }),
+          note
+        ],
+        requests
+      )
+
+      expect(started(events)).toBe(1)
+      expect(requests).toHaveLength(1)
+    })
   )
 
   it.effect('checks a note body against the model input capabilities', () =>

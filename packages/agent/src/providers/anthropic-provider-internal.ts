@@ -18,7 +18,8 @@ import {
   filePartText,
   isTextDocumentMimeType,
   messageContextText,
-  noteContent,
+  noteContentBlocks,
+  noteText,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
   providerTranscriptMessages,
@@ -28,6 +29,7 @@ import {
   type AssistantAgentMessage,
   type AssistantPart,
   type Content,
+  type NoteMessage,
   type ContentPart,
   type ProviderFailureKind,
   type ToolDef
@@ -1560,6 +1562,25 @@ const orderedAssistantMessage = (
       )
   ).pipe(Effect.map(groups => ({ role: 'assistant' as const, content: groups.flat() })))
 
+/**
+ * A note's user-turn content (ADR 0023): its tag around the body, lowered as any user content,
+ * with the text made from documents and file labels escaped with it (`noteContentBlocks`).
+ */
+const noteToAnthropicContent = (
+  note: NoteMessage
+): Effect.Effect<string | ReadonlyArray<AnthropicToolResultContentBlock>, LLMError> =>
+  Predicate.isString(note.content)
+    ? Effect.succeed(noteText(note))
+    : Effect.forEach(note.content, contentPartToAnthropicBlock).pipe(
+        Effect.map(blocks =>
+          noteContentBlocks<AnthropicToolResultContentBlock>(note, blocks, {
+            text: block => (block.type === 'text' ? block.text : undefined),
+            withText: (block, text) => (block.type === 'text' ? { ...block, text } : block),
+            make: text => ({ type: 'text', text })
+          })
+        )
+      )
+
 const toAnthropicMessage = (
   message: AgentMessage,
   claudeCompatibility: boolean,
@@ -1583,7 +1604,7 @@ const toAnthropicMessage = (
     ),
     // A user turn holding the note's tag (ADR 0023); Anthropic merges it with the turns around it.
     Match.tag('Note', current =>
-      contentToAnthropicContent(noteContent(current)).pipe(
+      noteToAnthropicContent(current).pipe(
         Effect.map(content => ({ role: 'user' as const, content }))
       )
     ),
@@ -1801,10 +1822,16 @@ export const toAnthropicRequestBody = (
     const cacheControl = anthropicCacheControl(config.promptCacheTtl)
     yield* validateProviderTranscript(request.messages)
 
-    const rawMessages = yield* Effect.forEach(
+    const loweredMessages = yield* Effect.forEach(
       providerTranscriptMessages(request.messages),
       message =>
         toAnthropicMessage(message, claudeCompatibility, anthropicReasoningReplayProvider(config))
+    )
+
+    // An answer cut before it wrote anything (`interrupted`, its notice after it) lowers to no
+    // blocks, and Anthropic rejects an empty assistant turn.
+    const rawMessages = loweredMessages.filter(
+      message => message.role !== 'assistant' || message.content.length > 0
     )
 
     const system: ReadonlyArray<AnthropicSystemBlock> = claudeCompatibility

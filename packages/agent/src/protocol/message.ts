@@ -561,8 +561,15 @@ export const repairDanglingHostToolCalls = (
   return repaired
 }
 
-const formatCreatedAtMs = (createdAtMs: number) =>
-  Number.isFinite(createdAtMs) ? new Date(createdAtMs).toISOString() : String(createdAtMs)
+/**
+ * `createdAtMs` as the ISO instant models read (`sent_at`); a value no `Date` can hold (not
+ * finite, or past ±8.64e15 ms) as its number, never a throw while a request is lowered.
+ */
+export const formatCreatedAtMs = (createdAtMs: number) => {
+  const date = new Date(createdAtMs)
+
+  return Number.isNaN(date.getTime()) ? String(createdAtMs) : date.toISOString()
+}
 
 const formatAnnotationValue = (value: Schema.Json) => JSON.stringify(value) ?? 'null'
 

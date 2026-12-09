@@ -439,13 +439,17 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 - Notes (ADR 0023, `protocol/note.ts`): `NoteMessage` (tag `Note`) is content from someone other
   than the owner or the agent (`from`: `Subagent`, `Agent`, `Parent`, `Schedule`). Owner input is
   `User` and nothing else: never treat a note as one, and never add a note marker to `User` instead.
-  Every provider lowers a note as a user-role turn holding `noteContent(note)` (one closed tag per
-  kind, escaped attributes, only `</` escaped in bodies; never `developer`/`system`), after
-  `providerTranscriptMessages`, which moves notes that arrived among an assistant turn's tool
-  results after the last one and adds the interruption notice; a new provider must call both. A note
-  stays in a tool-result window (`staysInToolResultWindow`) but is no result. `hop` and
-  `annotations` on a note are never model-visible. Compaction attributes notes with
-  `noteSourceLabel`. Tests: `test/protocol/note.test.ts`, `test/providers/note-lowering.test.ts`,
+  Every provider lowers a note as a user-role turn holding one closed tag per kind (escaped
+  attributes, only a closing-tag `<` escaped in bodies; never `developer`/`system`): `noteText` for
+  a string note, else `noteContentBlocks` over its own lowered blocks, so text it makes from
+  documents and file labels is escaped with the body (escaping runs over the body's text joined, a
+  `</` split across parts included). Before lowering, `providerTranscriptMessages` moves notes that
+  arrived among an assistant turn's tool results after the last one and adds the interruption
+  notice; a new provider must call both. Anthropic drops an assistant turn that lowers to no blocks
+  (an answer cut before any output). A note stays in a tool-result window
+  (`staysInToolResultWindow`) but is no result. `hop` and `annotations` on a note are never
+  model-visible. Compaction attributes notes with `noteSourceLabel`. Tests:
+  `test/protocol/note.test.ts`, `test/providers/note-lowering.test.ts`,
   `test/chat/chat-notes.test.ts`, `test/compaction/compaction-notes.test.ts`,
   `test/loop/notes.test.ts`.
 - `Content = string | ContentPart[]`; parts include text, image, document, and audio. Media parts
@@ -691,11 +695,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   send it to another provider (a foreign signature always fails). Only the Claude subscription
   provider captures and replays (`anthropic_claude`, `anthropicClaudeReasoningReplayProvider`),
   failing a turn whose thinking block ends unsigned; native Messages does neither. Assistant
-  messages without replayable reasoning keep the flattened byte-identical lowering.
-  `AnthropicClaudeProviderConfig.thinking` sends `thinking: { type: 'adaptive', display }` and, with
-  `prefixMismatchBehavior`, `block_binding` plus the `thinking-binding-controls-2026-08-01` beta.
-  React `toAgentMessages` rebuilds reasoning from chat parts without `replay`: hosts that resend
-  history must keep the protocol messages.
+  messages without replayable reasoning keep the flattened lowering (text, then host calls; no
+  envelope text since ADR 0023). `AnthropicClaudeProviderConfig.thinking` sends
+  `thinking: { type: 'adaptive', display }` and, with `prefixMismatchBehavior`, `block_binding` plus
+  the `thinking-binding-controls-2026-08-01` beta. React `toAgentMessages` rebuilds reasoning from
+  chat parts without `replay`: hosts that resend history must keep the protocol messages.
 - Durable replay may use `LLMTextDelta.textSoFar` / `LLMReasoningDelta.reasoningSoFar`; chat
   projection prefers snapshots and de-dupes by `eventId`.
 - Events carry optional `executionId`/`streamId` (one execution of a model step, its run; the
@@ -905,12 +909,16 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `toAgentMessages` emits them back), and `buildAgentChatItems` copies them onto
   `UserMessage`/`AssistantMessage` items (`AgentChatItemEnvelope`, each field only when set) so
   hosts render annotated host messages from items. Tests: `test/chat/chat-items.test.ts`.
-- Notes reach the chat as `role: 'note'` messages carrying `AgentChatMessage.note` (set exactly on
-  them) and a `NoteMessage` item; they take the current turn id and never start a turn (edit and
-  regenerate act on user messages). The `NoteMessage` event appends one (`appendProtocolMessage`)
-  and, unlike `UserMessage`, bounds no turn in either reducer and keeps a streaming draft: a note
-  can arrive while the model streams or tools run. `interrupted` rides on assistant chat messages
-  and items.
+- Notes reach the chat as `role: 'note'` messages, the `AgentChatMessageSchema` variant that
+  requires `note` (its sender), and a `NoteMessage` item; they take the current turn id and never
+  start a turn (edit acts on user messages only; regenerating from a note keeps it, as from a user
+  message). The `NoteMessage` event appends one (`appendProtocolMessage`) before the chat's live
+  tail (`liveTailStart`: a response still streaming, unplaced tool batches), so tail rules (retry
+  discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
+  turn in either reducer and keeps a streaming draft. The run's terminal `messages` must hold the
+  note (the client keeps live messages only until then). `interrupted` rides on assistant chat
+  messages and items. Drop an optional field with `withoutChatMessageField` (`Struct.omit` over the
+  union merges its variants).
 - `UserMessageEvent` is the replay-safe durable-stream projection for host-promoted user input.
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,

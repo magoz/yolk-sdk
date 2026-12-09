@@ -177,13 +177,25 @@ const chatMessageEnvelope = (message: MessageEnvelope) => {
   return fields
 }
 
+/**
+ * `message` without its optional `field`, in its own variant (`Struct.omit` over the union would
+ * merge the variants).
+ */
+const withoutChatMessageField = (
+  message: AgentChatMessage,
+  field: 'interrupted' | 'toolBatch'
+): AgentChatMessage =>
+  message.role === 'note' ? Struct.omit(message, [field]) : Struct.omit(message, [field])
+
 /** `chatMessage` with the answer's `interrupted`, absent when the answer has none. */
 const withAssistantInterruption = (
   chatMessage: AgentChatMessage,
   message: AssistantAgentMessage
 ): AgentChatMessage => {
   const rest =
-    chatMessage.interrupted === undefined ? chatMessage : Struct.omit(chatMessage, ['interrupted'])
+    chatMessage.interrupted === undefined
+      ? chatMessage
+      : withoutChatMessageField(chatMessage, 'interrupted')
 
   return message.interrupted === undefined ? rest : { ...rest, interrupted: message.interrupted }
 }
@@ -890,7 +902,7 @@ const isBatchOnlyMessage = (message: AgentChatMessage) =>
 
 /** `message` without the tool-batch mark: an answer placed into it. */
 const placedMessage = (message: AgentChatMessage): AgentChatMessage =>
-  message.toolBatch === undefined ? message : Struct.omit(message, ['toolBatch'])
+  message.toolBatch === undefined ? message : withoutChatMessageField(message, 'toolBatch')
 
 /**
  * The chat's trailing tool-batch messages (`isBatchOnlyMessage`), first to last
@@ -1276,7 +1288,11 @@ export const regenerateChatMessagesFrom = (
   }
 
   return RegenerateChatMessagesResult.Regenerated({
-    messages: messages.slice(0, target.role === 'user' ? targetIndex + 1 : targetIndex)
+    // From a user message or a note, its answer is regenerated; from an answer, the answer.
+    messages: messages.slice(
+      0,
+      target.role === 'user' || target.role === 'note' ? targetIndex + 1 : targetIndex
+    )
   })
 }
 
@@ -2205,6 +2221,32 @@ const isUnfinishedStreamPart = (part: AgentChatPart) =>
   (Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'InputStreaming'))
 
 /**
+ * Where the chat's live tail starts: its trailing assistant messages still streaming (text,
+ * reasoning or a call's input) and tool batches no answer placed yet (`isBatchOnlyMessage`). A
+ * note arriving meanwhile (a subagent finishing while the model streams) goes before them.
+ */
+const liveTailStart = (messages: ReadonlyArray<AgentChatMessage>) => {
+  let index = messages.length
+
+  while (index > 0) {
+    const message = messages[index - 1]
+
+    if (
+      message === undefined ||
+      !(
+        (message.role === 'assistant' && message.parts.some(isUnfinishedStreamPart)) ||
+        isBatchOnlyMessage(message)
+      )
+    )
+      break
+
+    index -= 1
+  }
+
+  return index
+}
+
+/**
  * A model response ends with its `AssistantMessage`, so a response still streaming at the tail
  * when the next one starts belongs to a superseded execution (a retried or redelivered model
  * step): drop its unfinished parts, and the message when nothing else remains.
@@ -2572,11 +2614,22 @@ export const appendProtocolMessage = (
       ...messages,
       assistantChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
     ]),
-    // A note never starts a turn: edit and regenerate act on user messages.
-    Match.tag('Note', current => [
-      ...messages,
-      noteChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
-    ]),
+    // A note never starts a turn. It goes before the chat's live tail, which the tail rules
+    // (retry discard, missed starts, early tool batches) must keep finding last.
+    Match.tag('Note', current => {
+      const at = liveTailStart(messages)
+      const before = messages.slice(0, at)
+
+      return [
+        ...before,
+        noteChatMessage(
+          current,
+          sequence,
+          lastTurnId(before) ?? messages[at]?.turnId ?? turnId(sequence)
+        ),
+        ...messages.slice(at)
+      ]
+    }),
     Match.tag('ToolResult', current => {
       const result = toolResultFromMessage(current)
 
@@ -3447,11 +3500,7 @@ const ownProtocolMessages = (message: AgentChatMessage): ReadonlyArray<AgentMess
       ]
     case 'system':
       return collectToolResultMessages(message.parts)
-    case 'note': {
-      // Set on every note message the projection builds; a host-built one without it has no
-      // sender, so it cannot be a note.
-      if (message.note === undefined) return []
-
+    case 'note':
       return [
         NoteMessage.make({
           ...noteEnvelope(message),
@@ -3459,7 +3508,6 @@ const ownProtocolMessages = (message: AgentChatMessage): ReadonlyArray<AgentMess
           content: collectContent(message.parts)
         })
       ]
-    }
   }
 }
 

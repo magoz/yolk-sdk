@@ -5,7 +5,7 @@ import {
   AssistantTextPart,
   assistantContent,
   contentPreview,
-  noteContent,
+  noteText,
   HostToolCallPart,
   ToolCall,
   ToolResultMessage,
@@ -339,7 +339,7 @@ export const voiceSeedTextsFromMessages = (
       // As text providers lower it: a user-role seed holding its tag (ADR 0023), never the
       // user's words.
       Match.tag('Note', current => {
-        const text = contentPreview(noteContent(current))
+        const text = noteText(current)
 
         return [{ role: 'user' as const, text }]
       }),

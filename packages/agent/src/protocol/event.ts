@@ -419,8 +419,10 @@ export class UserMessageEvent extends Schema.TaggedClass<UserMessageEvent>()('Us
 /**
  * A note (ADR 0023) the host appended to the transcript: a subagent's result, another agent's
  * message, a schedule waking the agent. Never owner input: reducers append it as its own message
- * kind, never as a user message. Like `UserMessage`, a host event: the host supplies a stable
- * `eventId`, and it bounds the run's earlier model turns as a user message does.
+ * kind, never as a user message. Like `UserMessage`, a host event with a stable `eventId` the host
+ * supplies, whose note the run's terminal `messages` must hold too (the client keeps live messages
+ * only until then). Unlike `UserMessage`, it bounds no model turn and keeps a streaming draft: a
+ * note can arrive while the model streams or tools run.
  */
 export class NoteMessageEvent extends Schema.TaggedClass<NoteMessageEvent>()('NoteMessage', {
   ...EventIdentity,

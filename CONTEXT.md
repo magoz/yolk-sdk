@@ -31,8 +31,9 @@ state. _Avoid_: Running flag, waiting flag
 interaction), `question` (an answer or typed input), or `auth` (a credential). _Avoid_: Attention,
 notification
 
-**Owner input**: A `User` message: what the person who owns the conversation said. The only message
-kind that carries the owner's words or authority. _Avoid_: Any message, prompt
+**Owner input**: What the person who owns the conversation said. Always a `User` message, the only
+kind that carries the owner's words or authority; host instructions, compaction checkpoints and
+interruption notices are `User` messages too, but not owner input. _Avoid_: Any message, prompt
 
 **Note**: Content that reaches an agent from someone other than the owner or the agent itself (a
 subagent's result, another agent's message, a schedule waking it), a `NoteMessage` with a typed

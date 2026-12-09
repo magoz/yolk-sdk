@@ -144,20 +144,12 @@ export const AgentChatNoteSchema = Schema.Struct({
 
 export type AgentChatNote = typeof AgentChatNoteSchema.Type
 
-export const AgentChatMessageSchema = Schema.Struct({
+const chatMessageFields = {
   id: Schema.String,
   turnId: Schema.String,
   sequence: Schema.Number,
-  /**
-   * `note`: a note (ADR 0023) from a subagent, another agent or a schedule, never the user; its
-   * sender is `note`. Notes never start a chat turn (`turnId`): edit and regenerate act on user
-   * messages only.
-   */
-  role: Schema.Literals(['user', 'assistant', 'system', 'note']),
   ...MessageEnvelopeSchema.fields,
   parts: Schema.Array(AgentChatPartSchema),
-  /** The note's sender and reply (`role: 'note'` only; set exactly on note messages). */
-  note: Schema.optional(AgentChatNoteSchema),
   /** The assistant answer was cut before it finished (`AssistantAgentMessage.interrupted`). */
   interrupted: Schema.optional(AssistantInterruption),
   /**
@@ -173,7 +165,25 @@ export const AgentChatMessageSchema = Schema.Struct({
    * `buildAgentChatMessages`; not rendered.
    */
   toolBatch: Schema.optional(Schema.Literal(true))
-})
+}
+
+/**
+ * A chat message: a user, assistant or system (tool result, error) message, or a note (ADR 0023)
+ * from a subagent, another agent or a schedule, never the user, which always carries its sender
+ * (`note`). Notes never start a chat turn (`turnId`); edit acts on user messages only.
+ */
+export const AgentChatMessageSchema = Schema.Union([
+  Schema.Struct({
+    ...chatMessageFields,
+    role: Schema.Literals(['user', 'assistant', 'system'])
+  }),
+  Schema.Struct({
+    ...chatMessageFields,
+    role: Schema.Literal('note'),
+    /** The note's sender and reply. */
+    note: AgentChatNoteSchema
+  })
+])
 
 export type AgentChatMessage = typeof AgentChatMessageSchema.Type
 

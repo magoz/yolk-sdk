@@ -30,13 +30,15 @@ import {
   contentParts,
   filePartText,
   messageContextText,
-  noteContent,
+  noteContentBlocks,
+  noteText,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
   providerTranscriptMessages,
   type AgentMessage,
   type AssistantAgentMessage,
   type AgentReasoningEffort,
+  type NoteMessage,
   type Content,
   type ContentPart,
   type ProviderFailureKind,
@@ -613,6 +615,28 @@ const orderedAssistantToResponsesInput = (
     return items
   })
 
+/**
+ * A note's user-message content (ADR 0023): its tag around the body, lowered as any user content,
+ * with the text made from documents and file labels escaped with it (`noteContentBlocks`).
+ */
+const noteToUserInput = (
+  note: NoteMessage,
+  providerName: string
+): Effect.Effect<OpenAiResponsesMessageInput['content'], LLMError> =>
+  Predicate.isString(note.content)
+    ? Effect.succeed(noteText(note))
+    : Effect.forEach(note.content, part =>
+        contentPartToResponsesInputPart(part, providerName)
+      ).pipe(
+        Effect.map(parts =>
+          noteContentBlocks<OpenAiResponsesInputContentPart>(note, parts, {
+            text: part => (part.type === 'input_text' ? part.text : undefined),
+            withText: (part, text) => (part.type === 'input_text' ? { ...part, text } : part),
+            make: text => ({ type: 'input_text', text })
+          })
+        )
+      )
+
 const messageToResponsesInput = (
   message: AgentMessage,
   providerName: string,
@@ -629,7 +653,7 @@ const messageToResponsesInput = (
     // A user message holding the note's tag (ADR 0023); never the developer role, which ranks
     // above the user, while notes are untrusted.
     Match.tag('Note', current =>
-      contentToUserInput(noteContent(current), providerName).pipe(
+      noteToUserInput(current, providerName).pipe(
         Effect.map(content => [{ role: 'user' as const, content }])
       )
     ),

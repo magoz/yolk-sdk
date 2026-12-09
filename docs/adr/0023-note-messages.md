@@ -38,9 +38,8 @@ request that ends on an assistant turn on Claude 4.6 and later.
   exhaustive match. A note grants no approval or authority. The rejected alternative, a `User`
   message with a note field (like the `instruction` marker), would pass every one of those checks.
 - Lowering, one place per provider (Anthropic Messages and the Claude subscription; OpenAI Responses
-  for Codex, Grok and OpenCode Go; OpenAI Chat Completions): a note is a user-role turn whose text
-  is `noteContent(note)`, one closed tag per kind built from the typed fields, `sent_at` from
-  `createdAtMs`:
+  for Codex, Grok and OpenCode Go; OpenAI Chat Completions): a note is a user-role turn holding one
+  closed tag per kind built from the typed fields, `sent_at` from `createdAtMs` (`noteText`):
 
   ```xml
   <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">…</subagent_result>
@@ -50,12 +49,15 @@ request that ends on an assistant turn on Claude 4.6 and later.
   ```
 
   A subagent's result answers the call that launched it, so `in_reply_to` defaults to its
-  `toolCallId`. Attribute values are escaped (`&`, `"`, `<`, `>`, line breaks: titles and labels are
-  model-written); in bodies only a closing-tag-like `</` becomes `&lt;/`, so code stays readable and
-  a body cannot close its tag. `hop` and `annotations` are host data and never rendered. Media parts
-  stay parts between the tag's text. Never OpenAI's `developer` (or `system`) role: it outranks the
-  owner, and notes are untrusted. A note merged with owner text in one user turn (Anthropic merges
-  consecutive user turns) is fine: every note is a closed tag.
+  `toolCallId`; `inReplyTo` renders on every kind. Attribute values are escaped (`&`, `"`, `<`, `>`,
+  line breaks: titles and labels are model-written); in bodies only the `<` of a closing tag (`</`
+  and a name) becomes `&lt;`, so code stays readable and a body cannot close its tag. A body with
+  parts is lowered by the provider's own rules first, and every resulting text block is escaped as
+  one body (`noteContentBlocks`): a readable document or a file label is text by then, and a `</`
+  split across two parts is caught. `hop` and `annotations` are host data and never rendered. Media
+  parts stay parts between the tag's text. Never OpenAI's `developer` (or `system`) role: it
+  outranks the owner, and notes are untrusted. A note merged with owner text in one user turn
+  (Anthropic merges consecutive user turns) is fine: every note is a closed tag.
 
 - Notes arrive on their own time, also while an assistant turn's tool calls run. A note does not end
   a tool-result window (`staysInToolResultWindow`: `danglingHostToolCalls`, the repair, the loop's
@@ -70,8 +72,9 @@ request that ends on an assistant turn on Claude 4.6 and later.
   `providerTranscriptMessages` follows the answer with a request-local user-role notice
   (`assistantInterruptionNotice`: `[Request interrupted by user]`, `[Request interrupted]`, as
   Claude Code words it), after the answer's tool results. Hosts stop relying on a `stopped`
-  annotation rendered as text. Annotated assistant messages lower differently once (one prompt-cache
-  write per conversation that has them).
+  annotation rendered as text. An answer cut before any output lowers to no blocks; Anthropic, which
+  rejects an empty assistant turn, drops it (its notice still follows). Annotated assistant messages
+  lower differently once (one prompt-cache write per conversation that has them).
 - `User` and `ToolResult` messages keep their envelope rendering (`Message metadata`,
   `Message annotations`): owner-side annotations (locale, input method, attachment keys) are context
   hosts rely on, the echo only came from assistant turns, and keeping them bounds the change.
@@ -80,14 +83,17 @@ request that ends on an assistant turn on Claude 4.6 and later.
   `[Subagent "Write like me" reported (completed)]`, never `[User]`), estimates it as its lowered
   tag, and never takes one for a checkpoint; voice seeds a note as user-role text holding its tag.
 - Events: `NoteMessageEvent` (tag `NoteMessage`, a new `AgentEvent` member, approved by the owner
-  with this design) carries a note the host appended, with a stable `eventId` as `UserMessage` does.
-  Status ignores it. Unlike a user message it bounds no model turn in the reducers and keeps a
-  streaming draft: it can arrive while the model streams or tools run.
-- Chat: a note is its own chat message role, `note`, with `AgentChatMessage.note` (its `from`,
-  `inReplyTo`, `hop`), in the current turn (notes never start one: edit and regenerate act on user
-  messages); `buildAgentChatItems` gives it a `NoteMessage` item so UIs draw the sender's card, not
-  a user bubble. `AgentChatMessage.interrupted` and the `AssistantMessage` item's `interrupted`
-  carry the cut. `toAgentMessages` rebuilds both.
+  with this design) carries a note the host appended, with a stable `eventId` as `UserMessage` does;
+  the run's terminal `messages` hold it too. Status ignores it. Unlike a user message it bounds no
+  model turn in the reducers and keeps a streaming draft: it can arrive while the model streams or
+  tools run, so the chat puts it before its live tail (a response still streaming, tool batches
+  ahead of their answer), where the tail rules keep finding them.
+- Chat: a note is its own chat message, the `AgentChatMessageSchema` variant with role `note` that
+  requires `note` (its `from`, `inReplyTo`, `hop`), so a note without a sender does not decode. It
+  sits in the current turn and never starts one (edit acts on user messages only; regenerating from
+  a note keeps it, as from a user message); `buildAgentChatItems` gives it a `NoteMessage` item so
+  UIs draw the sender's card, not a user bubble. `AgentChatMessage.interrupted` and the
+  `AssistantMessage` item's `interrupted` carry the cut. `toAgentMessages` rebuilds both.
 
 ## Consequences
 

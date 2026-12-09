@@ -1,8 +1,9 @@
 import { Match, Predicate } from 'effect'
-import { TextPart, type Content } from './content.ts'
+import { TextPart, contentPartPreview, type Content, type ContentPart } from './content.ts'
 import {
   UserMessage,
   assistantHostToolCalls,
+  formatCreatedAtMs,
   type AgentMessage,
   type AssistantInterruption,
   type NoteFrom,
@@ -22,11 +23,35 @@ export const escapeNoteAttribute = (value: string) =>
     .replaceAll('\n', '&#10;')
     .replaceAll('\r', '&#13;')
 
+const closingTagStart = /<(?=\/\s*[A-Za-z_])/g
+
 /**
- * Escapes a note body: only a closing-tag-like `</` (followed by a name) becomes `&lt;/`, so the
- * body cannot close its tag early, while code and prose stay as written.
+ * Escapes the text pieces of one note body as the model reads them, joined: every `<` that starts
+ * a closing tag (`</name`, also one split across two pieces) becomes `&lt;`, so the body cannot
+ * close its tag early, while code and prose stay as written.
  */
-export const escapeNoteBody = (text: string) => text.replaceAll(/<\/(?=\s*[A-Za-z_])/g, '&lt;/')
+export const escapeNoteBodyTexts = (texts: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const starts = Array.from(texts.join('').matchAll(closingTagStart), match => match.index)
+  let offset = 0
+
+  return texts.map(text => {
+    const from = offset
+    offset += text.length
+    const local = starts.filter(index => index >= from && index < offset)
+
+    if (local.length === 0) return text
+
+    let escaped = ''
+    let kept = 0
+
+    for (const index of local) {
+      escaped += `${text.slice(kept, index - from)}&lt;`
+      kept = index - from + 1
+    }
+
+    return `${escaped}${text.slice(kept)}`
+  })
+}
 
 /** The tag a note is lowered in, one per kind of sender. */
 export const noteTagName = (note: NoteMessage) =>
@@ -39,9 +64,6 @@ export const noteTagName = (note: NoteMessage) =>
   )
 
 type NoteAttribute = readonly [name: string, value: string | undefined]
-
-const formatSentAt = (createdAtMs: number) =>
-  Number.isFinite(createdAtMs) ? new Date(createdAtMs).toISOString() : String(createdAtMs)
 
 const replyAttributes = (
   reply: { readonly toolCallId: string; readonly parentRunId: string } | undefined
@@ -69,7 +91,8 @@ const kindAttributes = (note: NoteMessage): ReadonlyArray<NoteAttribute> =>
       ['schedule', from.label],
       ['schedule_id', from.id],
       ['created_by', from.createdBy],
-      ['outcome', from.outcome]
+      ['outcome', from.outcome],
+      ...replyAttributes(note.inReplyTo)
     ]),
     Match.exhaustive
   )
@@ -83,7 +106,7 @@ export const noteAttributes = (note: NoteMessage): ReadonlyArray<readonly [strin
     ...kindAttributes(note),
     [
       'sent_at',
-      note.createdAtMs === undefined ? undefined : formatSentAt(note.createdAtMs)
+      note.createdAtMs === undefined ? undefined : formatCreatedAtMs(note.createdAtMs)
     ] as const
   ].flatMap(([name, value]) => (value === undefined ? [] : [[name, value] as const]))
 
@@ -93,10 +116,56 @@ const noteOpenTag = (note: NoteMessage) =>
     ...noteAttributes(note).map(([name, value]) => `${name}="${escapeNoteAttribute(value)}"`)
   ].join(' ')}>`
 
+const noteCloseTag = (note: NoteMessage) => `</${noteTagName(note)}>`
+
+/** How a provider reads, rewrites and makes the text blocks of its lowered content. */
+export type NoteTextBlocks<Block> = {
+  /** The block's text when it is a text block the model reads as such, else `undefined`. */
+  readonly text: (block: Block) => string | undefined
+  readonly withText: (block: Block, text: string) => Block
+  readonly make: (text: string) => Block
+}
+
 /**
- * What the model reads for a note, as the content of a user-role turn: one closed tag per note,
- * built from its typed fields (`noteAttributes`), the body escaped with `escapeNoteBody`. Media
- * parts stay parts between the tag's text, so the model still sees them.
+ * A note's body for a provider that lowers parts: `blocks` is `note.content` lowered by the
+ * provider's own rules (a readable document or a file label is text by then), returned between
+ * the note's open and close tags with every text block escaped as one body
+ * (`escapeNoteBodyTexts`). Media blocks stay as they are, so the model still sees them.
+ */
+export const noteContentBlocks = <Block>(
+  note: NoteMessage,
+  blocks: ReadonlyArray<Block>,
+  textBlocks: NoteTextBlocks<Block>
+): ReadonlyArray<Block> => {
+  const texts = blocks.flatMap(block => {
+    const text = textBlocks.text(block)
+
+    return text === undefined ? [] : [text]
+  })
+
+  const escaped = escapeNoteBodyTexts(texts)
+  let next = 0
+
+  return [
+    textBlocks.make(`${noteOpenTag(note)}\n`),
+    ...blocks.map(block => {
+      const text = textBlocks.text(block)
+
+      if (text === undefined) return block
+
+      const replacement = escaped[next] ?? text
+      next += 1
+
+      return textBlocks.withText(block, replacement)
+    }),
+    textBlocks.make(`\n${noteCloseTag(note)}`)
+  ]
+}
+
+/**
+ * What the model reads for a note as one text: its tag built from the typed fields
+ * (`noteAttributes`, escaped), the body escaped (`escapeNoteBodyTexts`), a media part as its
+ * preview. Voice seeds use it; a provider lowering a string note sends exactly this.
  *
  * ```xml
  * <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1">
@@ -104,22 +173,31 @@ const noteOpenTag = (note: NoteMessage) =>
  * </subagent_result>
  * ```
  */
-export const noteContent = (note: NoteMessage): Content => {
-  const open = noteOpenTag(note)
-  const close = `</${noteTagName(note)}>`
+export const noteText = (note: NoteMessage) => {
+  const pieces = Predicate.isString(note.content)
+    ? [note.content]
+    : note.content.map(part =>
+        Predicate.isTagged(part, 'Text') ? part.text : contentPartPreview(part)
+      )
 
-  if (Predicate.isString(note.content)) {
-    return `${open}\n${escapeNoteBody(note.content)}\n${close}`
-  }
-
-  return [
-    TextPart.make({ text: `${open}\n` }),
-    ...note.content.map(part =>
-      Predicate.isTagged(part, 'Text') ? TextPart.make({ text: escapeNoteBody(part.text) }) : part
-    ),
-    TextPart.make({ text: `\n${close}` })
-  ]
+  return `${noteOpenTag(note)}\n${escapeNoteBodyTexts(pieces).join('')}\n${noteCloseTag(note)}`
 }
+
+/**
+ * A note as the content of a user-role turn: `noteText` for a string note; for parts, the text
+ * parts escaped as one body between the tags, media parts kept (`noteContentBlocks`). Providers
+ * lower parts themselves (`noteContentBlocks` over their own blocks, so text they make from
+ * documents and file labels is escaped too); token estimates read this.
+ */
+export const noteContent = (note: NoteMessage): Content =>
+  Predicate.isString(note.content)
+    ? noteText(note)
+    : noteContentBlocks<ContentPart>(note, note.content, {
+        text: part => (Predicate.isTagged(part, 'Text') ? part.text : undefined),
+        withText: (part, text) =>
+          Predicate.isTagged(part, 'Text') ? TextPart.make({ text }) : part,
+        make: text => TextPart.make({ text })
+      })
 
 const quoted = (value: string) => JSON.stringify(value)
 

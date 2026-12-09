@@ -203,14 +203,12 @@ export {
 } from './message.ts'
 
 export {
-  assistantInterruptionNotice,
-  escapeNoteAttribute,
-  escapeNoteBody,
-  noteAttributes,
   noteContent,
+  noteContentBlocks,
   noteSourceLabel,
-  noteTagName,
-  providerTranscriptMessages
+  noteText,
+  providerTranscriptMessages,
+  type NoteTextBlocks
 } from './note.ts'
 
 export type {

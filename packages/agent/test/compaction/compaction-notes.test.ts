@@ -16,6 +16,7 @@ import {
   formatAgentMessagesForCompaction,
   isCompactionCheckpointMessage,
   makeCompactionCheckpointText,
+  planWindowCompaction,
   previewAgentMessage,
   windowTailStartIndex
 } from '../../src/compaction'
@@ -88,5 +89,20 @@ describe('compaction with notes', () => {
 
     // Outside a window a note may start the tail.
     expect(windowTailStartIndex([...messages, note], 1)).toBe(6)
+  })
+
+  it('backs up to the first message rather than orphan a window that starts there', () => {
+    const call = ToolCall.make({ id: 'call_1', name: 'search', params: {} })
+
+    const messages = [
+      AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] }),
+      note,
+      ToolResultMessage.make({ toolCallId: call.id, content: 'ok' })
+    ]
+
+    expect(windowTailStartIndex(messages, 1)).toBe(0)
+    expect(
+      planWindowCompaction(messages, { thresholdTokens: 0, tailMessageCount: 1, minMessages: 1 })
+    ).toMatchObject({ _tag: 'Skip', reason: 'empty_window' })
   })
 })

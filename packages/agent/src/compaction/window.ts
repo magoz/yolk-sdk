@@ -139,8 +139,9 @@ export const windowTailStartIndex = (
   let index = initialIndex
 
   // Never start the tail inside an assistant turn's tool-result window: its results (and notes
-  // among them) need the turn's calls.
-  while (index > 1 && isInToolResultWindowAt(messages, index)) {
+  // among them) need the turn's calls. Back to the first message if need be: an empty compacted
+  // window is skipped (`empty_window`), never a summary that drops the calls.
+  while (index > 0 && isInToolResultWindowAt(messages, index)) {
     index -= 1
   }
 

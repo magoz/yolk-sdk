@@ -1,10 +1,14 @@
 import { describe, expect, it } from '@effect/vitest'
-import { Effect, Option, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Result, Schema } from 'effect'
 import {
   AssistantAgentMessage,
   AssistantTextPart,
   HostToolCallPart,
+  AgentRetry,
+  LLMStreamStart,
   LLMTextDelta,
+  ToolInputStart,
+  UserMessageEvent,
   NoteFromAgent,
   NoteFromSchedule,
   NoteFromSubagent,
@@ -22,8 +26,13 @@ import {
   applyAgentEventToChatMessages,
   buildAgentChatMessages,
   editChatUserMessage,
+  regenerateChatMessagesFrom,
   toAgentMessages
 } from '../../src/chat/chat-messages.ts'
+import {
+  makeAgentChatEventProjectionState,
+  stepAgentChatProjectionAll
+} from '../../src/chat/chat-core.ts'
 import { AgentChatMessageSchema } from '../../src/chat/chat-schemas.ts'
 
 // ADR 0023: a note is its own chat message kind (`role: 'note'`), never a user message.
@@ -173,17 +182,68 @@ describe('notes in the chat projection', () => {
       NoteMessageEvent.make({ eventId: 'n1', message: note })
     )
 
-    expect(next.map(message => message.role)).toEqual(['user', 'assistant', 'note'])
-    expect(next[2]?.turnId).toBe(owner[0]?.turnId)
+    // Before the live draft, which the tail rules must keep finding last.
+    expect(next.map(message => message.role)).toEqual(['user', 'note', 'assistant'])
+    expect(next[1]?.turnId).toBe(owner[0]?.turnId)
 
     const continued = applyAgentEventToChatMessages(next, LLMTextDelta.make({ text: ' it' }))
 
-    expect(continued[1]?.parts).toEqual([
+    expect(continued[2]?.parts).toEqual([
       expect.objectContaining({ _tag: 'Text', content: 'Thinking about it', state: 'streaming' })
     ])
 
-    expect(toAgentMessages(next.slice(2))).toEqual([note])
+    expect(toAgentMessages(next.slice(1, 2))).toEqual([note])
   })
+
+  it('a retry still discards the input a note arrived behind', () => {
+    const note = NoteMessage.make({ from: subagentNote.from, content: 'Done.' })
+
+    const { projection: state } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
+      UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
+      LLMStreamStart.make({ eventId: 's1', turn: 1 }),
+      ToolInputStart.make({ eventId: 'i1', id: 'call_9', name: 'search' }),
+      NoteMessageEvent.make({ eventId: 'n1', message: note }),
+      AgentRetry.make({
+        eventId: 'r1',
+        attempt: 1,
+        reason: 'provider_error',
+        delayMs: 0,
+        message: 'x'
+      })
+    ])
+
+    expect(state.chatMessages.map(message => message.role)).toEqual(['user', 'note'])
+    expect(
+      state.chatMessages.some(message =>
+        message.parts.some(part => Predicate.isTagged(part, 'ToolCall'))
+      )
+    ).toBe(false)
+  })
+
+  it('regenerating from a note keeps it, as from a user message', () => {
+    const result = regenerateChatMessagesFrom(build(transcript), 'message-5-note')
+
+    expect(result).toMatchObject({ _tag: 'Regenerated' })
+    expect(
+      Predicate.isTagged(result, 'Regenerated') ? result.messages.at(-1)?.role : undefined
+    ).toBe('note')
+  })
+
+  it.effect('refuses a note chat message without its sender', () =>
+    Effect.gen(function* () {
+      const codec = Schema.toCodecJson(AgentChatMessageSchema)
+
+      const decoded = yield* Schema.decodeUnknownEffect(codec)({
+        id: 'm',
+        turnId: 't',
+        sequence: 0,
+        role: 'note',
+        parts: []
+      }).pipe(Effect.result)
+
+      expect(Result.isFailure(decoded)).toBe(true)
+    })
+  )
 
   it('refuses to edit a note as a user message', () => {
     const messages = build(transcript)
