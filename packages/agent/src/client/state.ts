@@ -1570,6 +1570,12 @@ const applyAgentEventUnchecked = (
         text: '',
         reasoning: ''
       })),
+      // A note can arrive while the model streams (a subagent finishing meanwhile): it keeps the
+      // draft, and never bounds a turn the way a user message does.
+      Match.tag('NoteMessage', current => ({
+        ...state,
+        liveMessages: [...state.liveMessages, current.message]
+      })),
       Match.tag('AgentEnd', current => ({
         ...retainSettledToolRuns(state),
         messages: [...state.messages, ...current.messages],

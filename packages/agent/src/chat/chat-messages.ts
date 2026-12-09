@@ -7,6 +7,7 @@ import {
   AssistantReasoningPart,
   AssistantTextPart,
   HostToolCallPart,
+  NoteMessage,
   ProviderToolCallPart,
   ProviderToolResultPart,
   type InputRequest,
@@ -36,6 +37,7 @@ import {
   ChatToolState,
   type AgentChatExecutionOutput,
   type AgentChatMessage,
+  type AgentChatNote,
   type ChatPartState
 } from './chat-schemas.ts'
 
@@ -146,6 +148,17 @@ type ChatMessageEnvelopeFields = {
   annotations?: MessageEnvelope['annotations']
 }
 
+/** A note's envelope: `createdAtMs` and `annotations` (a note has no `author`: `from` is). */
+const noteEnvelope = (message: MessageEnvelope) => {
+  const fields: Omit<ChatMessageEnvelopeFields, 'author'> = {}
+
+  if (message.createdAtMs !== undefined) fields.createdAtMs = message.createdAtMs
+
+  if (message.annotations !== undefined) fields.annotations = message.annotations
+
+  return fields
+}
+
 const chatMessageEnvelope = (message: MessageEnvelope) => {
   const fields: ChatMessageEnvelopeFields = {}
 
@@ -163,6 +176,55 @@ const chatMessageEnvelope = (message: MessageEnvelope) => {
 
   return fields
 }
+
+/** `chatMessage` with the answer's `interrupted`, absent when the answer has none. */
+const withAssistantInterruption = (
+  chatMessage: AgentChatMessage,
+  message: AssistantAgentMessage
+): AgentChatMessage => {
+  const rest =
+    chatMessage.interrupted === undefined ? chatMessage : Struct.omit(chatMessage, ['interrupted'])
+
+  return message.interrupted === undefined ? rest : { ...rest, interrupted: message.interrupted }
+}
+
+/** The note's own fields (`AgentChatNote`), each only when set. */
+type ChatNoteFields = {
+  from: NoteMessage['from']
+  inReplyTo?: NoteMessage['inReplyTo']
+  hop?: NoteMessage['hop']
+}
+
+const chatNote = (message: NoteMessage): AgentChatNote => {
+  const note: ChatNoteFields = { from: message.from }
+
+  if (message.inReplyTo !== undefined) note.inReplyTo = message.inReplyTo
+
+  if (message.hop !== undefined) note.hop = message.hop
+
+  return note
+}
+
+/** A note's chat message (ADR 0023): its own role, never a user message, in the turn `turnId`. */
+const noteChatMessage = (
+  message: NoteMessage,
+  sequence: number,
+  currentTurnId: string
+): AgentChatMessage => ({
+  id: messageId(sequence, 'note'),
+  turnId: currentTurnId,
+  sequence,
+  role: 'note',
+  ...noteEnvelope(message),
+  note: chatNote(message),
+  parts: [
+    AgentChatPart.Text({
+      id: `message-${sequence}-note-text`,
+      content: message.content,
+      state: 'done'
+    })
+  ]
+})
 
 const userChatMessage = (message: UserMessage, sequence: number): AgentChatMessage => ({
   id: messageId(sequence, 'user'),
@@ -783,14 +845,18 @@ const assistantChatMessage = (
     sequence,
     pairing: unpaired
   })
-): AgentChatMessage => ({
-  id: messageId(sequence, 'assistant'),
-  turnId: currentTurnId,
-  sequence,
-  role: 'assistant',
-  ...chatMessageEnvelope(message),
-  parts
-})
+): AgentChatMessage =>
+  withAssistantInterruption(
+    {
+      id: messageId(sequence, 'assistant'),
+      turnId: currentTurnId,
+      sequence,
+      role: 'assistant',
+      ...chatMessageEnvelope(message),
+      parts
+    },
+    message
+  )
 
 const hasStreamingPart = (message: AgentChatMessage) =>
   message.parts.some(
@@ -1979,10 +2045,20 @@ const appendOrReplaceAssistantMessage = (
       ]
     },
     onSome: assistantIndex =>
-      updateMessageAt(gathered.messages, assistantIndex, current => ({
-        ...placedMessage(current),
-        parts: partsFromAssistantMessage(message, current.sequence, current.parts, acceptedCallIds)
-      }))
+      updateMessageAt(gathered.messages, assistantIndex, current =>
+        withAssistantInterruption(
+          {
+            ...placedMessage(current),
+            parts: partsFromAssistantMessage(
+              message,
+              current.sequence,
+              current.parts,
+              acceptedCallIds
+            )
+          },
+          message
+        )
+      )
   })
 }
 
@@ -2496,6 +2572,11 @@ export const appendProtocolMessage = (
       ...messages,
       assistantChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
     ]),
+    // A note never starts a turn: edit and regenerate act on user messages.
+    Match.tag('Note', current => [
+      ...messages,
+      noteChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
+    ]),
     Match.tag('ToolResult', current => {
       const result = toolResultFromMessage(current)
 
@@ -2702,7 +2783,9 @@ export const applyExecutionEventToChatMessages = (
       Match.tag('ToolInputEnd', current =>
         upsertModelToolCallPart(current.call, ChatToolState.Called())
       ),
-      Match.tag('UserMessage', current => appendProtocolMessage(messages, current.message)),
+      Match.tag('UserMessage', 'NoteMessage', current =>
+        appendProtocolMessage(messages, current.message)
+      ),
       Match.tag('AssistantMessage', current =>
         appendOrReplaceAssistantMessage(messages, current.message, model())
       ),
@@ -2949,19 +3032,14 @@ const chatMessagesFromProtocolMessage = ({
       isInstructionMessage(current) ? [] : [userChatMessage(current, sequence)]
     ),
     Match.tag('Assistant', current => [
-      {
-        id: messageId(sequence, 'assistant'),
-        turnId: currentTurnId,
+      assistantChatMessage(
+        current,
         sequence,
-        role: 'assistant',
-        ...chatMessageEnvelope(current),
-        parts: assistantPartsFromMessage({
-          message: current,
-          sequence,
-          pairing: { inputIndex, sources }
-        })
-      }
+        currentTurnId,
+        assistantPartsFromMessage({ message: current, sequence, pairing: { inputIndex, sources } })
+      )
     ]),
+    Match.tag('Note', current => [noteChatMessage(current, sequence, currentTurnId)]),
     Match.tag('ToolResult', current =>
       pairedResults.has(inputIndex)
         ? []
@@ -3294,7 +3372,15 @@ const assistantMessageFromParts = (message: AgentChatMessage) => {
   }
 
   return Option.some(
-    AssistantAgentMessage.make({ ...chatMessageEnvelope(message), parts: assistantParts })
+    AssistantAgentMessage.make(
+      message.interrupted === undefined
+        ? { ...chatMessageEnvelope(message), parts: assistantParts }
+        : {
+            ...chatMessageEnvelope(message),
+            parts: assistantParts,
+            interrupted: message.interrupted
+          }
+    )
   )
 }
 
@@ -3361,6 +3447,19 @@ const ownProtocolMessages = (message: AgentChatMessage): ReadonlyArray<AgentMess
       ]
     case 'system':
       return collectToolResultMessages(message.parts)
+    case 'note': {
+      // Set on every note message the projection builds; a host-built one without it has no
+      // sender, so it cannot be a note.
+      if (message.note === undefined) return []
+
+      return [
+        NoteMessage.make({
+          ...noteEnvelope(message),
+          ...message.note,
+          content: collectContent(message.parts)
+        })
+      ]
+    }
   }
 }
 

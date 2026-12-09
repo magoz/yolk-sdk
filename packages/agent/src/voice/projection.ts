@@ -5,6 +5,7 @@ import {
   AssistantTextPart,
   assistantContent,
   contentPreview,
+  noteContent,
   HostToolCallPart,
   ToolCall,
   ToolResultMessage,
@@ -315,8 +316,9 @@ const userSeedText = (
 /**
  * Map a replayed protocol transcript into text seeds for a new provider
  * session. Tool results are omitted; assistant messages seed their visible
- * text only. Reconnect never resumes a provider session: hosts replay these
- * seeds through the controller before the first user turn.
+ * text only; notes seed their lowered tag (`noteContent`) as user-role text.
+ * Reconnect never resumes a provider session: hosts replay these seeds
+ * through the controller before the first user turn.
  */
 export const voiceSeedTextsFromMessages = (
   messages: ReadonlyArray<AgentMessage>,
@@ -333,6 +335,13 @@ export const voiceSeedTextsFromMessages = (
         const text = contentPreview(assistantContent(current))
 
         return text.length === 0 ? [] : [{ role: 'assistant' as const, text }]
+      }),
+      // As text providers lower it: a user-role seed holding its tag (ADR 0023), never the
+      // user's words.
+      Match.tag('Note', current => {
+        const text = contentPreview(noteContent(current))
+
+        return [{ role: 'user' as const, text }]
       }),
       Match.tag('ToolResult', () => []),
       Match.exhaustive

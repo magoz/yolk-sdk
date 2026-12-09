@@ -18,8 +18,10 @@ import {
   filePartText,
   isTextDocumentMimeType,
   messageContextText,
+  noteContent,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
+  providerTranscriptMessages,
   RedactedReasoningReplay,
   SignedReasoningReplay,
   type AgentMessage,
@@ -1504,15 +1506,15 @@ const replayedReasoningBlock = (
 const textBlocks = (text: string): ReadonlyArray<AnthropicTextBlock> =>
   text.length === 0 ? [] : [{ type: 'text', text }]
 
-/** Text first, then host tool calls; reasoning is not sent. */
+/**
+ * Text first, then host tool calls; reasoning is not sent. Exactly what the model wrote: no
+ * envelope context text (ADR 0023), which the model would read as its own words and imitate.
+ */
 const flattenedAssistantMessage = (
   message: AssistantAgentMessage,
   claudeCompatibility: boolean
 ): Effect.Effect<AnthropicMessage, LLMError> =>
-  contentToText(
-    prependMessageContextToContent(assistantContent(message), messageContextText(message)),
-    'Assistant'
-  ).pipe(
+  contentToText(assistantContent(message), 'Assistant').pipe(
     Effect.flatMap(text =>
       Effect.forEach(assistantHostToolCalls(message), call =>
         toolCallToAnthropicBlock(call, claudeCompatibility)
@@ -1578,6 +1580,12 @@ const toAnthropicMessage = (
       )
         ? orderedAssistantMessage(current, claudeCompatibility, reasoningReplayProvider)
         : flattenedAssistantMessage(current, claudeCompatibility)
+    ),
+    // A user turn holding the note's tag (ADR 0023); Anthropic merges it with the turns around it.
+    Match.tag('Note', current =>
+      contentToAnthropicContent(noteContent(current)).pipe(
+        Effect.map(content => ({ role: 'user' as const, content }))
+      )
     ),
     Match.tag('ToolResult', current =>
       contentToAnthropicContent(
@@ -1793,8 +1801,10 @@ export const toAnthropicRequestBody = (
     const cacheControl = anthropicCacheControl(config.promptCacheTtl)
     yield* validateProviderTranscript(request.messages)
 
-    const rawMessages = yield* Effect.forEach(request.messages, message =>
-      toAnthropicMessage(message, claudeCompatibility, anthropicReasoningReplayProvider(config))
+    const rawMessages = yield* Effect.forEach(
+      providerTranscriptMessages(request.messages),
+      message =>
+        toAnthropicMessage(message, claudeCompatibility, anthropicReasoningReplayProvider(config))
     )
 
     const system: ReadonlyArray<AnthropicSystemBlock> = claudeCompatibility

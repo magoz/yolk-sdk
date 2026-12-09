@@ -153,6 +153,7 @@ export {
   TurnStart,
   UsageUpdate,
   UserMessageEvent,
+  NoteMessageEvent,
   isTerminalAgentEvent,
   type TerminalAgentEvent
 } from './event.ts'
@@ -160,6 +161,7 @@ export {
 export {
   AgentMessage,
   AssistantAgentMessage,
+  AssistantInterruption,
   AssistantPart,
   AssistantReasoningPart,
   AssistantReasoningReplay,
@@ -173,6 +175,13 @@ export {
   type MessageEnvelope,
   MessageEnvelopeSchema,
   MessageInstruction,
+  NoteFrom,
+  NoteFromAgent,
+  NoteFromParent,
+  NoteFromSchedule,
+  NoteFromSubagent,
+  NoteMessage,
+  NoteReplyTo,
   ProviderToolCallPart,
   ProviderToolResultPart,
   RedactedReasoningReplay,
@@ -189,8 +198,20 @@ export {
   repairDanglingHostToolCalls,
   resolveMessageAttachmentSources,
   resolveMessagesAttachmentSources,
+  staysInToolResultWindow,
   validateNoDanglingHostToolCalls
 } from './message.ts'
+
+export {
+  assistantInterruptionNotice,
+  escapeNoteAttribute,
+  escapeNoteBody,
+  noteAttributes,
+  noteContent,
+  noteSourceLabel,
+  noteTagName,
+  providerTranscriptMessages
+} from './note.ts'
 
 export type {
   DanglingHostToolCall,

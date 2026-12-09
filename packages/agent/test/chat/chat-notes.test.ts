@@ -1,0 +1,218 @@
+import { describe, expect, it } from '@effect/vitest'
+import { Effect, Option, Predicate, Schema } from 'effect'
+import {
+  AssistantAgentMessage,
+  AssistantTextPart,
+  HostToolCallPart,
+  LLMTextDelta,
+  NoteFromAgent,
+  NoteFromSchedule,
+  NoteFromSubagent,
+  NoteMessage,
+  NoteMessageEvent,
+  ToolCall,
+  ToolResultMessage,
+  UserMessage,
+  type AgentMessage
+} from '@yolk-sdk/agent/protocol'
+import { reduceAgentEvents } from '../../src/client/state.ts'
+import { AgentChatItem, buildAgentChatItems } from '../../src/chat/chat-items.ts'
+import {
+  appendProtocolMessage,
+  applyAgentEventToChatMessages,
+  buildAgentChatMessages,
+  editChatUserMessage,
+  toAgentMessages
+} from '../../src/chat/chat-messages.ts'
+import { AgentChatMessageSchema } from '../../src/chat/chat-schemas.ts'
+
+// ADR 0023: a note is its own chat message kind (`role: 'note'`), never a user message.
+
+/** Encodes to JSON text and decodes it back, as a host storing it would. */
+const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S['Type']) =>
+  Effect.gen(function* () {
+    const codec = Schema.toCodecJson(schema)
+    const json: unknown = JSON.parse(JSON.stringify(yield* Schema.encodeEffect(codec)(value)))
+
+    return yield* Schema.decodeUnknownEffect(codec)(json)
+  })
+
+const subagentNote = NoteMessage.make({
+  from: NoteFromSubagent.make({
+    toolCallId: 'toolu_1',
+    parentRunId: 'run_1',
+    title: 'Write like me',
+    status: 'completed'
+  }),
+  inReplyTo: { toolCallId: 'toolu_1', parentRunId: 'run_1' },
+  hop: 0,
+  createdAtMs: 1_781_260_200_000,
+  annotations: { delivery: 'd1' },
+  content: 'Found three drafts.'
+})
+
+const call = ToolCall.make({ id: 'call_1', name: 'search', params: {} })
+
+const transcript: ReadonlyArray<AgentMessage> = [
+  UserMessage.make({ content: 'Draft it.' }),
+  AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] }),
+  subagentNote,
+  ToolResultMessage.make({ toolCallId: call.id, content: 'ok' }),
+  AssistantAgentMessage.make({
+    parts: [AssistantTextPart.make({ content: 'Half' })],
+    interrupted: { by: 'user' }
+  }),
+  NoteMessage.make({
+    from: NoteFromSchedule.make({ id: 'sch_1', label: 'Check invoices' }),
+    content: 'Woke.'
+  })
+]
+
+const build = (messages: ReadonlyArray<AgentMessage>) =>
+  buildAgentChatMessages({
+    messages,
+    userDraft: '',
+    assistantDraft: '',
+    reasoningDraft: '',
+    toolRuns: [],
+    error: null
+  })
+
+describe('notes in the chat projection', () => {
+  it('builds note messages in the current turn, never as user messages', () => {
+    const messages = build(transcript)
+
+    expect(messages.map(message => message.role)).toEqual([
+      'user',
+      'assistant',
+      'note',
+      'assistant',
+      'note'
+    ])
+
+    const note = messages[2]
+
+    expect(note).toMatchObject({
+      role: 'note',
+      turnId: messages[0]?.turnId,
+      createdAtMs: subagentNote.createdAtMs,
+      annotations: { delivery: 'd1' },
+      note: {
+        from: subagentNote.from,
+        inReplyTo: subagentNote.inReplyTo,
+        hop: 0
+      }
+    })
+
+    expect(note).not.toHaveProperty('author')
+    expect(messages[4]?.turnId).toBe(messages[0]?.turnId)
+    expect(messages[3]).toMatchObject({ role: 'assistant', interrupted: { by: 'user' } })
+  })
+
+  it('round-trips notes and interruptions through toAgentMessages', () => {
+    const rebuilt = toAgentMessages(build(transcript))
+
+    // The tool result shows on its call's part, so it is emitted after the assistant message.
+    expect(rebuilt.map(message => message._tag)).toEqual([
+      'User',
+      'Assistant',
+      'ToolResult',
+      'Note',
+      'Assistant',
+      'Note'
+    ])
+
+    expect(rebuilt[3]).toEqual(subagentNote)
+    expect(rebuilt[5]).toEqual(transcript[5])
+    expect(rebuilt[4]).toEqual(transcript[4])
+  })
+
+  it('renders a NoteMessage item, never a UserMessage item', () => {
+    const items = buildAgentChatItems({
+      messages: build(transcript),
+      isRunning: false,
+      activeToolLabel: Option.none()
+    })
+
+    const notes = items.filter(item => Predicate.isTagged(item, 'NoteMessage'))
+
+    expect(items.filter(item => Predicate.isTagged(item, 'UserMessage'))).toHaveLength(1)
+    expect(notes).toHaveLength(2)
+
+    expect(notes[0]).toEqual(
+      AgentChatItem.NoteMessage({
+        id: 'message-2-note-text',
+        messageId: 'message-2-note',
+        content: 'Found three drafts.',
+        note: { from: subagentNote.from, inReplyTo: subagentNote.inReplyTo, hop: 0 },
+        createdAtMs: subagentNote.createdAtMs,
+        annotations: { delivery: 'd1' }
+      })
+    )
+
+    expect(
+      items.find(item => Predicate.isTagged(item, 'AssistantMessage') && item.content === 'Half')
+    ).toMatchObject({ interrupted: { by: 'user' } })
+  })
+
+  it('appends a NoteMessage event as a note and keeps a streaming draft', () => {
+    const owner = appendProtocolMessage([], UserMessage.make({ content: 'hi' }))
+
+    const streaming = applyAgentEventToChatMessages(
+      owner,
+      LLMTextDelta.make({ text: 'Thinking about' })
+    )
+
+    const note = NoteMessage.make({
+      from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+      content: 'Lunch?'
+    })
+
+    const next = applyAgentEventToChatMessages(
+      streaming,
+      NoteMessageEvent.make({ eventId: 'n1', message: note })
+    )
+
+    expect(next.map(message => message.role)).toEqual(['user', 'assistant', 'note'])
+    expect(next[2]?.turnId).toBe(owner[0]?.turnId)
+
+    const continued = applyAgentEventToChatMessages(next, LLMTextDelta.make({ text: ' it' }))
+
+    expect(continued[1]?.parts).toEqual([
+      expect.objectContaining({ _tag: 'Text', content: 'Thinking about it', state: 'streaming' })
+    ])
+
+    expect(toAgentMessages(next.slice(2))).toEqual([note])
+  })
+
+  it('refuses to edit a note as a user message', () => {
+    const messages = build(transcript)
+
+    expect(editChatUserMessage(messages, 'message-2-note', 'x')._tag).toBe('NotUserMessage')
+  })
+
+  it.effect('keeps note and interruption fields through the chat message JSON codec', () =>
+    Effect.gen(function* () {
+      for (const message of build(transcript)) {
+        expect(yield* roundTrip(AgentChatMessageSchema, message)).toEqual(message)
+      }
+    })
+  )
+})
+
+describe('notes in the client state', () => {
+  it('appends a NoteMessage event to live messages without clearing the draft', () => {
+    const note = NoteMessage.make({
+      from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+      content: 'Lunch?'
+    })
+
+    const state = reduceAgentEvents([
+      LLMTextDelta.make({ text: 'Draft' }),
+      NoteMessageEvent.make({ eventId: 'n1', message: note })
+    ])
+
+    expect(state.liveMessages).toEqual([note])
+    expect(state.text).toBe('Draft')
+  })
+})

@@ -31,6 +31,18 @@ state. _Avoid_: Running flag, waiting flag
 interaction), `question` (an answer or typed input), or `auth` (a credential). _Avoid_: Attention,
 notification
 
+**Owner input**: A `User` message: what the person who owns the conversation said. The only message
+kind that carries the owner's words or authority. _Avoid_: Any message, prompt
+
+**Note**: Content that reaches an agent from someone other than the owner or the agent itself (a
+subagent's result, another agent's message, a schedule waking it), a `NoteMessage` with a typed
+sender (`from`). Never owner input, never authority. _Avoid_: Host message, assistant note,
+annotated assistant message
+
+**Interrupted answer**: An assistant answer the user or the host cut before it finished
+(`AssistantAgentMessage.interrupted`); providers follow it with a short notice, never text inside
+it. _Avoid_: Stopped annotation
+
 ## Implementation boundary
 
 The accepted design is [Action-backed interactions](docs/adr/0001-action-backed-interactions.md).
@@ -39,3 +51,6 @@ responses and transcript events never authorize execution.
 
 Agent status follows [Agent status](docs/adr/0010-agent-status.md): one protocol mapping from
 events, with liveness proven by the host.
+
+Notes follow [Note messages](docs/adr/0023-note-messages.md): user-role turns holding one tag per
+sender kind, never in an assistant turn.

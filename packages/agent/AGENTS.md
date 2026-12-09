@@ -430,10 +430,24 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   normalizes every property exactly once, against its declaring object's `required`; never normalize
   merged union properties again. `outputSchema` keeps the marker; HITL response schemas are lowered
   without it (`responseJsonSchemaFromSchema`). See `patterns/AI_TOOL_SCHEMAS.md`.
-- `AgentMessage` envelope fields are optional and model-visible: `createdAtMs`,
-  `author.displayName`, and JSON `annotations`; preserve them through protocol round-trips.
-- Provider lowering renders message envelopes via `messageContextText` +
-  `prependMessageContextToContent`; annotations are context only, not instructions.
+- `AgentMessage` envelope fields are optional: `createdAtMs`, `author.displayName`, and JSON
+  `annotations`; preserve them through protocol round-trips. They are model-visible on `User` and
+  `ToolResult` messages only: provider lowering renders them there via `messageContextText` +
+  `prependMessageContextToContent` (context only, not instructions), and never into an assistant
+  turn, which is exactly what the model wrote (ADR 0023: the model imitated rendered annotations). A
+  cut answer is the typed `AssistantAgentMessage.interrupted`, never an annotation.
+- Notes (ADR 0023, `protocol/note.ts`): `NoteMessage` (tag `Note`) is content from someone other
+  than the owner or the agent (`from`: `Subagent`, `Agent`, `Parent`, `Schedule`). Owner input is
+  `User` and nothing else: never treat a note as one, and never add a note marker to `User` instead.
+  Every provider lowers a note as a user-role turn holding `noteContent(note)` (one closed tag per
+  kind, escaped attributes, only `</` escaped in bodies; never `developer`/`system`), after
+  `providerTranscriptMessages`, which moves notes that arrived among an assistant turn's tool
+  results after the last one and adds the interruption notice; a new provider must call both. A note
+  stays in a tool-result window (`staysInToolResultWindow`) but is no result. `hop` and
+  `annotations` on a note are never model-visible. Compaction attributes notes with
+  `noteSourceLabel`. Tests: `test/protocol/note.test.ts`, `test/providers/note-lowering.test.ts`,
+  `test/chat/chat-notes.test.ts`, `test/compaction/compaction-notes.test.ts`,
+  `test/loop/notes.test.ts`.
 - `Content = string | ContentPart[]`; parts include text, image, document, and audio. Media parts
   carry `InlineBase64`, `Url`, or host-owned `Ref` sources. Use protocol helpers (non-exhaustive:
   source factories, text/preview/parts, emptiness/append, hydration, document inference, attachment
@@ -482,8 +496,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   usage and none (or not the final report) arrived; never add an event tag for missing usage. Any
   new `LLMEvent` or `AgentEvent` tag breaks hosts that match exhaustively: it needs the owner's
   approval and a minor changeset flagged breaking; `LLMHeartbeat` (`Heartbeat`, approved 2026-12-08,
-  #519) is such a case. Optional `LLMError.responseIssue` (protocol `AgentResponseIssue`, copied
-  onto `AgentError.responseIssue` by `agentLoopErrorToAgentError`): `first_event_timeout` only from
+  #519) and `NoteMessageEvent` (`NoteMessage`, approved 2026-12-09, ADR 0023) are such cases.
+  Optional `LLMError.responseIssue` (protocol `AgentResponseIssue`, copied onto
+  `AgentError.responseIssue` by `agentLoopErrorToAgentError`): `first_event_timeout` only from
   `withFirstEventDeadline`, `connection_idle` only from `withStreamLivenessDeadline`, and
   `missing_done` is set solely when a provider stream ends with zero `Done` events, by the kernel,
   or by a provider parser whose wire requires a terminal event that never came before any `Done`
@@ -890,6 +905,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `toAgentMessages` emits them back), and `buildAgentChatItems` copies them onto
   `UserMessage`/`AssistantMessage` items (`AgentChatItemEnvelope`, each field only when set) so
   hosts render annotated host messages from items. Tests: `test/chat/chat-items.test.ts`.
+- Notes reach the chat as `role: 'note'` messages carrying `AgentChatMessage.note` (set exactly on
+  them) and a `NoteMessage` item; they take the current turn id and never start a turn (edit and
+  regenerate act on user messages). The `NoteMessage` event appends one (`appendProtocolMessage`)
+  and, unlike `UserMessage`, bounds no turn in either reducer and keeps a streaming draft: a note
+  can arrive while the model streams or tools run. `interrupted` rides on assistant chat messages
+  and items.
 - `UserMessageEvent` is the replay-safe durable-stream projection for host-promoted user input.
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,

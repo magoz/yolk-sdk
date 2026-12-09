@@ -34,8 +34,10 @@ import {
   filePartText,
   isTextDocumentMimeType,
   messageContextText,
+  noteContent,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
+  providerTranscriptMessages,
   type AgentMessage,
   type AgentReasoningEffort,
   type Content,
@@ -944,11 +946,23 @@ const toOpenAiLoweredMessage = (
         }))
       )
     ),
-    Match.tag('Assistant', current => {
-      const content = prependMessageContextToContent(
-        assistantContent(current),
-        messageContextText(current)
+    // A user message holding the note's tag (ADR 0023), never a system or developer message.
+    Match.tag('Note', current =>
+      contentToUserContent(
+        noteContent(current),
+        providerName,
+        supportsPdfAttachments,
+        resolvePdfUrl
+      ).pipe(
+        Effect.map((content): LoweredOpenAiMessage => ({
+          message: { role: 'user' as const, content },
+          supplements: []
+        }))
       )
+    ),
+    // Exactly what the model wrote: no envelope context text (ADR 0023).
+    Match.tag('Assistant', current => {
+      const content = assistantContent(current)
 
       const reasoning = reasoningContent ? assistantReasoningText(current) : ''
       const reasoningFields = reasoning.length > 0 ? { reasoning_content: reasoning } : {}
@@ -1110,11 +1124,12 @@ export const toOpenAiRequestBody = (
 
     yield* validateProviderTranscript(request.messages)
     const systemMessage: OpenAiMessage = { role: 'system', content: request.systemPrompt }
+    const transcript = providerTranscriptMessages(request.messages)
 
     // Validate the whole request with the same lowering rules before resolving any
     // PDF URL. A later unsupported sibling must not cause needless attachment I/O.
     yield* Effect.forEach(
-      request.messages,
+      transcript,
       message =>
         toOpenAiLoweredMessage(
           message,
@@ -1126,7 +1141,7 @@ export const toOpenAiRequestBody = (
       { discard: true }
     )
 
-    const loweredMessages = yield* Effect.forEach(request.messages, message =>
+    const loweredMessages = yield* Effect.forEach(transcript, message =>
       toOpenAiLoweredMessage(
         message,
         providerName,

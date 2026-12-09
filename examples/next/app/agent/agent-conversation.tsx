@@ -35,6 +35,7 @@ import {
   contentParts,
   contentText,
   filePartText,
+  noteSourceLabel,
   type Content,
   type ContentPart,
   type QuestionPrompt,
@@ -1336,6 +1337,11 @@ function AgentChatItemView({
           onEditUserMessage={onEditUserMessage}
           onRegenerateFrom={onRegenerateFrom}
         />
+      ),
+      NoteMessage: current => (
+        <UtilityCard role="tool" title={noteSourceLabel(current.note)} badge="note">
+          {contentPreview(current.content)}
+        </UtilityCard>
       ),
       Reasoning: current => (showReasoning ? <ReasoningCard text={current.text} /> : null),
       ToolRun: current =>

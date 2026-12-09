@@ -2,6 +2,7 @@ import { Data } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   AgentStatus,
+  AssistantInterruption,
   BackgroundToolAccepted,
   Content,
   InputRequest,
@@ -9,6 +10,7 @@ import {
   InteractionRequest,
   InteractionResponse,
   MessageEnvelopeSchema,
+  NoteMessage,
   QuestionRequest,
   QuestionResponse,
   SubagentStatusEntry,
@@ -130,13 +132,34 @@ export type AgentChatPart = typeof AgentChatPartSchema.Type
 
 export const AgentChatPart = Data.taggedEnum<AgentChatPart>()
 
+/**
+ * What a `note` chat message holds beside its text (ADR 0023): the protocol `NoteMessage`'s own
+ * fields, so a UI renders the sender's card and `toAgentMessages` rebuilds the note.
+ */
+export const AgentChatNoteSchema = Schema.Struct({
+  from: NoteMessage.fields.from,
+  inReplyTo: NoteMessage.fields.inReplyTo,
+  hop: NoteMessage.fields.hop
+})
+
+export type AgentChatNote = typeof AgentChatNoteSchema.Type
+
 export const AgentChatMessageSchema = Schema.Struct({
   id: Schema.String,
   turnId: Schema.String,
   sequence: Schema.Number,
-  role: Schema.Literals(['user', 'assistant', 'system']),
+  /**
+   * `note`: a note (ADR 0023) from a subagent, another agent or a schedule, never the user; its
+   * sender is `note`. Notes never start a chat turn (`turnId`): edit and regenerate act on user
+   * messages only.
+   */
+  role: Schema.Literals(['user', 'assistant', 'system', 'note']),
   ...MessageEnvelopeSchema.fields,
   parts: Schema.Array(AgentChatPartSchema),
+  /** The note's sender and reply (`role: 'note'` only; set exactly on note messages). */
+  note: Schema.optional(AgentChatNoteSchema),
+  /** The assistant answer was cut before it finished (`AssistantAgentMessage.interrupted`). */
+  interrupted: Schema.optional(AssistantInterruption),
   /**
    * Host instruction messages (ADR 0007) that followed this message in the transcript. Never
    * rendered; `toAgentMessages` emits them right after this message, so a transcript rebuilt from

@@ -30,8 +30,10 @@ import {
   contentParts,
   filePartText,
   messageContextText,
+  noteContent,
   replaceLoneSurrogatesDeep,
   prependMessageContextToContent,
+  providerTranscriptMessages,
   type AgentMessage,
   type AssistantAgentMessage,
   type AgentReasoningEffort,
@@ -547,16 +549,13 @@ const combinedAssistantContent = (contents: ReadonlyArray<Content>): Content => 
   return contents.flatMap(contentParts)
 }
 
+/** Exactly what the model wrote: no envelope context text in an assistant turn (ADR 0023). */
 const flattenAssistantToResponsesInput = (
   current: AssistantAgentMessage,
   providerName: string
 ): Effect.Effect<ReadonlyArray<OpenAiResponsesInputItem>, LLMError> =>
   Effect.gen(function* () {
-    const content = yield* contentToText(
-      prependMessageContextToContent(assistantContent(current), messageContextText(current)),
-      'Assistant',
-      providerName
-    )
+    const content = yield* contentToText(assistantContent(current), 'Assistant', providerName)
 
     const toolCallInputs = yield* Effect.forEach(
       assistantHostToolCalls(current),
@@ -576,9 +575,7 @@ const orderedAssistantToResponsesInput = (
 ): Effect.Effect<ReadonlyArray<OpenAiResponsesInputItem>, LLMError> =>
   Effect.gen(function* () {
     const items: Array<OpenAiResponsesInputItem> = []
-    const context = messageContextText(current)
     let pending: Array<Content> = []
-    let contextApplied = false
 
     const flushPendingText = (phase: 'commentary' | undefined) =>
       Effect.gen(function* () {
@@ -587,16 +584,12 @@ const orderedAssistantToResponsesInput = (
         }
 
         const content = yield* contentToText(
-          prependMessageContextToContent(
-            combinedAssistantContent(pending),
-            contextApplied ? '' : context
-          ),
+          combinedAssistantContent(pending),
           'Assistant',
           providerName
         )
 
         pending = []
-        contextApplied = true
 
         if (content.length > 0) {
           items.push(assistantResponsesMessage(content, phase))
@@ -617,22 +610,6 @@ const orderedAssistantToResponsesInput = (
 
     yield* flushPendingText(undefined)
 
-    if (!contextApplied && context.length > 0) {
-      const content = yield* contentToText(
-        prependMessageContextToContent('', context),
-        'Assistant',
-        providerName
-      )
-
-      if (content.length > 0) {
-        const hasHostToolCall = items.some(item => 'type' in item && item.type === 'function_call')
-
-        items.unshift(
-          assistantResponsesMessage(content, hasHostToolCall ? 'commentary' : undefined)
-        )
-      }
-    }
-
     return items
   })
 
@@ -648,6 +625,13 @@ const messageToResponsesInput = (
         prependMessageContextToContent(current.content, messageContextText(current)),
         providerName
       ).pipe(Effect.map(content => [{ role: 'user' as const, content }]))
+    ),
+    // A user message holding the note's tag (ADR 0023); never the developer role, which ranks
+    // above the user, while notes are untrusted.
+    Match.tag('Note', current =>
+      contentToUserInput(noteContent(current), providerName).pipe(
+        Effect.map(content => [{ role: 'user' as const, content }])
+      )
     ),
     Match.tag('Assistant', current =>
       commentaryPhaseBeforeToolCalls
@@ -715,7 +699,7 @@ export const toOpenAiResponsesRequestBody = (
     yield* validateProviderTranscript(request.messages)
 
     const transcriptInput = Arr.flatten(
-      yield* Effect.forEach(request.messages, message =>
+      yield* Effect.forEach(providerTranscriptMessages(request.messages), message =>
         messageToResponsesInput(
           message,
           config.unsupportedContentProviderName ?? config.providerName,

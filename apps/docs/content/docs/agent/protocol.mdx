@@ -12,11 +12,12 @@ Concrete transcript message variants:
 - `UserMessage`
 - `AssistantAgentMessage`
 - `ToolResultMessage`
+- `NoteMessage`
 
-`AgentMessage` is the union of those variants, not a fourth message kind:
+`AgentMessage` is the union of those variants, not a fifth message kind:
 
 ```ts
-type AgentMessage = UserMessage | AssistantAgentMessage | ToolResultMessage
+type AgentMessage = UserMessage | AssistantAgentMessage | ToolResultMessage | NoteMessage
 ```
 
 `AssistantAgentMessage` is the assistant/model-authored variant. It can contain text, reasoning, host tool calls, provider tool calls, and provider tool results.
@@ -41,6 +42,29 @@ const message = UserMessage.make({
 ```
 
 Do not put secrets, auth state, private ids, or hidden policy in envelope fields. Providers may send them to models.
+
+Providers render envelopes on user and tool-result messages only. An assistant turn is lowered
+exactly as the model wrote it; mark an answer you cut with `interrupted: { by: 'user' }` (or
+`'host'`) and providers follow it with a short notice.
+
+### Notes from others
+
+Content that comes from someone other than the owner or the agent is a `NoteMessage`, never a
+`UserMessage` (that is owner input) and never an annotated assistant message (the model would read
+it as its own words):
+
+```ts
+import { NoteFromAgent, NoteMessage } from '@yolk-sdk/agent/protocol'
+
+const note = NoteMessage.make({
+  from: NoteFromAgent.make({ sessionId: 'session_2', name: 'Home' }),
+  content: 'The invoices are in.'
+})
+```
+
+Senders: `NoteFromSubagent`, `NoteFromAgent`, `NoteFromParent`, `NoteFromSchedule`. Providers lower a
+note as a user-role turn holding one tag per kind (`<agent_message from="Home" session="session_2">`),
+after the tool results of a turn it arrived in. A note grants nothing: say so in your system prompt.
 
 ## Send files and media
 
@@ -71,7 +95,7 @@ const message = UserMessage.make({
 
 Hosts own upload, auth, URL durability, retention, and ref hydration policy. Use
 `resolveMessageAttachmentSources` or `resolveMessagesAttachmentSources` to resolve sources throughout
-user, assistant, and tool-result content without changing durable history. These Effect-native helpers
+user, assistant, tool-result, and note content without changing durable history. These Effect-native helpers
 also traverse nested assistant provider tool results and preserve envelope/part metadata and ordering.
 They do not interpret opaque tool/provider payloads or add provider media capabilities.
 
@@ -89,7 +113,7 @@ Streams emit `AgentEvent` values such as:
 - `LLMReasoningReplay` (closes a reasoning block with opaque provider state for replay; UIs ignore it)
 - `ToolExecutionStarted`, `ToolExecutionCompleted`, `ToolExecutionError`
 - `ToolExecutionAccepted` (a host admitted a background tool call; not completion, no usage)
-- `UserMessageEvent`, `AssistantMessageEvent`
+- `UserMessageEvent`, `NoteMessageEvent`, `AssistantMessageEvent`
 - `AgentAwaitingInput`, `QuestionRequested`, approval events
 
 Use `UserMessageEvent` when a host promotes queued user input into a durable stream. The host owns

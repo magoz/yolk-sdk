@@ -8,9 +8,11 @@ description: Core transcript and event terms used across Yolk packages.
 | `UserMessage`           | user-authored transcript message                                                                             |
 | `AssistantAgentMessage` | assistant/model-authored message with text, reasoning, and tool calls                                        |
 | `ToolResultMessage`     | host-authored result for a tool call                                                                         |
-| `AgentMessage`          | union of user, assistant, and tool-result messages                                                           |
+| `NoteMessage`           | content from a subagent, another agent or a schedule; never owner input, lowered as a user-role tag          |
+| `AgentMessage`          | union of user, assistant, tool-result, and note messages                                                     |
 | `AgentEvent`            | stream event emitted by loop/runtime/client surfaces                                                         |
 | `UserMessageEvent`      | replay-safe event for host-promoted user input in durable streams                                            |
+| `NoteMessageEvent`      | replay-safe event for a note the host appended                                                               |
 | `ToolDef`               | model-visible tool name, description, parameters, and approval (and staging) metadata                        |
 | `ToolCall`              | model request to execute a host tool; `id` and `name` are non-empty trimmed strings                          |
 | `ToolResult`            | host result returned to the model                                                                            |

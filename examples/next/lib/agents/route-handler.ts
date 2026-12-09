@@ -80,7 +80,7 @@ const isValidBase64 = (data: string) =>
 const messageContentParts = (message: AgentMessage): ReadonlyArray<ContentPart> =>
   Match.value(message).pipe(
     Match.tag('Assistant', current => contentParts(assistantContent(current))),
-    Match.tag('ToolResult', 'User', current => contentParts(current.content)),
+    Match.tag('ToolResult', 'User', 'Note', current => contentParts(current.content)),
     Match.exhaustive
   )
 

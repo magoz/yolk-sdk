@@ -239,6 +239,7 @@ export const nextAgentStatus = (status: AgentStatus, event: AgentEvent): AgentSt
       'UsageUpdate',
       'TurnEnd',
       'UserMessage',
+      'NoteMessage',
       'AssistantMessage',
       'ProviderToolResult',
       'ToolApprovalRequested',

@@ -3,6 +3,7 @@ import {
   assistantHostToolCalls,
   assistantReasoningText,
   filePartText,
+  noteContent,
   type AgentMessage,
   type Content
 } from '@yolk-sdk/agent/protocol'
@@ -67,6 +68,12 @@ export const estimateAgentMessageTokens = (
       'User',
       'ToolResult',
       current => estimateContentTokens(current.content, options) + messageOverheadTokens(options)
+    ),
+    // The lowered tag (`noteContent`) is what the provider reads.
+    Match.tag(
+      'Note',
+      current =>
+        estimateContentTokens(noteContent(current), options) + messageOverheadTokens(options)
     ),
     Match.tag(
       'Assistant',
