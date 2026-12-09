@@ -2634,36 +2634,57 @@ const shownNoteCards = (
 }
 
 /**
- * The host instructions after a note: the card's, then the build's the card does not already hold
- * (`Equal.equals`, each occurrence once), so neither the instructions the chat showed nor the ones
- * the terminal brings are lost.
+ * Counts of equal messages (`Equal.equals`, in `Hash.hash` buckets), taken one occurrence at a
+ * time.
  */
-const mergedInstructions = (
-  shown: ReadonlyArray<UserMessage>,
-  built: ReadonlyArray<UserMessage>
-): ReadonlyArray<UserMessage> => {
-  const unmatched = [...shown]
+const makeOccurrences = <A>(values: ReadonlyArray<A>) => {
+  type Count = { readonly value: A; count: number }
 
-  return [
-    ...shown,
-    ...built.filter(instruction => {
-      const at = unmatched.findIndex(current => Equal.equals(current, instruction))
+  const buckets = new Map<number, Array<Count>>()
 
-      if (at === -1) return true
+  const countOf = (value: A) =>
+    buckets.get(Hash.hash(value))?.find(current => Equal.equals(current.value, value))
 
-      unmatched.splice(at, 1)
+  for (const value of values) {
+    const count = countOf(value)
 
-      return false
-    })
-  ]
+    if (count !== undefined) {
+      count.count += 1
+      continue
+    }
+
+    const bucket = buckets.get(Hash.hash(value))
+
+    if (bucket === undefined) buckets.set(Hash.hash(value), [{ value, count: 1 }])
+    else bucket.push({ value, count: 1 })
+  }
+
+  return {
+    /** Takes one occurrence of `value`; `false` when none is left. */
+    take: (value: A) => {
+      const count = countOf(value)
+
+      if (count === undefined || count.count === 0) return false
+
+      count.count -= 1
+
+      return true
+    }
+  }
 }
 
 /**
- * A terminal's note built in place of the card that showed it: the build's turn, the card's ids
- * (message and parts) and sequence, and the instructions of both (`mergedInstructions`), as a
- * snapshot build of the chat's transcript would have them.
+ * A terminal's note built in place of the card that showed it: the build's turn and instructions
+ * and the card's ids (message and parts) and sequence, as a snapshot build of the chat's transcript
+ * would have them. The terminal decides every instruction it holds (where it is and its state, the
+ * latest of a key winning); the card keeps, before the build's, only the instructions the
+ * terminal does not hold (`held`, each occurrence once), which the chat showed before it.
  */
-const reusedNoteCard = (built: AgentChatMessage, card: AgentChatMessage): AgentChatMessage => {
+const reusedNoteCard = (
+  built: AgentChatMessage,
+  card: AgentChatMessage,
+  held: { readonly take: (instruction: UserMessage) => boolean }
+): AgentChatMessage => {
   const reused: AgentChatMessage = {
     ...built,
     id: card.id,
@@ -2675,10 +2696,10 @@ const reusedNoteCard = (built: AgentChatMessage, card: AgentChatMessage): AgentC
     })
   }
 
-  const instructions = mergedInstructions(
-    card.instructionsAfter ?? [],
-    built.instructionsAfter ?? []
-  )
+  const instructions = [
+    ...(card.instructionsAfter ?? []).filter(instruction => !held.take(instruction)),
+    ...(built.instructionsAfter ?? [])
+  ]
 
   return instructions.length === 0 ? reused : { ...reused, instructionsAfter: instructions }
 }
@@ -2757,6 +2778,7 @@ const appendRunMessagesIfEmpty = (
   )
 
   let note = 0
+  const held = makeOccurrences<UserMessage>(runMessages.filter(isInstructionMessage))
 
   return [
     ...built.slice(0, kept.length),
@@ -2770,7 +2792,7 @@ const appendRunMessagesIfEmpty = (
 
       if (cardIndex === undefined || card === undefined) return [message]
 
-      const reused = reusedNoteCard(message, card)
+      const reused = reusedNoteCard(message, card, held)
 
       // Followers show in the reused card's turn, so deleting a turn takes what it shows.
       return [

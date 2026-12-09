@@ -11,6 +11,7 @@ import {
   LLMTextDelta,
   ToolInputStart,
   UserMessageEvent,
+  latestInstructionState,
   NoteFromAgent,
   NoteFromSchedule,
   NoteFromSubagent,
@@ -381,6 +382,34 @@ describe('notes in the chat projection', () => {
 
       expect(toAgentMessages(projection.chatMessages)).toEqual([owner, note, instruction, answer])
     }
+  })
+
+  it('lets the terminal decide the instructions it holds: their place and the latest state', () => {
+    const note = NoteMessage.make({ from: subagentNote.from, content: 'Done.' })
+    const set = UserMessage.make({ content: 'On.', instruction: { key: 'k', state: 1 } })
+    const remove = UserMessage.make({ content: 'Off.', instruction: { key: 'k' } })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const owner = UserMessage.make({ content: 'go' })
+
+    const fold = (shown: ReadonlyArray<AgentMessage>, terminal: ReadonlyArray<AgentMessage>) =>
+      toAgentMessages(
+        stepAgentChatProjectionAll(makeAgentChatEventProjectionState(build(shown)), [
+          AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })
+        ]).projection.chatMessages
+      )
+
+    // The card showed the removal; the terminal sets then removes: `k` stays removed.
+    const removed = fold([owner, note, remove], [note, set, remove, answer])
+
+    expect(removed).toEqual([owner, note, set, remove, answer])
+    expect(latestInstructionState(removed, 'k')).toBeUndefined()
+
+    // The terminal moved the instruction after the answer: it shows there only.
+    expect(fold([owner, note, set], [note, answer, set])).toEqual([owner, note, answer, set])
   })
 
   it('shows a shown note the terminal lacks in the turn of the note it followed', () => {

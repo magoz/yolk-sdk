@@ -918,8 +918,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
   the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
   the last user message does not append it again: it is built in the terminal's order in its card's
-  ids (`reusedNoteCard`: the build's turn, the card's and the build's instructions, each once), and
-  a shown message the terminal lacks stays after the shown note it followed, in its turn
+  ids (`reusedNoteCard`: the build's turn and instructions; the terminal decides every instruction
+  it holds, and the card keeps before them only the ones it does not hold, each occurrence once),
+  and a shown message the terminal lacks stays after the shown note it followed, in its turn
   (`shownNoteCards`: `Equal.equals` on the note as it was sent, queues in `Hash.hash` buckets, once
   each). Known limit: a note shown mid-stream in a turn whose terminal commits another execution's
   answer ends up after that answer. Inserted notes take the next `sequence`, so array order, not
