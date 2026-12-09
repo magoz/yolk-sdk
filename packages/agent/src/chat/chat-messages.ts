@@ -2634,19 +2634,54 @@ const shownNoteCards = (
 }
 
 /**
- * A terminal's note built in place of the card that showed it: the card's ids (message and parts)
- * and sequence, the build's turn and instructions, as a snapshot build would have them.
+ * The host instructions after a note: the card's, then the build's the card does not already hold
+ * (`Equal.equals`, each occurrence once), so neither the instructions the chat showed nor the ones
+ * the terminal brings are lost.
  */
-const reusedNoteCard = (built: AgentChatMessage, card: AgentChatMessage): AgentChatMessage => ({
-  ...built,
-  id: card.id,
-  sequence: card.sequence,
-  parts: built.parts.map((part, index) => {
-    const shown = card.parts[index]
+const mergedInstructions = (
+  shown: ReadonlyArray<UserMessage>,
+  built: ReadonlyArray<UserMessage>
+): ReadonlyArray<UserMessage> => {
+  const unmatched = [...shown]
 
-    return shown === undefined ? part : { ...part, id: shown.id }
-  })
-})
+  return [
+    ...shown,
+    ...built.filter(instruction => {
+      const at = unmatched.findIndex(current => Equal.equals(current, instruction))
+
+      if (at === -1) return true
+
+      unmatched.splice(at, 1)
+
+      return false
+    })
+  ]
+}
+
+/**
+ * A terminal's note built in place of the card that showed it: the build's turn, the card's ids
+ * (message and parts) and sequence, and the instructions of both (`mergedInstructions`), as a
+ * snapshot build of the chat's transcript would have them.
+ */
+const reusedNoteCard = (built: AgentChatMessage, card: AgentChatMessage): AgentChatMessage => {
+  const reused: AgentChatMessage = {
+    ...built,
+    id: card.id,
+    sequence: card.sequence,
+    parts: built.parts.map((part, index) => {
+      const shown = card.parts[index]
+
+      return shown === undefined ? part : { ...part, id: shown.id }
+    })
+  }
+
+  const instructions = mergedInstructions(
+    card.instructionsAfter ?? [],
+    built.instructionsAfter ?? []
+  )
+
+  return instructions.length === 0 ? reused : { ...reused, instructionsAfter: instructions }
+}
 
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -2735,7 +2770,16 @@ const appendRunMessagesIfEmpty = (
 
       if (cardIndex === undefined || card === undefined) return [message]
 
-      return [reusedNoteCard(message, card), ...(followers.get(cardIndex) ?? [])]
+      const reused = reusedNoteCard(message, card)
+
+      // Followers show in the reused card's turn, so deleting a turn takes what it shows.
+      return [
+        reused,
+        ...(followers.get(cardIndex) ?? []).map(follower => ({
+          ...follower,
+          turnId: reused.turnId
+        }))
+      ]
     })
   ]
 }

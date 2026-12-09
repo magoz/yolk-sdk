@@ -355,6 +355,78 @@ describe('notes in the chat projection', () => {
     )
   })
 
+  it('keeps the instructions a shown note already carried, each once', () => {
+    const note = NoteMessage.make({ from: subagentNote.from, content: 'Done.' })
+
+    const instruction = UserMessage.make({
+      content: 'Catalog.',
+      instruction: { key: 'k', state: 1 }
+    })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const owner = UserMessage.make({ content: 'go' })
+    const hydrated = build([owner, note, instruction])
+
+    for (const terminal of [
+      [note, answer],
+      [note, instruction, answer]
+    ]) {
+      const { projection } = stepAgentChatProjectionAll(
+        makeAgentChatEventProjectionState(hydrated),
+        [AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })]
+      )
+
+      expect(toAgentMessages(projection.chatMessages)).toEqual([owner, note, instruction, answer])
+    }
+  })
+
+  it('shows a shown note the terminal lacks in the turn of the note it followed', () => {
+    const first = NoteMessage.make({ from: subagentNote.from, content: 'A' })
+    const second = NoteMessage.make({ from: subagentNote.from, content: 'B' })
+    const missed = UserMessage.make({ content: 'missed' })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const { projection } = stepAgentChatProjectionAll(
+      makeAgentChatEventProjectionState(
+        build([UserMessage.make({ content: 'go' }), first, second])
+      ),
+      [
+        AgentEnd.make({
+          eventId: 'e1',
+          messages: [missed, first, answer],
+          turns: 1,
+          usage: zeroAgentUsage
+        })
+      ]
+    )
+
+    const shownFirst = projection.chatMessages.find(
+      message =>
+        message.role === 'note' &&
+        message.parts.some(part => Predicate.isTagged(part, 'Text') && part.content === 'A')
+    )
+
+    const shownSecond = projection.chatMessages.find(
+      message =>
+        message.role === 'note' &&
+        message.parts.some(part => Predicate.isTagged(part, 'Text') && part.content === 'B')
+    )
+
+    expect(shownSecond?.turnId).toBe(shownFirst?.turnId)
+    expect(toAgentMessages(projection.chatMessages).slice(-4)).toEqual([
+      missed,
+      first,
+      second,
+      answer
+    ])
+  })
+
   it('regenerating from a note keeps it, as from a user message', () => {
     const result = regenerateChatMessagesFrom(build(transcript), 'message-5-note')
 
