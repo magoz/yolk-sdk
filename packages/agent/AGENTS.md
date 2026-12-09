@@ -917,14 +917,16 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
   turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
   the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
-  the last user message does not append it again: its card (id, turn) moves to the terminal's order
-  (`shownNoteCards`: `Equal.equals` on the note as it was sent, `Hash.hash` buckets, once each).
-  Known limit: a note shown mid-stream in a turn whose terminal commits another execution's answer
-  ends up after that answer. Inserted notes take the next `sequence`, so array order, not
-  `sequence`, is display order. `interrupted` and `toolBatch` exist only on the user/assistant/
-  system variant (`undefined` on notes). Drop one with `withoutChatMessageField` (`Struct.omit` over
-  the union merges its variants). The Cloudflare WebSocket transport refuses a transcript whose
-  latest user input or note is a note (it would resend the older user message).
+  the last user message does not append it again: it is built in the terminal's order in its card's
+  ids (`reusedNoteCard`: the build's turn and instructions), and a shown message the terminal lacks
+  stays after the shown note it followed (`shownNoteCards`: `Equal.equals` on the note as it was
+  sent, queues in `Hash.hash` buckets, once each). Known limit: a note shown mid-stream in a turn
+  whose terminal commits another execution's answer ends up after that answer. Inserted notes take
+  the next `sequence`, so array order, not `sequence`, is display order. `interrupted` and
+  `toolBatch` exist only on the user/assistant/ system variant (`undefined` on notes). Drop one with
+  `withoutChatMessageField` (`Struct.omit` over the union merges its variants). The Cloudflare
+  WebSocket transport refuses a transcript whose latest user input or note is a note (it would
+  resend the older user message).
 - `UserMessageEvent` is the replay-safe durable-stream projection for host-promoted user input.
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,

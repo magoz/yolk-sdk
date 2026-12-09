@@ -302,6 +302,59 @@ describe('notes in the chat projection', () => {
     ])
   })
 
+  it('keeps a shown note the terminal lacks after the shown note it followed', () => {
+    const first = NoteMessage.make({ from: subagentNote.from, content: 'A' })
+    const second = NoteMessage.make({ from: subagentNote.from, content: 'B' })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const { projection } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
+      UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
+      NoteMessageEvent.make({ eventId: 'n1', message: first }),
+      NoteMessageEvent.make({ eventId: 'n2', message: second }),
+      AgentEnd.make({ eventId: 'e1', messages: [first, answer], turns: 1, usage: zeroAgentUsage })
+    ])
+
+    expect(toAgentMessages(projection.chatMessages)).toEqual([
+      UserMessage.make({ content: 'go' }),
+      first,
+      second,
+      answer
+    ])
+  })
+
+  it('keeps the instructions a terminal places after a shown note', () => {
+    const note = NoteMessage.make({ from: subagentNote.from, content: 'Done.' })
+
+    const instruction = UserMessage.make({
+      content: 'Catalog.',
+      instruction: { key: 'k', state: 1 }
+    })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const terminal = [note, instruction, answer]
+
+    const { projection } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
+      UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
+      NoteMessageEvent.make({ eventId: 'n1', message: note }),
+      AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })
+    ])
+
+    expect(toAgentMessages(projection.chatMessages)).toEqual([
+      UserMessage.make({ content: 'go' }),
+      ...terminal
+    ])
+
+    expect(projection.chatMessages.map(message => message.turnId)).toEqual(
+      build([UserMessage.make({ content: 'go' }), ...terminal]).map(message => message.turnId)
+    )
+  })
+
   it('regenerating from a note keeps it, as from a user message', () => {
     const result = regenerateChatMessagesFrom(build(transcript), 'message-5-note')
 

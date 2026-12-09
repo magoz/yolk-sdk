@@ -1593,7 +1593,6 @@ const toAnthropicMessage = (
         prependMessageContextToContent(current.content, messageContextText(current))
       ).pipe(Effect.map(content => ({ role: 'user' as const, content })))
     ),
-    // Without replayable reasoning: the flattened shape (text, then host calls).
     Match.tag('Assistant', current =>
       current.parts.some(
         part => replayedReasoningBlock(part, reasoningReplayProvider) !== undefined

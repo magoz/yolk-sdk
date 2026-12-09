@@ -2577,10 +2577,13 @@ const noteOfChatMessage = (message: NoteChatMessage): NoteMessage => {
   })
 }
 
+/** Shown note cards, each equal note's card indices in a queue read from `next`. */
+type NoteCardQueue = { readonly note: NoteMessage; readonly indices: Array<number>; next: number }
+
 /**
  * For each note of `runMessages` (by index) the chat already shows after its last user message (a
  * `NoteMessage` event brought it before a host put it in the terminal's messages too): the index
- * of its card, each card matched once (`Equal.equals`, bucketed by `Hash.hash`), in terminal order.
+ * of its card, each card matched once and in the order shown (`Equal.equals`, `Hash.hash` buckets).
  */
 const shownNoteCards = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -2590,7 +2593,10 @@ const shownNoteCards = (
 
   if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return matched
 
-  const cards = new Map<number, Array<{ readonly index: number; readonly note: NoteMessage }>>()
+  const buckets = new Map<number, Array<NoteCardQueue>>()
+
+  const queueOf = (note: NoteMessage) =>
+    buckets.get(Hash.hash(note))?.find(queue => Equal.equals(queue.note, note))
 
   for (let index = lastUserIndex(messages) + 1; index < messages.length; index += 1) {
     const message = messages[index]
@@ -2598,48 +2604,96 @@ const shownNoteCards = (
     if (message?.role !== 'note') continue
 
     const note = noteOfChatMessage(message)
-    const hash = Hash.hash(note)
-    cards.set(hash, [...(cards.get(hash) ?? []), { index, note }])
+    const queue = queueOf(note)
+
+    if (queue !== undefined) {
+      queue.indices.push(index)
+      continue
+    }
+
+    const bucket = buckets.get(Hash.hash(note))
+    const created: NoteCardQueue = { note, indices: [index], next: 0 }
+
+    if (bucket === undefined) buckets.set(Hash.hash(note), [created])
+    else bucket.push(created)
   }
 
   runMessages.forEach((message, runIndex) => {
     if (!Predicate.isTagged(message, 'Note')) return
 
-    const bucket = cards.get(Hash.hash(message)) ?? []
-    const at = bucket.findIndex(card => Equal.equals(card.note, message))
-    const card = bucket[at]
+    const queue = queueOf(message)
+    const index = queue?.indices[queue.next]
 
-    if (card === undefined) return
+    if (queue === undefined || index === undefined) return
 
-    bucket.splice(at, 1)
-    matched.set(runIndex, card.index)
+    queue.next += 1
+    matched.set(runIndex, index)
   })
 
   return matched
 }
 
+/**
+ * A terminal's note built in place of the card that showed it: the card's ids (message and parts)
+ * and sequence, the build's turn and instructions, as a snapshot build would have them.
+ */
+const reusedNoteCard = (built: AgentChatMessage, card: AgentChatMessage): AgentChatMessage => ({
+  ...built,
+  id: card.id,
+  sequence: card.sequence,
+  parts: built.parts.map((part, index) => {
+    const shown = card.parts[index]
+
+    return shown === undefined ? part : { ...part, id: shown.id }
+  })
+})
+
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
   runMessages: ReadonlyArray<AgentMessage>
 ) => {
+  const turnFrom = lastUserIndex(messages) + 1
+
   const hasAssistantAfterLastUser =
-    findLastMessageIndex(
-      messages,
-      message => message.role === 'assistant',
-      lastUserIndex(messages) + 1
-    ) !== -1
+    findLastMessageIndex(messages, message => message.role === 'assistant', turnFrom) !== -1
 
   if (runMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
   }
 
-  // Notes the chat already shows keep their cards (ids, turn) but move to the terminal's order, so
-  // a note never shows twice and the chat reads as the transcript does.
+  // Notes the chat already shows are built again in the terminal's order, in their cards (ids
+  // kept), so a note never shows twice and the chat reads as a snapshot build does.
   const shown = shownNoteCards(messages, runMessages)
   const shownIndices = new Set(shown.values())
 
+  // A shown message the terminal does not hold stays right after the shown note it followed
+  // (where it was when it followed none), so both orders hold where they say anything.
+  const followers = new Map<number, Array<AgentChatMessage>>()
+  const moved = new Set<number>()
+  let anchor: number | undefined
+
+  for (let index = turnFrom; index < messages.length; index += 1) {
+    const message = messages[index]
+
+    if (shownIndices.has(index)) {
+      anchor = index
+      continue
+    }
+
+    if (anchor === undefined || message === undefined) continue
+
+    const following = followers.get(anchor)
+
+    if (following === undefined) followers.set(anchor, [message])
+    else following.push(message)
+
+    moved.add(index)
+  }
+
   const kept =
-    shownIndices.size === 0 ? messages : messages.filter((_, index) => !shownIndices.has(index))
+    shownIndices.size === 0
+      ? messages
+      : messages.filter((_, index) => !shownIndices.has(index) && !moved.has(index))
 
   // After the chat's messages, in the last question's turn (never a trailing error message's):
   // ids built from 0 would repeat earlier ones, and a repeated id or turn id makes delete,
@@ -2671,13 +2725,17 @@ const appendRunMessagesIfEmpty = (
 
   return [
     ...built.slice(0, kept.length),
-    ...built.slice(kept.length).map(message => {
-      if (message.role !== 'note') return message
+    ...built.slice(kept.length).flatMap(message => {
+      if (message.role !== 'note') return [message]
 
-      const card = messages[shown.get(noteRunIndices[note] ?? -1) ?? -1]
+      const cardIndex = shown.get(noteRunIndices[note] ?? -1)
       note += 1
 
-      return card ?? message
+      const card = cardIndex === undefined ? undefined : messages[cardIndex]
+
+      if (cardIndex === undefined || card === undefined) return [message]
+
+      return [reusedNoteCard(message, card), ...(followers.get(cardIndex) ?? [])]
     })
   ]
 }
