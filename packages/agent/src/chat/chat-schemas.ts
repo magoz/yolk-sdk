@@ -150,21 +150,12 @@ const chatMessageFields = {
   sequence: Schema.Number,
   ...MessageEnvelopeSchema.fields,
   parts: Schema.Array(AgentChatPartSchema),
-  /** The assistant answer was cut before it finished (`AssistantAgentMessage.interrupted`). */
-  interrupted: Schema.optional(AssistantInterruption),
   /**
    * Host instruction messages (ADR 0007) that followed this message in the transcript. Never
    * rendered; `toAgentMessages` emits them right after this message, so a transcript rebuilt from
    * chat messages keeps them and the loop does not re-append them.
    */
-  instructionsAfter: Schema.optional(Schema.Array(UserMessage)),
-  /**
-   * The live projection's mark on an assistant message a tool-batch or request event created (the
-   * model's answer was not there yet) and no `AssistantMessage` has placed into since: a batch
-   * delivered ahead of its answer, which a turn whose start was missed starts before. Never set by
-   * `buildAgentChatMessages`; not rendered.
-   */
-  toolBatch: Schema.optional(Schema.Literal(true))
+  instructionsAfter: Schema.optional(Schema.Array(UserMessage))
 }
 
 /**
@@ -175,13 +166,25 @@ const chatMessageFields = {
 export const AgentChatMessageSchema = Schema.Union([
   Schema.Struct({
     ...chatMessageFields,
-    role: Schema.Literals(['user', 'assistant', 'system'])
+    role: Schema.Literals(['user', 'assistant', 'system']),
+    /** The assistant answer was cut before it finished (`AssistantAgentMessage.interrupted`). */
+    interrupted: Schema.optional(AssistantInterruption),
+    /**
+     * The live projection's mark on an assistant message a tool-batch or request event created
+     * (the model's answer was not there yet) and no `AssistantMessage` has placed into since: a
+     * batch delivered ahead of its answer, which a turn whose start was missed starts before. Never
+     * set by `buildAgentChatMessages`; not rendered.
+     */
+    toolBatch: Schema.optional(Schema.Literal(true))
   }),
   Schema.Struct({
     ...chatMessageFields,
     role: Schema.Literal('note'),
     /** The note's sender and reply. */
-    note: AgentChatNoteSchema
+    note: AgentChatNoteSchema,
+    /** Never set on a note: kept so every chat message reads the same fields. */
+    interrupted: Schema.optional(Schema.Undefined),
+    toolBatch: Schema.optional(Schema.Undefined)
   })
 ])
 

@@ -53,11 +53,12 @@ request that ends on an assistant turn on Claude 4.6 and later.
   line breaks: titles and labels are model-written); in bodies only the `<` of a closing tag (`</`
   and a name) becomes `&lt;`, so code stays readable and a body cannot close its tag. A body with
   parts is lowered by the provider's own rules first, and every resulting text block is escaped as
-  one body (`noteContentBlocks`): a readable document or a file label is text by then, and a `</`
-  split across two parts is caught. `hop` and `annotations` are host data and never rendered. Media
-  parts stay parts between the tag's text. Never OpenAI's `developer` (or `system`) role: it
-  outranks the owner, and notes are untrusted. A note merged with owner text in one user turn
-  (Anthropic merges consecutive user turns) is fine: every note is a closed tag.
+  one body (`noteContentBlocks`): a file label, and a readable document on the providers that lower
+  it to text (Anthropic, Chat Completions; Responses sends it as an `input_file`), is text by then,
+  and a `</` split across two parts is caught. `hop` and `annotations` are host data and never
+  rendered. Media parts stay parts between the tag's text. Never OpenAI's `developer` (or `system`)
+  role: it outranks the owner, and notes are untrusted. A note merged with owner text in one user
+  turn (Anthropic merges consecutive user turns) is fine: every note is a closed tag.
 
 - Notes arrive on their own time, also while an assistant turn's tool calls run. A note does not end
   a tool-result window (`staysInToolResultWindow`: `danglingHostToolCalls`, the repair, the loop's
@@ -73,8 +74,9 @@ request that ends on an assistant turn on Claude 4.6 and later.
   (`assistantInterruptionNotice`: `[Request interrupted by user]`, `[Request interrupted]`, as
   Claude Code words it), after the answer's tool results. Hosts stop relying on a `stopped`
   annotation rendered as text. An answer cut before any output lowers to no blocks; Anthropic, which
-  rejects an empty assistant turn, drops it (its notice still follows). Annotated assistant messages
-  lower differently once (one prompt-cache write per conversation that has them).
+  rejects an empty assistant turn, drops it (its notice still follows), and so does Chat
+  Completions, whose gateways can front such vendors. Annotated assistant messages lower differently
+  once (one prompt-cache write per conversation that has them).
 - `User` and `ToolResult` messages keep their envelope rendering (`Message metadata`,
   `Message annotations`): owner-side annotations (locale, input method, attachment keys) are context
   hosts rely on, the echo only came from assistant turns, and keeping them bounds the change.
@@ -84,16 +86,24 @@ request that ends on an assistant turn on Claude 4.6 and later.
   tag, and never takes one for a checkpoint; voice seeds a note as user-role text holding its tag.
 - Events: `NoteMessageEvent` (tag `NoteMessage`, a new `AgentEvent` member, approved by the owner
   with this design) carries a note the host appended, with a stable `eventId` as `UserMessage` does;
-  the run's terminal `messages` hold it too. Status ignores it. Unlike a user message it bounds no
-  model turn in the reducers and keeps a streaming draft: it can arrive while the model streams or
-  tools run, so the chat puts it before its live tail (a response still streaming, tool batches
-  ahead of their answer), where the tail rules keep finding them.
+  the client state keeps it in `liveMessages` until the run's terminal event, as it keeps a user
+  message's, and a terminal whose `messages` hold a note the chat already shows does not show it
+  twice. Status ignores it. Unlike a user message it bounds no model turn in the reducers and keeps
+  a streaming draft: it can arrive while the model streams or tools run, so the chat puts it before
+  its live tail (a response still streaming, tool batches ahead of their answer), where the tail
+  rules keep finding them; a host that emits one mid-stream stores it before that response, as the
+  chat shows it. Known limit: when the run's terminal then commits another execution's answer for
+  that turn (a superseded model step), the chat places the answer right after the turn's start,
+  before the note. Chat `sequence` numbers new messages in arrival order, so the array, not
+  `sequence`, is display order.
 - Chat: a note is its own chat message, the `AgentChatMessageSchema` variant with role `note` that
   requires `note` (its `from`, `inReplyTo`, `hop`), so a note without a sender does not decode. It
   sits in the current turn and never starts one (edit acts on user messages only; regenerating from
-  a note keeps it, as from a user message); `buildAgentChatItems` gives it a `NoteMessage` item so
-  UIs draw the sender's card, not a user bubble. `AgentChatMessage.interrupted` and the
-  `AssistantMessage` item's `interrupted` carry the cut. `toAgentMessages` rebuilds both.
+  a note keeps it, as from a user message; the Cloudflare WebSocket transport, which only appends
+  user input, refuses a transcript ending in a note rather than resend an older user message);
+  `buildAgentChatItems` gives it a `NoteMessage` item so UIs draw the sender's card, not a user
+  bubble. `AgentChatMessage.interrupted` and the `AssistantMessage` item's `interrupted` carry the
+  cut. `toAgentMessages` rebuilds both.
 
 ## Consequences
 

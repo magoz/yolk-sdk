@@ -1034,6 +1034,12 @@ const toOpenAiLoweredMessage = (
     Match.exhaustive
   )
 
+const isEmptyAssistantMessage = (message: OpenAiMessage) =>
+  message.role === 'assistant' &&
+  (message.content === null || message.content.length === 0) &&
+  (message.tool_calls === undefined || message.tool_calls.length === 0) &&
+  message.reasoning_content === undefined
+
 /**
  * Assemble lowered messages, flushing each tool-result block's supplementary
  * user content only after the complete contiguous block. Supplements never sit
@@ -1176,7 +1182,11 @@ export const toOpenAiRequestBody = (
       )
     )
 
-    const requestMessages = assembleOpenAiMessages(loweredMessages)
+    // An answer cut before it wrote anything (`interrupted`, its notice after it) lowers to an
+    // empty assistant message, which OpenAI-compatible gateways in front of other vendors refuse.
+    const requestMessages = assembleOpenAiMessages(
+      loweredMessages.filter(({ message }) => !isEmptyAssistantMessage(message))
+    )
 
     // Volatile per-request context goes last so the cached prefix stays byte-identical.
     const turnContextMessages: ReadonlyArray<OpenAiMessage> =

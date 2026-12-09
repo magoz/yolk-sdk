@@ -178,24 +178,23 @@ const chatMessageEnvelope = (message: MessageEnvelope) => {
 }
 
 /**
- * `message` without its optional `field`, in its own variant (`Struct.omit` over the union would
- * merge the variants).
+ * `message` without its optional `field` (`Struct.omit` over the union would merge its variants;
+ * a note never holds either field).
  */
 const withoutChatMessageField = (
   message: AgentChatMessage,
   field: 'interrupted' | 'toolBatch'
-): AgentChatMessage =>
-  message.role === 'note' ? Struct.omit(message, [field]) : Struct.omit(message, [field])
+): AgentChatMessage => (message.role === 'note' ? message : Struct.omit(message, [field]))
 
 /** `chatMessage` with the answer's `interrupted`, absent when the answer has none. */
 const withAssistantInterruption = (
   chatMessage: AgentChatMessage,
   message: AssistantAgentMessage
 ): AgentChatMessage => {
+  if (chatMessage.role === 'note') return chatMessage
+
   const rest =
-    chatMessage.interrupted === undefined
-      ? chatMessage
-      : withoutChatMessageField(chatMessage, 'interrupted')
+    chatMessage.interrupted === undefined ? chatMessage : Struct.omit(chatMessage, ['interrupted'])
 
   return message.interrupted === undefined ? rest : { ...rest, interrupted: message.interrupted }
 }
@@ -2562,6 +2561,35 @@ const settleUnfinishedStream = (
   })
 }
 
+/**
+ * `runMessages` without the notes the chat already shows after its last user message (a
+ * `NoteMessage` event brought them before a host put them in the terminal's messages too), each
+ * shown note matched once (`Equal.equals`), so a note never shows twice and a repeated one still
+ * shows.
+ */
+const withoutShownNotes = (
+  messages: ReadonlyArray<AgentChatMessage>,
+  runMessages: ReadonlyArray<AgentMessage>
+): ReadonlyArray<AgentMessage> => {
+  if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return runMessages
+
+  const shown = toAgentMessages(messages.slice(lastUserIndex(messages) + 1)).filter(message =>
+    Predicate.isTagged(message, 'Note')
+  )
+
+  return runMessages.filter(message => {
+    if (!Predicate.isTagged(message, 'Note')) return true
+
+    const index = shown.findIndex(note => Equal.equals(note, message))
+
+    if (index === -1) return true
+
+    shown.splice(index, 1)
+
+    return false
+  })
+}
+
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
   runMessages: ReadonlyArray<AgentMessage>
@@ -2573,7 +2601,9 @@ const appendRunMessagesIfEmpty = (
       lastUserIndex(messages) + 1
     ) !== -1
 
-  if (runMessages.length === 0 || hasAssistantAfterLastUser) {
+  const fresh = withoutShownNotes(messages, runMessages)
+
+  if (fresh.length === 0 || hasAssistantAfterLastUser) {
     return messages
   }
 
@@ -2582,7 +2612,7 @@ const appendRunMessagesIfEmpty = (
   // regenerate and edit act on the wrong message. Results pair with calls by input index.
   return buildChatMessagesAt(
     {
-      messages: runMessages,
+      messages: fresh,
       userDraft: '',
       assistantDraft: '',
       reasoningDraft: '',

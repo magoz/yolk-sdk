@@ -481,10 +481,29 @@ const parseWebSocketServerMessage = (
 const isUserMessage = (message: AgentMessage): message is UserMessage =>
   Predicate.isTagged(message, 'User')
 
+const isUserInputOrNote = (message: AgentMessage) =>
+  (Predicate.isTagged(message, 'User') && message.instruction === undefined) ||
+  Predicate.isTagged(message, 'Note')
+
+/**
+ * The user input to send. This transport only appends user input, so a transcript whose latest
+ * user message or note is a note (regenerating an answer to a note) has nothing to send: sending
+ * the older user message would repeat it as new owner input.
+ */
 const lastUserMessage = (
   messages: AgentTranscript
 ): Effect.Effect<UserMessage, AgentTransportError> => {
   const reversed = messages.slice().reverse()
+
+  if (Predicate.isTagged(reversed.find(isUserInputOrNote), 'Note')) {
+    return Effect.fail(
+      new AgentTransportError({
+        message: 'Cloudflare WebSocket transport cannot send a transcript that ends in a note',
+        cause: messages
+      })
+    )
+  }
+
   const message = reversed.find(isUserMessage)
 
   if (message === undefined) {

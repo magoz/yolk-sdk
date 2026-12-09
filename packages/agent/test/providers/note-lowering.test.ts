@@ -335,6 +335,27 @@ describe('note lowering', () => {
     })
   )
 
+  it.effect('Chat Completions drops an answer cut before any output, keeping its notice', () =>
+    Effect.gen(function* () {
+      const { messages } = yield* toOpenAiRequestBody(
+        {
+          ...request,
+          messages: [
+            UserMessage.make({ content: 'Go.' }),
+            AssistantAgentMessage.make({ parts: [], interrupted: { by: 'host' } })
+          ]
+        },
+        { maxCompletionTokens: 100 }
+      )
+
+      expect(messages).toEqual([
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: 'Go.' },
+        { role: 'user', content: '[Request interrupted]' }
+      ])
+    })
+  )
+
   it.effect('keeps owner annotations on user turns (unchanged behavior)', () =>
     Effect.gen(function* () {
       const { messages } = yield* toOpenAiRequestBody(

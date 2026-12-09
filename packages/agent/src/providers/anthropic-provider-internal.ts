@@ -1593,8 +1593,8 @@ const toAnthropicMessage = (
         prependMessageContextToContent(current.content, messageContextText(current))
       ).pipe(Effect.map(content => ({ role: 'user' as const, content })))
     ),
-    // Without replayable reasoning the flattened shape stays byte-identical, so earlier
-    // conversations keep their prompt cache.
+    // Without replayable reasoning: the flattened shape (text, then host calls), as earlier
+    // releases lowered an unannotated answer, so those conversations keep their prompt cache.
     Match.tag('Assistant', current =>
       current.parts.some(
         part => replayedReasoningBlock(part, reasoningReplayProvider) !== undefined

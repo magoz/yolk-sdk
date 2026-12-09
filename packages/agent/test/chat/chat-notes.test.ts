@@ -4,8 +4,10 @@ import {
   AssistantAgentMessage,
   AssistantTextPart,
   HostToolCallPart,
+  AgentEnd,
   AgentRetry,
   LLMStreamStart,
+  zeroAgentUsage,
   LLMTextDelta,
   ToolInputStart,
   UserMessageEvent,
@@ -218,6 +220,40 @@ describe('notes in the chat projection', () => {
         message.parts.some(part => Predicate.isTagged(part, 'ToolCall'))
       )
     ).toBe(false)
+  })
+
+  it('a terminal holding a note the chat already shows does not show it twice', () => {
+    const note = NoteMessage.make({ from: subagentNote.from, content: 'Done.' })
+
+    const { projection } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
+      UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
+      NoteMessageEvent.make({ eventId: 'n1', message: note }),
+      AgentEnd.make({
+        eventId: 'e1',
+        messages: [
+          note,
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'ok' })] })
+        ],
+        turns: 1,
+        usage: zeroAgentUsage
+      })
+    ])
+
+    expect(projection.chatMessages.map(message => message.role)).toEqual([
+      'user',
+      'note',
+      'assistant'
+    ])
+
+    expect(toAgentMessages(projection.chatMessages)).toEqual(
+      toAgentMessages(
+        build([
+          UserMessage.make({ content: 'go' }),
+          note,
+          AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'ok' })] })
+        ])
+      )
+    )
   })
 
   it('regenerating from a note keeps it, as from a user message', () => {

@@ -445,8 +445,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   documents and file labels is escaped with the body (escaping runs over the body's text joined, a
   `</` split across parts included). Before lowering, `providerTranscriptMessages` moves notes that
   arrived among an assistant turn's tool results after the last one and adds the interruption
-  notice; a new provider must call both. Anthropic drops an assistant turn that lowers to no blocks
-  (an answer cut before any output). A note stays in a tool-result window
+  notice; a new provider must call both. Anthropic and Chat Completions drop an assistant turn that
+  lowers to nothing (an answer cut before any output). A note stays in a tool-result window
   (`staysInToolResultWindow`) but is no result. `hop` and `annotations` on a note are never
   model-visible. Compaction attributes notes with `noteSourceLabel`. Tests:
   `test/protocol/note.test.ts`, `test/providers/note-lowering.test.ts`,
@@ -915,10 +915,15 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   message). The `NoteMessage` event appends one (`appendProtocolMessage`) before the chat's live
   tail (`liveTailStart`: a response still streaming, unplaced tool batches), so tail rules (retry
   discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
-  turn in either reducer and keeps a streaming draft. The run's terminal `messages` must hold the
-  note (the client keeps live messages only until then). `interrupted` rides on assistant chat
-  messages and items. Drop an optional field with `withoutChatMessageField` (`Struct.omit` over the
-  union merges its variants).
+  turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
+  the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
+  the last user message does not append it again (`withoutShownNotes`, `Equal.equals`, once each).
+  Known limit: a note shown mid-stream in a turn whose terminal commits another execution's answer
+  ends up after that answer. Inserted notes take the next `sequence`, so array order, not
+  `sequence`, is display order. `interrupted` and `toolBatch` exist only on the user/assistant/
+  system variant (`undefined` on notes). Drop one with `withoutChatMessageField` (`Struct.omit` over
+  the union merges its variants). The Cloudflare WebSocket transport refuses a transcript whose
+  latest user input or note is a note (it would resend the older user message).
 - `UserMessageEvent` is the replay-safe durable-stream projection for host-promoted user input.
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,

@@ -31,25 +31,25 @@ const closingTagStart = /<(?=\/\s*[A-Za-z_])/g
  * close its tag early, while code and prose stay as written.
  */
 export const escapeNoteBodyTexts = (texts: ReadonlyArray<string>): ReadonlyArray<string> => {
+  // Ascending offsets in the joined text, consumed by one cursor as the pieces are walked.
   const starts = Array.from(texts.join('').matchAll(closingTagStart), match => match.index)
   let offset = 0
+  let next = 0
 
   return texts.map(text => {
     const from = offset
     offset += text.length
-    const local = starts.filter(index => index >= from && index < offset)
-
-    if (local.length === 0) return text
-
     let escaped = ''
     let kept = 0
 
-    for (const index of local) {
-      escaped += `${text.slice(kept, index - from)}&lt;`
-      kept = index - from + 1
+    while (next < starts.length && (starts[next] ?? offset) < offset) {
+      const index = (starts[next] ?? offset) - from
+      escaped += `${text.slice(kept, index)}&lt;`
+      kept = index + 1
+      next += 1
     }
 
-    return `${escaped}${text.slice(kept)}`
+    return kept === 0 ? text : `${escaped}${text.slice(kept)}`
   })
 }
 

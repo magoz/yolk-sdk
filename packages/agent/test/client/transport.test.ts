@@ -20,6 +20,8 @@ import {
   ToolApprovalRequest,
   ToolApprovalResponse,
   ToolCall,
+  NoteFromAgent,
+  NoteMessage,
   UserMessage,
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
@@ -1237,6 +1239,43 @@ describe('collectAgentEvents', () => {
       ])
       expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
       expect(socket.closeCalls).toEqual([{ code: 1000, reason: 'done' }])
+    } finally {
+      Object.defineProperty(globalThis, 'WebSocket', {
+        value: originalWebSocket,
+        configurable: true
+      })
+    }
+  })
+  it('never resends an older user message for a transcript that ends in a note', async () => {
+    const originalWebSocket = globalThis.WebSocket
+    FakeWebSocket.instances = []
+    Object.defineProperty(globalThis, 'WebSocket', { value: FakeWebSocket, configurable: true })
+
+    try {
+      const messages = appendAgentMessage(
+        appendAgentMessage([], UserMessage.make({ content: 'hello' })),
+        NoteMessage.make({
+          from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+          content: 'Lunch?'
+        })
+      )
+
+      const result = Effect.runPromise(
+        streamCloudflareAgentEventStream({
+          webSocketUrl: 'wss://worker.example/connect/session_1',
+          messages
+        }).pipe(Stream.runCollect, Effect.flip)
+      )
+
+      await waitForSocket()
+
+      const socket = firstSocket()
+      socket.emitMessage(SessionSnapshot.make({ revision: 7, messages: [] }))
+
+      expect((await result).message).toBe(
+        'Cloudflare WebSocket transport cannot send a transcript that ends in a note'
+      )
+      expect(socket.sent).toEqual([])
     } finally {
       Object.defineProperty(globalThis, 'WebSocket', {
         value: originalWebSocket,
