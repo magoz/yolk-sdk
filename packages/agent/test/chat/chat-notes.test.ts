@@ -16,6 +16,7 @@ import {
   NoteFromSubagent,
   NoteMessage,
   NoteMessageEvent,
+  TextPart,
   ToolCall,
   ToolResultMessage,
   UserMessage,
@@ -254,6 +255,51 @@ describe('notes in the chat projection', () => {
         ])
       )
     )
+  })
+
+  it('matches a shown note sent with one text part, and keeps the terminal order', () => {
+    const delivered = NoteMessage.make({
+      from: subagentNote.from,
+      content: [TextPart.make({ text: 'Done.' })]
+    })
+
+    const missed = NoteMessage.make({ from: subagentNote.from, content: 'Earlier.' })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'ok' })]
+    })
+
+    const { projection } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
+      UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
+      NoteMessageEvent.make({ eventId: 'n1', message: delivered }),
+      AgentEnd.make({
+        eventId: 'e1',
+        messages: [missed, delivered, answer],
+        turns: 1,
+        usage: zeroAgentUsage
+      })
+    ])
+
+    const shownCard = applyAgentEventToChatMessages(
+      appendProtocolMessage([], UserMessage.make({ content: 'go' })),
+      NoteMessageEvent.make({ message: delivered })
+    )[1]
+
+    expect(projection.chatMessages.map(message => message.role)).toEqual([
+      'user',
+      'note',
+      'note',
+      'assistant'
+    ])
+
+    // The delivered note keeps its card, now in the terminal's order.
+    expect(projection.chatMessages[2]?.id).toBe(shownCard?.id)
+    expect(toAgentMessages(projection.chatMessages)).toEqual([
+      UserMessage.make({ content: 'go' }),
+      missed,
+      delivered,
+      answer
+    ])
   })
 
   it('regenerating from a note keeps it, as from a user message', () => {

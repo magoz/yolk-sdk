@@ -917,7 +917,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
   turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
   the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
-  the last user message does not append it again (`withoutShownNotes`, `Equal.equals`, once each).
+  the last user message does not append it again: its card (id, turn) moves to the terminal's order
+  (`shownNoteCards`: `Equal.equals` on the note as it was sent, `Hash.hash` buckets, once each).
   Known limit: a note shown mid-stream in a turn whose terminal commits another execution's answer
   ends up after that answer. Inserted notes take the next `sequence`, so array order, not
   `sequence`, is display order. `interrupted` and `toolBatch` exist only on the user/assistant/

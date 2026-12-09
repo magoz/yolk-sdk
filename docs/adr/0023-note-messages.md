@@ -88,22 +88,22 @@ request that ends on an assistant turn on Claude 4.6 and later.
   with this design) carries a note the host appended, with a stable `eventId` as `UserMessage` does;
   the client state keeps it in `liveMessages` until the run's terminal event, as it keeps a user
   message's, and a terminal whose `messages` hold a note the chat already shows does not show it
-  twice. Status ignores it. Unlike a user message it bounds no model turn in the reducers and keeps
-  a streaming draft: it can arrive while the model streams or tools run, so the chat puts it before
-  its live tail (a response still streaming, tool batches ahead of their answer), where the tail
-  rules keep finding them; a host that emits one mid-stream stores it before that response, as the
-  chat shows it. Known limit: when the run's terminal then commits another execution's answer for
-  that turn (a superseded model step), the chat places the answer right after the turn's start,
-  before the note. Chat `sequence` numbers new messages in arrival order, so the array, not
-  `sequence`, is display order.
+  twice (the card moves to the terminal's order). Status ignores it. Unlike a user message it bounds
+  no model turn in the reducers and keeps a streaming draft: it can arrive while the model streams
+  or tools run, so the chat puts it before its live tail (a response still streaming, tool batches
+  ahead of their answer), where the tail rules keep finding them; a host that emits one mid-stream
+  stores it before that response, as the chat shows it. Known limit: when the run's terminal then
+  commits another execution's answer for that turn (a superseded model step), the chat places the
+  answer right after the turn's start, before the note. Chat `sequence` numbers new messages in
+  arrival order, so the array, not `sequence`, is display order.
 - Chat: a note is its own chat message, the `AgentChatMessageSchema` variant with role `note` that
   requires `note` (its `from`, `inReplyTo`, `hop`), so a note without a sender does not decode. It
   sits in the current turn and never starts one (edit acts on user messages only; regenerating from
   a note keeps it, as from a user message; the Cloudflare WebSocket transport, which only appends
-  user input, refuses a transcript ending in a note rather than resend an older user message);
-  `buildAgentChatItems` gives it a `NoteMessage` item so UIs draw the sender's card, not a user
-  bubble. `AgentChatMessage.interrupted` and the `AssistantMessage` item's `interrupted` carry the
-  cut. `toAgentMessages` rebuilds both.
+  user input, refuses a transcript whose latest user input or note is a note rather than resend an
+  older user message); `buildAgentChatItems` gives it a `NoteMessage` item so UIs draw the sender's
+  card, not a user bubble. `AgentChatMessage.interrupted` and the `AssistantMessage` item's
+  `interrupted` carry the cut. `toAgentMessages` rebuilds both.
 
 ## Consequences
 

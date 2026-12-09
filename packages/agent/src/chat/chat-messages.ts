@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Equal, Match, Option, Predicate, Struct } from 'effect'
+import { Array as Arr, Data, Equal, Hash, Match, Option, Predicate, Struct } from 'effect'
 import type { AgentToolRun } from '@yolk-sdk/agent/client'
 import { isActiveToolRun, toolRunCall, toolRunId, toolRunRequestId } from '../client/state.ts'
 import {
@@ -2561,33 +2561,61 @@ const settleUnfinishedStream = (
   })
 }
 
+type NoteChatMessage = Extract<AgentChatMessage, { readonly role: 'note' }>
+
+/** The note a note chat message shows, its content as the note held it. */
+const noteOfChatMessage = (message: NoteChatMessage): NoteMessage => {
+  const only = message.parts[0]
+
+  return NoteMessage.make({
+    ...noteEnvelope(message),
+    ...message.note,
+    content:
+      message.parts.length === 1 && only !== undefined && Predicate.isTagged(only, 'Text')
+        ? only.content
+        : collectContent(message.parts)
+  })
+}
+
 /**
- * `runMessages` without the notes the chat already shows after its last user message (a
- * `NoteMessage` event brought them before a host put them in the terminal's messages too), each
- * shown note matched once (`Equal.equals`), so a note never shows twice and a repeated one still
- * shows.
+ * For each note of `runMessages` (by index) the chat already shows after its last user message (a
+ * `NoteMessage` event brought it before a host put it in the terminal's messages too): the index
+ * of its card, each card matched once (`Equal.equals`, bucketed by `Hash.hash`), in terminal order.
  */
-const withoutShownNotes = (
+const shownNoteCards = (
   messages: ReadonlyArray<AgentChatMessage>,
   runMessages: ReadonlyArray<AgentMessage>
-): ReadonlyArray<AgentMessage> => {
-  if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return runMessages
+): ReadonlyMap<number, number> => {
+  const matched = new Map<number, number>()
 
-  const shown = toAgentMessages(messages.slice(lastUserIndex(messages) + 1)).filter(message =>
-    Predicate.isTagged(message, 'Note')
-  )
+  if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return matched
 
-  return runMessages.filter(message => {
-    if (!Predicate.isTagged(message, 'Note')) return true
+  const cards = new Map<number, Array<{ readonly index: number; readonly note: NoteMessage }>>()
 
-    const index = shown.findIndex(note => Equal.equals(note, message))
+  for (let index = lastUserIndex(messages) + 1; index < messages.length; index += 1) {
+    const message = messages[index]
 
-    if (index === -1) return true
+    if (message?.role !== 'note') continue
 
-    shown.splice(index, 1)
+    const note = noteOfChatMessage(message)
+    const hash = Hash.hash(note)
+    cards.set(hash, [...(cards.get(hash) ?? []), { index, note }])
+  }
 
-    return false
+  runMessages.forEach((message, runIndex) => {
+    if (!Predicate.isTagged(message, 'Note')) return
+
+    const bucket = cards.get(Hash.hash(message)) ?? []
+    const at = bucket.findIndex(card => Equal.equals(card.note, message))
+    const card = bucket[at]
+
+    if (card === undefined) return
+
+    bucket.splice(at, 1)
+    matched.set(runIndex, card.index)
   })
+
+  return matched
 }
 
 const appendRunMessagesIfEmpty = (
@@ -2601,18 +2629,24 @@ const appendRunMessagesIfEmpty = (
       lastUserIndex(messages) + 1
     ) !== -1
 
-  const fresh = withoutShownNotes(messages, runMessages)
-
-  if (fresh.length === 0 || hasAssistantAfterLastUser) {
+  if (runMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
   }
+
+  // Notes the chat already shows keep their cards (ids, turn) but move to the terminal's order, so
+  // a note never shows twice and the chat reads as the transcript does.
+  const shown = shownNoteCards(messages, runMessages)
+  const shownIndices = new Set(shown.values())
+
+  const kept =
+    shownIndices.size === 0 ? messages : messages.filter((_, index) => !shownIndices.has(index))
 
   // After the chat's messages, in the last question's turn (never a trailing error message's):
   // ids built from 0 would repeat earlier ones, and a repeated id or turn id makes delete,
   // regenerate and edit act on the wrong message. Results pair with calls by input index.
-  return buildChatMessagesAt(
+  const built = buildChatMessagesAt(
     {
-      messages: fresh,
+      messages: runMessages,
       userDraft: '',
       assistantDraft: '',
       reasoningDraft: '',
@@ -2620,11 +2654,32 @@ const appendRunMessagesIfEmpty = (
       error: null
     },
     {
-      chat: messages,
+      chat: kept,
       sequence: nextMessageSequence(messages),
       turnId: messages[lastUserIndex(messages)]?.turnId ?? lastTurnId(messages)
     }
   )
+
+  if (shown.size === 0) return built
+
+  // Each terminal note builds exactly one note chat message, in order.
+  const noteRunIndices = runMessages.flatMap((message, index) =>
+    Predicate.isTagged(message, 'Note') ? [index] : []
+  )
+
+  let note = 0
+
+  return [
+    ...built.slice(0, kept.length),
+    ...built.slice(kept.length).map(message => {
+      if (message.role !== 'note') return message
+
+      const card = messages[shown.get(noteRunIndices[note] ?? -1) ?? -1]
+      note += 1
+
+      return card ?? message
+    })
+  ]
 }
 
 export const appendProtocolMessage = (
@@ -3531,13 +3586,7 @@ const ownProtocolMessages = (message: AgentChatMessage): ReadonlyArray<AgentMess
     case 'system':
       return collectToolResultMessages(message.parts)
     case 'note':
-      return [
-        NoteMessage.make({
-          ...noteEnvelope(message),
-          ...message.note,
-          content: collectContent(message.parts)
-        })
-      ]
+      return [noteOfChatMessage(message)]
   }
 }
 
