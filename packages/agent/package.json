@@ -151,6 +151,14 @@
       "types": "./src/providers/anthropic/conformance/index.ts",
       "default": "./src/providers/anthropic/conformance/index.ts"
     },
+    "./providers/google/ai-plan": {
+      "types": "./src/providers/google/ai-plan.ts",
+      "default": "./src/providers/google/ai-plan.ts"
+    },
+    "./providers/google/ai-plan-provider": {
+      "types": "./src/providers/google/ai-plan-provider.ts",
+      "default": "./src/providers/google/ai-plan-provider.ts"
+    },
     "./providers/xai": {
       "types": "./src/providers/xai/index.ts",
       "default": "./src/providers/xai/index.ts"
@@ -358,6 +366,16 @@
         "types": "./dist/providers/anthropic/conformance/index.d.mts",
         "import": "./dist/providers/anthropic/conformance/index.mjs",
         "default": "./dist/providers/anthropic/conformance/index.mjs"
+      },
+      "./providers/google/ai-plan": {
+        "types": "./dist/providers/google/ai-plan.d.mts",
+        "import": "./dist/providers/google/ai-plan.mjs",
+        "default": "./dist/providers/google/ai-plan.mjs"
+      },
+      "./providers/google/ai-plan-provider": {
+        "types": "./dist/providers/google/ai-plan-provider.d.mts",
+        "import": "./dist/providers/google/ai-plan-provider.mjs",
+        "default": "./dist/providers/google/ai-plan-provider.mjs"
       },
       "./providers/xai": {
         "types": "./dist/providers/xai/index.d.mts",

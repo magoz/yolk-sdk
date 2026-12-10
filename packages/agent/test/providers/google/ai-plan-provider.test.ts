@@ -1,0 +1,503 @@
+import { Effect, Layer, Predicate, Stream } from 'effect'
+import type * as Schema from 'effect/Schema'
+import { HttpClient, HttpClientResponse, type HttpClientRequest } from 'effect/http'
+import { describe, expect, it } from '@effect/vitest'
+import {
+  AssistantAgentMessage,
+  AssistantReasoningPart,
+  AssistantTextPart,
+  HostToolCallPart,
+  ImagePart,
+  SignedReasoningReplay,
+  TextPart,
+  ToolCall,
+  ToolDef,
+  ToolResultMessage,
+  UserMessage,
+  inlineBase64Source
+} from '@yolk-sdk/agent/protocol'
+import {
+  LLMProvider,
+  accumulateAssistantMessage,
+  type LLMProviderError,
+  type LLMRequest
+} from '@yolk-sdk/agent/loop'
+import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
+import {
+  classifyGoogleAiPlanFailure,
+  makeGoogleAiPlanProviderLayer
+} from '../../../src/providers/google/ai-plan-provider.ts'
+import {
+  googleAiPlanInteractionsUrl,
+  googleAiPlanProviderId
+} from '../../../src/providers/google/ai-plan.ts'
+import { withoutHeartbeats } from '../heartbeat.ts'
+
+const token = new OAuthAccessToken({
+  provider: googleAiPlanProviderId,
+  accessToken: 'plan-token',
+  expiresAt: Date.now() + 60_000
+})
+
+const sse = (events: ReadonlyArray<Schema.JsonObject>) =>
+  [
+    ...events.map(
+      event => `event: ${String(event['event_type'])}\ndata: ${JSON.stringify(event)}\n\n`
+    ),
+    'event: done\ndata: [DONE]\n\n'
+  ].join('')
+
+const created = { event_type: 'interaction.created', interaction: { object: 'interaction' } }
+
+const usage = {
+  total_tokens: 170,
+  total_input_tokens: 109,
+  total_cached_tokens: 9,
+  total_output_tokens: 19,
+  total_thought_tokens: 42
+}
+
+// Recorded from Gemini 4 Neon (signatures shortened): a signed thought, then a signed call.
+const toolTurn = sse([
+  created,
+  { event_type: 'interaction.status_update', status: 'in_progress' },
+  { event_type: 'step.start', index: 0, step: { type: 'thought' } },
+  {
+    event_type: 'step.delta',
+    index: 0,
+    delta: { type: 'thought_summary', content: { type: 'text', text: 'Checking.' } }
+  },
+  { event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: 'T1' } },
+  { event_type: 'step.stop', index: 0 },
+  {
+    event_type: 'step.start',
+    index: 1,
+    step: {
+      type: 'function_call',
+      id: 'call_1',
+      name: 'get_weather',
+      arguments: {},
+      signature: 'C1'
+    }
+  },
+  {
+    event_type: 'step.delta',
+    index: 1,
+    delta: { type: 'arguments_delta', arguments: '{"city":' }
+  },
+  { event_type: 'step.delta', index: 1, delta: { type: 'arguments_delta', arguments: '"Paris"}' } },
+  { event_type: 'step.stop', index: 1 },
+  { event_type: 'interaction.completed', interaction: { status: 'requires_action', usage } }
+])
+
+const textTurn = sse([
+  created,
+  { event_type: 'step.start', index: 0, step: { type: 'thought' } },
+  { event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: 'T2' } },
+  { event_type: 'step.stop', index: 0 },
+  { event_type: 'step.start', index: 1, step: { type: 'model_output' } },
+  { event_type: 'step.delta', index: 1, delta: { type: 'text', text: 'Sunny,' } },
+  { event_type: 'step.delta', index: 1, delta: { type: 'text', text: ' 22 °C.' } },
+  { event_type: 'step.stop', index: 1 },
+  {
+    event_type: 'interaction.completed',
+    interaction: {
+      status: 'completed',
+      usage: { total_input_tokens: 291, total_output_tokens: 18 }
+    }
+  }
+])
+
+type Captured = Array<HttpClientRequest.HttpClientRequest>
+
+const httpLayer = (responses: ReadonlyArray<Response>, captured: Captured) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(request =>
+      Effect.sync(() => {
+        const response = responses[captured.length] ?? new Response('', { status: 500 })
+        captured.push(request)
+
+        return HttpClientResponse.fromWeb(request, response)
+      })
+    )
+  )
+
+const ok = (body: string) =>
+  new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+
+const bodyOf = (request: HttpClientRequest.HttpClientRequest | undefined) => {
+  const body = request?.body
+
+  if (body?._tag !== 'Uint8Array') return expect.fail('Expected a request body')
+
+  return JSON.parse(new TextDecoder().decode(body.body))
+}
+
+const run = (request: LLMRequest, responses: ReadonlyArray<Response>, captured: Captured) =>
+  Effect.gen(function* () {
+    const provider = yield* LLMProvider
+
+    return yield* provider.stream(request).pipe(withoutHeartbeats, Stream.runCollect)
+  }).pipe(
+    Effect.provide(
+      makeGoogleAiPlanProviderLayer({
+        token,
+        maxOutputTokens: 4096,
+        userAgent: 'opencode/2.5.1'
+      }).pipe(Layer.provide(httpLayer(responses, captured)))
+    )
+  )
+
+const llmError = (error: LLMProviderError) => {
+  if (!Predicate.isTagged(error, 'LLMError')) return expect.fail(`Expected LLMError: ${error._tag}`)
+
+  return error
+}
+
+const weatherTool = ToolDef.make({
+  name: 'get_weather',
+  description: 'Get current weather for a city.',
+  parameters: {
+    type: 'object',
+    properties: { city: { type: 'string' } },
+    required: ['city', 'country'],
+    additionalProperties: false
+  }
+})
+
+const question: LLMRequest = {
+  model: 'gemini-4-neon',
+  systemPrompt: 'Use the weather tool.',
+  messages: [UserMessage.make({ content: 'What is the weather in Paris?' })],
+  tools: [weatherTool],
+  reasoningEffort: 'low'
+}
+
+describe('Google AI plan provider', () => {
+  it.effect('sends the per-user quota request with a bearer and the harness user agent', () =>
+    Effect.gen(function* () {
+      const captured: Captured = []
+      yield* run(question, [ok(textTurn)], captured)
+
+      const request = captured[0]
+      expect(request?.url).toBe(googleAiPlanInteractionsUrl)
+      expect(request?.headers['authorization']).toBe('Bearer plan-token')
+      expect(request?.headers['user-agent']).toBe('opencode/2.5.1')
+      expect(request?.headers['x-goog-api-key']).toBeUndefined()
+      expect(bodyOf(request)).toEqual({
+        model: 'gemini-4-neon',
+        input: [
+          {
+            type: 'user_input',
+            content: [{ type: 'text', text: 'What is the weather in Paris?' }]
+          }
+        ],
+        stream: true,
+        store: false,
+        system_instruction: 'Use the weather tool.',
+        tools: [
+          {
+            type: 'function',
+            name: 'get_weather',
+            description: 'Get current weather for a city.',
+            // `required` names only declared properties.
+            parameters: {
+              type: 'object',
+              properties: { city: { type: 'string' } },
+              required: ['city'],
+              additionalProperties: false
+            }
+          }
+        ],
+        generation_config: {
+          max_output_tokens: 4096,
+          thinking_summaries: 'auto',
+          thinking_level: 'low'
+        }
+      })
+    })
+  )
+
+  it.effect('streams thoughts, a signed call and usage', () =>
+    Effect.gen(function* () {
+      const events = yield* run(question, [ok(toolTurn)], [])
+
+      expect(events.map(event => event._tag)).toEqual([
+        'ReasoningDelta',
+        'ReasoningReplay',
+        'ToolInputStart',
+        'ToolInputDelta',
+        'ReasoningReplay',
+        'ToolCall',
+        'Usage',
+        'Done'
+      ])
+
+      const call = events.find(event => Predicate.isTagged(event, 'ToolCall'))
+      expect(call?._tag === 'ToolCall' ? call.call.params : undefined).toEqual({ city: 'Paris' })
+
+      const usageEvent = events.find(event => Predicate.isTagged(event, 'Usage'))
+      expect(usageEvent?._tag === 'Usage' ? usageEvent.usage : undefined).toMatchObject({
+        input: { total: 109, uncached: 100, cacheRead: 9 },
+        output: { total: 61, text: 19, reasoning: 42 }
+      })
+
+      const done = events.at(-1)
+      expect(done?._tag === 'Done' ? done.stopReason : undefined).toBe('tool_use')
+    })
+  )
+
+  it.effect('replays its thoughts and call signatures on the next request', () =>
+    Effect.gen(function* () {
+      const first = yield* run(question, [ok(toolTurn)], [])
+      const assistant = accumulateAssistantMessage(first)
+      const captured: Captured = []
+
+      yield* run(
+        {
+          ...question,
+          messages: [
+            ...question.messages,
+            assistant,
+            ToolResultMessage.make({ toolCallId: 'call_1', content: '{"temperature":22}' })
+          ]
+        },
+        [ok(textTurn)],
+        captured
+      )
+
+      expect(bodyOf(captured[0]).input).toEqual([
+        {
+          type: 'user_input',
+          content: [{ type: 'text', text: 'What is the weather in Paris?' }]
+        },
+        { type: 'thought', signature: 'T1', summary: [{ type: 'text', text: 'Checking.' }] },
+        {
+          type: 'function_call',
+          id: 'call_1',
+          name: 'get_weather',
+          arguments: { city: 'Paris' },
+          signature: 'C1'
+        },
+        {
+          type: 'function_result',
+          call_id: 'call_1',
+          name: 'get_weather',
+          result: '{"temperature":22}'
+        }
+      ])
+    })
+  )
+
+  it.effect('skips the signature validator for calls it holds no signature for', () =>
+    Effect.gen(function* () {
+      const captured: Captured = []
+
+      yield* run(
+        {
+          ...question,
+          messages: [
+            UserMessage.make({
+              content: [
+                TextPart.make({ text: 'Look' }),
+                ImagePart.make({ source: inlineBase64Source('aGk='), mimeType: 'image/png' })
+              ]
+            }),
+            AssistantAgentMessage.make({
+              parts: [
+                // Another provider's reasoning is never replayed.
+                AssistantReasoningPart.make({
+                  text: 'Hmm.',
+                  replay: SignedReasoningReplay.make({
+                    provider: 'anthropic_claude',
+                    signature: 'X'
+                  })
+                }),
+                AssistantTextPart.make({ content: 'Checking.' }),
+                HostToolCallPart.make({
+                  call: ToolCall.make({ id: 'c1', name: 'get_weather', params: { city: 'Oslo' } })
+                })
+              ]
+            }),
+            ToolResultMessage.make({ toolCallId: 'c1', content: 'snow', isError: true })
+          ]
+        },
+        [ok(textTurn)],
+        captured
+      )
+
+      expect(bodyOf(captured[0]).input).toEqual([
+        {
+          type: 'user_input',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'image', data: 'aGk=', mime_type: 'image/png' }
+          ]
+        },
+        { type: 'model_output', content: [{ type: 'text', text: 'Checking.' }] },
+        {
+          type: 'function_call',
+          id: 'c1',
+          name: 'get_weather',
+          arguments: { city: 'Oslo' },
+          signature: 'skip_thought_signature_validator'
+        },
+        {
+          type: 'function_result',
+          call_id: 'c1',
+          name: 'get_weather',
+          result: 'snow',
+          is_error: true
+        }
+      ])
+    })
+  )
+
+  it.effect('resumes a requires_continuation interaction with its token', () =>
+    Effect.gen(function* () {
+      const captured: Captured = []
+
+      const firstHop = sse([
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Part one. ' } },
+        { event_type: 'step.stop', index: 0 },
+        {
+          event_type: 'interaction.completed',
+          interaction: {
+            status: 'requires_continuation',
+            continuation_token: 'next-1',
+            usage: { total_input_tokens: 100, total_output_tokens: 5 }
+          }
+        }
+      ])
+
+      const secondHop = sse([
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Part two.' } },
+        { event_type: 'step.stop', index: 0 },
+        {
+          event_type: 'interaction.completed',
+          interaction: {
+            status: 'completed',
+            usage: { total_input_tokens: 105, total_output_tokens: 4 }
+          }
+        }
+      ])
+
+      const events = yield* run(question, [ok(firstHop), ok(secondHop)], captured)
+
+      expect(captured).toHaveLength(2)
+      expect(bodyOf(captured[1]).continuation_token).toBe('next-1')
+
+      expect(
+        events.flatMap(event => (Predicate.isTagged(event, 'TextDelta') ? [event.text] : []))
+      ).toEqual(['Part one. ', 'Part two.'])
+
+      const usageEvent = events.find(event => Predicate.isTagged(event, 'Usage'))
+      expect(usageEvent?._tag === 'Usage' ? usageEvent.usage.input.total : undefined).toBe(100)
+      expect(usageEvent?._tag === 'Usage' ? usageEvent.usage.output.total : undefined).toBe(9)
+    })
+  )
+
+  it.effect('fails a stream that ends without its terminal event', () =>
+    Effect.gen(function* () {
+      const cut = sse([
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Half' } }
+      ])
+
+      const llm = llmError(yield* run(question, [ok(cut)], []).pipe(Effect.flip))
+
+      expect(llm.responseIssue).toBe('missing_done')
+      expect(llm.provider?.providerCode).toBe('incomplete_stream')
+    })
+  )
+
+  it.effect('reports a truncated answer as invalid, never as completion', () =>
+    Effect.gen(function* () {
+      const truncated = sse([
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Half' } },
+        { event_type: 'interaction.completed', interaction: { status: 'incomplete' } }
+      ])
+
+      const error = llmError(yield* run(question, [ok(truncated)], []).pipe(Effect.flip))
+
+      expect(error.cause).toBe('invalid_response')
+      expect(error.retryable).toBe(false)
+      expect(error.provider?.providerCode).toBe('max_output_tokens')
+    })
+  )
+
+  it.effect('rejects reasoning efforts Gemini has no level for', () =>
+    Effect.gen(function* () {
+      const error = llmError(
+        yield* run({ ...question, reasoningEffort: 'none' }, [], []).pipe(Effect.flip)
+      )
+
+      expect(error.cause).toBe('validation_error')
+    })
+  )
+})
+
+describe('classifyGoogleAiPlanFailure', () => {
+  const nowMs = 1_000_000
+
+  const failure = (status: number, error: unknown, headers: Record<string, string> = {}) =>
+    classifyGoogleAiPlanFailure({
+      status,
+      headers,
+      body: JSON.stringify({ error }),
+      model: 'gemini-4-neon',
+      nowMs
+    })
+
+  it('retries a per-minute burst after Google’s delay, 15 seconds by default', () => {
+    expect(failure(429, { message: 'Resource exhausted' })).toMatchObject({
+      kind: 'rate_limit',
+      retryAfterMs: 15_000
+    })
+    expect(failure(429, { message: 'Too many' }, { 'retry-after': '7' })).toMatchObject({
+      kind: 'rate_limit',
+      retryAfterMs: 7000
+    })
+  })
+
+  it('reads the monthly allowance and when it resets', () => {
+    const info = failure(429, {
+      message: "You've reached your monthly allowance. Please retry in 5h18m24s.",
+      details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '19104s' }]
+    })
+
+    expect(info).toMatchObject({
+      kind: 'rate_limit',
+      providerCode: 'plan_allowance_exhausted',
+      quotaResetsAtMs: nowMs + 19_104_000
+    })
+  })
+
+  it('tells a model the plan does not include from a limit', () => {
+    expect(
+      failure(429, {
+        message: 'Quota exceeded',
+        details: [
+          {
+            '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+            violations: [{ quotaId: 'PerUserPerMinute', quotaValue: '0' }]
+          }
+        ]
+      })
+    ).toMatchObject({ kind: 'auth', providerCode: 'model_unavailable' })
+  })
+
+  it('reads 403 as no eligible plan unless the problem is configuration', () => {
+    expect(failure(403, { message: 'The caller does not have permission' })).toMatchObject({
+      kind: 'auth',
+      providerCode: 'plan_not_eligible'
+    })
+    expect(
+      failure(403, { message: 'Request had insufficient authentication scopes.' }).providerCode
+    ).toBeUndefined()
+  })
+})

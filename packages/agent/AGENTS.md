@@ -596,6 +596,24 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `x-grok-model-override`, and the required host-owned `clientVersion` in `x-grok-client-version`
   because the proxy version-gates requests with HTTP 426; custom response URLs are trusted-proxy
   configuration because they receive the bearer.
+- Google AI plan (`providers/google/ai-plan`, `ai-plan-provider`): Gemini on a user's Google AI
+  Ultra plan through a host-supplied allowlisted Desktop client (`GoogleAiPlanClient`: the SDK ships
+  no client credentials; PKCE, a pasted loopback callback, refresh tokens DPoP-bound to a stored
+  P-256 key; the device key and latest `DPoP-Nonce` live in `GoogleAiPlanCredential`, so hosts
+  persist the credential whole after every refresh). The provider posts Interactions to
+  `interactions:createPerUserQuota` with a bearer and the host's plain `<harness>/<semver>`
+  `User-Agent`; private lowering/parser in `google/interactions-internal.ts`, Gemini tool-schema
+  rewrite in `google/tool-schema-internal.ts`. Stateless: thoughts replay as `Signed` parts of
+  provider `google_interactions`; a call's own signature is a `Signed` part (prefix
+  `function_call:`) right before its `HostToolCall`, and a call with none gets
+  `skip_thought_signature_validator` unless a signed step precedes it. Interactions `incomplete` is
+  non-retryable `invalid_response` (`max_output_tokens`); a body without `interaction.completed`
+  fails `missing_done` (`incomplete_stream`); `requires_continuation` resumes with its token
+  (bounded), input usage from the first request, output summed. `classifyGoogleAiPlanFailure` owns
+  plan copy codes (`plan_allowance_exhausted` with `quotaResetsAtMs`, `plan_not_eligible`,
+  `model_unavailable`, `region_unavailable`); a per-minute 429 stays a retryable `rate_limit`. Port
+  of OpenCode `packages/core/src/plugin/provider/google-ai-plan.ts` and
+  `packages/ai/src/protocols/google-interactions.ts`.
 - OpenCode Go exposes `providers/opencode/go-provider` with explicit host-selected
   `chat-completions`, `messages`, or `responses` protocol, opaque unprefixed API model IDs, redacted
   API key, and required positive `maxOutputTokens`. Default base is
