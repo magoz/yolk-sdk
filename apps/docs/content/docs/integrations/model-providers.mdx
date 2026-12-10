@@ -267,9 +267,10 @@ Host setup:
   `GoogleAiPlanCredential`: its refresh token works only with its device key, and every refresh
   (`refreshGoogleAiPlanToken`) may return a new DPoP nonce. Refresh before expiry and after a 401.
 - Google allows a plan request up to 60 minutes; keep liveness deadlines at least that long, or
-  accept that a request cut early is sent again and billed again.
+  accept that a request cut early fails; a retry the loop allows is a new billed request.
 
-`classifyGoogleAiPlanFailure` names plan failures: `plan_allowance_exhausted` (never retried),
+`classifyGoogleAiPlanFailure` names plan failures: `plan_allowance_exhausted` (never retried; a pool
+cools the account down for Google's delay),
 `plan_not_eligible`, `model_unavailable` and `region_unavailable`. Only the models Google's per-user
 quota serves work there.
 

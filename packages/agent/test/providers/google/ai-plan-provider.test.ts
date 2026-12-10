@@ -14,6 +14,7 @@ import {
   ToolDef,
   ToolResultMessage,
   UrlAttachmentSource,
+  DocumentPart,
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
@@ -155,6 +156,43 @@ const llmError = (error: LLMProviderError) => {
 
   return error
 }
+
+/** A body that sends each frame in a read of its own, so events stream before a later failure. */
+const framePerRead = (events: ReadonlyArray<Schema.JsonObject>) =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) controller.enqueue(new TextEncoder().encode(sse([event])))
+
+        controller.close()
+      }
+    }),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } }
+  )
+
+/** The events a failing turn emitted before its failure, and the failure. */
+const runUntilFailure = (events: ReadonlyArray<Schema.JsonObject>) =>
+  Effect.gen(function* () {
+    const tags: Array<string> = []
+    const provider = yield* LLMProvider
+
+    const error = yield* provider.stream(question).pipe(
+      withoutHeartbeats,
+      Stream.tap(event => Effect.sync(() => tags.push(event._tag))),
+      Stream.runDrain,
+      Effect.flip
+    )
+
+    return { tags, error: llmError(error) }
+  }).pipe(
+    Effect.provide(
+      makeGoogleAiPlanProviderLayer({
+        token,
+        maxOutputTokens: 4096,
+        userAgent: 'opencode/2.5.1'
+      }).pipe(Layer.provide(httpLayer([framePerRead(events)], [])))
+    )
+  )
 
 const weatherTool = ToolDef.make({
   name: 'get_weather',
@@ -328,6 +366,33 @@ describe('Google AI plan provider', () => {
 
       expect(tooLarge.cause).toBe('validation_error')
       expect(tooLarge.retryable).toBe(false)
+
+      // A document Gemini cannot take is refused before anything is fetched.
+      const notFetched: Captured = []
+
+      const unsupported = llmError(
+        yield* run(
+          {
+            ...question,
+            messages: [
+              UserMessage.make({
+                content: [
+                  DocumentPart.make({
+                    source: UrlAttachmentSource.make({ url: 'https://files.example/a.zip' }),
+                    mimeType: 'application/zip',
+                    filename: 'a.zip'
+                  })
+                ]
+              })
+            ]
+          },
+          [],
+          notFetched
+        ).pipe(Effect.flip)
+      )
+
+      expect(unsupported.retryable).toBe(false)
+      expect(notFetched).toEqual([])
     })
   )
 
@@ -539,40 +604,86 @@ describe('Google AI plan provider', () => {
       const noToken = yield* failingTurn([continueWith(undefined)])
 
       expect(noToken.provider?.providerCode).toBe('continuation_without_token')
-    })
-  )
 
-  it.effect('emits no tool call for arguments that are not an object', () =>
-    Effect.gen(function* () {
-      const events: Array<string> = []
+      // The final frame repeating the checkpoint output followed is no new checkpoint.
+      const repeatedCheckpoint: Captured = []
 
-      const error = llmError(
+      const repeated = llmError(
         yield* run(
           question,
           [
             ok(
               sse([
                 {
-                  event_type: 'step.start',
-                  index: 0,
-                  step: { type: 'function_call', id: 'c1', name: 'get_weather', arguments: [1] }
+                  event_type: 'interaction.status_update',
+                  status: 'in_progress',
+                  continuation_token: 't1'
                 },
-                { event_type: 'step.stop', index: 0 },
-                { event_type: 'interaction.completed', interaction: { status: 'requires_action' } }
+                ...text('c'),
+                continueWith('t1')
               ])
             )
           ],
-          []
-        ).pipe(
-          Effect.tap(collected => Effect.sync(() => events.push(...collected.map(e => e._tag)))),
-          Effect.flip
-        )
+          repeatedCheckpoint
+        ).pipe(Effect.flip)
       )
 
-      expect(error.provider?.providerCode).toBe('invalid_tool_arguments')
-      expect(events).not.toContain('ToolCall')
+      expect(repeated.provider?.providerCode).toBe('unsafe_continuation')
+      expect(repeatedCheckpoint).toHaveLength(1)
+    })
+  )
 
-      const streamed = yield* failingTurn([
+  it.effect('resumes when only the stop of a finished text step follows the checkpoint', () =>
+    Effect.gen(function* () {
+      const captured: Captured = []
+
+      const events = yield* run(
+        question,
+        [
+          ok(
+            sse([
+              { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+              { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Part one.' } },
+              {
+                event_type: 'interaction.status_update',
+                status: 'in_progress',
+                continuation_token: 't1'
+              },
+              { event_type: 'step.stop', index: 0 },
+              {
+                event_type: 'interaction.completed',
+                interaction: { status: 'requires_continuation' }
+              }
+            ])
+          ),
+          ok(textTurn)
+        ],
+        captured
+      )
+
+      expect(captured).toHaveLength(2)
+      expect(bodyOf(captured[1]).continuation_token).toBe('t1')
+      expect(events.at(-1)?._tag).toBe('Done')
+    })
+  )
+
+  it.effect('emits no tool input or call for arguments that are not an object', () =>
+    Effect.gen(function* () {
+      const atStart = yield* runUntilFailure([
+        {
+          event_type: 'step.start',
+          index: 0,
+          step: { type: 'function_call', id: 'c1', name: 'get_weather', arguments: [1] }
+        },
+        { event_type: 'step.stop', index: 0 },
+        { event_type: 'interaction.completed', interaction: { status: 'requires_action' } }
+      ])
+
+      expect(atStart.error.provider?.providerCode).toBe('invalid_tool_arguments')
+      expect(atStart.tags).not.toContain('ToolInputStart')
+      expect(atStart.tags).not.toContain('ToolCall')
+
+      const streamed = yield* runUntilFailure([
         {
           event_type: 'step.start',
           index: 0,
@@ -586,7 +697,8 @@ describe('Google AI plan provider', () => {
         { event_type: 'step.stop', index: 0 }
       ])
 
-      expect(streamed.provider?.providerCode).toBe('invalid_tool_arguments')
+      expect(streamed.error.provider?.providerCode).toBe('invalid_tool_arguments')
+      expect(streamed.tags).not.toContain('ToolCall')
     })
   )
 
@@ -608,6 +720,35 @@ describe('Google AI plan provider', () => {
         cause: 'invalid_response',
         provider: { providerCode: 'content_filter' }
       })
+      expect(yield* failed('MISSING_THOUGHT_SIGNATURE')).toMatchObject({
+        cause: 'invalid_response',
+        retryable: false,
+        provider: { kind: 'invalid_response', providerCode: 'missing_thought_signature' }
+      })
+
+      const cancelled = yield* failingTurn([
+        {
+          event_type: 'interaction.completed',
+          interaction: { status: 'cancelled', errors: [{ code: 'IMAGE_RECITATION', message: 'x' }] }
+        }
+      ])
+
+      expect(cancelled.provider?.providerCode).toBe('content_filter')
+
+      const errorEvent = (error: Schema.JsonObject) => failingTurn([{ event_type: 'error', error }])
+
+      // A null code leaves the error type; the code wins over the type, the type over the status.
+      expect(yield* errorEvent({ code: null, error_type: 'UNAVAILABLE' })).toMatchObject({
+        retryable: true,
+        provider: { kind: 'overloaded' }
+      })
+      expect(
+        yield* errorEvent({ error_type: 'RESOURCE_EXHAUSTED', status: 'INTERNAL' })
+      ).toMatchObject({ provider: { kind: 'rate_limit' } })
+      expect(yield* errorEvent({ code: 'UNAVAILABLE', error_type: 'INTERNAL' })).toMatchObject({
+        provider: { kind: 'overloaded' }
+      })
+
       expect(yield* failed('MALFORMED_FUNCTION_CALL')).toMatchObject({
         retryable: true,
         provider: { kind: 'stream', providerCode: 'malformed_function_call' }
@@ -731,8 +872,19 @@ describe('classifyGoogleAiPlanFailure', () => {
       details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '19104s' }]
     })
 
-    expect(info).toMatchObject({ kind: 'rate_limit', providerCode: 'plan_allowance_exhausted' })
+    // Google's structured delay becomes the pool's cooldown; the reset is never derived.
+    expect(info).toMatchObject({
+      kind: 'rate_limit',
+      providerCode: 'plan_allowance_exhausted',
+      retryAfterMs: 19_104_000
+    })
     expect(info.quotaResetsAtMs).toBeUndefined()
+
+    const fromMessageOnly = failure(429, {
+      message: "You've reached your monthly allowance. Please retry in 5h18m24s."
+    })
+
+    expect(fromMessageOnly.retryAfterMs).toBeUndefined()
 
     // A bare 429 with a long Retry-After is the allowance too, and still names no reset.
     const bare = failure(429, { message: 'Resource exhausted' }, { 'retry-after': '600' })
@@ -779,5 +931,15 @@ describe('classifyGoogleAiPlanFailure', () => {
     expect(
       failure(403, { message: 'Request had insufficient authentication scopes.' }).providerCode
     ).toBeUndefined()
+
+    const proxyPage = classifyGoogleAiPlanFailure({
+      status: 403,
+      headers: {},
+      body: '<html>Forbidden</html>',
+      model: 'gemini-4-neon',
+      nowMs
+    })
+
+    expect(proxyPage.providerCode).toBeUndefined()
   })
 })

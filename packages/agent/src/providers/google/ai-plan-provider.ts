@@ -76,7 +76,8 @@ export type GoogleAiPlanHttpFailure = {
 
 /**
  * Plan-specific failure codes (`ProviderErrorInfo.providerCode`) for host copy:
- * `plan_allowance_exhausted` (the monthly allowance: `rate_limit`, but never retried), and the
+ * `plan_allowance_exhausted` (the monthly allowance: `rate_limit`, never retried, with Google's
+ * structured delay as `retryAfterMs` when 5+ minutes, which a pool reads as a cooldown), and the
  * non-retryable `plan_not_eligible` (no eligible plan on the account: `auth`), `model_unavailable`
  * (a model or feature the plan doesn't include) and `region_unavailable` (both `unknown`, so an
  * account pool does not cool the account down for one model).
@@ -138,13 +139,15 @@ const retryInSeconds = (text: string) => {
 const planFailure = (
   failure: GoogleAiPlanHttpFailure,
   kind: ProviderErrorInfo['kind'],
-  providerCode: GoogleAiPlanFailureCode
+  providerCode: GoogleAiPlanFailureCode,
+  retryAfterMs: number | undefined = undefined
 ) =>
   providerErrorInfo({
     provider: googleAiPlanErrorProviderId,
     kind,
     status: failure.status,
-    providerCode
+    providerCode,
+    retryAfterMs
   })
 
 /**
@@ -215,7 +218,16 @@ export const classifyGoogleAiPlanFailure = (
       })
     }
 
-    return planFailure(failure, 'rate_limit', 'plan_allowance_exhausted')
+    // Google's structured delay (never the message's) rides along, so a pool reads a long one as
+    // the account's cooldown; the loop still never retries.
+    const structuredWaitSeconds = (retryAfterMs ?? 0) / 1000 || retryInSeconds(retryDelay ?? '')
+
+    return planFailure(
+      failure,
+      'rate_limit',
+      'plan_allowance_exhausted',
+      structuredWaitSeconds >= 300 ? Math.ceil(structuredWaitSeconds * 1000) : undefined
+    )
   }
 
   if (failure.status === 400) {
@@ -230,8 +242,10 @@ export const classifyGoogleAiPlanFailure = (
     }
   }
 
+  // Only Google's own envelope says so: a proxy's page is no plan signal.
   if (
     (failure.status === 402 || failure.status === 403) &&
+    error !== undefined &&
     !/scope|SERVICE_DISABLED|serviceusage|oauth client is not authorized/i.test(failure.body)
   ) {
     return planFailure(failure, 'auth', 'plan_not_eligible')

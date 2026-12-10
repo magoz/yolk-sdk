@@ -577,10 +577,10 @@ const decodeEventType = Schema.decodeUnknownOption(
 const decodeStreamEvent = Schema.decodeUnknownOption(Schema.fromJsonString(StreamEvent))
 
 const ErrorDetail = Schema.Struct({
-  code: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
-  status: Schema.optional(Schema.String),
-  error_type: Schema.optional(Schema.String),
-  message: Schema.optional(Schema.String)
+  code: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
+  status: Schema.optional(Schema.NullOr(Schema.String)),
+  error_type: Schema.optional(Schema.NullOr(Schema.String)),
+  message: Schema.optional(Schema.NullOr(Schema.String))
 })
 
 const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
@@ -661,8 +661,13 @@ const contentFilterCodes = new Set([
   'RECITATION',
   'IMAGE_SAFETY',
   'IMAGE_PROHIBITED_CONTENT',
-  'IMAGE_RECITATION'
+  'IMAGE_RECITATION',
+  'MODEL_ARMOR',
+  'LANGUAGE'
 ])
+
+/** The model's own invalid output: no retry fixes it, and its code says why. */
+const invalidOutputCodes = new Set(['MISSING_THOUGHT_SIGNATURE', 'TOO_MANY_TOOL_CALLS', 'NO_IMAGE'])
 
 /** Google's RPC status names, which name no kind the shared classifier reads. */
 const rpcStatusKind = (code: string | undefined): ProviderFailureKind | undefined => {
@@ -704,6 +709,10 @@ const streamFailure = (
 
   if (normalized !== undefined && contentFilterCodes.has(normalized)) {
     return invalidResponse(descriptor, 'content_filter')
+  }
+
+  if (normalized !== undefined && invalidOutputCodes.has(normalized)) {
+    return invalidResponse(descriptor, normalized.toLowerCase())
   }
 
   const provider = classifyProviderFailure({
@@ -963,7 +972,7 @@ const onCompleted = (
         const fresh = interaction.continuation_token ?? undefined
 
         // A checkpoint is safe to resume from only when nothing streamed after it.
-        if (fresh !== undefined && fresh.length > 0) {
+        if (fresh !== undefined && fresh.length > 0 && fresh !== state.continuationToken) {
           state.continuationToken = fresh
           state.outputSinceToken = false
         }
@@ -1033,8 +1042,18 @@ const onEvent = (
   event: StreamEvent
 ): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> => {
   switch (event.event_type) {
+    // Output since the checkpoint, as OpenCode counts it: a step that starts with content (or a
+    // call), any delta, and the stop of a call, which emits it. A text or thought step that only
+    // closes after the checkpoint repeats nothing.
     case 'step.start':
-      state.outputSinceToken = true
+      if (
+        event.step.type === 'function_call' ||
+        (event.step.content?.length ?? 0) > 0 ||
+        (event.step.summary?.length ?? 0) > 0 ||
+        event.step.signature !== undefined
+      ) {
+        state.outputSinceToken = true
+      }
 
       return onStepStart(descriptor, state, event.index, event.step)
     case 'step.delta':
@@ -1042,7 +1061,7 @@ const onEvent = (
 
       return onStepDelta(descriptor, state, event.index, event.delta)
     case 'step.stop':
-      state.outputSinceToken = true
+      if (state.steps.get(event.index)?.type === 'function_call') state.outputSinceToken = true
 
       return onStepStop(descriptor, state, event.index)
     case 'interaction.status_update': {
@@ -1076,7 +1095,7 @@ const onEvent = (
 
       return Effect.fail(
         streamFailure(descriptor, state, {
-          code: code ?? detail?.error_type ?? detail?.status,
+          code: code ?? detail?.error_type ?? detail?.status ?? undefined,
           status,
           message: detail?.message ?? ''
         })
