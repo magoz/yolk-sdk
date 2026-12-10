@@ -37,6 +37,7 @@
     "agent-client-name-the-pause",
     "agent-codex-final-output",
     "agent-file-stored-view",
+    "agent-google-ai-plan",
     "agent-ledger-heartbeat-margin",
     "agent-loop-composition",
     "agent-make-tool-precomputed-json-schema",
