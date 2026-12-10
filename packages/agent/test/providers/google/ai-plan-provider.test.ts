@@ -471,6 +471,226 @@ describe('Google AI plan provider', () => {
     })
   )
 
+  const failingTurn = (events: ReadonlyArray<Schema.JsonObject>) =>
+    run(question, [ok(sse(events))], []).pipe(Effect.flip, Effect.map(llmError))
+
+  it.effect('never retries the monthly allowance', () =>
+    Effect.gen(function* () {
+      const error = llmError(
+        yield* run(
+          question,
+          [
+            Response.json(
+              { error: { message: "You've reached your monthly allowance." } },
+              { status: 429 }
+            )
+          ],
+          []
+        ).pipe(Effect.flip)
+      )
+
+      expect(error.cause).toBe('rate_limit')
+      expect(error.retryable).toBe(false)
+      expect(error.provider?.providerCode).toBe('plan_allowance_exhausted')
+    })
+  )
+
+  it.effect('refuses a continuation that would resume without progress or repeat output', () =>
+    Effect.gen(function* () {
+      const continueWith = (token: string | undefined): Schema.JsonObject => ({
+        event_type: 'interaction.completed',
+        interaction:
+          token === undefined
+            ? { status: 'requires_continuation' }
+            : { status: 'requires_continuation', continuation_token: token }
+      })
+
+      const text = (value: string): ReadonlyArray<Schema.JsonObject> => [
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'text', text: value } },
+        { event_type: 'step.stop', index: 0 }
+      ]
+
+      const captured: Captured = []
+
+      const sameToken = llmError(
+        yield* run(
+          question,
+          [ok(sse([...text('a'), continueWith('t1')])), ok(sse([continueWith('t1')]))],
+          captured
+        ).pipe(Effect.flip)
+      )
+
+      expect(captured).toHaveLength(2)
+      expect(sameToken.provider?.providerCode).toBe('continuation_without_progress')
+
+      const outputAfterCheckpoint = yield* failingTurn([
+        {
+          event_type: 'interaction.status_update',
+          status: 'in_progress',
+          continuation_token: 't1'
+        },
+        ...text('b'),
+        continueWith(undefined)
+      ])
+
+      expect(outputAfterCheckpoint.provider?.providerCode).toBe('unsafe_continuation')
+
+      const noToken = yield* failingTurn([continueWith(undefined)])
+
+      expect(noToken.provider?.providerCode).toBe('continuation_without_token')
+    })
+  )
+
+  it.effect('emits no tool call for arguments that are not an object', () =>
+    Effect.gen(function* () {
+      const events: Array<string> = []
+
+      const error = llmError(
+        yield* run(
+          question,
+          [
+            ok(
+              sse([
+                {
+                  event_type: 'step.start',
+                  index: 0,
+                  step: { type: 'function_call', id: 'c1', name: 'get_weather', arguments: [1] }
+                },
+                { event_type: 'step.stop', index: 0 },
+                { event_type: 'interaction.completed', interaction: { status: 'requires_action' } }
+              ])
+            )
+          ],
+          []
+        ).pipe(
+          Effect.tap(collected => Effect.sync(() => events.push(...collected.map(e => e._tag)))),
+          Effect.flip
+        )
+      )
+
+      expect(error.provider?.providerCode).toBe('invalid_tool_arguments')
+      expect(events).not.toContain('ToolCall')
+
+      const streamed = yield* failingTurn([
+        {
+          event_type: 'step.start',
+          index: 0,
+          step: { type: 'function_call', id: 'c1', name: 'get_weather' }
+        },
+        {
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'arguments_delta', arguments: '"x"' }
+        },
+        { event_type: 'step.stop', index: 0 }
+      ])
+
+      expect(streamed.provider?.providerCode).toBe('invalid_tool_arguments')
+    })
+  )
+
+  it.effect('classifies failures Google reports inside the stream', () =>
+    Effect.gen(function* () {
+      const failed = (code: string, message = 'failed') =>
+        failingTurn([
+          {
+            event_type: 'interaction.completed',
+            interaction: { status: 'failed', errors: [{ code, message }] }
+          }
+        ])
+
+      expect(yield* failed('UNAVAILABLE')).toMatchObject({
+        retryable: true,
+        provider: { kind: 'overloaded' }
+      })
+      expect(yield* failed('IMAGE_PROHIBITED_CONTENT')).toMatchObject({
+        cause: 'invalid_response',
+        provider: { providerCode: 'content_filter' }
+      })
+      expect(yield* failed('MALFORMED_FUNCTION_CALL')).toMatchObject({
+        retryable: true,
+        provider: { kind: 'stream', providerCode: 'malformed_function_call' }
+      })
+
+      const plain = yield* failingTurn([
+        { event_type: 'error', error: 'Rate limit exceeded, slow down.' }
+      ])
+
+      expect(plain).toMatchObject({ cause: 'rate_limit', retryable: true })
+
+      const numeric = yield* failingTurn([
+        { event_type: 'error', error: { code: 503, message: 'try later' } }
+      ])
+
+      expect(numeric).toMatchObject({ retryable: true, provider: { status: 503 } })
+
+      // The requested model is echoed back: its name never decides the kind.
+      const echoed = yield* run(
+        { ...question, model: 'gemini-overloaded-preview' },
+        [
+          ok(
+            sse([
+              {
+                event_type: 'error',
+                error: { message: 'Model gemini-overloaded-preview was not found.' }
+              }
+            ])
+          )
+        ],
+        []
+      ).pipe(Effect.flip, Effect.map(llmError))
+
+      expect(echoed.retryable).toBe(false)
+    })
+  )
+
+  it.effect('stops reading at the terminal frame of a body left open', () =>
+    Effect.gen(function* () {
+      const open = new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(textTurn))
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+
+      const events = yield* run(question, [open], [])
+
+      expect(events.at(-1)?._tag).toBe('Done')
+    })
+  )
+
+  it.effect('marks usage unavailable when a continuation hop reported none', () =>
+    Effect.gen(function* () {
+      const events = yield* run(
+        question,
+        [
+          ok(
+            sse([
+              {
+                event_type: 'interaction.completed',
+                interaction: {
+                  status: 'requires_continuation',
+                  continuation_token: 't1',
+                  usage: { total_input_tokens: 10, total_output_tokens: 2 }
+                }
+              }
+            ])
+          ),
+          ok(sse([{ event_type: 'interaction.completed', interaction: { status: 'completed' } }]))
+        ],
+        []
+      )
+
+      const done = events.at(-1)
+
+      expect(done?._tag === 'Done' ? done.usageUnavailable : undefined).toBe(true)
+      expect(events.some(event => Predicate.isTagged(event, 'Usage'))).toBe(true)
+    })
+  )
+
   it.effect('rejects reasoning efforts Gemini has no level for', () =>
     Effect.gen(function* () {
       const error = llmError(
@@ -505,17 +725,36 @@ describe('classifyGoogleAiPlanFailure', () => {
     })
   })
 
-  it('reads the monthly allowance and when it resets', () => {
+  it('reads the monthly allowance, with no pool reset derived from its delay', () => {
     const info = failure(429, {
       message: "You've reached your monthly allowance. Please retry in 5h18m24s.",
       details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '19104s' }]
     })
 
-    expect(info).toMatchObject({
-      kind: 'rate_limit',
-      providerCode: 'plan_allowance_exhausted',
-      quotaResetsAtMs: nowMs + 19_104_000
+    expect(info).toMatchObject({ kind: 'rate_limit', providerCode: 'plan_allowance_exhausted' })
+    expect(info.quotaResetsAtMs).toBeUndefined()
+
+    // A bare 429 with a long Retry-After is the allowance too, and still names no reset.
+    const bare = failure(429, { message: 'Resource exhausted' }, { 'retry-after': '600' })
+
+    expect(bare.providerCode).toBe('plan_allowance_exhausted')
+    expect(bare.quotaResetsAtMs).toBeUndefined()
+  })
+
+  it('reads a plain-string error envelope', () => {
+    expect(failure(400, 'Model gemini-x is not supported for per-user quota.')).toMatchObject({
+      kind: 'unknown',
+      providerCode: 'model_unavailable'
     })
+    expect(failure(429, "You've reached your monthly allowance.").providerCode).toBe(
+      'plan_allowance_exhausted'
+    )
+  })
+
+  it('names an unavailable model or region without the account-wide auth kind', () => {
+    expect(
+      failure(400, { message: 'User location is not supported for the API use.' })
+    ).toMatchObject({ kind: 'unknown', providerCode: 'region_unavailable' })
   })
 
   it('tells a model the plan does not include from a limit', () => {
@@ -529,7 +768,7 @@ describe('classifyGoogleAiPlanFailure', () => {
           }
         ]
       })
-    ).toMatchObject({ kind: 'auth', providerCode: 'model_unavailable' })
+    ).toMatchObject({ kind: 'unknown', providerCode: 'model_unavailable' })
   })
 
   it('reads 403 as no eligible plan unless the problem is configuration', () => {

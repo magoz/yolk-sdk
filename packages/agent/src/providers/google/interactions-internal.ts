@@ -23,6 +23,7 @@ import {
   type ContentPart,
   type NoteMessage,
   type ProviderErrorInfo,
+  type ProviderFailureKind,
   type ToolDef
 } from '@yolk-sdk/agent/protocol'
 import {
@@ -146,6 +147,10 @@ const documentMimeTypes = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.oasis.opendocument.spreadsheet'
 ])
+
+/** Whether a document of this type reaches Gemini (as text or inline bytes). */
+export const googleInteractionsTakesDocument = (mimeType: string) =>
+  isTextDocumentMimeType(mimeType) || documentMimeTypes.has(mimeType)
 
 const unsupportedContent = (providerName: string, what: string) =>
   new LLMError({
@@ -475,7 +480,6 @@ export const toGoogleInteractionsRequestBody = (
     const level = yield* thinkingLevel(request.reasoningEffort, config.providerName)
     const tools = yield* Effect.forEach(request.tools, lowerTool)
 
-    // Absent fields are left out of the JSON body (`undefined` is not serialized).
     return {
       model: request.model,
       input,
@@ -608,12 +612,18 @@ export type GoogleInteractionsStreamDescriptor = {
 
 /** The parse of one model call; `steps` restart with each continuation request. */
 type ParseState = {
+  /** The requested model: an echo of it in error text never decides the failure kind. */
+  readonly model: string
   readonly steps: Map<number, OpenStep>
   calls: number
   /** Usage of each finished continuation request, then of the current one. */
   readonly usages: Array<RawUsage | undefined>
   usage: RawUsage | undefined
+  /** The latest checkpoint Google sent, and the one the current request resumed from. */
   continuationToken: string | undefined
+  sentToken: string | undefined
+  /** Output arrived after the latest checkpoint: resuming from it would repeat that output. */
+  outputSinceToken: boolean
   /** Set by `interaction.completed`: `continue` resumes with `continuationToken`. */
   terminal: 'done' | 'continue' | undefined
 }
@@ -649,16 +659,34 @@ const contentFilterCodes = new Set([
   'BLOCKLIST',
   'SPII',
   'RECITATION',
-  'IMAGE_SAFETY'
+  'IMAGE_SAFETY',
+  'IMAGE_PROHIBITED_CONTENT',
+  'IMAGE_RECITATION'
 ])
+
+/** Google's RPC status names, which name no kind the shared classifier reads. */
+const rpcStatusKind = (code: string | undefined): ProviderFailureKind | undefined => {
+  switch (code) {
+    case 'RESOURCE_EXHAUSTED':
+      return 'rate_limit'
+    case 'UNAVAILABLE':
+      return 'overloaded'
+    case 'INTERNAL':
+    case 'ABORTED':
+    case 'DEADLINE_EXCEEDED':
+      return 'server_error'
+    default:
+      return undefined
+  }
+}
 
 /** A failure the model or Google reported inside the stream (`error`, a failed interaction). */
 const streamFailure = (
   descriptor: GoogleInteractionsStreamDescriptor,
-  code: string | undefined,
-  message: string
+  state: ParseState,
+  failure: { readonly code: string | undefined; readonly status?: number; readonly message: string }
 ) => {
-  const normalized = code?.trim().toUpperCase().replaceAll('-', '_')
+  const normalized = failure.code?.trim().toUpperCase().replaceAll('-', '_')
 
   if (normalized !== undefined && malformedCallCodes.has(normalized)) {
     // A malformed call is the model's slip: a fresh attempt usually succeeds.
@@ -680,8 +708,11 @@ const streamFailure = (
 
   const provider = classifyProviderFailure({
     provider: descriptor.providerId,
-    message,
-    providerCode: normalized?.toLowerCase()
+    message: failure.message,
+    providerCode: normalized?.toLowerCase(),
+    status: failure.status,
+    echoedValues: [state.model],
+    fallbackKind: rpcStatusKind(normalized)
   })
 
   return new LLMError({
@@ -697,7 +728,8 @@ const tokenCount = (value: number | null | undefined) =>
 
 /**
  * Usage of one model call: input from the first request (a continuation bills it again; that stays
- * out of the call's input), output and thoughts summed over every request.
+ * out of the call's input), output and thoughts summed over every request. `undefined` without the
+ * input count.
  */
 const toAgentUsage = (hops: ReadonlyArray<RawUsage | undefined>): AgentUsage | undefined => {
   const first = hops[0]
@@ -715,6 +747,10 @@ const toAgentUsage = (hops: ReadonlyArray<RawUsage | undefined>): AgentUsage | u
     output: AgentOutputUsage.make({ total: text + reasoning, text, reasoning })
   })
 }
+
+/** Every request reported its output: a sum over hops that missed one is only a floor. */
+const usageComplete = (hops: ReadonlyArray<RawUsage | undefined>) =>
+  hops.every(hop => tokenCount(hop?.total_output_tokens) !== undefined)
 
 const signedReplay = (signature: string) =>
   LLMReasoningReplay.make({
@@ -736,6 +772,11 @@ const finishCall = (
     const params = yield* decodeArguments(step.args.trim().length === 0 ? '{}' : step.args).pipe(
       Effect.mapError(() => invalidResponse(descriptor, 'invalid_tool_arguments'))
     )
+
+    // Function arguments are an object; a call with anything else never reaches a tool.
+    if (!isJsonRecord(params)) {
+      return yield* Effect.fail(invalidResponse(descriptor, 'invalid_tool_arguments'))
+    }
 
     const call = yield* providerToolCallEvent({ id: step.id, name: step.name, params }, () =>
       invalidResponse(descriptor, 'invalid_tool_call')
@@ -815,8 +856,12 @@ const onStepStart = (
           return yield* Effect.fail(invalidResponse(descriptor, 'invalid_tool_call'))
         }
 
+        if (step.arguments !== undefined && !isJsonRecord(step.arguments)) {
+          return yield* Effect.fail(invalidResponse(descriptor, 'invalid_tool_arguments'))
+        }
+
         const args =
-          isJsonRecord(step.arguments) && Object.keys(step.arguments).length > 0
+          step.arguments !== undefined && Object.keys(step.arguments).length > 0
             ? JSON.stringify(step.arguments)
             : ''
 
@@ -915,13 +960,28 @@ const onCompleted = (
 
     switch (interaction.status) {
       case 'requires_continuation': {
-        const token = interaction.continuation_token ?? state.continuationToken
+        const fresh = interaction.continuation_token ?? undefined
+
+        // A checkpoint is safe to resume from only when nothing streamed after it.
+        if (fresh !== undefined && fresh.length > 0) {
+          state.continuationToken = fresh
+          state.outputSinceToken = false
+        }
+
+        const token = state.continuationToken
 
         if (token === undefined || token.length === 0) {
           return yield* Effect.fail(invalidResponse(descriptor, 'continuation_without_token'))
         }
 
-        state.continuationToken = token
+        if (state.outputSinceToken) {
+          return yield* Effect.fail(invalidResponse(descriptor, 'unsafe_continuation'))
+        }
+
+        if (token === state.sentToken) {
+          return yield* Effect.fail(invalidResponse(descriptor, 'continuation_without_progress'))
+        }
+
         state.terminal = 'continue'
 
         return yield* closeOpenSteps(descriptor, state)
@@ -936,7 +996,7 @@ const onCompleted = (
           .flatMap(error => (Predicate.isString(error.message) ? [error.message] : []))
           .join('\n')
 
-        return yield* Effect.fail(streamFailure(descriptor, code, message))
+        return yield* Effect.fail(streamFailure(descriptor, state, { code, message }))
       }
 
       // Truncated at the output limit: never reported as a normal completion.
@@ -946,13 +1006,14 @@ const onCompleted = (
       case 'completed':
       case 'requires_action': {
         const events = [...(yield* closeOpenSteps(descriptor, state))]
-        const usage = toAgentUsage([...state.usages, state.usage])
+        const hops = [...state.usages, state.usage]
+        const usage = toAgentUsage(hops)
         const stopReason = state.calls > 0 ? 'tool_use' : 'stop'
 
         if (usage !== undefined) events.push(LLMUsage.make({ usage }))
 
         events.push(
-          usage === undefined
+          usage === undefined || !usageComplete(hops)
             ? LLMDone.make({ stopReason, usageUnavailable: true })
             : LLMDone.make({ stopReason })
         )
@@ -973,16 +1034,27 @@ const onEvent = (
 ): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> => {
   switch (event.event_type) {
     case 'step.start':
+      state.outputSinceToken = true
+
       return onStepStart(descriptor, state, event.index, event.step)
     case 'step.delta':
+      state.outputSinceToken = true
+
       return onStepDelta(descriptor, state, event.index, event.delta)
     case 'step.stop':
+      state.outputSinceToken = true
+
       return onStepStop(descriptor, state, event.index)
     case 'interaction.status_update': {
       state.usage = event.usage ?? state.usage
 
-      if (Predicate.isString(event.continuation_token) && event.continuation_token.length > 0) {
+      if (
+        Predicate.isString(event.continuation_token) &&
+        event.continuation_token.length > 0 &&
+        event.continuation_token !== state.continuationToken
+      ) {
         state.continuationToken = event.continuation_token
+        state.outputSinceToken = false
       }
 
       return Effect.succeed([])
@@ -991,15 +1063,23 @@ const onEvent = (
     case 'interaction.completed':
       return onCompleted(descriptor, state, event.interaction)
     case 'error': {
+      // Google sends a structured error, or its message alone.
+      if (Predicate.isString(event.error)) {
+        return Effect.fail(
+          streamFailure(descriptor, state, { code: undefined, message: event.error })
+        )
+      }
+
       const detail = Option.getOrUndefined(decodeErrorDetail(event.error))
-      const numeric = Predicate.isString(detail?.code) ? detail.code : undefined
+      const code = Predicate.isString(detail?.code) ? detail.code : undefined
+      const status = Predicate.isNumber(detail?.code) ? detail.code : undefined
 
       return Effect.fail(
-        streamFailure(
-          descriptor,
-          detail?.status ?? detail?.error_type ?? numeric,
-          detail?.message ?? ''
-        )
+        streamFailure(descriptor, state, {
+          code: code ?? detail?.error_type ?? detail?.status,
+          status,
+          message: detail?.message ?? ''
+        })
       )
     }
   }
@@ -1085,6 +1165,8 @@ const responseEvents = (
           return bodyChunkEvents(yield* onBlocks(descriptor, state, blocks), body)
         })
       ),
+      // The terminal frame ends the read: a body left open after it is never waited on.
+      Stream.takeUntil(() => state.terminal !== undefined),
       Stream.flatMap(events => Stream.fromIterable(events))
     )
 
@@ -1120,6 +1202,8 @@ export type GoogleInteractionsTransport = GoogleInteractionsStreamDescriptor & {
   readonly extraHeaders?: Readonly<Record<string, string>> | undefined
   /** Classifies a non-2xx response (vendor quota and eligibility signals). */
   readonly classifyHttpFailure: (failure: GoogleInteractionsHttpFailure) => ProviderErrorInfo
+  /** Whether a classified failure is retried; by its kind unless the vendor says otherwise. */
+  readonly retryable?: ((provider: ProviderErrorInfo) => boolean) | undefined
 }
 
 const send = (
@@ -1172,7 +1256,7 @@ const send = (
       new LLMError({
         cause: providerFailureCause(provider.kind),
         message: `${transport.providerName} returned ${response.status}`,
-        retryable: providerFailureRetryable(provider.kind),
+        retryable: (transport.retryable ?? (info => providerFailureRetryable(info.kind)))(provider),
         provider
       })
     )
@@ -1191,25 +1275,30 @@ export const streamGoogleInteractions = (
       const client = yield* HttpClient.HttpClient
 
       const state: ParseState = {
+        model: body.model,
         steps: new Map(),
         calls: 0,
         usages: [],
         usage: undefined,
         continuationToken: undefined,
+        sentToken: undefined,
+        outputSinceToken: false,
         terminal: undefined
       }
 
       const request = (continuation: number): Stream.Stream<LLMEvent, LLMError> =>
         Stream.unwrap(
-          Effect.suspend(() =>
-            send(
+          Effect.suspend(() => {
+            const token = continuation === 0 ? undefined : state.continuationToken
+
+            state.sentToken = token
+
+            return send(
               client,
               transport,
-              state.continuationToken === undefined || continuation === 0
-                ? body
-                : { ...body, continuation_token: state.continuationToken }
+              token === undefined ? body : { ...body, continuation_token: token }
             )
-          ).pipe(Effect.map(response => responseEvents(transport, state, response)))
+          }).pipe(Effect.map(response => responseEvents(transport, state, response)))
         ).pipe(
           Stream.concat(
             Stream.suspend(() => {

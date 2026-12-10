@@ -16,6 +16,9 @@ import {
   makeOpenCodeGoProviderLayer,
   type OpenCodeGoProtocol
 } from '../../src/providers/opencode/go-provider.ts'
+import { makeGoogleAiPlanProviderLayer } from '../../src/providers/google/ai-plan-provider.ts'
+import { googleAiPlanProviderId } from '../../src/providers/google/ai-plan.ts'
+import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import { isModelEvent } from './heartbeat.ts'
 
 const encoder = new TextEncoder()
@@ -263,6 +266,50 @@ describe('provider heartbeats', () => {
 
   it.effect('OpenAI Responses (OpenCode Go responses): the same body', () =>
     expectHeartbeats(throughProvider(goLayer('responses')), responsesChunks, responsesTags)
+  )
+
+  const googleAiPlan = throughProvider(response =>
+    makeGoogleAiPlanProviderLayer({
+      token: new OAuthAccessToken({
+        provider: googleAiPlanProviderId,
+        accessToken: 'plan-token',
+        expiresAt: Number.MAX_SAFE_INTEGER
+      }),
+      maxOutputTokens: 64,
+      userAgent: 'harness/1.0.0'
+    }).pipe(Layer.provide(fakeHttpClient(response)))
+  )
+
+  const interactionsDelta = (text: string) =>
+    sse('step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text } })
+
+  const interactionsChunks = [
+    sse('interaction.created', { event_type: 'interaction.created', interaction: {} }),
+    ': keepalive comment\n\n',
+    sse('step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output' } }),
+    interactionsDelta('Hello').slice(0, 40),
+    interactionsDelta('Hello').slice(40),
+    interactionsDelta(' there'),
+    sse('step.stop', { event_type: 'step.stop', index: 0 }),
+    sse('interaction.completed', {
+      event_type: 'interaction.completed',
+      interaction: { status: 'completed', usage: { total_input_tokens: 3, total_output_tokens: 2 } }
+    })
+  ]
+
+  // The terminal frame ends the read, so the cut-character case (reads after it) does not apply.
+  it.effect('Google Interactions (Google AI plan): unknown events, comments, partial frames', () =>
+    expectHeartbeats(googleAiPlan, interactionsChunks, [
+      'Heartbeat', // interaction.created: nothing for the turn
+      'Heartbeat', // SSE comment
+      'Heartbeat', // step.start without content
+      'Heartbeat', // half a frame
+      'TextDelta', // its other half
+      'TextDelta',
+      'Heartbeat', // step.stop of text
+      'Usage',
+      'Done'
+    ])
   )
 
   it.effect('a last read cut inside a character is one heartbeat, in every reader', () =>

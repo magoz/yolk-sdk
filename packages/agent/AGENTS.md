@@ -507,10 +507,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `missing_done` is set solely when a provider stream ends with zero `Done` events, by the kernel,
   or by a provider parser whose wire requires a terminal event that never came before any `Done`
   (Anthropic Messages, Claude included: no `message_stop`; Responses without EOF completion, Grok
-  and Go `responses`: no `response.completed`, keeping `providerCode: 'incomplete_stream'`), so
-  direct provider consumers see it too. Codex's EOF completion emits a `Done`, so its cut streams
-  never carry it. It stays `invalid_response` / `retryable: false`. Multiple `Done`, mismatched
-  `Done`, content-filter, length, and max_tokens terminals must not set it.
+  and Go `responses`: no `response.completed`, keeping `providerCode: 'incomplete_stream'`; Google
+  Interactions: no `interaction.completed`, the same code), so direct provider consumers see it too.
+  Codex's EOF completion emits a `Done`, so its cut streams never carry it. It stays
+  `invalid_response` / `retryable: false`. Multiple `Done`, mismatched `Done`, content-filter,
+  length, and max_tokens terminals must not set it.
 - Subscription quota exhaustion (ADR 0011): `ProviderErrorInfo.quotaResetsAtMs` is set only on
   `rate_limit` failures that signal an exhausted subscription quota, parsed by
   `providers/quota-reset-internal.ts` (Claude unified rate-limit headers of a `429`: rejected
@@ -598,26 +599,34 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   configuration because they receive the bearer.
 - Google AI plan (`providers/google/ai-plan`, `ai-plan-provider`): Gemini on a user's Google AI
   Ultra plan through a host-supplied allowlisted Desktop client (`GoogleAiPlanClient`: the SDK ships
-  no client credentials; PKCE, a pasted loopback callback, refresh tokens DPoP-bound to a stored
-  P-256 key; the device key and latest `DPoP-Nonce` live in `GoogleAiPlanCredential`, so hosts
-  persist the credential whole after every refresh). The provider posts Interactions to
-  `interactions:createPerUserQuota` with a bearer and the host's plain `<harness>/<semver>`
-  `User-Agent`; private lowering/parser in `google/interactions-internal.ts`, Gemini tool-schema
-  rewrite in `google/tool-schema-internal.ts`. Stateless: thoughts replay as `Signed` parts of
-  provider `google_interactions`; a call's own signature is a `Signed` part (prefix
-  `function_call:`) right before its `HostToolCall`, and a call with none gets
-  `skip_thought_signature_validator` unless a signed step precedes it. Interactions `incomplete` is
-  non-retryable `invalid_response` (`max_output_tokens`); a body without `interaction.completed`
-  fails `missing_done` (`incomplete_stream`); `requires_continuation` resumes with its token
-  (bounded), input usage from the first request, output summed. `classifyGoogleAiPlanFailure` owns
-  plan copy codes (`plan_allowance_exhausted` with `quotaResetsAtMs`, `plan_not_eligible`,
-  `model_unavailable`, `region_unavailable`); a per-minute 429 stays a retryable `rate_limit`. Gemini
-  takes attachments inline only: `Url` image, document and audio sources are fetched through the
-  host's `HttpClient` (no plan token sent) and inlined, at most `maxAttachmentBytes` each (default
-  20 MiB, past it non-retryable `validation_error`). Hosts read the replay marker from
-  `googleAiPlanReasoningReplayProvider`. Port
-  of OpenCode `packages/core/src/plugin/provider/google-ai-plan.ts` and
-  `packages/ai/src/protocols/google-interactions.ts`.
+  no client credentials; PKCE, a pasted loopback callback whose `state` the host checks, refresh
+  tokens DPoP-bound to a stored P-256 key; the device key and latest `DPoP-Nonce` live in
+  `GoogleAiPlanCredential`, so hosts persist the credential whole after every refresh). The provider
+  posts Interactions to `interactions:createPerUserQuota` with a bearer and the host's plain
+  `<harness>/<semver>` `User-Agent`; private lowering/parser in `google/interactions-internal.ts`,
+  Gemini tool-schema rewrite in `google/tool-schema-internal.ts`. Stateless: thoughts replay as
+  `Signed` parts of provider `google_interactions` (`googleAiPlanReasoningReplayProvider`); a call's
+  own signature is a `Signed` part (prefix `function_call:`) right before its `HostToolCall`, and a
+  call with none gets `skip_thought_signature_validator` unless a signed step precedes it. A call
+  signature that closes an open unsigned thought replays only the signature, not that thought's
+  text. Interactions `incomplete` is non-retryable `invalid_response` (`max_output_tokens`); a body
+  without `interaction.completed` fails `missing_done` (`incomplete_stream`), and the read ends at
+  that frame. `requires_continuation` resumes with its token (bounded), only from a new checkpoint
+  with no output after it (else `unsafe_continuation` or `continuation_without_progress`); input
+  usage comes from the first request, output summed, and `Done` is `usageUnavailable` when a hop
+  reported none. Function arguments that are not an object fail `invalid_tool_arguments`; no
+  `ToolCall` is emitted. `classifyGoogleAiPlanFailure` owns the plan codes:
+  `plan_allowance_exhausted` (`rate_limit`, never retried), `plan_not_eligible` (`auth`),
+  `model_unavailable` and `region_unavailable` (`unknown`, so a pool does not cool the account
+  down); a per-minute 429 stays a retryable `rate_limit`. Google's delays decide only the kind: the
+  provider never sets `quotaResetsAtMs`. In-stream errors read string, numeric and RPC status codes
+  (`UNAVAILABLE` is `overloaded`) and remove the echoed model. Gemini takes attachments inline only:
+  `Url` image, audio and supported document sources are fetched through the host's `HttpClient` (no
+  plan token sent) and inlined, at most `maxAttachmentBytes` each (default 20 MiB, past it
+  non-retryable `validation_error`). Google allows plan requests up to 60 minutes: hosts keep their
+  liveness and first-event deadlines that long or accept a retried, re-billed request. Not ported
+  from OpenCode: resuming a dropped connection from its last checkpoint (the request is sent again).
+  A port of OpenCode's Google AI plan provider plugin and its Google Interactions protocol.
 - OpenCode Go exposes `providers/opencode/go-provider` with explicit host-selected
   `chat-completions`, `messages`, or `responses` protocol, opaque unprefixed API model IDs, redacted
   API key, and required positive `maxOutputTokens`. Default base is
@@ -714,9 +723,10 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   lowering replays only its own blocks, verbatim and in produced order, with no envelope context
   text (a block the model never wrote in front of signed thinking); never edit, truncate or reorder
   a part with `replay` (Anthropic rejects modified thinking in the latest assistant turn), and never
-  send it to another provider (a foreign signature always fails). Only the Claude subscription
-  provider captures and replays (`anthropic_claude`, `anthropicClaudeReasoningReplayProvider`),
-  failing a turn whose thinking block ends unsigned; native Messages does neither. Assistant
+  send it to another provider (a foreign signature always fails). The Claude subscription provider
+  captures and replays (`anthropic_claude`, `anthropicClaudeReasoningReplayProvider`), failing a
+  turn whose thinking block ends unsigned; native Messages does neither. The Google AI plan provider
+  replays its thought and call signatures (`google_interactions`, see its bullet). Assistant
   messages without replayable reasoning keep the flattened lowering (text, then host calls; no
   envelope text since ADR 0023). `AnthropicClaudeProviderConfig.thinking` sends
   `thinking: { type: 'adaptive', display }` and, with `prefixMismatchBehavior`, `block_binding` plus

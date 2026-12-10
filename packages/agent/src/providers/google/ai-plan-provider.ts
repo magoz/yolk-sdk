@@ -11,14 +11,18 @@ import {
   type AttachmentSource,
   type ProviderErrorInfo
 } from '@yolk-sdk/agent/protocol'
-import { classifyProviderFailure, parseRetryAfter, providerErrorInfo } from '../provider-error.ts'
+import {
+  classifyProviderFailure,
+  providerErrorInfo,
+  providerFailureRetryable,
+  retryAfterMsFromHeaders
+} from '../provider-error.ts'
 import { googleAiPlanInteractionsUrl, googleAiPlanProviderId } from './ai-plan.ts'
 import {
   googleInteractionsReasoningProvider,
+  googleInteractionsTakesDocument,
   streamGoogleInteractions,
-  toGoogleInteractionsRequestBody,
-  type GoogleInteractionsHttpFailure,
-  type GoogleInteractionsThinkingSummaries
+  toGoogleInteractionsRequestBody
 } from './interactions-internal.ts'
 
 export const googleAiPlanErrorProviderId = 'google_ai_plan'
@@ -45,7 +49,7 @@ export type GoogleAiPlanProviderConfig = {
    */
   readonly userAgent: string
   /** Defaults to `auto`, so thinking shows at Google's default level too. */
-  readonly thinkingSummaries?: GoogleInteractionsThinkingSummaries
+  readonly thinkingSummaries?: GoogleAiPlanThinkingSummaries
   /** Override only with a trusted proxy: this URL receives the OAuth bearer. */
   readonly interactionsUrl?: string
   readonly extraHeaders?: Readonly<Record<string, string>>
@@ -57,11 +61,25 @@ export type GoogleAiPlanProviderConfig = {
   readonly maxAttachmentBytes?: number
 }
 
+/** Gemini's thought summaries: `auto` shows them, `none` hides them. */
+export type GoogleAiPlanThinkingSummaries = 'auto' | 'none'
+
+/** A non-2xx answer from the Interactions endpoint, as `classifyGoogleAiPlanFailure` reads it. */
+export type GoogleAiPlanHttpFailure = {
+  readonly status: number
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: string
+  /** The requested model id: an echo of it in the error text never decides the kind. */
+  readonly model: string
+  readonly nowMs: number
+}
+
 /**
  * Plan-specific failure codes (`ProviderErrorInfo.providerCode`) for host copy:
- * `plan_allowance_exhausted` (the monthly allowance, `quotaResetsAtMs` when Google says when it
- * resets), `plan_not_eligible` (no eligible plan on the account), `model_unavailable` (a model
- * or feature the plan doesn't include) and `region_unavailable`.
+ * `plan_allowance_exhausted` (the monthly allowance: `rate_limit`, but never retried), and the
+ * non-retryable `plan_not_eligible` (no eligible plan on the account: `auth`), `model_unavailable`
+ * (a model or feature the plan doesn't include) and `region_unavailable` (both `unknown`, so an
+ * account pool does not cool the account down for one model).
  */
 export type GoogleAiPlanFailureCode =
   | 'plan_allowance_exhausted'
@@ -80,17 +98,20 @@ const ErrorDetail = Schema.Struct({
   violations: Schema.optional(Schema.Array(QuotaViolation))
 })
 
+// Google sends `{ error: { message, details } }`, and some front ends `{ error: "…" }`.
 const ErrorEnvelope = Schema.Struct({
-  error: Schema.Struct({
-    message: Schema.optional(Schema.String),
-    status: Schema.optional(Schema.String),
-    details: Schema.optional(Schema.Array(ErrorDetail))
-  })
+  error: Schema.Union([
+    Schema.String,
+    Schema.Struct({
+      message: Schema.optional(Schema.String),
+      details: Schema.optional(Schema.Array(ErrorDetail))
+    })
+  ])
 })
 
 const decodeErrorEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(ErrorEnvelope))
 
-/** Google's reset delay: `RetryInfo` ("19104s") or the message ("Please retry in 5h18m24s"). */
+/** Google's delay: `RetryInfo` ("19104s") or the message ("Please retry in 5h18m24s"). */
 const retryInSeconds = (text: string) => {
   const match = /^((?:\d+(?:\.\d+)?[hms])+)$|retry in ((?:\d+(?:\.\d+)?[hms])+)/i.exec(text.trim())
   const value = match?.[1] ?? match?.[2]
@@ -114,46 +135,39 @@ const retryInSeconds = (text: string) => {
   )
 }
 
-const headerValue = (headers: GoogleInteractionsHttpFailure['headers'], name: string) =>
-  Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1]
-
 const planFailure = (
-  failure: GoogleInteractionsHttpFailure,
+  failure: GoogleAiPlanHttpFailure,
   kind: ProviderErrorInfo['kind'],
-  providerCode: GoogleAiPlanFailureCode,
-  quotaResetsAtMs: number | undefined = undefined
+  providerCode: GoogleAiPlanFailureCode
 ) =>
   providerErrorInfo({
     provider: googleAiPlanErrorProviderId,
     kind,
     status: failure.status,
-    providerCode,
-    quotaResetsAtMs
+    providerCode
   })
-
-/** Resets a month or more away are fine; more than a year ahead is noise. */
-const maxResetMs = 366 * 24 * 60 * 60 * 1000
 
 /**
  * Google's plan signals, from its partner guide. A 429 is one of three: a model or feature the plan
  * doesn't include (zero quota, or an upgrade request without a retry time), the monthly allowance
- * (its message, a non-minute quota, or a reset 5+ minutes away; a shorter default `Retry-After`
- * may come with it) or a per-minute burst, which the loop retries after Google's delay (15 seconds
- * when Google gives none). 402 and 403 mean no eligible plan, unless the body names a scope,
- * disabled API or client problem. A 400 may name an unavailable model or region.
+ * (its message, a non-minute quota, or a delay of 5+ minutes; a shorter default `Retry-After` may
+ * come with it) or a per-minute burst, which the loop retries after Google's delay (15 seconds when
+ * Google gives none). 402 and 403 mean no eligible plan, unless the body names a scope, disabled
+ * API or client problem. A 400 may name an unavailable model or region. The delays decide only the
+ * kind: no failure carries `quotaResetsAtMs` (`quota-reset-internal.ts` owns that signal).
  */
 export const classifyGoogleAiPlanFailure = (
-  failure: GoogleInteractionsHttpFailure
+  failure: GoogleAiPlanHttpFailure
 ): ProviderErrorInfo => {
   const error = Option.getOrUndefined(decodeErrorEnvelope(failure.body))?.error
-  const message = error?.message ?? ''
-  const details = error?.details ?? []
+  const message = Predicate.isString(error) ? error : (error?.message ?? '')
+  const details = Predicate.isString(error) ? [] : (error?.details ?? [])
 
   const violations = details.flatMap(detail =>
     detail['@type']?.endsWith('google.rpc.QuotaFailure') === true ? (detail.violations ?? []) : []
   )
 
-  const retryAfterMs = parseRetryAfter(headerValue(failure.headers, 'retry-after'), failure.nowMs)
+  const retryAfterMs = retryAfterMsFromHeaders(failure.headers, failure.nowMs)
 
   const retryDelay = details.find(
     detail => detail['@type']?.endsWith('google.rpc.RetryInfo') === true
@@ -184,7 +198,7 @@ export const classifyGoogleAiPlanFailure = (
       sanitized?.[1] === '0' ||
       (!allowance && (String(violation?.quotaValue) === '0' || upgradeOnly))
     ) {
-      return planFailure(failure, 'auth', 'model_unavailable')
+      return planFailure(failure, 'unknown', 'model_unavailable')
     }
 
     if (
@@ -201,25 +215,18 @@ export const classifyGoogleAiPlanFailure = (
       })
     }
 
-    const resetMs = waitSeconds >= 300 ? Math.ceil(waitSeconds * 1000) : undefined
-
-    return planFailure(
-      failure,
-      'rate_limit',
-      'plan_allowance_exhausted',
-      resetMs === undefined || resetMs > maxResetMs ? undefined : failure.nowMs + resetMs
-    )
+    return planFailure(failure, 'rate_limit', 'plan_allowance_exhausted')
   }
 
   if (failure.status === 400) {
     if (
       /not supported for per-user quota|(?:isn't|aren't) supported for this request/i.test(message)
     ) {
-      return planFailure(failure, 'auth', 'model_unavailable')
+      return planFailure(failure, 'unknown', 'model_unavailable')
     }
 
     if (/location is not supported|not available in your current location/i.test(message)) {
-      return planFailure(failure, 'auth', 'region_unavailable')
+      return planFailure(failure, 'unknown', 'region_unavailable')
     }
   }
 
@@ -239,6 +246,10 @@ export const classifyGoogleAiPlanFailure = (
     nowMs: failure.nowMs
   })
 }
+
+/** The monthly allowance stays exhausted until it resets: retrying the same account only bills. */
+const retryableGoogleAiPlanFailure = (info: ProviderErrorInfo) =>
+  info.providerCode !== 'plan_allowance_exhausted' && providerFailureRetryable(info.kind)
 
 const attachmentError = (message: string, retryable: boolean) =>
   new LLMError({
@@ -261,7 +272,13 @@ const inlineUrlSource =
   (part: AttachmentContentPart): Effect.Effect<AttachmentSource, LLMError> => {
     const source = part.source
 
-    if (!Predicate.isTagged(source, 'Url')) return Effect.succeed(source)
+    // A document Gemini cannot take is refused by the lowering; fetching it would waste the read.
+    if (
+      !Predicate.isTagged(source, 'Url') ||
+      (Predicate.isTagged(part, 'Document') && !googleInteractionsTakesDocument(part.mimeType))
+    ) {
+      return Effect.succeed(source)
+    }
 
     return Effect.gen(function* () {
       const response = yield* client
@@ -285,12 +302,16 @@ const inlineUrlSource =
         Stream.mapError(() =>
           attachmentError(`${providerName} could not read an attachment`, true)
         ),
+        // The fold owns its array: appending keeps a fragmented body linear.
         Stream.runFoldEffect(
           () => ({ size: 0, chunks: new Array<Uint8Array>() }),
-          (read, chunk) =>
-            read.size + chunk.length > maxBytes
-              ? Effect.fail(new AttachmentTooLarge())
-              : Effect.succeed({ size: read.size + chunk.length, chunks: [...read.chunks, chunk] })
+          (read, chunk) => {
+            if (read.size + chunk.length > maxBytes) return Effect.fail(new AttachmentTooLarge())
+
+            read.chunks.push(chunk)
+
+            return Effect.succeed({ size: read.size + chunk.length, chunks: read.chunks })
+          }
         ),
         Effect.catchTag('AttachmentTooLarge', () =>
           Effect.fail(
@@ -351,7 +372,8 @@ export const makeGoogleAiPlanProviderLayer = (
           authorization: `Bearer ${config.token.accessToken}`,
           'user-agent': config.userAgent
         },
-        classifyHttpFailure: classifyGoogleAiPlanFailure
+        classifyHttpFailure: classifyGoogleAiPlanFailure,
+        retryable: retryableGoogleAiPlanFailure
       }
 
       return LLMProvider.of({

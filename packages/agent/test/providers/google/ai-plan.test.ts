@@ -224,6 +224,33 @@ describe('Google AI plan OAuth helpers', () => {
     })
   )
 
+  it.effect('re-signs a proof with the server time when the clock is ahead of Google', () =>
+    Effect.gen(function* () {
+      const key = yield* makeGoogleAiPlanDpopKey
+      const captured: Captured = []
+
+      yield* refreshGoogleAiPlanToken(credential(key, 'N0'), client).pipe(
+        Effect.provide(
+          httpLayer(
+            [
+              json(
+                { error: 'invalid_dpop_proof' },
+                { status: 400, headers: { date: 'Thu, 10 Dec 2026 06:00:00 GMT' } }
+              ),
+              json({ access_token: 'new-access', expires_in: 3600 })
+            ],
+            captured
+          )
+        )
+      )
+
+      expect(captured).toHaveLength(2)
+      expect(proofClaims(captured[1]).iat).toBe(Date.parse('2026-12-10T06:00:00Z') / 1000)
+      expect(proofClaims(captured[1]).nonce).toBe('N0')
+      expect(proofClaims(captured[1]).jti).not.toBe(proofClaims(captured[0]).jti)
+    })
+  )
+
   it.effect('fails invalid_grant when the user must sign in again', () =>
     Effect.gen(function* () {
       const key = yield* makeGoogleAiPlanDpopKey
@@ -281,6 +308,13 @@ describe('Google AI plan OAuth helpers', () => {
         code_verifier: 'verifier',
         redirect_uri: googleAiPlanRedirectUri
       })
+
+      // Google derives the exchange proof's jti from the single-use code.
+      const codeDigest = yield* Effect.promise(() =>
+        crypto.subtle.digest('SHA-256', new TextEncoder().encode('code-1'))
+      )
+
+      expect(proofClaims(captured[0]).jti).toBe(Base64Url.encode(new Uint8Array(codeDigest)))
       expect(proofClaims(captured[1]).nonce).toBe('N1')
       expect(signedIn).toMatchObject({
         accessToken: 'second-access',

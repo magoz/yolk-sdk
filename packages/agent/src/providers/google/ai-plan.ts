@@ -85,8 +85,6 @@ export class GoogleAiPlanCredential extends Schema.Class<GoogleAiPlanCredential>
 }) {}
 
 export const GoogleAiPlanOAuthErrorReason = Schema.Literals([
-  'invalid_request',
-  'state_mismatch',
   'request_failed',
   'http_error',
   'invalid_response',

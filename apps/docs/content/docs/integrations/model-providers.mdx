@@ -17,10 +17,11 @@ For copy-paste provider layer setup, see [Use model providers](./provider-setup)
 | OpenAI Codex           | `makeOpenAiCodexProviderLayer`     | `OAuthAccessToken` | Responses API adapter with reasoning summaries and OAuth broker helpers.                                            |
 | Anthropic Claude Code  | `makeAnthropicClaudeProviderLayer` | `OAuthAccessToken` | Claude Code-compatible adapter with Claude OAuth broker helpers.                                                    |
 | xAI Grok subscription  | `makeXAiGrokProviderLayer`         | `OAuthAccessToken` | Responses adapter for Grok consumer subscriptions through the xAI CLI proxy.                                        |
+| Google AI plan (Ultra) | `makeGoogleAiPlanProviderLayer`    | `OAuthAccessToken` | Gemini Interactions on a Google AI Ultra plan's per-user quota, with a host-supplied allowlisted client.            |
 | Faux provider          | `FauxProvider.layer(...)`          | none               | Test-only deterministic provider from `@yolk-sdk/agent/loop/testing`.                                               |
 
 Provider output-token limits are host-owned when supported. OpenAI-compatible chat, Vercel AI
-Gateway, OpenCode Go, Anthropic, and Grok require limits; ChatGPT Codex does not expose one. Yolk does not
+Gateway, OpenCode Go, Anthropic, Grok, and the Google AI plan require limits; ChatGPT Codex does not expose one. Yolk does not
 maintain a model-limit catalog or apply hidden fallbacks.
 
 ## OpenAI-compatible chat
@@ -235,6 +236,42 @@ storage, token freshness/provider checks, and model discovery. Only override `re
 trusted proxy because it receives the OAuth bearer. xAI controls the public CLI OAuth client and the
 private, unsupported proxy contract; both may change and should be used only when permitted by xAI's
 terms.
+
+## Google AI plan (Ultra)
+
+Configuration fragment (the host supplies the token, the user agent, model policy, and HTTP layer):
+
+```ts
+import { Layer } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { makeGoogleAiPlanProviderLayer } from '@yolk-sdk/agent/providers/google/ai-plan-provider'
+
+const ProviderLayer = makeGoogleAiPlanProviderLayer({
+  token: toGoogleAiPlanOAuthAccessToken(hostCredential),
+  maxOutputTokens: hostModelConfig.maxOutputTokens,
+  userAgent: googleAiPlanUserAgent(hostHarnessName, hostHarnessVersion)
+}).pipe(Layer.provide(FetchHttpClient.layer))
+```
+
+Google lets a harness it allowlisted run Gemini on a user's Google AI Ultra plan. The SDK ships no
+client credentials: the host passes its allowlisted Desktop client (`GoogleAiPlanClient`) to the
+sign-in helpers in `@yolk-sdk/agent/providers/google/ai-plan` and names itself in the User-Agent.
+Host setup:
+
+- Show `googleAiPlanTermsNotice` before sign-in: plan requests follow Google's Unpaid Services
+  Terms.
+- Make a device key (`makeGoogleAiPlanDpopKey`) and PKCE verifier, open
+  `makeGoogleAiPlanAuthorizationUrl`, and keep the state, verifier, nonce and key until the user
+  pastes the loopback address back (`parseGoogleAiPlanAuthorizationCode`); check its `state`.
+- Exchange it with `exchangeGoogleAiPlanAuthorizationCode`, and store the whole
+  `GoogleAiPlanCredential`: its refresh token works only with its device key, and every refresh
+  (`refreshGoogleAiPlanToken`) may return a new DPoP nonce. Refresh before expiry and after a 401.
+- Google allows a plan request up to 60 minutes; keep liveness deadlines at least that long, or
+  accept that a request cut early is sent again and billed again.
+
+`classifyGoogleAiPlanFailure` names plan failures: `plan_allowance_exhausted` (never retried),
+`plan_not_eligible`, `model_unavailable` and `region_unavailable`. Only the models Google's per-user
+quota serves work there.
 
 ## Anthropic Claude Code
 
