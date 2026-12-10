@@ -13,6 +13,7 @@ import {
   ToolCall,
   ToolDef,
   ToolResultMessage,
+  UrlAttachmentSource,
   UserMessage,
   inlineBase64Source
 } from '@yolk-sdk/agent/protocol'
@@ -287,6 +288,46 @@ describe('Google AI plan provider', () => {
           result: '{"temperature":22}'
         }
       ])
+    })
+  )
+
+  it.effect('fetches a URL attachment and sends it inline, without the plan token', () =>
+    Effect.gen(function* () {
+      const captured: Captured = []
+
+      const imageTurn: LLMRequest = {
+        ...question,
+        messages: [
+          UserMessage.make({
+            content: [
+              TextPart.make({ text: 'Look' }),
+              ImagePart.make({
+                source: UrlAttachmentSource.make({ url: 'https://files.example/cat.png?sig=1' }),
+                mimeType: 'image/png'
+              })
+            ]
+          })
+        ]
+      }
+
+      yield* run(imageTurn, [new Response(new Uint8Array([104, 105])), ok(textTurn)], captured)
+
+      expect(captured[0]?.url).toBe('https://files.example/cat.png?sig=1')
+      expect(captured[0]?.headers['authorization']).toBeUndefined()
+      expect(bodyOf(captured[1]).input[0].content[1]).toEqual({
+        type: 'image',
+        data: 'aGk=',
+        mime_type: 'image/png'
+      })
+
+      const tooLarge = llmError(
+        yield* run(imageTurn, [new Response(new Uint8Array(21 * 1024 * 1024))], []).pipe(
+          Effect.flip
+        )
+      )
+
+      expect(tooLarge.cause).toBe('validation_error')
+      expect(tooLarge.retryable).toBe(false)
     })
   )
 

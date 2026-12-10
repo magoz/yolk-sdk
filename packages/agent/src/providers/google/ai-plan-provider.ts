@@ -1,12 +1,20 @@
-import { Effect, Layer, Option, Stream } from 'effect'
+import { Effect, Layer, Option, Predicate, Stream } from 'effect'
+import { Base64 } from 'effect/encoding'
 import * as Schema from 'effect/Schema'
-import type { HttpClient } from 'effect/http'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import { LLMError, LLMProvider } from '@yolk-sdk/agent/loop'
 import type { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
-import type { ProviderErrorInfo } from '@yolk-sdk/agent/protocol'
+import {
+  InlineBase64AttachmentSource,
+  resolveMessagesAttachmentSources,
+  type AttachmentContentPart,
+  type AttachmentSource,
+  type ProviderErrorInfo
+} from '@yolk-sdk/agent/protocol'
 import { classifyProviderFailure, parseRetryAfter, providerErrorInfo } from '../provider-error.ts'
 import { googleAiPlanInteractionsUrl, googleAiPlanProviderId } from './ai-plan.ts'
 import {
+  googleInteractionsReasoningProvider,
   streamGoogleInteractions,
   toGoogleInteractionsRequestBody,
   type GoogleInteractionsHttpFailure,
@@ -14,6 +22,16 @@ import {
 } from './interactions-internal.ts'
 
 export const googleAiPlanErrorProviderId = 'google_ai_plan'
+
+/**
+ * The `AssistantReasoningReplay.provider` of the reasoning this provider replays (signed thoughts
+ * and function call signatures): hosts that rewrite history per request leave those parts as they
+ * are.
+ */
+export const googleAiPlanReasoningReplayProvider = googleInteractionsReasoningProvider
+
+/** Google's inline data limit for one request part. */
+export const googleAiPlanMaxAttachmentBytes = 20 * 1024 * 1024
 
 const providerName = 'Google AI plan'
 
@@ -31,6 +49,12 @@ export type GoogleAiPlanProviderConfig = {
   /** Override only with a trusted proxy: this URL receives the OAuth bearer. */
   readonly interactionsUrl?: string
   readonly extraHeaders?: Readonly<Record<string, string>>
+  /**
+   * Gemini takes attachments inline, so a `Url` image, document or audio source is fetched with
+   * the host's `HttpClient` (no credentials sent) and inlined, at most this many bytes each
+   * (default `googleAiPlanMaxAttachmentBytes`). Hosts authorize the URLs they put in requests.
+   */
+  readonly maxAttachmentBytes?: number
 }
 
 /**
@@ -216,6 +240,80 @@ export const classifyGoogleAiPlanFailure = (
   })
 }
 
+const attachmentError = (message: string, retryable: boolean) =>
+  new LLMError({
+    cause: retryable ? 'provider_error' : 'validation_error',
+    message,
+    retryable,
+    provider: retryable
+      ? providerErrorInfo({ provider: googleAiPlanErrorProviderId, kind: 'network' })
+      : undefined
+  })
+
+class AttachmentTooLarge extends Schema.TaggedError<AttachmentTooLarge>()(
+  'AttachmentTooLarge',
+  {}
+) {}
+
+/** A `Url` source's bytes, inline; every other source as it is. */
+const inlineUrlSource =
+  (client: HttpClient.HttpClient, maxBytes: number) =>
+  (part: AttachmentContentPart): Effect.Effect<AttachmentSource, LLMError> => {
+    const source = part.source
+
+    if (!Predicate.isTagged(source, 'Url')) return Effect.succeed(source)
+
+    return Effect.gen(function* () {
+      const response = yield* client
+        .execute(HttpClientRequest.get(source.url))
+        .pipe(
+          Effect.mapError(() =>
+            attachmentError(`${providerName} could not fetch an attachment`, true)
+          )
+        )
+
+      if (response.status < 200 || response.status >= 300) {
+        return yield* Effect.fail(
+          attachmentError(
+            `${providerName} could not fetch an attachment (HTTP ${response.status})`,
+            response.status >= 500
+          )
+        )
+      }
+
+      const chunks = yield* response.stream.pipe(
+        Stream.mapError(() =>
+          attachmentError(`${providerName} could not read an attachment`, true)
+        ),
+        Stream.runFoldEffect(
+          () => ({ size: 0, chunks: new Array<Uint8Array>() }),
+          (read, chunk) =>
+            read.size + chunk.length > maxBytes
+              ? Effect.fail(new AttachmentTooLarge())
+              : Effect.succeed({ size: read.size + chunk.length, chunks: [...read.chunks, chunk] })
+        ),
+        Effect.catchTag('AttachmentTooLarge', () =>
+          Effect.fail(
+            attachmentError(
+              `${providerName} attachment ${part.mimeType} is larger than ${maxBytes} bytes`,
+              false
+            )
+          )
+        )
+      )
+
+      const bytes = new Uint8Array(chunks.size)
+      let offset = 0
+
+      for (const chunk of chunks.chunks) {
+        bytes.set(chunk, offset)
+        offset += chunk.length
+      }
+
+      return InlineBase64AttachmentSource.make({ data: Base64.encode(bytes) })
+    })
+  }
+
 const validationError = (message: string) =>
   new LLMError({ cause: 'validation_error', message, retryable: false })
 
@@ -241,6 +339,8 @@ export const makeGoogleAiPlanProviderLayer = (
       }
 
       const context = yield* Effect.context<HttpClient.HttpClient>()
+      const client = yield* HttpClient.HttpClient
+      const maxBytes = config.maxAttachmentBytes ?? googleAiPlanMaxAttachmentBytes
 
       const transport = {
         providerId: googleAiPlanErrorProviderId,
@@ -257,11 +357,22 @@ export const makeGoogleAiPlanProviderLayer = (
       return LLMProvider.of({
         stream: request =>
           Stream.unwrap(
-            toGoogleInteractionsRequestBody(request, {
-              providerName,
-              maxOutputTokens: config.maxOutputTokens,
-              thinkingSummaries: config.thinkingSummaries ?? 'auto'
-            }).pipe(Effect.map(body => streamGoogleInteractions(transport, body)))
+            resolveMessagesAttachmentSources(
+              request.messages,
+              inlineUrlSource(client, maxBytes)
+            ).pipe(
+              Effect.flatMap(messages =>
+                toGoogleInteractionsRequestBody(
+                  { ...request, messages },
+                  {
+                    providerName,
+                    maxOutputTokens: config.maxOutputTokens,
+                    thinkingSummaries: config.thinkingSummaries ?? 'auto'
+                  }
+                )
+              ),
+              Effect.map(body => streamGoogleInteractions(transport, body))
+            )
           ).pipe(Stream.provideContext(context))
       })
     })

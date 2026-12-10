@@ -611,7 +611,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   fails `missing_done` (`incomplete_stream`); `requires_continuation` resumes with its token
   (bounded), input usage from the first request, output summed. `classifyGoogleAiPlanFailure` owns
   plan copy codes (`plan_allowance_exhausted` with `quotaResetsAtMs`, `plan_not_eligible`,
-  `model_unavailable`, `region_unavailable`); a per-minute 429 stays a retryable `rate_limit`. Port
+  `model_unavailable`, `region_unavailable`); a per-minute 429 stays a retryable `rate_limit`. Gemini
+  takes attachments inline only: `Url` image, document and audio sources are fetched through the
+  host's `HttpClient` (no plan token sent) and inlined, at most `maxAttachmentBytes` each (default
+  20 MiB, past it non-retryable `validation_error`). Hosts read the replay marker from
+  `googleAiPlanReasoningReplayProvider`. Port
   of OpenCode `packages/core/src/plugin/provider/google-ai-plan.ts` and
   `packages/ai/src/protocols/google-interactions.ts`.
 - OpenCode Go exposes `providers/opencode/go-provider` with explicit host-selected
