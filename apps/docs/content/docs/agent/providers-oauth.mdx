@@ -33,6 +33,8 @@ For the current provider catalog and setup snippets, see [Model providers](../in
 | `@yolk-sdk/agent/providers/xai/grok-provider`            | Grok subscription Responses provider factory                                            |
 | `@yolk-sdk/agent/providers/xai/usage`                    | Best-effort Grok subscription-allowance snapshots                                       |
 | `@yolk-sdk/agent/providers/xai/conformance`              | Grok Responses and Grok usage fixtures and conformance cases for replay tests           |
+| `@yolk-sdk/agent/providers/google/ai-plan`               | Google AI plan PKCE + DPoP sign-in, refresh, revoke, callback parsing, user agent       |
+| `@yolk-sdk/agent/providers/google/ai-plan-provider`      | Gemini Interactions on the plan's per-user quota; plan failure classification           |
 | `@yolk-sdk/agent/providers/subscription-usage`           | Shared allowance snapshot and safe error schemas                                        |
 | `@yolk-sdk/agent/oauth`                                  | Provider-neutral access-token and broker contracts                                      |
 
@@ -86,8 +88,9 @@ A stream that completes without the usage report its request asked for still end
 | Streamed Responses (OpenAI Codex, xAI Grok, OpenCode Go `responses`)   | `response.completed` carries no `usage`                                                                                                                              |
 | OpenAI Codex                                                           | the stream ends without `response.completed`, or the `response.completed` `output` is missing or misses a required key and its `usage` is missing or does not decode |
 | Anthropic Claude, native Messages (OpenCode Go `messages`)             | `message_stop` arrives without a `message_delta` carrying an output count (only `message_start` usage, if any)                                                       |
+| Google AI plan (Gemini Interactions)                                   | the first request reports no input count, or any request (continuations included) no output count                                                                    |
 
-Non-streamed (JSON) responses are never marked. Grok and OpenCode Go Responses fail without `response.completed`, and Messages streams fail without `message_stop`, so neither completes without its terminal event: such a stream emits no `LLMDone` and fails as non-retryable `invalid_response` with `responseIssue: 'missing_done'`, the loop's incomplete stream. The loop forwards the mark on the protocol `LLMStreamEnd` ([Protocol](./protocol#missing-usage)).
+Non-streamed (JSON) responses are never marked. Grok and OpenCode Go Responses fail without `response.completed`, Messages streams fail without `message_stop`, and Google Interactions streams fail without `interaction.completed`, so none completes without its terminal event: such a stream emits no `LLMDone` and fails as non-retryable `invalid_response` with `responseIssue: 'missing_done'`, the loop's incomplete stream. The loop forwards the mark on the protocol `LLMStreamEnd` ([Protocol](./protocol#missing-usage)).
 
 Codex's recovery of a final response with missing `output` (streamed or JSON) keeps its valid output items, so a function call the stream never emitted still runs, and reports its `usage` when that decodes (Done unmarked). A function call that does not decode must replay one the stream already emitted, and a message that does not decode and carries text must be one whose text already streamed; otherwise the response fails as `invalid_response` instead of ending the turn without it ([OpenAI Codex](../integrations/model-providers#openai-codex)).
 

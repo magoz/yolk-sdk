@@ -39,6 +39,8 @@ metadata.
   - `@yolk-sdk/agent/providers/anthropic/usage`
   - `@yolk-sdk/agent/providers/anthropic/claude-provider`
   - `@yolk-sdk/agent/providers/anthropic/conformance`
+  - `@yolk-sdk/agent/providers/google/ai-plan`
+  - `@yolk-sdk/agent/providers/google/ai-plan-provider`
   - `@yolk-sdk/agent/providers/xai`
   - `@yolk-sdk/agent/providers/xai/grok`
   - `@yolk-sdk/agent/providers/xai/grok-provider`

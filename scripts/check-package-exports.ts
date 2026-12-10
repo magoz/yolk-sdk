@@ -134,6 +134,8 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './providers/opencode/go-provider',
       './providers/opencode/usage',
       './providers/opencode/conformance',
+      './providers/google/ai-plan',
+      './providers/google/ai-plan-provider',
       './providers/subscription-usage',
       './providers/xai',
       './providers/xai/grok',
