@@ -270,9 +270,9 @@ Host setup:
   accept that a request cut early fails; a retry the loop allows is a new billed request.
 
 `classifyGoogleAiPlanFailure` names plan failures: `plan_allowance_exhausted` (never retried; a pool
-cools the account down for Google's delay),
-`plan_not_eligible`, `model_unavailable` and `region_unavailable`. Only the models Google's per-user
-quota serves work there.
+cools the account down when Google's delay reaches the pool's quota floor), `plan_not_eligible`,
+`model_unavailable` and `region_unavailable`. Only the models Google's per-user quota serves work
+there.
 
 ## Anthropic Claude Code
 

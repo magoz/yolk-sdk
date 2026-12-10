@@ -613,25 +613,27 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   without `interaction.completed` fails `missing_done` (`incomplete_stream`), and the read ends at
   that frame. `requires_continuation` resumes with its token (bounded), only from a new checkpoint
   with no output after it, counted as OpenCode does (a step starting with content or a call, any
-  delta, a call's stop; else `unsafe_continuation` or `continuation_without_progress`); input usage
+  delta, a call's stop; else `unsafe_continuation` or `continuation_without_progress`). One
+  deliberate departure: OpenCode takes any token in the completed frame as fresh, Yolk only a
+  different one, since resuming from a repeated checkpoint after output repeats it. Input usage
   comes from the first request, output summed, and `Done` is `usageUnavailable` when the first
   request reported no input count or any request no output count. Function arguments that are not an
   object fail `invalid_tool_arguments`; no `ToolCall` is emitted. `classifyGoogleAiPlanFailure` owns
-  the plan codes: `plan_allowance_exhausted` (`rate_limit`, never retried; Google's structured delay
-  of 5+ minutes as `retryAfterMs`, which a pool reads as the account's cooldown),
-  `plan_not_eligible` (`auth`, only from Google's error envelope), `model_unavailable` and
-  `region_unavailable` (`unknown`, so a pool does not cool the account down); a per-minute 429 stays
-  a retryable `rate_limit`. Google's delays decide only the kind: the provider never sets
-  `quotaResetsAtMs`. In-stream errors read string, numeric and RPC status codes (`UNAVAILABLE` is
-  `overloaded`; `code`, then `error_type`, then `status`), nullable fields, the content filter and
-  invalid-output codes, and remove the echoed model. Gemini takes attachments inline only: `Url`
-  image, audio and supported document sources are fetched through the host's `HttpClient` (no plan
-  token sent) and inlined, at most `maxAttachmentBytes` each (default 20 MiB, past it non-retryable
-  `validation_error`). Google allows plan requests up to 60 minutes: hosts keep their liveness and
-  first-event deadlines that long: a cut request is retried only as the loop's rules allow, and each
-  retry is a new billed request. Not ported from OpenCode: resuming a dropped connection from its
-  last checkpoint. A port of OpenCode's Google AI plan provider plugin and its Google Interactions
-  protocol.
+  the plan codes: `plan_allowance_exhausted` (`rate_limit`, never retried; Google's longest
+  structured delay of 5+ minutes as `retryAfterMs`, which a pool takes as the account's cooldown
+  once it reaches the pool's quota floor, 30 minutes), `plan_not_eligible` (`auth`, only from
+  Google's error envelope), `model_unavailable` and `region_unavailable` (`unknown`, so a pool does
+  not cool the account down); a per-minute 429 stays a retryable `rate_limit`. Google's delays never
+  become `quotaResetsAtMs`. In-stream errors read string, numeric and RPC status codes
+  (`UNAVAILABLE` is `overloaded`; `code`, then `error_type`, then `status`), nullable fields, the
+  content filter and invalid-output codes, and remove the echoed model. Gemini takes attachments
+  inline only: `Url` image, audio and supported document sources are fetched through the host's
+  `HttpClient` (no plan token sent) and inlined, at most `maxAttachmentBytes` each (default 20 MiB,
+  past it non-retryable `validation_error`). Google allows plan requests up to 60 minutes: hosts
+  keep their liveness and first-event deadlines that long: a cut request is retried only as the
+  loop's rules allow, and each retry is a new billed request. Not ported from OpenCode: resuming a
+  dropped connection from its last checkpoint. A port of OpenCode's Google AI plan provider plugin
+  and its Google Interactions protocol.
 - OpenCode Go exposes `providers/opencode/go-provider` with explicit host-selected
   `chat-completions`, `messages`, or `responses` protocol, opaque unprefixed API model IDs, redacted
   API key, and required positive `maxOutputTokens`. Default base is

@@ -155,9 +155,10 @@ const planFailure = (
  * doesn't include (zero quota, or an upgrade request without a retry time), the monthly allowance
  * (its message, a non-minute quota, or a delay of 5+ minutes; a shorter default `Retry-After` may
  * come with it) or a per-minute burst, which the loop retries after Google's delay (15 seconds when
- * Google gives none). 402 and 403 mean no eligible plan, unless the body names a scope, disabled
- * API or client problem. A 400 may name an unavailable model or region. The delays decide only the
- * kind: no failure carries `quotaResetsAtMs` (`quota-reset-internal.ts` owns that signal).
+ * Google gives none). A 402 or 403 in Google's error envelope means no eligible plan, unless the
+ * body names a scope, disabled API or client problem. A 400 may name an unavailable model or
+ * region. No failure carries `quotaResetsAtMs` (`quota-reset-internal.ts` owns that signal); only
+ * the allowance carries Google's longest structured delay as `retryAfterMs`.
  */
 export const classifyGoogleAiPlanFailure = (
   failure: GoogleAiPlanHttpFailure
@@ -218,9 +219,13 @@ export const classifyGoogleAiPlanFailure = (
       })
     }
 
-    // Google's structured delay (never the message's) rides along, so a pool reads a long one as
-    // the account's cooldown; the loop still never retries.
-    const structuredWaitSeconds = (retryAfterMs ?? 0) / 1000 || retryInSeconds(retryDelay ?? '')
+    // Google's longest structured delay (never the message's) rides along, so a pool past its
+    // quota floor cools the account down; the loop still never retries. A short default
+    // `Retry-After` beside a long `RetryInfo` must not hide the long one.
+    const structuredWaitSeconds = Math.max(
+      (retryAfterMs ?? 0) / 1000,
+      retryInSeconds(retryDelay ?? '')
+    )
 
     return planFailure(
       failure,

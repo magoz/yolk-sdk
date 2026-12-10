@@ -886,6 +886,22 @@ describe('classifyGoogleAiPlanFailure', () => {
 
     expect(fromMessageOnly.retryAfterMs).toBeUndefined()
 
+    // A short default Retry-After beside a long RetryInfo never hides the long one.
+    const both = failure(
+      429,
+      {
+        message: "You've reached your monthly allowance.",
+        details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '19104s' }]
+      },
+      { 'retry-after': '15' }
+    )
+
+    expect(both).toMatchObject({
+      providerCode: 'plan_allowance_exhausted',
+      retryAfterMs: 19_104_000
+    })
+    expect(both.quotaResetsAtMs).toBeUndefined()
+
     // A bare 429 with a long Retry-After is the allowance too, and still names no reset.
     const bare = failure(429, { message: 'Resource exhausted' }, { 'retry-after': '600' })
 
