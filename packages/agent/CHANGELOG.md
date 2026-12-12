@@ -1,5 +1,15 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.185
+
+### Patch Changes
+
+- a33be84: Decode quoted object and array fields in Chat Completions for `deepseek-*` and `deepseek/deepseek-*`
+  models when the tool schema unambiguously requires a container. `makeTool` reports rejected
+  container strings without echoing them across providers.
+- Updated dependencies [a33be84]
+  - @yolk-sdk/conformance@0.1.0-canary.185
+
 ## 0.1.0-canary.184
 
 ### Minor Changes
