@@ -12,6 +12,7 @@ import {
   run
 } from '@yolk-sdk/agent/loop'
 import {
+  type ToolDef,
   AgentReasoningEffort,
   DocumentPart,
   LLMStreamEnd,
@@ -90,6 +91,7 @@ const runProvider = (
     readonly model?: string
     readonly reasoningEffort?: AgentReasoningEffort
     readonly messages?: ReadonlyArray<AgentMessage>
+    readonly tools?: ReadonlyArray<ToolDef>
   } = {}
 ) =>
   Effect.gen(function* () {
@@ -99,7 +101,7 @@ const runProvider = (
       model: request.model ?? 'anthropic/claude-sonnet',
       systemPrompt: 'Be concise.',
       messages: request.messages ?? [UserMessage.make({ content: 'Hello' })],
-      tools: []
+      tools: request.tools ?? []
     }
 
     return yield* provider
@@ -289,6 +291,38 @@ describe('Vercel AI Gateway provider', () => {
         expect(readCapturedBody(object)).toMatchObject({ reasoning: { effort: value } })
         expect(readCapturedBody(literal)).toMatchObject({ reasoning_effort: value })
       }
+    })
+  )
+
+  it.effect('repairs nested DeepSeek arguments in a non-streamed Gateway call', () =>
+    Effect.gen(function* () {
+      const lookup = makeTool({
+        name: 'lookup',
+        description: 'Lookup',
+        access: 'read',
+        parameters: Schema.Struct({ filter: Schema.Struct({ tags: Schema.Array(Schema.String) }) }),
+        execute: () => Effect.die('provider must not execute tools')
+      })
+
+      const call = {
+        id: 'list',
+        type: 'function',
+        function: { name: 'lookup', arguments: JSON.stringify({ filter: { tags: '["a"]' } }) }
+      }
+
+      const response = new Response(
+        JSON.stringify({
+          choices: [{ message: { content: null, tool_calls: [call] }, finish_reason: 'tool_calls' }]
+        })
+      )
+
+      const events = yield* runProvider(response, [], defaultGatewayConfig, {
+        model: 'deepseek/deepseek-v4.1-flash',
+        tools: [lookup.def]
+      })
+
+      const event = Array.from(events).find(item => Predicate.isTagged(item, 'ToolCall'))
+      expect(event?.call.params).toEqual({ filter: { tags: ['a'] } })
     })
   )
 

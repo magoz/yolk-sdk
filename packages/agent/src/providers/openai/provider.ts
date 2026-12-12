@@ -72,6 +72,7 @@ import { requestCacheKeyHeaders } from '../cache-key-headers.ts'
 import { invalidFieldOf } from '../invalid-field-internal.ts'
 import { bodyChunkEvents, decodeBodyReads } from '../heartbeat-internal.ts'
 import { providerToolCallEvent } from '../tool-call-internal.ts'
+import { decodeQuotedContainers } from '../../protocol/tool-argument-walk.ts'
 import { withoutToolJsonSchemaOmittedNullMarker } from '../../protocol/tool-json-schema-marker.ts'
 
 type OpenAiProviderIdentity = {
@@ -1244,12 +1245,23 @@ export const toOpenAiRequestBody = (
     return body
   })
 
+// Some DeepSeek Chat Completions hosts quote individual object and array fields. Repair
+// the completed call before the transcript, approval, ledger and executor see it.
+const chatToolParameters = (request: LLMRequest, name: string) =>
+  /^(?:deepseek\/)?deepseek-/u.test(request.model)
+    ? request.tools.find(tool => tool.name === name)?.parameters
+    : undefined
+
 const parseToolArguments = (
   raw: string,
+  parameters: ToolDef['parameters'] | undefined,
   providerIdentity: OpenAiProviderIdentity,
   stream: ProviderStreamDiagnostics | undefined
 ) =>
   Schema.decodeUnknownEffect(JsonFromJsonString)(raw).pipe(
+    Effect.map(params =>
+      parameters === undefined ? params : decodeQuotedContainers(parameters, params)
+    ),
     Effect.mapError(
       chatSchemaIssueError({
         providerIdentity,
@@ -1262,6 +1274,7 @@ const parseToolArguments = (
 
 const toLlmEvents = (
   choice: OpenAiChoiceResponse,
+  request: LLMRequest,
   providerIdentity: OpenAiProviderIdentity,
   reasoningContent: boolean
 ): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> =>
@@ -1305,7 +1318,12 @@ const toLlmEvents = (
     if (content.length > 0) textEvents.push(LLMTextDelta.make({ text: content }))
 
     const toolCallEvents = yield* Effect.forEach(choice.message.tool_calls ?? [], call =>
-      parseToolArguments(call.function.arguments, providerIdentity, undefined).pipe(
+      parseToolArguments(
+        call.function.arguments,
+        chatToolParameters(request, call.function.name),
+        providerIdentity,
+        undefined
+      ).pipe(
         Effect.flatMap(params =>
           providerToolCallEvent({ id: call.id, name: call.function.name, params }, () =>
             chatResponseIssueError({
@@ -1369,11 +1387,10 @@ type OpenAiChatStreamState = {
 }
 
 type ChatStreamContext = {
+  readonly request: LLMRequest
   readonly providerIdentity: OpenAiProviderIdentity
   readonly reasoningContent: boolean
   readonly responseFormat: ProviderStreamResponseFormat
-  /** The requested model id: an in-stream error envelope may echo it in its text. */
-  readonly requestModel: string
 }
 
 const initialOpenAiChatStreamState: OpenAiChatStreamState = {
@@ -1508,7 +1525,7 @@ const chatStreamError = (context: ChatStreamContext, raw: string): Effect.Effect
       provider: providerIdentity.id,
       body: raw,
       providerCode: error.code,
-      echoedValues: [context.requestModel, ...error.echoedValues],
+      echoedValues: [context.request.model, ...error.echoedValues],
       kindCodes: error.kindCodes
     })
 
@@ -1830,6 +1847,7 @@ const finalizeChatStreamState = (
 
       return parseToolArguments(
         call.arguments,
+        chatToolParameters(context.request, name),
         providerIdentity,
         chatStreamDiagnostics(responseFormat, state)
       ).pipe(Effect.flatMap(params => providerToolCallEvent({ id, name, params }, invalidToolCall)))
@@ -2211,7 +2229,12 @@ const sendOpenAiRequest = (
       )
     }
 
-    const events = yield* toLlmEvents(choice, providerIdentity, config.reasoningContent ?? false)
+    const events = yield* toLlmEvents(
+      choice,
+      request,
+      providerIdentity,
+      config.reasoningContent ?? false
+    )
 
     if (parsed.usage === undefined || parsed.usage === null) {
       return events
@@ -2247,7 +2270,7 @@ const streamOpenAiRequest = (
           providerIdentity,
           reasoningContent: config.reasoningContent ?? false,
           responseFormat,
-          requestModel: request.model
+          request
         },
         response
       )

@@ -14,6 +14,7 @@ Generic host tool registration and resolution.
 - Model-argument decoding through the advertised JSON codec (`null` on `Schema.optional` means
   absent) and `omitNullOptionalToolArguments`, which `resolveTools` applies to every call.
 - `withToolArgumentsErrorHint` for actionable unknown-key and wrong-type validation messages.
+  `makeTool` adds the container-string hint separately, including after custom messages.
 - The durable tool-call ledger contract (`ToolLedgerStore`, `ToolLedgerEntry`) and an in-memory
   reference store, so a re-executed ledgered call (by default writes and `subagent`) never runs
   twice under the same ledger key.

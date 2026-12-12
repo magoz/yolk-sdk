@@ -215,6 +215,9 @@ without quotes.`); some models quote numbers inside union-shaped parameters. `nu
 `Schema.optional(X)` field is accepted as omitted, but required fields still reject it. Custom `invalidParamsMessage` callbacks can keep the hint with
 `withToolArgumentsErrorHint(message, error)` from `@yolk-sdk/agent/tools`.
 
+If the error says `Received a string for an object or array argument`, send the value directly:
+`{"page":{"limit":5}}` instead of `{"page":"{\"limit\":5}"}`. The hint does not repeat the value.
+
 In code mode, a call whose arguments JSON would change (`NaN`, invalid `Date`s, `Map`, class
 instances) rejects before it runs, for example
 `tools.search: argument at limit is NaN; pass a finite number or omit the key`.

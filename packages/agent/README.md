@@ -416,8 +416,8 @@ a stale text is advertised as given.
 
 ### Tool arguments: `null` and unknown keys
 
-Tool arguments are accepted exactly as advertised: unambiguous `null`s are normalized, and keys that
-would be silently lost are rejected. `ToolDef.parameters` describes the schema's canonical JSON
+At dispatch, tools validate arguments as advertised: unambiguous `null`s are normalized, and keys
+that would be silently lost are rejected. `ToolDef.parameters` describes the schema's canonical JSON
 codec, so `Schema.optional(X)` is advertised as `X | null`; that codec-added `null` member carries
 `$comment: toolJsonSchemaOmittedNullComment` (stable value), which Claude compatibility uses to
 advertise such fields as `X` while unmarked (meaningful) nulls stay as they are; other provider
@@ -454,6 +454,12 @@ consumption (`invalid_response` on failure). Responses SSE event JSON admits `Sc
 non-object JSON events are ignored (not failed), while malformed non-JSON event text still fails
 `invalid_response`. First `response.completed` remains terminal. HTTP error bodies stay raw text for
 `classifyProviderFailure`.
+
+For model IDs starting with `deepseek-` or `deepseek/deepseek-`, Chat Completions (including
+OpenCode Go chat and Vercel AI Gateway) decodes one layer of quoted JSON in declared object or array
+fields before recording the completed call. The schema must admit only containers and optionally
+`null`. Text fields, ambiguous unions and malformed strings pass through unchanged to normal
+validation.
 
 Chat Completions transport defaults to one JSON body. Set `OpenAiProviderConfig.streaming: true` to
 request incremental `chat.completion.chunk` SSE deltas with `stream_options.include_usage`, folded
@@ -1677,6 +1683,9 @@ wrong-type lines appear only for the error Yolk passed to the callback, not for 
 decode. In Effect 4, `SchemaError` extends native `Error`, but the wrapper remains part of this
 tool-message contract; do not default to `.message`. Existing `(error: unknown) => string` callbacks
 remain assignable.
+
+When a declared object or array field receives a string instead, `makeTool` appends a reminder to
+send native JSON even after a custom message. This hint does not repeat the rejected value.
 
 Thrown `ToolError`s become model-visible failed tool results plus `ToolExecutionError` events, so
 keep messages safe and non-secret. Reserve stream failure for provider/runtime defects, aborts, and

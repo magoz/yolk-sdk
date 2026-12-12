@@ -585,6 +585,34 @@ describe('resolveTools', () => {
     })
   )
 
+  it.effect('names a rejected container string without echoing it, including custom messages', () =>
+    Effect.gen(function* () {
+      for (const options of [{}, { invalidParamsMessage: () => 'Invalid page' }]) {
+        const tool = makeSchemaTool({
+          name: 'lookup',
+          description: 'Lookup',
+          access: 'read',
+          parameters: Schema.Struct({
+            page: Schema.optional(Schema.Struct({ limit: Schema.Int }))
+          }),
+          ...options,
+          execute: () => Effect.die('invalid input reached the executor')
+        })
+
+        const call = ToolCall.make({ id: 'call', name: 'lookup', params: { page: '{secret' } })
+
+        if (tool.validate === undefined) return yield* Effect.die('missing validate')
+        const error = yield* tool.validate(call).pipe(Effect.flip)
+        expect(error.message).toContain('Received a string')
+        expect(error.message).not.toContain('secret')
+        const result = yield* tool.execute({ call, context: { enabled: true } })
+        expect(result.content).toContain('Received a string')
+        expect(result.content).not.toContain('secret')
+        expect(result.isError).toBe(true)
+      }
+    })
+  )
+
   it.effect('passes Schema.SchemaError through validate and execute', () =>
     Effect.gen(function* () {
       const captured: Schema.SchemaError[] = []

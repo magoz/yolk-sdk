@@ -87,6 +87,12 @@ Policy: accept exactly what the model was shown. Normalize what is unambiguous (
 sent"); reject what would otherwise be silently lost (an unknown key the model believes it set) with
 a precise, model-visible validation error the model can correct.
 
+- Before recording a completed DeepSeek Chat Completions call, the provider decodes one layer of
+  quoted JSON only for declared fields limited to objects, arrays and optionally `null`. See
+  [agent guidance](../packages/agent/AGENTS.md) for model IDs. Tool validation stays strict.
+  `makeTool` adds a native JSON hint for rejected container strings without repeating the value,
+  including after custom messages.
+
 - `ToolDef.parameters` from `makeTool`/`toolJsonSchemaFromSchema` describes the schema's canonical
   JSON codec (`Schema.toJsonSchemaDocument`), which encodes `undefined` as `null`: every
   `Schema.optional(X)` is advertised as `X | null`. Models, especially strict-mode providers, send

@@ -64,6 +64,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import { questionToolName, subagentToolName } from '../protocol/tool.ts'
 import { withToolArgumentsErrorHint } from '../protocol/tool-argument-hints.ts'
+import { containerArgumentHint } from '../protocol/tool-argument-walk.ts'
 import {
   decodeToolArguments,
   isEmptyStructSchema,
@@ -1507,7 +1508,9 @@ function makeToolFromOptions<Context, ParamsSchema extends ToolParamsSchema>(
             new InvalidToolParamsError({
               tool: options.name,
               cause: 'validation',
-              message: invalidParamsMessage(options, error)
+              message:
+                invalidParamsMessage(options, error) +
+                containerArgumentHint(registration.def.parameters, call.params)
             })
         )
       ),
@@ -1520,7 +1523,9 @@ function makeToolFromOptions<Context, ParamsSchema extends ToolParamsSchema>(
       return decodeParams(call.params).pipe(
         Effect.matchEffect({
           onFailure: error => {
-            const message = invalidParamsMessage(options, error)
+            const message =
+              invalidParamsMessage(options, error) +
+              containerArgumentHint(registration.def.parameters, call.params)
 
             return Effect.succeed(
               modelVisibleToolErrorResult(

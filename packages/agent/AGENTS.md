@@ -357,7 +357,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   so `decodeToolArguments` and the loop `question` decode record the rejected arguments per error
   (`recordToolArgumentsInput`, a `WeakMap`); the wrong-type line exists only for errors they
   produced. It reads the wire (encoded) side and never claims a type for a string the schema, or
-  another tried union member, could take.
+  another tried union member, could take. `makeTool` separately appends `containerArgumentHint`
+  after default or custom messages for strings in container fields.
 - `ModelVisibleToolError` is for recoverable, model-visible tool failures; `makeTool` returns
   `ToolResult.isError` with structured `{ type, tool, reason, message, code?, details? }` content.
   `code` is the tool's own machine-readable code; code mode scripts get it as `error.code`.
@@ -534,7 +535,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   Pass request values a provider echoes (`request.model`, the object `param` values via
   `echoedParamValues`, e.g. the Gateway's `param.modelId`; a string `param` is a parameter name and
   echoes nothing) as `echoedValues`, on HTTP errors and on Chat Completions, Responses and
-  Messages/Claude in-stream error events alike (`ChatStreamContext.requestModel`,
+  Messages/Claude in-stream error events alike (`ChatStreamContext.request.model`,
   `OpenAiResponsesProviderDescriptor.echoedValues` and `AnthropicResponseOptions.echoedValues`, set
   per request; the request-less public stream helpers pass none); values of three characters or more
   are removed before the text scan, which reads a JSON body as its decoded strings (keys and `param`
@@ -561,6 +562,10 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `invalid_stream_chunk` adds `stream.invalidField` (`invalid-field-internal.ts`: the first rejected
   path in schema field names, `[]` for array items, non-identifier keys masked, plus the JSON type
   found there; never the value).
+- Chat Completions with model IDs starting with `deepseek-` or `deepseek/deepseek-` may quote object
+  and array arguments. `decodeQuotedContainers` runs after call assembly, before the transcript and
+  dispatch. The shared `protocol/tool-argument-walk.ts` limits repair to declared fields accepting
+  only objects, arrays and optionally `null`. Leave malformed values to validation; never echo them.
 - Chat Completions schemas read `null` as absent in every optional field (stream chunks, tool-call
   deltas, `message.tool_calls`, `usage` and its details; OpenAI-compatible hosts send them).
   Required fields and `choices` stay strict: `choices: null` is no chat chunk and must not decode as
