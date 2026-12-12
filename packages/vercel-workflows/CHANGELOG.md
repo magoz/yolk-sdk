@@ -1,5 +1,11 @@
 # @yolk-sdk/vercel-workflows
 
+## 0.1.0-canary.185
+
+### Patch Changes
+
+- a33be84: Advance in lockstep with the DeepSeek tool argument fix in `@yolk-sdk/agent`. No direct changes.
+
 ## 0.1.0-canary.184
 
 ## 0.1.0-canary.183

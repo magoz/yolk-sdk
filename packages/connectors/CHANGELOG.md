@@ -1,5 +1,15 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.185
+
+### Patch Changes
+
+- a33be84: Advance in lockstep with the DeepSeek tool argument fix in `@yolk-sdk/agent`. No direct changes.
+- Updated dependencies [a33be84]
+- Updated dependencies [a33be84]
+  - @yolk-sdk/conformance@0.1.0-canary.185
+  - @yolk-sdk/agent@0.1.0-canary.185
+
 ## 0.1.0-canary.184
 
 ### Patch Changes
