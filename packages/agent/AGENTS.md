@@ -534,7 +534,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   Pass request values a provider echoes (`request.model`, the object `param` values via
   `echoedParamValues`, e.g. the Gateway's `param.modelId`; a string `param` is a parameter name and
   echoes nothing) as `echoedValues`, on HTTP errors and on Chat Completions, Responses and
-  Messages/Claude in-stream error events alike (`ChatStreamContext.requestModel`,
+  Messages/Claude in-stream error events alike (`ChatStreamContext.request.model`,
   `OpenAiResponsesProviderDescriptor.echoedValues` and `AnthropicResponseOptions.echoedValues`, set
   per request; the request-less public stream helpers pass none); values of three characters or more
   are removed before the text scan, which reads a JSON body as its decoded strings (keys and `param`
@@ -561,6 +561,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `invalid_stream_chunk` adds `stream.invalidField` (`invalid-field-internal.ts`: the first rejected
   path in schema field names, `[]` for array items, non-identifier keys masked, plus the JSON type
   found there; never the value).
+- DeepSeek Chat Completions may quote object and array arguments. `decodeQuotedContainers` runs
+  after call assembly, before the transcript and dispatch. Only declared container fields without a
+  possible string branch are eligible. Leave malformed values to validation; never echo them.
 - Chat Completions schemas read `null` as absent in every optional field (stream chunks, tool-call
   deltas, `message.tool_calls`, `usage` and its details; OpenAI-compatible hosts send them).
   Required fields and `choices` stay strict: `choices: null` is no chat chunk and must not decode as

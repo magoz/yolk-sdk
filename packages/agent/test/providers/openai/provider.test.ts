@@ -1205,6 +1205,87 @@ describe('OpenAI provider streaming', () => {
       )
     )
 
+  it.effect('repairs only unambiguous DeepSeek containers after assembling the call', () =>
+    Effect.gen(function* () {
+      const tool = ToolDef.make({
+        name: 'lookup',
+        description: 'Lookup',
+        parameters: {
+          $defs: { Page: { type: 'object' } },
+          anyOf: [
+            {
+              type: 'object',
+              properties: { operation: { const: 'get' }, page: { type: 'string' } }
+            },
+            {
+              type: 'object',
+              properties: {
+                operation: { const: 'list' },
+                page: { anyOf: [{ $ref: '#/$defs/Page' }, { type: 'null' }] },
+                tags: { type: 'array' },
+                notes: { type: 'string' },
+                either: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+                malformed: { type: 'object' },
+                wrong: { type: 'array' }
+              }
+            }
+          ]
+        }
+      })
+
+      const params = {
+        operation: 'list',
+        page: '{"limit":5}',
+        tags: '["a"]',
+        notes: '{}',
+        either: '{}',
+        malformed: '{',
+        wrong: '{}',
+        extra: '{}'
+      }
+
+      const raw = JSON.stringify(params)
+
+      for (const model of ['deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash', 'gpt-test']) {
+        const response = chatSse([
+          chatChunk({
+            tool_calls: [
+              {
+                index: 0,
+                id: 'call',
+                type: 'function',
+                function: { name: 'lookup', arguments: raw.slice(0, 30) }
+              }
+            ]
+          }),
+          chatChunk(
+            { tool_calls: [{ index: 0, function: { arguments: raw.slice(30) } }] },
+            'tool_calls'
+          )
+        ])
+
+        const events = yield* LLMProvider.pipe(
+          Effect.flatMap(provider =>
+            provider
+              .stream({
+                model,
+                tools: [tool],
+                messages: [UserMessage.make({ content: 'test' })],
+                systemPrompt: 'test'
+              })
+              .pipe(Stream.runCollect)
+          ),
+          Effect.provide(makeStreamingProviderLayer(makeHttpClientLayer(response, [])))
+        )
+
+        const event = Array.from(events).find(item => Predicate.isTagged(item, 'ToolCall'))
+        expect(event?.call.params).toEqual(
+          model === 'gpt-test' ? params : { ...params, page: { limit: 5 }, tags: ['a'] }
+        )
+      }
+    })
+  )
+
   it.effect('streams text deltas and usage to completion', () =>
     Effect.gen(function* () {
       const events = yield* collectStreamEvents(

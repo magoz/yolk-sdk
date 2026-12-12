@@ -1,4 +1,4 @@
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import * as SchemaAST from 'effect/SchemaAST'
 import * as SchemaIssue from 'effect/SchemaIssue'
@@ -513,12 +513,70 @@ const unionMemberMatches = (
 // through many property paths) cannot stall dispatch; once spent, the rest of the value is left
 // unchanged, which only means fewer drops. Each drop made before that is independently justified.
 type Walk = {
+  readonly mode: 'omitNull' | 'decodeContainers' | 'detectContainers'
+  foundContainer?: boolean
   readonly definitions: JsonObject
   readonly prefixItems: boolean
   readonly budget: { remaining: number }
 }
 
 const maxSchemaVisits = 10_000
+
+// Every alternative must explicitly require a container or null. Unknown schema shapes,
+// unresolved references and unions admitting text must preserve even JSON-looking strings.
+const containerTypes = (schema: Schema.Json, walk: Walk, depth: number): ReadonlyArray<string> => {
+  if (depth > maxSchemaDepth || walk.budget.remaining <= 0) return []
+  walk.budget.remaining -= 1
+  const record = jsonObject(resolveSchema(schema, walk.definitions))
+
+  if (record === undefined || isUnresolvedRef(record)) return []
+  const type = ownValue(record, 'type')
+
+  if (Predicate.isString(type)) return [type]
+
+  if (isJsonArray(type) && type.every(Predicate.isString)) return type
+  const members = schemaArray(record, 'anyOf') ?? schemaArray(record, 'oneOf')
+
+  if (members === undefined) return []
+  const types = new Set<string>()
+
+  for (const member of members) {
+    const branch = containerTypes(member, walk, depth + 1)
+
+    if (branch.length === 0) return []
+
+    for (const kind of branch) types.add(kind)
+  }
+
+  return Array.from(types)
+}
+
+const decodeContainer = (schema: Schema.Json, text: string, walk: Walk, depth: number) => {
+  const types = containerTypes(schema, walk, depth)
+
+  if (
+    !types.some(type => type === 'object' || type === 'array') ||
+    types.some(type => type !== 'object' && type !== 'array' && type !== 'null')
+  )
+    return text
+  walk.foundContainer = true
+
+  if (walk.mode === 'detectContainers') return text
+  const first = text.trimStart()[0]
+
+  if (first !== '{' && first !== '[') return text
+
+  // One layer only. Guard the recursive JSON check too: a deeply nested string must not
+  // turn a recoverable argument error into a provider defect.
+  return Result.getOrElse(
+    Result.try(() => {
+      const parsed: unknown = JSON.parse(text)
+
+      return isJson(parsed) && types.includes(jsonTypeOf(parsed)) ? parsed : text
+    }),
+    () => text
+  )
+}
 
 const normalizeObject = (
   schema: JsonObject,
@@ -558,6 +616,7 @@ const normalizeObject = (
     // never have been accepted and no meaning is lost. Undeclared keys are never touched:
     // decoding rejects them with a hint naming the allowed keys.
     if (
+      walk.mode === 'omitNull' &&
       propertyValue === null &&
       declaredSchema !== undefined &&
       !required.has(key) &&
@@ -569,9 +628,11 @@ const normalizeObject = (
     }
 
     const normalizedValue =
-      jsonObject(propertySchema) === undefined
-        ? propertyValue
-        : normalizeValue(propertySchema, propertyValue, walk, depth + 1, new Set())
+      walk.mode !== 'omitNull' && declaredSchema !== undefined && Predicate.isString(propertyValue)
+        ? decodeContainer(declaredSchema, propertyValue, walk, depth + 1)
+        : jsonObject(propertySchema) === undefined
+          ? propertyValue
+          : normalizeValue(propertySchema, propertyValue, walk, depth + 1, new Set())
 
     changed ||= normalizedValue !== propertyValue
     entries.push([key, normalizedValue])
@@ -710,6 +771,35 @@ const hasNestedResourceId = (root: Schema.Json): boolean => {
   return false
 }
 
+// Keep provider repairs separate from optional-null handling: the latter belongs to dispatch.
+const walkContainers = (
+  parameters: ToolJsonSchema,
+  params: unknown,
+  mode: 'decodeContainers' | 'detectContainers'
+) => {
+  if (Predicate.isBoolean(parameters) || !isJson(params) || hasNestedResourceId(parameters))
+    return { params, found: false }
+
+  const walk: Walk = {
+    mode,
+    definitions: schemaRecord(parameters, '$defs') ?? {},
+    prefixItems: hasPrefixItemsDialect(parameters),
+    budget: { remaining: maxSchemaVisits }
+  }
+
+  const normalized = normalizeValue(parameters, params, walk, 0, new Set())
+
+  return { params: normalized, found: walk.foundContainer === true }
+}
+
+export const decodeQuotedContainers = (parameters: ToolJsonSchema, params: unknown) =>
+  walkContainers(parameters, params, 'decodeContainers').params
+
+export const containerArgumentHint = (parameters: ToolJsonSchema, params: unknown) =>
+  walkContainers(parameters, params, 'detectContainers').found
+    ? '\nReceived a string for an object or array argument. Send native JSON without surrounding quotes.'
+    : ''
+
 /** Drops `null` from model-produced tool arguments only where the advertised JSON Schema declares
  * the property, marks it optional, and does not admit `null` there (for example
  * `Schema.optionalKey(X)` or a raw MCP schema). Such a `null` could never be accepted, so dropping
@@ -728,6 +818,7 @@ export const omitNullOptionalToolArguments = (
   const root = Predicate.isBoolean(parameters) ? undefined : parameters
 
   const walk: Walk = {
+    mode: 'omitNull',
     definitions: root === undefined ? {} : (schemaRecord(root, '$defs') ?? {}),
     prefixItems: hasPrefixItemsDialect(root),
     budget: { remaining: maxSchemaVisits }
