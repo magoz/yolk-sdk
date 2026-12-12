@@ -64,8 +64,8 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import { questionToolName, subagentToolName } from '../protocol/tool.ts'
 import { withToolArgumentsErrorHint } from '../protocol/tool-argument-hints.ts'
+import { containerArgumentHint } from '../protocol/tool-argument-walk.ts'
 import {
-  containerArgumentHint,
   decodeToolArguments,
   isEmptyStructSchema,
   omitNullOptionalToolArguments,

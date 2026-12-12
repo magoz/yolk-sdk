@@ -1222,7 +1222,7 @@ describe('OpenAI provider streaming', () => {
               properties: {
                 operation: { const: 'list' },
                 page: { anyOf: [{ $ref: '#/$defs/Page' }, { type: 'null' }] },
-                tags: { type: 'array' },
+                tags: { allOf: [{ type: 'array' }, { maxItems: 3 }] },
                 notes: { type: 'string' },
                 either: { anyOf: [{ type: 'string' }, { type: 'object' }] },
                 malformed: { type: 'object' },

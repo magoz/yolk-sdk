@@ -564,8 +564,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   found there; never the value).
 - Chat Completions with model IDs starting with `deepseek-` or `deepseek/deepseek-` may quote object
   and array arguments. `decodeQuotedContainers` runs after call assembly, before the transcript and
-  dispatch. Only declared container fields without a possible string branch are eligible. Leave
-  malformed values to validation; never echo them.
+  dispatch. The shared `protocol/tool-argument-walk.ts` limits repair to declared fields accepting
+  only objects, arrays and optionally `null`. Leave malformed values to validation; never echo them.
 - Chat Completions schemas read `null` as absent in every optional field (stream chunks, tool-call
   deltas, `message.tool_calls`, `usage` and its details; OpenAI-compatible hosts send them).
   Required fields and `choices` stay strict: `choices: null` is no chat chunk and must not decode as

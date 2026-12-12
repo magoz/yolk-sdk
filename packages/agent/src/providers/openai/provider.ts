@@ -72,7 +72,7 @@ import { requestCacheKeyHeaders } from '../cache-key-headers.ts'
 import { invalidFieldOf } from '../invalid-field-internal.ts'
 import { bodyChunkEvents, decodeBodyReads } from '../heartbeat-internal.ts'
 import { providerToolCallEvent } from '../tool-call-internal.ts'
-import { decodeQuotedContainers } from '../../tools/arguments.ts'
+import { decodeQuotedContainers } from '../../protocol/tool-argument-walk.ts'
 import { withoutToolJsonSchemaOmittedNullMarker } from '../../protocol/tool-json-schema-marker.ts'
 
 type OpenAiProviderIdentity = {
