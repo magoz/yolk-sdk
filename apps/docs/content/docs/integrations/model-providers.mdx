@@ -42,6 +42,11 @@ for correct Vercel Gateway error attribution and routing options. The native end
 `reasoningEffort` as `reasoning_effort`; a compatible endpoint needs `reasoningEffortFormat`, or a
 request with an effort fails with a `validation_error`.
 
+For model IDs starting with `deepseek-` or `deepseek/deepseek-`, Chat Completions (including
+OpenCode Go chat and Vercel AI Gateway) decodes one layer of quoted JSON in the completed tool call
+before recording it. Only declared fields that take objects or arrays and optionally `null` qualify.
+Malformed strings and fields that can take text pass through unchanged to validation.
+
 ## Vercel AI Gateway
 
 This is a server-side configuration fragment. The host supplies credentials and model policy:

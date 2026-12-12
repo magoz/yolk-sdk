@@ -2,5 +2,6 @@
 '@yolk-sdk/agent': patch
 ---
 
-Decode stringified object and array fields in DeepSeek Chat Completions calls when their tool
-schema unambiguously requires a container. Report rejected container strings without echoing them.
+Decode quoted object and array fields in Chat Completions for `deepseek-*` and `deepseek/deepseek-*`
+models when the tool schema unambiguously requires a container. `makeTool` reports rejected
+container strings without echoing them across providers.

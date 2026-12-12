@@ -35,6 +35,8 @@ hint with `withToolArgumentsErrorHint(message, error)`; the wrong-type lines nee
 passed in, not one from your own decode. In Effect 4, `SchemaError` extends native `Error`, but do
 not default to `.message`: that drops the `SchemaError(...)` wrapper required by this tool-message
 contract. Existing `(error: unknown) => string` callbacks remain assignable.
+`makeTool` automatically appends a hint for strings rejected in object or array fields, even after
+a custom message. The hint never echoes the value.
 
 ### Typed outputs and file fields
 
@@ -90,6 +92,8 @@ arguments decode through `Schema.toCodecJson(parameters)`:
   descriptor still advertises `anyOf [X, null]` there: UI clients omit an empty optional field
   rather than send `null`.
 - Required non-nullable fields still reject `null` with a model-visible validation error.
+- [DeepSeek Chat Completions](../integrations/model-providers#openai-compatible-chat) can
+  decode quoted objects and arrays before dispatch. The same schema still validates the result.
 - Non-finite numbers (`"NaN"`, `"Infinity"`, `"-Infinity"`) are rejected. Declare number
   parameters as `Schema.Finite` or `Schema.Int`: a bare `Schema.Number` advertises those strings.
 - Where the wire schema takes only a number or boolean, a value sent as a JSON string is rejected,
