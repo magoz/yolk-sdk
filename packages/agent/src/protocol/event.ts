@@ -90,13 +90,26 @@ export type AgentAbortReason = typeof AgentAbortReason.Type
  * - `connection_idle`: it sent nothing at all, not even a keepalive, for the stream liveness
  *   deadline (`withStreamLivenessDeadline`): the connection is presumed dead.
  *
+ * - `max_tokens`, `content_filter`: the provider explicitly stopped generation.
+ * - `invalid_tool_call`, `invalid_tool_arguments`: malformed call metadata or argument JSON.
+ * - `invalid_stream_event`, `invalid_message`: malformed event JSON or a bad response body.
+ * - `missing_stop_reason`, `missing_thinking_signature`: required response metadata was absent.
+ *
  * The loop's `LLMError.responseIssue` and the `AgentError` it becomes share this list; hosts word
  * a failure by it.
  */
 export const AgentResponseIssue = Schema.Literals([
   'missing_done',
   'first_event_timeout',
-  'connection_idle'
+  'connection_idle',
+  'max_tokens',
+  'content_filter',
+  'invalid_tool_call',
+  'invalid_tool_arguments',
+  'invalid_stream_event',
+  'invalid_message',
+  'missing_stop_reason',
+  'missing_thinking_signature'
 ])
 
 export type AgentResponseIssue = typeof AgentResponseIssue.Type

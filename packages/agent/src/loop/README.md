@@ -34,7 +34,8 @@ The loop is four Effect Layers plus the stateless run functions:
   errors from provider failures.
 - A provider stream that ends with zero `Done` events fails as `LLMError` `invalid_response` /
   `retryable: false` with `responseIssue: 'missing_done'`. Multiple or mismatched `Done` events and
-  provider terminals (content-filter, length, max_tokens) do not set `responseIssue`.
+  provider terminals are distinct from `missing_done`. The Anthropic decoder sets `responseIssue`
+  for `max_tokens`, `content_filter`, malformed calls, invalid JSON and missing response metadata.
 - Opt-in first-event deadline, `withFirstEventDeadline(provider, { timeoutMs, retries, onStall })`
   (`retries` default 1, at most `maxFirstEventDeadlineRetries`, 5; `defaultFirstEventTimeoutMs`, 90
   s, is the suggested `timeoutMs`): a provider decorator that cancels a stream with no model output

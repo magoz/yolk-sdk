@@ -628,9 +628,11 @@ const JsonFromJsonString = Schema.fromJsonString(Schema.Json)
 const schemaErrorMessage = (error: Schema.SchemaError) => String(error)
 
 const schemaErrorToLlmError =
-  (cause: LLMError['cause'], message: string) => (error: Schema.SchemaError) =>
+  (cause: LLMError['cause'], message: string, responseIssue?: LLMError['responseIssue']) =>
+  (error: Schema.SchemaError) =>
     new LLMError({
       cause,
+      responseIssue,
       message: `${message}: ${schemaErrorMessage(error)}`,
       retryable: false
     })
@@ -1917,9 +1919,13 @@ const toHttpClientLlmError =
       })
     })
 
-const decodeJsonString = (raw: string, message: string) =>
+const decodeJsonString = (
+  raw: string,
+  message: string,
+  issue: 'invalid_message' | 'invalid_tool_arguments' | 'invalid_stream_event'
+) =>
   Schema.decodeUnknownEffect(JsonFromJsonString)(raw).pipe(
-    Effect.mapError(schemaErrorToLlmError('invalid_response', message))
+    Effect.mapError(schemaErrorToLlmError('invalid_response', message, issue))
   )
 
 const jsonField = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
@@ -2095,7 +2101,11 @@ const parseToolParams = (raw: string): Effect.Effect<Schema.Json, LLMError> => {
 
   if (trimmed.length === 0) return Effect.succeed({})
 
-  return decodeJsonString(trimmed, 'Invalid Anthropic Claude tool arguments JSON')
+  return decodeJsonString(
+    trimmed,
+    'Invalid Anthropic Claude tool arguments JSON',
+    'invalid_tool_arguments'
+  )
 }
 
 type AnthropicUsageComponents = {
@@ -2246,6 +2256,7 @@ const unsignedThinkingError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Anthropic Claude thinking block ended without a signature',
+    responseIssue: 'missing_thinking_signature',
     retryable: false
   })
 
@@ -2303,7 +2314,13 @@ const toLlmEvents = (
 
 const decodeAnthropicMessageResponse = (json: Schema.Json) =>
   Schema.decodeUnknownEffect(AnthropicMessageResponse)(json).pipe(
-    Effect.mapError(schemaErrorToLlmError('invalid_response', 'Invalid Anthropic Claude response'))
+    Effect.mapError(
+      schemaErrorToLlmError(
+        'invalid_response',
+        'Invalid Anthropic Claude response',
+        'invalid_message'
+      )
+    )
   )
 
 const parseAnthropicJsonResponse = (
@@ -2311,7 +2328,12 @@ const parseAnthropicJsonResponse = (
   options: AnthropicResponseOptions
 ): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> =>
   Effect.gen(function* () {
-    const json = yield* decodeJsonString(raw, 'Could not parse Anthropic Claude response JSON')
+    const json = yield* decodeJsonString(
+      raw,
+      'Could not parse Anthropic Claude response JSON',
+      'invalid_message'
+    )
+
     const parsed = yield* decodeAnthropicMessageResponse(json)
 
     if (
@@ -2322,6 +2344,7 @@ const parseAnthropicJsonResponse = (
         new LLMError({
           cause: 'invalid_response',
           message: 'Anthropic Messages JSON response did not include a stop reason',
+          responseIssue: 'missing_stop_reason',
           retryable: false
         })
       )
@@ -2402,6 +2425,7 @@ const invalidToolUseError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Invalid Anthropic Claude tool_use block',
+    responseIssue: 'invalid_tool_call',
     retryable: false
   })
 
@@ -2409,12 +2433,14 @@ const invalidToolUseStartError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Invalid Anthropic Claude tool_use stream block',
+    responseIssue: 'invalid_tool_call',
     retryable: false
   })
 
 const anthropicTerminalError = (reason: 'max_tokens' | 'content_filter') =>
   new LLMError({
     cause: 'invalid_response',
+    responseIssue: reason,
     message:
       reason === 'max_tokens'
         ? 'Anthropic Claude stopped after reaching max_tokens'
@@ -2696,9 +2722,11 @@ const processSseData = (
 ): Effect.Effect<AnthropicSseStep, LLMError> =>
   state.hasDone
     ? Effect.succeed({ state, events: [] })
-    : decodeJsonString(data, 'Could not parse Anthropic Claude stream event JSON').pipe(
-        Effect.flatMap(parsed => emitData(state, parsed))
-      )
+    : decodeJsonString(
+        data,
+        'Could not parse Anthropic Claude stream event JSON',
+        'invalid_stream_event'
+      ).pipe(Effect.flatMap(parsed => emitData(state, parsed)))
 
 const processSseBlock = (
   emitData: ReturnType<typeof makeAnthropicStreamEmitter>,

@@ -1984,6 +1984,7 @@ describe('Anthropic Claude provider', () => {
         _tag: 'LLMError',
         cause: 'invalid_response',
         message: 'Invalid Anthropic Claude tool_use block',
+        responseIssue: 'invalid_tool_call',
         retryable: false
       })
     })
