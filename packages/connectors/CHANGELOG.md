@@ -1,5 +1,14 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.187
+
+### Patch Changes
+
+- a823dcf: Advance in lockstep with the stateless HTTP discovery fix in `@yolk-sdk/mcp`. No direct changes.
+- Updated dependencies [a823dcf]
+  - @yolk-sdk/agent@0.1.0-canary.187
+  - @yolk-sdk/conformance@0.1.0-canary.187
+
 ## 0.1.0-canary.186
 
 ### Patch Changes
