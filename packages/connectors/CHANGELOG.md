@@ -1,5 +1,15 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.186
+
+### Patch Changes
+
+- 172a49c: Advance in lockstep with the Anthropic response diagnostics in `@yolk-sdk/agent`.
+- Updated dependencies [172a49c]
+- Updated dependencies [172a49c]
+  - @yolk-sdk/agent@0.1.0-canary.186
+  - @yolk-sdk/conformance@0.1.0-canary.186
+
 ## 0.1.0-canary.185
 
 ### Patch Changes
