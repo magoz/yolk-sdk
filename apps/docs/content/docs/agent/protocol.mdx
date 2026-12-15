@@ -150,6 +150,28 @@ for (const event of events) {
 }
 ```
 
+### Response issues
+
+Use the optional `AgentError.responseIssue` to explain a failure without logging provider text.
+The loop copies it from `LLMError`. Fall back to the error code when the issue is absent.
+
+| `AgentResponseIssue`         | Meaning                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `missing_done`               | The stream ended before its terminal event. Only this issue triggers incomplete-stream recovery. |
+| `first_event_timeout`        | No model output arrived before the first-event deadline on any attempt.                          |
+| `connection_idle`            | No events or keepalives arrived before the liveness deadline.                                    |
+| `max_tokens`                 | Generation hit the output limit.                                                                 |
+| `content_filter`             | A provider filter stopped generation.                                                            |
+| `invalid_tool_call`          | Tool call metadata was invalid.                                                                  |
+| `invalid_tool_arguments`     | Streamed tool arguments were not valid JSON.                                                     |
+| `invalid_stream_event`       | A stream event contained invalid JSON.                                                           |
+| `invalid_message`            | The response body was invalid JSON or did not match the message schema.                          |
+| `missing_stop_reason`        | JSON omitted the stop reason. Native Messages also rejects null or blank reasons.                |
+| `missing_thinking_signature` | Claude omitted the signature needed to replay a reasoning block.                                 |
+
+The last eight issues come from the Anthropic decoder. These failures have code `invalid_response`
+and are non-retryable. An explicit stop takes precedence over a malformed tool input it cut short.
+
 ### Missing usage
 
 `UsageUpdate` carries each model call's token usage as an additive delta, and `AgentEnd` /

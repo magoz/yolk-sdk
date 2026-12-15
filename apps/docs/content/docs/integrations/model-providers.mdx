@@ -294,7 +294,9 @@ const ProviderLayer = makeAnthropicClaudeProviderLayer({
 
 Like native Messages, Claude requires `message_stop`: a stream that ends without it, even after a
 `message_delta` with a stop reason, emits no `Done` and fails as non-retryable `invalid_response`
-with `responseIssue: 'missing_done'` (earlier releases completed it as a normal answer).
+with `responseIssue: 'missing_done'` unless a more specific failure was detected. Explicit
+`max_tokens` and `content_filter` stops take precedence over missing thinking signatures and
+invalid tool arguments. See [response issues](../agent/protocol#response-issues).
 
 OAuth helpers live in `@yolk-sdk/agent/providers/anthropic` and the exact `@yolk-sdk/agent/providers/anthropic/claude` subpath:
 

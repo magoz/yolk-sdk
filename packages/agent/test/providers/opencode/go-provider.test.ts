@@ -687,7 +687,11 @@ describe('OpenCode Go', () => {
           observedTags
         ).pipe(Effect.flip)
 
-        expect(error).toMatchObject({ cause: 'invalid_response', retryable: false })
+        expect(error).toMatchObject({
+          cause: 'invalid_response',
+          responseIssue: 'missing_stop_reason',
+          retryable: false
+        })
         expect(observedTags).not.toContain('Done')
       })
     )

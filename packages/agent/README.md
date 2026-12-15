@@ -555,9 +555,8 @@ and emits protocol-visible retry/error state:
   keepalives) reached the loop, the loop does not retry; before that, `connection_idle` is eligible
   for the loop's configured retry (Anthropic Messages report usage at `message_start`, unless
   `withFirstEventDeadline` holds it back before the first output). Hosts should retry the turn
-  themselves; `AgentError.responseIssue` carries the issue (`missing_done`, `first_event_timeout`,
-  `connection_idle`). Put it closest to the provider, inside `withFirstEventDeadline`, which holds
-  pre-output `Usage` back.
+  themselves; `AgentError.responseIssue` carries the issue. Put the liveness deadline closest to the
+  provider, inside `withFirstEventDeadline`, which holds pre-output `Usage` back.
 - OpenCode Go errors carrying provider metadata read `OpenCode Go <cause>`, plus
   `: returned <status>` for a failed HTTP response: Yolk's own words only, never a provider's text
   (which can echo the prompt); `provider.kind`, `provider.status` and `provider.providerCode` carry
@@ -576,6 +575,11 @@ and emits protocol-visible retry/error state:
   carries `interrupted` when the answer was cut.
 - Anthropic prompt-too-long responses become non-retryable `context_overflow`; the host-owned
   compaction wrapper may compact and retry once.
+- Claude and native Messages set `responseIssue` to `max_tokens` or `content_filter` for those
+  stops. Other issues distinguish invalid tool calls, arguments, stream events, messages and missing
+  metadata. Use `AgentResponseIssue` to word failures instead of logging provider text. Handle
+  absent issues with a generic message. Upgrade readers before writers: old schemas reject new issue
+  values.
 - Anthropic `max_tokens` and OpenAI-compatible `finish_reason: "length"` / `"content_filter"`
   completions fail as non-retryable `invalid_response` instead of reporting truncated or filtered
   output as complete. Anthropic Messages streams cut before `message_stop`, and Grok and OpenCode Go

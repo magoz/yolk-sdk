@@ -619,7 +619,7 @@ class AnthropicMessageResponse extends Schema.Class<AnthropicMessageResponse>(
   'AnthropicMessageResponse'
 )({
   content: Schema.Array(AnthropicContentResponseBlock),
-  stop_reason: Schema.NullOr(Schema.String),
+  stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
   usage: Schema.optional(AnthropicUsageResponse)
 }) {}
 
@@ -1917,9 +1917,17 @@ const toHttpClientLlmError =
       })
     })
 
-const decodeJsonString = (raw: string, message: string) =>
+const decodeJsonString = (
+  raw: string,
+  message: string,
+  issue: 'invalid_message' | 'invalid_tool_arguments' | 'invalid_stream_event'
+) =>
   Schema.decodeUnknownEffect(JsonFromJsonString)(raw).pipe(
-    Effect.mapError(schemaErrorToLlmError('invalid_response', message))
+    // Schema errors may quote a whole response, stream event or tool input.
+    Effect.mapError(
+      () =>
+        new LLMError({ cause: 'invalid_response', message, responseIssue: issue, retryable: false })
+    )
   )
 
 const jsonField = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
@@ -2095,7 +2103,11 @@ const parseToolParams = (raw: string): Effect.Effect<Schema.Json, LLMError> => {
 
   if (trimmed.length === 0) return Effect.succeed({})
 
-  return decodeJsonString(trimmed, 'Invalid Anthropic Claude tool arguments JSON')
+  return decodeJsonString(
+    trimmed,
+    'Invalid Anthropic Claude tool arguments JSON',
+    'invalid_tool_arguments'
+  )
 }
 
 type AnthropicUsageComponents = {
@@ -2196,8 +2208,8 @@ const emptyUsageStep = (previous: AnthropicUsageComponents): AnthropicStreamUsag
 })
 
 /**
- * How a response is read. Claude decodes its prefixed tool names, accepts a JSON body without a
- * `stop_reason` (compatibility) and keeps thinking signatures under `reasoningReplayProvider`;
+ * Both reject an omitted JSON `stop_reason`. Claude accepts null or blank for compatibility,
+ * decodes its prefixed tool names and keeps thinking signatures under `reasoningReplayProvider`;
  * without one, thinking stays text only. Every stream requires `message_stop`. `echoedValues` are
  * the request values (the model id) an in-stream `error` event may echo, kept out of its
  * classification; providers pass `[request.model]`, and the request-less public stream helper
@@ -2246,6 +2258,7 @@ const unsignedThinkingError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Anthropic Claude thinking block ended without a signature',
+    responseIssue: 'missing_thinking_signature',
     retryable: false
   })
 
@@ -2303,7 +2316,15 @@ const toLlmEvents = (
 
 const decodeAnthropicMessageResponse = (json: Schema.Json) =>
   Schema.decodeUnknownEffect(AnthropicMessageResponse)(json).pipe(
-    Effect.mapError(schemaErrorToLlmError('invalid_response', 'Invalid Anthropic Claude response'))
+    Effect.mapError(
+      () =>
+        new LLMError({
+          cause: 'invalid_response',
+          message: 'Invalid Anthropic Claude response',
+          responseIssue: 'invalid_message',
+          retryable: false
+        })
+    )
   )
 
 const parseAnthropicJsonResponse = (
@@ -2311,17 +2332,24 @@ const parseAnthropicJsonResponse = (
   options: AnthropicResponseOptions
 ): Effect.Effect<ReadonlyArray<LLMEvent>, LLMError> =>
   Effect.gen(function* () {
-    const json = yield* decodeJsonString(raw, 'Could not parse Anthropic Claude response JSON')
+    const json = yield* decodeJsonString(
+      raw,
+      'Could not parse Anthropic Claude response JSON',
+      'invalid_message'
+    )
+
     const parsed = yield* decodeAnthropicMessageResponse(json)
 
     if (
-      options.requireJsonStopReason &&
-      (parsed.stop_reason === null || parsed.stop_reason.trim().length === 0)
+      parsed.stop_reason === undefined ||
+      (options.requireJsonStopReason &&
+        (parsed.stop_reason === null || parsed.stop_reason.trim().length === 0))
     ) {
       return yield* Effect.fail(
         new LLMError({
           cause: 'invalid_response',
           message: 'Anthropic Messages JSON response did not include a stop reason',
+          responseIssue: 'missing_stop_reason',
           retryable: false
         })
       )
@@ -2402,6 +2430,7 @@ const invalidToolUseError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Invalid Anthropic Claude tool_use block',
+    responseIssue: 'invalid_tool_call',
     retryable: false
   })
 
@@ -2409,12 +2438,14 @@ const invalidToolUseStartError = () =>
   new LLMError({
     cause: 'invalid_response',
     message: 'Invalid Anthropic Claude tool_use stream block',
+    responseIssue: 'invalid_tool_call',
     retryable: false
   })
 
 const anthropicTerminalError = (reason: 'max_tokens' | 'content_filter') =>
   new LLMError({
     cause: 'invalid_response',
+    responseIssue: reason,
     message:
       reason === 'max_tokens'
         ? 'Anthropic Claude stopped after reaching max_tokens'
@@ -2696,9 +2727,11 @@ const processSseData = (
 ): Effect.Effect<AnthropicSseStep, LLMError> =>
   state.hasDone
     ? Effect.succeed({ state, events: [] })
-    : decodeJsonString(data, 'Could not parse Anthropic Claude stream event JSON').pipe(
-        Effect.flatMap(parsed => emitData(state, parsed))
-      )
+    : decodeJsonString(
+        data,
+        'Could not parse Anthropic Claude stream event JSON',
+        'invalid_stream_event'
+      ).pipe(Effect.flatMap(parsed => emitData(state, parsed)))
 
 const processSseBlock = (
   emitData: ReturnType<typeof makeAnthropicStreamEmitter>,

@@ -12,7 +12,8 @@ import {
  * `missing_done`: the stream ended before its terminal event. `first_event_timeout`: it yielded no
  * model output before its first-event deadline, on every attempt (`withFirstEventDeadline`).
  * `connection_idle`: it sent nothing, not even a `Heartbeat`, for its liveness deadline
- * (`withStreamLivenessDeadline`). The protocol's `AgentResponseIssue`, which `AgentError` carries.
+ * (`withStreamLivenessDeadline`). See `AgentResponseIssue` for provider-specific stop and decode
+ * failures. `AgentError` carries the same issue.
  */
 export const LLMResponseIssue = AgentResponseIssue
 

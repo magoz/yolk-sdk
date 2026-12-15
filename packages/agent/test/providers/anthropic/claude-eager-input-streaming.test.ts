@@ -268,12 +268,14 @@ describe('Anthropic Claude eager input streaming', () => {
       )
 
       expect(maxTokensError).toMatchObject({
+        responseIssue: 'max_tokens',
         _tag: 'LLMError',
         cause: 'invalid_response',
         retryable: false,
         message: 'Anthropic Claude stopped after reaching max_tokens'
       })
       expect(filteredError).toMatchObject({
+        responseIssue: 'content_filter',
         _tag: 'LLMError',
         message: 'Anthropic Claude response stopped with content_filter'
       })
@@ -295,8 +297,12 @@ describe('Anthropic Claude eager input streaming', () => {
           seen.push(event)
         ).pipe(Effect.flip)
 
-        expect(error).toMatchObject({ _tag: 'LLMError', cause: 'invalid_response' })
-        expect(error.message).toMatch(/^Invalid Anthropic Claude tool arguments JSON/)
+        expect(error).toMatchObject({
+          _tag: 'LLMError',
+          cause: 'invalid_response',
+          responseIssue: 'invalid_tool_arguments'
+        })
+        expect(error.message).toBe('Invalid Anthropic Claude tool arguments JSON')
         // Deferred to the message end: the `message_delta` usage (8 more output tokens) came first.
         expect(seen.at(-1)).toMatchObject({ _tag: 'Usage', usage: { output: { total: 8 } } })
         expect(toolCalls(seen)).toEqual([])
@@ -389,6 +395,7 @@ describe('Anthropic Claude eager input streaming', () => {
         _tag: 'LLMError',
         cause: 'invalid_response',
         retryable: false,
+        responseIssue: 'max_tokens',
         message: 'OpenCode Go stopped after reaching max_tokens'
       })
     })

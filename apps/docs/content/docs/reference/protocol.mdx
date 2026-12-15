@@ -11,6 +11,7 @@ description: Core transcript and event terms used across Yolk packages.
 | `NoteMessage`           | content from a subagent, another agent or a schedule; never owner input, lowered as a user-role tag          |
 | `AgentMessage`          | union of user, assistant, tool-result, and note messages                                                     |
 | `AgentEvent`            | stream event emitted by loop/runtime/client surfaces                                                         |
+| `AgentResponseIssue`    | optional [response failure reason](../agent/protocol#response-issues) on `AgentError`                        |
 | `UserMessageEvent`      | replay-safe event for host-promoted user input in durable streams                                            |
 | `NoteMessageEvent`      | replay-safe event for a note the host appended                                                               |
 | `ToolDef`               | model-visible tool name, description, parameters, and approval (and staging) metadata                        |
