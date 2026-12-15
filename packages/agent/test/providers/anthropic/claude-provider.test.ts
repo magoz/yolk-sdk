@@ -1828,6 +1828,19 @@ describe('Anthropic Claude provider', () => {
     })
   )
 
+  it.effect('accepts null or blank JSON stop reasons for Claude compatibility', () =>
+    Effect.gen(function* () {
+      for (const stopReason of [null, '', '   ']) {
+        const events = yield* collectProviderEvents(
+          Response.json({ content: [{ type: 'text', text: 'Hi' }], stop_reason: stopReason }),
+          []
+        )
+
+        expect(events.at(-1)).toMatchObject({ _tag: 'Done', stopReason: 'stop' })
+      }
+    })
+  )
+
   it.effect('distinguishes malformed frames and messages without quoting their payloads', () =>
     Effect.gen(function* () {
       const secret = 'private-input'

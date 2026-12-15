@@ -578,7 +578,8 @@ and emits protocol-visible retry/error state:
 - Claude and native Messages set `responseIssue` to `max_tokens` or `content_filter` for those
   stops. Other issues distinguish invalid tool calls, arguments, stream events, messages and missing
   metadata. Use `AgentResponseIssue` to word failures instead of logging provider text. Handle
-  absent or unfamiliar issues with a generic message.
+  absent issues with a generic message. Upgrade readers before writers: old schemas reject new issue
+  values.
 - Anthropic `max_tokens` and OpenAI-compatible `finish_reason: "length"` / `"content_filter"`
   completions fail as non-retryable `invalid_response` instead of reporting truncated or filtered
   output as complete. Anthropic Messages streams cut before `message_stop`, and Grok and OpenCode Go
