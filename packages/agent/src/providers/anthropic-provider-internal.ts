@@ -2208,7 +2208,7 @@ const emptyUsageStep = (previous: AnthropicUsageComponents): AnthropicStreamUsag
 })
 
 /**
- * Both decoders reject an omitted JSON `stop_reason`. Claude accepts null or blank for compatibility,
+ * Both reject an omitted JSON `stop_reason`. Claude accepts null or blank for compatibility,
  * decodes its prefixed tool names and keeps thinking signatures under `reasoningReplayProvider`;
  * without one, thinking stays text only. Every stream requires `message_stop`. `echoedValues` are
  * the request values (the model id) an in-stream `error` event may echo, kept out of its
