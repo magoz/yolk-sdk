@@ -1,5 +1,15 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.187
+
+### Patch Changes
+
+- a823dcf: Stop advertising tool-list change notifications on stateless HTTP servers. Clients no longer open
+  and repeatedly reconnect a subscription that cannot deliver changes across requests.
+- Updated dependencies [a823dcf]
+  - @yolk-sdk/agent@0.1.0-canary.187
+  - @yolk-sdk/conformance@0.1.0-canary.187
+
 ## 0.1.0-canary.186
 
 ### Patch Changes
