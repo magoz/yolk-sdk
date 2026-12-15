@@ -1828,6 +1828,25 @@ describe('Anthropic Claude provider', () => {
     })
   )
 
+  it.effect('distinguishes malformed frames and messages without quoting their payloads', () =>
+    Effect.gen(function* () {
+      const secret = 'private-input'
+
+      for (const [response, responseIssue] of [
+        [responseFromChunks([`data: {"text":"${secret}"\n\n`]), 'invalid_stream_event'],
+        [new Response(`{"content":"${secret}"`), 'invalid_message'],
+        [Response.json({ content: secret, stop_reason: 'end_turn' }), 'invalid_message'],
+        [Response.json({ content: [] }), 'missing_stop_reason'],
+        [Response.json({ content: [], stop_reason: 'content_filter' }), 'content_filter']
+      ] as const) {
+        const error = yield* collectProviderEvents(response, []).pipe(Effect.flip)
+
+        expect(error).toMatchObject({ cause: 'invalid_response', responseIssue, retryable: false })
+        expect(error.message).not.toContain(secret)
+      }
+    })
+  )
+
   it.effect('fails non-streaming responses truncated at max_tokens', () =>
     Effect.gen(function* () {
       const requests: Array<CapturedRequest> = []
@@ -1846,6 +1865,7 @@ describe('Anthropic Claude provider', () => {
       expect(error._tag).toBe('LLMError')
       expect(error).toMatchObject({
         cause: 'invalid_response',
+        responseIssue: 'max_tokens',
         message: 'Anthropic Claude stopped after reaching max_tokens',
         retryable: false
       })
@@ -1965,6 +1985,7 @@ describe('Anthropic Claude provider', () => {
       expect(streamed).toMatchObject({
         _tag: 'LLMError',
         cause: 'invalid_response',
+        responseIssue: 'invalid_tool_call',
         retryable: false
       })
 

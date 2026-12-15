@@ -619,7 +619,7 @@ class AnthropicMessageResponse extends Schema.Class<AnthropicMessageResponse>(
   'AnthropicMessageResponse'
 )({
   content: Schema.Array(AnthropicContentResponseBlock),
-  stop_reason: Schema.NullOr(Schema.String),
+  stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
   usage: Schema.optional(AnthropicUsageResponse)
 }) {}
 
@@ -628,11 +628,9 @@ const JsonFromJsonString = Schema.fromJsonString(Schema.Json)
 const schemaErrorMessage = (error: Schema.SchemaError) => String(error)
 
 const schemaErrorToLlmError =
-  (cause: LLMError['cause'], message: string, responseIssue?: LLMError['responseIssue']) =>
-  (error: Schema.SchemaError) =>
+  (cause: LLMError['cause'], message: string) => (error: Schema.SchemaError) =>
     new LLMError({
       cause,
-      responseIssue,
       message: `${message}: ${schemaErrorMessage(error)}`,
       retryable: false
     })
@@ -1925,7 +1923,11 @@ const decodeJsonString = (
   issue: 'invalid_message' | 'invalid_tool_arguments' | 'invalid_stream_event'
 ) =>
   Schema.decodeUnknownEffect(JsonFromJsonString)(raw).pipe(
-    Effect.mapError(schemaErrorToLlmError('invalid_response', message, issue))
+    // Schema errors may quote a whole response, stream event or tool input.
+    Effect.mapError(
+      () =>
+        new LLMError({ cause: 'invalid_response', message, responseIssue: issue, retryable: false })
+    )
   )
 
 const jsonField = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
@@ -2315,11 +2317,13 @@ const toLlmEvents = (
 const decodeAnthropicMessageResponse = (json: Schema.Json) =>
   Schema.decodeUnknownEffect(AnthropicMessageResponse)(json).pipe(
     Effect.mapError(
-      schemaErrorToLlmError(
-        'invalid_response',
-        'Invalid Anthropic Claude response',
-        'invalid_message'
-      )
+      () =>
+        new LLMError({
+          cause: 'invalid_response',
+          message: 'Invalid Anthropic Claude response',
+          responseIssue: 'invalid_message',
+          retryable: false
+        })
     )
   )
 
@@ -2337,8 +2341,9 @@ const parseAnthropicJsonResponse = (
     const parsed = yield* decodeAnthropicMessageResponse(json)
 
     if (
-      options.requireJsonStopReason &&
-      (parsed.stop_reason === null || parsed.stop_reason.trim().length === 0)
+      parsed.stop_reason === undefined ||
+      (options.requireJsonStopReason &&
+        (parsed.stop_reason === null || parsed.stop_reason.trim().length === 0))
     ) {
       return yield* Effect.fail(
         new LLMError({

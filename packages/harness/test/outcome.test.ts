@@ -459,6 +459,24 @@ describe('attemptModelTurn', () => {
     }).pipe(Effect.provide(providerLayer(Stream.empty)))
   )
 
+  it.effect('does not recover a provider output limit as an incomplete stream', () =>
+    Effect.gen(function* () {
+      const error = new LLMError({
+        cause: 'invalid_response',
+        responseIssue: 'max_tokens',
+        message: 'Output limit',
+        retryable: false
+      })
+
+      const failure = yield* attemptModelTurn(turnConfig).pipe(
+        Effect.provide(providerLayer(Stream.fail(error))),
+        Effect.flip
+      )
+
+      expect(failure).toEqual(error)
+    })
+  )
+
   it.effect('continues an incomplete stream after partial text', () =>
     Effect.gen(function* () {
       const outcome = yield* attemptModelTurn(turnConfig)

@@ -512,7 +512,10 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   Interactions: no `interaction.completed`, the same code), so direct provider consumers see it too.
   Codex's EOF completion emits a `Done`, so its cut streams never carry it. It stays
   `invalid_response` / `retryable: false`. Multiple `Done`, mismatched `Done`, content-filter,
-  length, and max_tokens terminals must not set it.
+  length, and max_tokens terminals must never set `missing_done`. Only `missing_done` drives
+  incomplete-stream recovery. The Anthropic decoder sets separate issues for explicit stops,
+  malformed responses and missing metadata. Widening the public issue union breaks exhaustive
+  matches: list the new members in a minor changeset.
 - Subscription quota exhaustion (ADR 0011): `ProviderErrorInfo.quotaResetsAtMs` is set only on
   `rate_limit` failures that signal an exhausted subscription quota, parsed by
   `providers/quota-reset-internal.ts` (Claude unified rate-limit headers of a `429`: rejected
@@ -690,17 +693,17 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   JSON decoding. Both require the terminal event: a stream ending without `message_stop` (even after
   a `message_delta` stop reason, which is not terminal) never emits `Done` and fails non-retryable
   `invalid_response`; the failure, at `message_stop` or at the end of the stream, is the first of: a
-  `max_tokens` or `content_filter` stop reason (that terminal, without `responseIssue`), an unsigned
-  thinking block, a tool block whose input is not JSON (`invalidToolInput`), and only then, with
-  none of them, `responseIssue: 'missing_done'`. Only Claude's JSON fallback still accepts a body
-  without `stop_reason` (`requireJsonStopReason`); do not change either without a changeset. Claude
-  tools carry `eager_input_streaming: true` (`anthropicToolEagerInputStreaming`:
-  `eagerInputStreaming`, default on for Claude, off for native Messages, which accepts it on
-  OpenCode Go but no host needs it, never for Sonnet 4.5, which rejects it), so their input is
-  unvalidated: a tool block closing with input that is not JSON fails at the message end, like
-  unsigned thinking, so a `max_tokens` or `content_filter` stop wins. Until then the stream goes on:
-  a later valid sibling still emits its `LLMToolCall` (the loop's `ToolInputEnd`) before the turn
-  fails, and the failed turn never executes it.
+  `max_tokens` or `content_filter` stop reason (the same `responseIssue`), an unsigned thinking
+  block, a tool block whose input is not JSON (`invalidToolInput`), and only then, with none of
+  them, `responseIssue: 'missing_done'`. Both reject an omitted JSON `stop_reason`; only Claude
+  accepts null or blank (`requireJsonStopReason`). Keep this distinction. Claude tools carry
+  `eager_input_streaming: true` (`anthropicToolEagerInputStreaming`: `eagerInputStreaming`, default
+  on for Claude, off for native Messages, which accepts it on OpenCode Go but no host needs it,
+  never for Sonnet 4.5, which rejects it), so their input is unvalidated: a tool block closing with
+  input that is not JSON fails at the message end, like unsigned thinking, so a `max_tokens` or
+  `content_filter` stop wins. Until then the stream goes on: a later valid sibling still emits its
+  `LLMToolCall` (the loop's `ToolInputEnd`) before the turn fails, and the failed turn never
+  executes it.
 - Codex, Grok, and Go share the private OpenAI Responses lowering/stream parser in
   `src/providers/openai-responses-provider-internal.ts`; public vendor wrappers supply their own
   endpoint, required auth headers, output-limit policy, provider id, and display name, and own

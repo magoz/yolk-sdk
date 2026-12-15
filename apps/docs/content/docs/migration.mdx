@@ -30,6 +30,13 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Next canary: Anthropic response diagnostics
+
+Update exhaustive matches on `AgentResponseIssue` and `LLMResponseIssue` for the eight new
+[Anthropic response issues](./agent/protocol#response-issues). Upgrade stored event readers before
+writers: older schemas reject the new literals. Retry behavior is unchanged. Only `missing_done`
+signals an incomplete stream to the harness.
+
 ### Canary.178: Effect 4.2.0, effect as a peer
 
 Canary.178 targets `effect@4.2.0`, and `effect` becomes a peer dependency. Upgrade the Yolk packages

@@ -550,6 +550,7 @@ describe('Anthropic Claude thinking', () => {
           _tag: 'LLMError',
           cause: 'invalid_response',
           retryable: false,
+          responseIssue: 'missing_thinking_signature',
           message: 'Anthropic Claude thinking block ended without a signature'
         })
       }
