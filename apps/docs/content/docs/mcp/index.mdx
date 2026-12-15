@@ -314,7 +314,9 @@ const proxyDelete: McpServerTool = {
   client cannot answer forms), `forwardEmptyPauseMessage` (a pause without a form),
   `forwardOversizedMessage`, or `forwardMalformedMessage`.
 
-No tool call outlives `handleHttpRequest`'s Effect, so you can provide its requirements from a scoped request layer. When an answer other than `subscriptions/listen` is an SSE stream (always for 2025-era requests), it is read to its end first and returned with the same status, headers and events (a read failure answers 500 with `-32603`), and a tool still running when the Effect ends is interrupted and awaited. A `subscriptions/listen` request is answered with its acknowledgement and a `complete` result: this server has no change notifications to stream. For requests that carry `MCP-Protocol-Version`, a client cancellation (on Streamable HTTP, closing the response stream) interrupts the tool's Effect.
+Discovery reports `tools.listChanged: false`. Each HTTP request gets its own server, so clients should request `tools/list` again when they need a fresh catalog. A `subscriptions/listen` request receives an acknowledgement and a `complete` result.
+
+No tool call outlives `handleHttpRequest`'s Effect, so you can provide its requirements from a scoped request layer. When an answer other than `subscriptions/listen` is an SSE stream (always for 2025-era requests), it is read to its end first and returned with the same status, headers and events (a read failure answers 500 with `-32603`), and a tool still running when the Effect ends is interrupted and awaited. For requests that carry `MCP-Protocol-Version`, a client cancellation (on Streamable HTTP, closing the response stream) interrupts the tool's Effect.
 
 ## Conformance cases
 

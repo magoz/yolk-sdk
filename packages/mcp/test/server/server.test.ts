@@ -467,6 +467,45 @@ describe('MCP tool server', () => {
     })
   )
 
+  it.effect('discovers HTTP tools without inviting a list-change subscription', () =>
+    Effect.gen(function* () {
+      const response = yield* server.handleHttpRequest(
+        modernHttpRequest({ method: 'server/discover' })
+      )
+
+      const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
+
+      expect(json).toMatchObject({
+        result: { capabilities: { tools: { listChanged: false } } }
+      })
+    })
+  )
+
+  it.effect('does not advertise tool changes at legacy HTTP initialization', () =>
+    Effect.gen(function* () {
+      const response = yield* server.handleHttpRequest(
+        legacyStreamableHttpRequest({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test-client', version: '1.0.0' }
+          }
+        })
+      )
+
+      const messages = yield* Effect.promise(() => response.text()).pipe(
+        Effect.flatMap(sseMessages)
+      )
+
+      expect(messages).toMatchObject([
+        { result: { capabilities: { tools: { listChanged: false } } } }
+      ])
+    })
+  )
+
   it.effect('serves stateless 2026-07-28 HTTP requests', () =>
     Effect.gen(function* () {
       const response = yield* server.handleHttpRequest(

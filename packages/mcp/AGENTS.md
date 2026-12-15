@@ -61,6 +61,9 @@
   read under one bound. An unusable value answers 500 (`-32603`, naming the field) on the SDK path
   instead of the SDK's `RangeError` on every request. The header-less JSON path is unbounded: hosts
   cap it. Tests: `test/server/body-size.test.ts`.
+- Per-request HTTP servers cannot notify clients across requests. Keep `tools.listChanged` false
+  after tool registration, or clients may reconnect and relist indefinitely.
+  `test/server/server.test.ts` checks modern discovery and legacy HTTP initialization.
 - Server `handleHttpRequest` lets no tool call outlive its Effect: tools run with the caller's
   context, whose scope (a host's request layer) closes on return, and the SDK fills SSE answers
   after returning the `Response` (always for 2025-era requests; for `2026-07-28` once a handler
