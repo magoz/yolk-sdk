@@ -1,6 +1,7 @@
 # @yolk-sdk/mcp
 
-MCP v2 (`2026-07-28`) client/server/protocol APIs, Effect/Yolk adapters, and legacy compatibility.
+MCP v2 (`2026-07-28`) client/server/protocol APIs, Effect/Yolk adapters, legacy compatibility, and
+experimental conformance cases.
 
 The root export is intentionally empty. Import APIs from explicit subpaths.
 
@@ -312,12 +313,12 @@ MCP content and structured results. No tool call outlives `handleHttpRequest` (a
 to its end, and a read failure answers 500 with `-32603`; a call still running is interrupted and
 awaited), so its requirements may come from a scoped request layer; a cancelled request that carries
 `MCP-Protocol-Version` interrupts the tool. `subscriptions/listen` answers its acknowledgement plus
-a `complete` result: this tool-only server has no change notifications. A request with
-`MCP-Protocol-Version` (either era) whose body is over `maxRequestBodySize` (default the SDK's 4
-MiB) is answered `413`: a host that caps bodies itself passes its own cap, and an unusable value
-(not a positive finite number) answers 500 naming it. The header-less JSON path reads the body
-unbounded, so the host caps it. `runStdioMcpServer` remains the Effect-native minimal stdio adapter;
-use `serveStdio` for the full modern stdio surface.
+a `complete` result. Discovery reports `tools.listChanged: false` because this server cannot send
+notifications across requests. A request with `MCP-Protocol-Version` (either era) whose body is over
+`maxRequestBodySize` (default the SDK's 4 MiB) is answered `413`: a host that caps bodies itself
+passes its own cap, and an unusable value (not a positive finite number) answers 500 naming it. The
+header-less JSON path reads the body unbounded, so the host caps it. `runStdioMcpServer` remains the
+Effect-native minimal stdio adapter; use `serveStdio` for the full modern stdio surface.
 
 For legacy HTTP requests, an unreadable or already consumed body produces a JSON-RPC invalid-request
 error (`-32600`) rather than an Effect defect. Malformed JSON remains a parse error (`-32700`).
@@ -529,12 +530,13 @@ const proxyDelete: McpServerTool = {
 ## Conformance cases (experimental)
 
 `@yolk-sdk/mcp/conformance` holds nine `read` conformance cases for `@yolk-sdk/conformance/runner`,
-plus one opt-in `read` case, `mcpElicitationDeclarationCase` (fixtures:
-`mcpConformanceElicitationFixtures`), for hosts that set `McpClientOptions.elicitation`; it only
-lists, so it never triggers a confirmation. They check the wire claims the remote client relies on:
-era negotiation, the modern stateless headers, the legacy session, response encoding, the tool
-listing, a read call, a tool error, an unknown tool, and a rejected credential. Every case runs the
-real `listRemoteMcpServerTools` and `callRemoteMcpServerTool` through an observing `HttpClient`. The
+plus two opt-in cases. `mcpServerPingCase` (fixtures: `mcpConformanceServerPingFixtures`) checks
+legacy server pings. `mcpElicitationDeclarationCase` (fixtures: `mcpConformanceElicitationFixtures`)
+is for hosts that set `McpClientOptions.elicitation`; it only lists, so it never triggers a
+confirmation. They check the wire claims the remote client relies on: era negotiation, the modern
+stateless headers, the legacy session, response encoding, the tool listing, a read call, a tool
+error, an unknown tool, and a rejected credential. Every case runs the real
+`listRemoteMcpServerTools` and `callRemoteMcpServerTool` through an observing `HttpClient`. The
 observer never sends a request of its own (it may refuse to forward one, see below). It never keeps
 `authorization` or any other credential-named header, never keeps the URL query, and never keeps a
 raw `mcp-session-id` value (only evidence: an equality class such as `session#1`). It keeps request

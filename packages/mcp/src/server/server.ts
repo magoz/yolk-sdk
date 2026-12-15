@@ -713,6 +713,12 @@ export const makeMcpToolServer = <R>(input: {
       })
     }
 
+    // registerTool defaults listChanged to true. This server closes after one HTTP request,
+    // so a listener would only see the stream end and keep reconnecting and relisting.
+    if (server.server.getCapabilities().tools) {
+      server.server.registerCapabilities({ tools: { listChanged: false } })
+    }
+
     return server
   }
 
