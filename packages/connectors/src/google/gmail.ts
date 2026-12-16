@@ -938,12 +938,14 @@ const collectGmailParts = (part: Schema.Json | undefined, collected: GmailCollec
   const contentId = gmailPartHeader(gmailPartHeaders(part), 'content-id')
   const isInline = contentDisposition?.startsWith('inline') === true || contentId !== undefined
   const isTextBody = mimeType === 'text/plain' || mimeType === 'text/html'
+  // A multipart container can have its own Content-ID. Inline hints alone must not hide its parts.
+  const isMultipart = mimeType?.toLowerCase().startsWith('multipart/')
 
   const isAttachment =
     hasFilename ||
     attachmentId !== undefined ||
     contentDisposition?.startsWith('attachment') === true ||
-    (isInline && !isTextBody) ||
+    (isInline && !isTextBody && !isMultipart) ||
     mimeType === 'message/rfc822'
 
   if (isAttachment) {

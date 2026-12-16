@@ -3862,7 +3862,7 @@ describe('@yolk-sdk/connectors', () => {
     })
   )
 
-  it.effect('lists Gmail attachment metadata without returning content', () =>
+  it.effect('lists Gmail attachment metadata inside a multipart with its own Content-ID', () =>
     Effect.gen(function* () {
       const requests: Array<ConnectorHttpRequest> = []
       const requestedScopes: Array<ReadonlyArray<string> | undefined> = []
@@ -3874,6 +3874,9 @@ describe('@yolk-sdk/connectors', () => {
             id: 'message/id',
             payload: {
               mimeType: 'multipart/mixed',
+              partId: '',
+              headers: [{ name: 'Content-ID', value: '<message@example.com>' }],
+              body: { size: 0 },
               parts: [
                 {
                   partId: '1',
@@ -4972,7 +4975,10 @@ describe('@yolk-sdk/connectors', () => {
                         internalDate: '0',
                         payload: {
                           mimeType: 'multipart/mixed',
-                          headers: [{ name: 'Subject', value: 'Hi' }],
+                          headers: [
+                            { name: 'Subject', value: 'Hi' },
+                            { name: 'Content-ID', value: '<message@example.com>' }
+                          ],
                           parts: [
                             {
                               mimeType: 'text/plain',
