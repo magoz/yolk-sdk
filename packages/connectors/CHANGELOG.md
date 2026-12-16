@@ -1,5 +1,15 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.188
+
+### Patch Changes
+
+- 01e42da: Gmail now finds message bodies and attachments inside multipart containers marked inline or
+  given a `Content-ID`. Previously, the container itself could appear as an empty attachment.
+- Updated dependencies [01e42da]
+  - @yolk-sdk/agent@0.1.0-canary.188
+  - @yolk-sdk/conformance@0.1.0-canary.188
+
 ## 0.1.0-canary.187
 
 ### Patch Changes

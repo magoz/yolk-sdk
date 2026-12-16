@@ -1,5 +1,11 @@
 # @yolk-sdk/emulators
 
+## 0.1.0-canary.188
+
+### Patch Changes
+
+- 01e42da: Advance in lockstep with the Gmail multipart fix in `@yolk-sdk/connectors`. No direct changes.
+
 ## 0.1.0-canary.187
 
 ### Patch Changes

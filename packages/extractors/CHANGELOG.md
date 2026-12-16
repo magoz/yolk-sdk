@@ -1,5 +1,13 @@
 # @yolk-sdk/extractors
 
+## 0.1.0-canary.188
+
+### Patch Changes
+
+- 01e42da: Advance in lockstep with the Gmail multipart fix in `@yolk-sdk/connectors`. No direct changes.
+- Updated dependencies [01e42da]
+  - @yolk-sdk/knowledge@0.1.0-canary.188
+
 ## 0.1.0-canary.187
 
 ### Patch Changes
