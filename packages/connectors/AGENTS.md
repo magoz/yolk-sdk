@@ -1015,7 +1015,8 @@
   text with plain text preferred over HTML (base64url only: Gmail answers `format=full` `body.data`
   already transfer-decoded, so a part's `Content-Transfer-Encoding` is never applied again; verified
   live 2026-10-05), retain selected headers and attachment metadata, and never expose raw MIME or
-  attachment content. Text/nested attachment parts must not enter the message body.
+  attachment content. Text/nested attachment parts must not enter the message body. `Content-ID` or
+  an inline disposition alone must not stop traversal of a `multipart/*` container.
 - `gmail.list_threads` reuses `GmailListInput` fields (`GmailListThreadsInput`) and
   `composeGmailQuery`, decodes its page (`GmailListThreadsOutput`; never `GmailUnknownOutput`), and
   uses the readonly slot. `metadataHeaders` on `gmail.get_message`/`gmail.get_thread`
