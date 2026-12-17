@@ -7,24 +7,27 @@ export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-4}
 
 case ${1:-} in
   push)
-    lanes=(check:types check:source models:check test:unit:since)
+    lanes=(check:root check:source models:check test:unit:since)
     ;;
   box)
     # A private slot supplies the per-clone pnpm store, Docker and a stable checkout path.
     : "${CI_RUNNER_CACHE:?Run inside a trusted private CI slot}"
     key=$(git ls-files -s -- pnpm-lock.yaml pnpm-workspace.yaml '*/package.json' package.json \
-      '*tsconfig*.json' '*vitest*.ts' patches | sha256sum | cut -d' ' -f1)
+      '*tsconfig*.json' '*vitest*.ts' patches | git hash-object --stdin)
     cache="$CI_RUNNER_CACHE/yolk/$(node -v)/$key"
     mkdir -p "$cache"
-    pnpm install --frozen-lockfile --prefer-offline
+    CI=true pnpm install --frozen-lockfile --prefer-offline
     export NODE_COMPILE_CACHE="$cache/node"
     # The lint corpus briefly writes invalid files under real source roots. Finish it
     # before any compiler, package boundary check or other source scan starts.
     pnpm test:anti-slop
-    lanes=(check:types check:packages check:source test:scripts models:check test:unit)
+    lanes=(check:root check:packages check:source test:scripts models:check test:unit)
     ;;
   *) exit 2 ;;
 esac
+
+# Docs type generation replaces .source while type-aware lint reads it.
+pnpm docs:check
 
 run() {
   case $1 in

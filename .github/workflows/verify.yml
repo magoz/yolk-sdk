@@ -123,8 +123,7 @@ jobs:
   e2e:
     name: ${{ (github.event.pull_request.draft || (github.event.action == 'edited' && !github.event.changes.base)) && 'deferred e2e' || 'e2e' }}
     if: *full
-    # Playwright 1.57 supports Ubuntu 24.04 (#489).
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       BETTER_AUTH_SECRET: ci-e2e-better-auth-secret-0123456789

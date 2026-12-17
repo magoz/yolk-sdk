@@ -1,6 +1,7 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { Predicate } from 'effect'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { parse, parseDocument } from 'yaml'
@@ -16,7 +17,7 @@ const scratch = () => {
 }
 
 describe('CI gates', () => {
-  it('installs only pre-push, respects existing hooks and opts in per worktree', () => {
+  it('installs only pre-push, respects existing hooks and opts in per worktree', async () => {
     const dir = scratch()
 
     const env: NodeJS.ProcessEnv = {
@@ -67,6 +68,18 @@ describe('CI gates', () => {
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init')
     git('worktree', 'add', '-q', '--detach', 'other')
     expect(push(join(dir, 'other'), 'refs/heads/main a b c\n')).toBe('')
+
+    rmSync(hook)
+    rmSync(join(dir, '.git/yolk-pre-push'))
+
+    const installs = [dir, join(dir, 'other'), dir].map(cwd =>
+      promisify(execFile)(process.execPath, [resolve('scripts/install-hooks.mjs')], { cwd, env })
+    )
+
+    await Promise.all(installs)
+    expect(readFileSync(hook)).toEqual(readFileSync('hooks/pre-push'))
+    expect(push(dir, 'refs/heads/main a b c\n')).toBe('pre-push\n')
+    expect(push(join(dir, 'other'), 'refs/heads/main a b c\n')).toBe('pre-push\n')
   })
 
   it('keeps every full check and unit shard behind a fail-closed hosted job', () => {
@@ -75,6 +88,19 @@ describe('CI gates', () => {
     const full = `github.event.pull_request.draft != true && ${event}`
 
     expect(workflow).toMatchObject({
+      on: {
+        pull_request: {
+          branches: ['main'],
+          types: [
+            'opened',
+            'synchronize',
+            'reopened',
+            'ready_for_review',
+            'edited',
+            'converted_to_draft'
+          ]
+        }
+      },
       permissions: { contents: 'read' },
       concurrency: {
         group:
@@ -96,7 +122,7 @@ describe('CI gates', () => {
           'runs-on': 'ubuntu-latest',
           if: `github.event_name == 'pull_request' && github.event.pull_request.draft && ${event}`
         },
-        e2e: { 'runs-on': 'ubuntu-24.04', if: full }
+        e2e: { 'runs-on': 'ubuntu-latest', if: full }
       }
     })
 
@@ -181,11 +207,11 @@ esac
       .trim()
       .split('\n')
 
-    expect(output.slice(0, 2)).toEqual(['install', 'test:anti-slop'])
-    expect(output.slice(2, -2).sort()).toEqual([
+    expect(output.slice(0, 3)).toEqual(['install', 'test:anti-slop', 'docs:check'])
+    expect(output.slice(3, -2).sort()).toEqual([
       'check:packages',
+      'check:root',
       'check:source',
-      'check:types',
       'models:check',
       'test:scripts',
       'test:unit'
@@ -206,9 +232,12 @@ esac
     })
 
     expect(result.status).toBe(1)
-    expect(result.stdout.trim().split('\n').sort()).toEqual([
+    const output = result.stdout.trim().split('\n')
+
+    expect(output[0]).toBe('docs:check')
+    expect(output.slice(1).sort()).toEqual([
+      'check:root',
       'check:source',
-      'check:types',
       'models:check',
       'test:unit:since'
     ])

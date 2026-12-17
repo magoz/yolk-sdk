@@ -34,8 +34,9 @@ Local and release runs keep their original retry settings.
 Outside CI, install copies only `hooks/pre-push` into Git's hooks directory and marks the installing
 worktree in its Git directory. Other worktrees stay inactive until they install. Any configured
 hooks path (including `/dev/null`) or different pre-push hook takes precedence. Run `pnpm pre-push`
-manually there. The hook skips deletions and checks the current checkout; CI verifies the pushed
-code.
+manually there. An older hook also counts as different: inspect it before removing a stale copy and
+reinstalling. The hook skips deletions and checks the current checkout; CI verifies the pushed code.
+Push and Box checks finish docs generation before starting type-aware lint and other source scans.
 
 ## Private verification
 
@@ -48,7 +49,7 @@ ci run --box --ref "$(git rev-parse HEAD)" --command 'bash scripts/ci.sh box'
 ```
 
 `pnpm ci:box` inside the slot uses the same script. It installs once from the clone's shared store,
-finishes the lint corpus before other checks (it creates temporary files under source roots), runs
-the remaining checks alongside unit tests, then runs the DB and Workflow suites. The slot provides
+finishes the lint corpus and docs generation before other checks (both write source files), runs the
+remaining checks alongside unit tests, then runs the DB and Workflow suites. The slot provides
 Docker, prewarmed tools and a private cache for Node and Vitest. No public workflow submits a job.
 This is supplementary feedback; browser tests and merge enforcement stay on GitHub.
