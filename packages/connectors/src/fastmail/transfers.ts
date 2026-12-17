@@ -68,7 +68,7 @@ const blobAccess = (
 
 export const blobDownloadUrl = (template: string, source: typeof Blob.Type) => {
   if (
-    !/^https:\/\/(?:(?:api|jmap)\.fastmail\.com|www\.fastmailusercontent\.com)\/jmap\/download\/\{accountId\}\/\{blobId\}\/\{name\}(?:\?type=\{type\})?$/u.test(
+    !/^https:\/\/(?:(?:api|jmap)\.fastmail\.com|(?:(?:ams|phl|stl)-)?www\.fastmailusercontent\.com)\/jmap\/download\/\{accountId\}\/\{blobId\}\/\{name\}(?:\?type=\{type\})?$/u.test(
       template
     )
   )
@@ -161,7 +161,7 @@ export const uploadFastmailBlob = (
     const { session, headers } = yield* blobAccess(integration, accountId, budget)
 
     if (
-      !/^https:\/\/(?:api|jmap)\.fastmail\.com\/jmap\/upload\/\{accountId\}\/?$/u.test(
+      !/^https:\/\/(?:api|(?:ams|phl|stl)\.api|jmap)\.fastmail\.com\/jmap\/upload\/\{accountId\}\/?$/u.test(
         session.uploadUrl
       )
     ) {

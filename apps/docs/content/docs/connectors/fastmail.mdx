@@ -58,6 +58,17 @@ DAV accepts `UsernamePasswordCredential` with the full account username and a sc
 
 For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message` requires mail and submission. A mail scope can grant write access; enforce action permissions in the host.
 
+## Regional endpoints
+
+Discovery uses `api.fastmail.com`. Fastmail can return global or regional URLs during discovery or failover. If your host restricts outbound HTTPS, allow these exact hosts. Keep redirects disabled.
+
+| JMAP requests and uploads               | Blob downloads                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| `api.fastmail.com`, `jmap.fastmail.com` | `api.fastmail.com`, `jmap.fastmail.com`, `www.fastmailusercontent.com` |
+| `ams.api.fastmail.com`                  | `ams-www.fastmailusercontent.com`                                      |
+| `phl.api.fastmail.com`                  | `phl-www.fastmailusercontent.com`                                      |
+| `stl.api.fastmail.com`                  | `stl-www.fastmailusercontent.com`                                      |
+
 ## Native JMAP actions
 
 `fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim.
@@ -73,6 +84,10 @@ All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Co
 | Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                               |
 | Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                 |
 | Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                         |
+
+`get_vacation_response` and `get_masked_emails` preserve `state: ''`. An empty string cannot guard a write: `ifInState` requires a nonempty token.
+
+Use the corresponding `*_query_changes` action only when the query returned `canCalculateChanges: true`. Otherwise, or if the server responds with `cannotCalculateChanges`, rerun the original query.
 
 Use `set_emails` with `update: { messageId: { 'keywords/$seen': true } }` to mark a message read. Replace `messageId` with the actual ID. To move a message, patch individual `mailboxIds` entries, using `null` to remove membership. `delete_emails` permanently destroys messages.
 
@@ -98,7 +113,7 @@ Start `list_files` at `/`. Use `path` and `destination` for a move or copy; over
 
 For host-only DAV discovery, call `fastmailDavRequest(integration, { service: 'calendar', method: 'OPTIONS', path: '/' })`. Services are `calendar`, `contacts` and `files`. The helper also accepts XML requests for custom reports, properties, collections, access control and locks where supported. Hosts must authorize individual operations, protect response headers, parse XML safely and inspect each status inside a 207 response. Keep this helper out of agent tools.
 
-Only a resource-level 404 means removal. If every requested property fails, the item has `status: 207` and `failedProperties` lists the missing or inaccessible properties.
+If `sync_files` returns HTTP 501, use `list_files` to refresh the folder. Only a resource-level 404 means removal. If every requested property fails, the item has `status: 207` and `failedProperties` lists the missing or inaccessible properties.
 
 ### Structured events
 

@@ -440,6 +440,13 @@ to discover accounts, then `fastmail.query_emails` with
 `{ filter: { text: 'invoice' }, limit: 10 }`. Read `value.result.ids` on success and pass those IDs
 to `fastmail.get_emails` as `ids`.
 
+For outbound HTTPS, allow `api.fastmail.com` for discovery. Both `api.fastmail.com` and
+`jmap.fastmail.com` serve JMAP requests, uploads and downloads. Also allow downloads from
+`www.fastmailusercontent.com`. Regional JMAP and upload hosts are `ams.api.fastmail.com`,
+`phl.api.fastmail.com` and `stl.api.fastmail.com`. Regional downloads use
+`ams-www.fastmailusercontent.com`, `phl-www.fastmailusercontent.com` and
+`stl-www.fastmailusercontent.com`. Match exact origins and disable redirects.
+
 For normalized mail use `fastmail.search`, `fastmail.get_message` and `fastmail.get_thread`.
 `fastmail.get_attachment` requires `ConnectorBinaryHttpClient` and a listed blob ID (25 MiB max).
 Review reply drafts before submitting. `fastmail.draft_update` returns a replacement message ID.

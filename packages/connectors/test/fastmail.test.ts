@@ -19,6 +19,7 @@ import {
 import {
   FastmailConnector,
   FastmailDavClient,
+  downloadFastmailBlob,
   fastmailDavRequest,
   fastmailGetAttachmentAction,
   fastmailJmapRequest,
@@ -53,6 +54,23 @@ const session = {
   uploadUrl: 'https://api.fastmail.com/jmap/upload/{accountId}/',
   eventSourceUrl: 'https://api.fastmail.com/jmap/event/'
 }
+
+const sites = [
+  session,
+  {
+    ...session,
+    apiUrl: 'https://jmap.fastmail.com/jmap/api',
+    downloadUrl:
+      'https://www.fastmailusercontent.com/jmap/download/{accountId}/{blobId}/{name}?type={type}',
+    uploadUrl: 'https://jmap.fastmail.com/jmap/upload/{accountId}/'
+  },
+  ...['ams', 'phl', 'stl'].map(site => ({
+    ...session,
+    apiUrl: `https://${site}.api.fastmail.com/jmap/api/`,
+    downloadUrl: `https://${site}-www.fastmailusercontent.com/jmap/download/{accountId}/{blobId}/{name}?type={type}`,
+    uploadUrl: `https://${site}.api.fastmail.com/jmap/upload/{accountId}/`
+  }))
+]
 
 const response = (status: number, body: string) =>
   ConnectorHttpResponse.make({ status, body, headers: {} })
@@ -744,16 +762,16 @@ describe('Fastmail', () => {
       })
   )
 
-  it.effect(
-    'binds attachments to the message, validates length and separates file bytes from tool JSON',
-    () =>
+  it.effect.each(sites)(
+    'binds attachments to the message, checks length and separates file bytes at $apiUrl',
+    site =>
       Effect.gen(function* () {
         const attachments = get([{ id: 'm', attachments: [file] }])
 
         const h = host(
           json(session),
           attachments,
-          json(session),
+          json(site),
           attachments,
           json(session),
           attachments
@@ -792,7 +810,10 @@ describe('Fastmail', () => {
             expect(split.value.value).not.toHaveProperty('contentBase64')
         }
 
-        expect(urls[0]).toContain('/jmap/download/user/B/download')
+        expect(h.requests[3]?.url).toBe(site.apiUrl)
+        expect(urls[0]).toBe(
+          `${new URL(site.downloadUrl).origin}/jmap/download/user/B/download?type=application%2Foctet-stream`
+        )
         yield* Effect.flip(fetch('B'))
       })
   )
@@ -1127,6 +1148,50 @@ describe('Fastmail', () => {
     })
   )
 
+  it.effect('preserves empty vacation and masked email states but still requires strings', () =>
+    Effect.gen(function* () {
+      for (const [action, method, list] of [
+        ['get_vacation_response', 'VacationResponse/get', [{ id: 'singleton', isEnabled: false }]],
+        ['get_masked_emails', 'MaskedEmail/get', []]
+      ] as const) {
+        const result = { accountId: 'user', list: [...list], state: '', notFound: [] }
+        const h = host(json(session), methods([method, result, '0']))
+        expect(yield* h.invoke(action)).toMatchObject({ value: { result } })
+
+        const malformed = host(json(session), methods([method, { ...result, state: null }, '0']))
+        expect((yield* Effect.flip(malformed.invoke(action))).cause).toBe('validation_failed')
+      }
+    })
+  )
+
+  it.effect('rejects empty mailbox states and empty write guards', () =>
+    Effect.gen(function* () {
+      const result = { accountId: 'user', list: [], state: '', notFound: [] }
+      const read = host(json(session), methods(['Mailbox/get', result, '0']))
+      expect((yield* Effect.flip(read.invoke('get_mailboxes'))).cause).toBe('validation_failed')
+
+      const write = host()
+      const input = { ifInState: '', update: { singleton: { isEnabled: false } } }
+      const error = yield* Effect.flip(write.invoke('set_vacation_response', input))
+      expect(error.cause).toBe('validation_failed')
+      expect(write.requests).toHaveLength(0)
+    })
+  )
+
+  it.effect('rejects regional lookalikes before posting a JMAP request', () =>
+    Effect.gen(function* () {
+      for (const apiUrl of [
+        'https://ams.api.fastmail.com.example.test/jmap/api/',
+        'https://other.api.fastmail.com/jmap/api/',
+        'https://ams.api.fastmail.com/jmap/api/?other'
+      ]) {
+        const h = host(json({ ...session, apiUrl }))
+        expect((yield* Effect.flip(h.invoke('get_mailboxes'))).cause).toBe('validation_failed')
+        expect(h.requests).toHaveLength(1)
+      }
+    })
+  )
+
   it.effect('rejects untrusted API URLs, missing capabilities and miscorrelated results', () =>
     Effect.gen(function* () {
       const h = host(
@@ -1327,58 +1392,104 @@ describe('Fastmail', () => {
     })
   )
 
-  it.effect('checks upload budgets, upload metadata and WebDAV preconditions', () =>
+  it.effect('rejects regional blob lookalikes before transferring bytes', () =>
     Effect.gen(function* () {
-      const h = host()
-      const writes: ConnectorBinaryWriteHttpRequest[] = []
-
-      const binary = (status: number, body: string) => ({
-        status,
-        bytes: new TextEncoder().encode(body),
-        headers: {},
-        bodyComplete: true
-      })
+      const metadata = {
+        ...session,
+        downloadUrl:
+          'https://phl-www.fastmailusercontent.com.example.test/jmap/download/{accountId}/{blobId}/{name}',
+        uploadUrl: 'https://stl.api.fastmail.com.example.test/jmap/upload/{accountId}/'
+      }
 
       const layer = Layer.mergeAll(
-        h.layer,
+        host().layer,
         Layer.succeed(ConnectorBinaryHttpClient, {
-          request: () => Effect.succeed(binary(200, JSON.stringify(session)))
+          request: req => {
+            expect(req.url).toBe(fastmailSessionUrl)
+
+            return Effect.succeed({
+              status: 200,
+              bytes: new TextEncoder().encode(JSON.stringify(metadata)),
+              headers: {},
+              bodyComplete: true
+            })
+          }
         }),
         Layer.succeed(ConnectorBinaryWriteHttpClient, {
-          request: req => {
-            writes.push(req)
-
-            return Effect.succeed(
-              req.method === 'POST'
-                ? binary(201, '{"accountId":"user","blobId":"b","size":2,"type":"text/plain"}')
-                : binary(204, '')
-            )
-          }
+          request: () => Effect.die(new Error('Unexpected upload'))
         })
       )
 
       const budget = { maxBytes: 2, maxMetadataBytes: 4096, maxErrorBodyBytes: 128 }
-      const input = { type: 'text/plain', bytes: new Uint8Array([0, 1]) }
-      yield* Effect.flip(
-        uploadFastmailBlob(
-          integration,
-          { ...input, accountId: 'user' },
-          { ...budget, maxBytes: 1 }
-        ).pipe(Effect.provide(layer))
-      )
-      expect(h.slots).toEqual([])
-      expect(
-        yield* uploadFastmailBlob(integration, { ...input, accountId: 'user' }, budget).pipe(
-          Effect.provide(layer)
-        )
-      ).toMatchObject({ blobId: 'b' })
-      yield* uploadFastmailFile(
+      const download = downloadFastmailBlob(integration, { accountId: 'user', blobId: 'B' }, budget)
+
+      const upload = uploadFastmailBlob(
         integration,
-        { ...input, path: '/file', etag: '"v1"' },
+        { accountId: 'user', type: 'text/plain', bytes: new Uint8Array([0]) },
         budget
-      ).pipe(Effect.provide(layer))
-      expect(writes[0]?.url).toBe('https://api.fastmail.com/jmap/upload/user/')
-      expect(writes[1]?.headers).toMatchObject({ 'if-match': '"v1"' })
+      )
+
+      expect((yield* Effect.flip(download.pipe(Effect.provide(layer)))).code).toBe(
+        'invalid_metadata'
+      )
+      expect((yield* Effect.flip(upload.pipe(Effect.provide(layer)))).code).toBe('invalid_metadata')
     })
+  )
+
+  it.effect.each(sites)(
+    'checks upload budgets, metadata and WebDAV preconditions at $apiUrl',
+    site =>
+      Effect.gen(function* () {
+        const h = host()
+        const writes: ConnectorBinaryWriteHttpRequest[] = []
+
+        const binary = (status: number, body: string) => ({
+          status,
+          bytes: new TextEncoder().encode(body),
+          headers: {},
+          bodyComplete: true
+        })
+
+        const layer = Layer.mergeAll(
+          h.layer,
+          Layer.succeed(ConnectorBinaryHttpClient, {
+            request: () => Effect.succeed(binary(200, JSON.stringify(site)))
+          }),
+          Layer.succeed(ConnectorBinaryWriteHttpClient, {
+            request: req => {
+              writes.push(req)
+
+              return Effect.succeed(
+                req.method === 'POST'
+                  ? binary(201, '{"accountId":"user","blobId":"b","size":2,"type":"text/plain"}')
+                  : binary(204, '')
+              )
+            }
+          })
+        )
+
+        const budget = { maxBytes: 2, maxMetadataBytes: 4096, maxErrorBodyBytes: 128 }
+        const input = { type: 'text/plain', bytes: new Uint8Array([0, 1]) }
+        yield* Effect.flip(
+          uploadFastmailBlob(
+            integration,
+            { ...input, accountId: 'user' },
+            { ...budget, maxBytes: 1 }
+          ).pipe(Effect.provide(layer))
+        )
+        expect(h.slots).toEqual([])
+        expect(
+          yield* uploadFastmailBlob(integration, { ...input, accountId: 'user' }, budget).pipe(
+            Effect.provide(layer)
+          )
+        ).toMatchObject({ blobId: 'b' })
+        yield* uploadFastmailFile(
+          integration,
+          { ...input, path: '/file', etag: '"v1"' },
+          budget
+        ).pipe(Effect.provide(layer))
+        expect(writes[0]?.url).toBe(`${new URL(site.uploadUrl).origin}/jmap/upload/user/`)
+        expect(writes[1]?.headers).toMatchObject({ 'if-match': '"v1"' })
+      })
   )
 })

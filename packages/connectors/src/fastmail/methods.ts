@@ -115,6 +115,9 @@ const list = { list: Schema.Array(ObjectData), notFound: maybeIds }
 
 const got = Schema.Struct({ ...list, state })
 
+// Fastmail returns state: "" for an unset vacation reply and an empty masked email list.
+const gotAllowEmptyState = Schema.Struct({ ...list, state: Schema.String })
+
 const changed = Schema.Struct({
   oldState: state,
   newState: state,
@@ -302,7 +305,7 @@ export const fastmailJmapActions = [
     'read',
     closedInput({ ...delta, sortAsTree: flag, filterAsTree: flag }),
     queryDelta,
-    'Sync a mailbox query.'
+    'Sync a mailbox query only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   mail(
     'set_mailboxes',
@@ -352,7 +355,7 @@ export const fastmailJmapActions = [
     'read',
     closedInput({ ...delta, collapseThreads: flag }),
     queryDelta,
-    'Sync a message search.'
+    'Sync a message search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   mail(
     'set_emails',
@@ -457,7 +460,7 @@ export const fastmailJmapActions = [
     'read',
     queryChanges,
     queryDelta,
-    'Sync a submission search.'
+    'Sync a submission search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   submission(
     'set_submissions',
@@ -472,7 +475,7 @@ export const fastmailJmapActions = [
     'VacationResponse/get',
     'read',
     get,
-    got,
+    gotAllowEmptyState,
     'Read the automatic vacation reply.'
   ),
   vacation(
@@ -531,7 +534,7 @@ export const fastmailJmapActions = [
     'read',
     queryChanges,
     queryDelta,
-    'Sync a contact search.'
+    'Sync a contact search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   contacts(
     'set_contacts',
@@ -562,7 +565,7 @@ export const fastmailJmapActions = [
     'MaskedEmail/get',
     'read',
     get,
-    got,
+    gotAllowEmptyState,
     'List masked addresses and their states.'
   ),
   masked(
