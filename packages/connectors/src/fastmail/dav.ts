@@ -154,7 +154,8 @@ const sync = (service: Service, id: string) =>
   readListing(
     service,
     id,
-    'List changes since a DAV syncToken. Omit for initial sync. Item status 404 means removal; 207 means no requested property succeeded.',
+    'List changes since a DAV syncToken. Omit for initial sync. Item status 404 means removal; 207 means no requested property succeeded.' +
+      (service === 'files' ? ' If WebDAV returns HTTP 501, use list_files instead.' : ''),
     closedInput({
       path: resourcePath(service, true),
       syncToken: Schema.optionalKey(Schema.NonEmptyString)

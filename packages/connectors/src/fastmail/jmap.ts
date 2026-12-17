@@ -114,7 +114,11 @@ const post = (connection: Connection, request: object) =>
   Effect.gen(function* () {
     const { session, auth, using } = connection
 
-    if (!/^https:\/\/(?:api|jmap)\.fastmail\.com\/jmap\/api\/?$/u.test(session.apiUrl)) {
+    if (
+      !/^https:\/\/(?:api|(?:ams|phl|stl)\.api|jmap)\.fastmail\.com\/jmap\/api\/?$/u.test(
+        session.apiUrl
+      )
+    ) {
       return yield* Effect.fail(invalid('Untrusted Fastmail API URL'))
     }
 
