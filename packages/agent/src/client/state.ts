@@ -156,8 +156,8 @@ export type AgentClientState = {
   /**
    * The latest model turn's start (`AgentClientTurnStart`); carry it with `seenEventIds` and
    * `toolRuns`. `AgentStart` and a local submit set a run start (`runTurnStart`). Absent until a
-   * start is seen and in states built before it: tool events then act on the last run holding a
-   * call id, in any turn.
+   * start is seen and in states built before it: lookup then spans all runs, so a repeated call
+   * can look like a replay of an earlier turn.
    */
   readonly turnStart?: AgentClientTurnStart
 }
@@ -710,7 +710,7 @@ const putModelToolRun = (state: AgentClientState, run: AgentToolRun) => {
   const current = toolRunAt(state, index)
 
   // A poll's result can arrive before its input, even before a sibling reuses its id.
-  // Wait for the arguments, then match the finished call anywhere in this model turn.
+  // Wait for the arguments, then match the finished call within `modelRunScope`.
   if (
     current !== undefined &&
     (Predicate.isTagged(run, 'InputStreaming') || Predicate.isTagged(run, 'InputReady'))

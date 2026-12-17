@@ -823,12 +823,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   hosts must send the call as the model emitted it), answers on the last earlier part carrying their
   `requestId` (`toolStateRequestId`; denials: a pending `ApprovalRequested` part), else nothing
   (answers) or a new part after the start (requests, batch events); never a later call reusing the
-  id. Exception in both reducers (`freshBatch`, `hostRunIndex`): after a model start, a new batch
-  event id on that stream before the terminal can be an early poll. In the client a `UserMessage`
-  also closes that window. With no current part or run for the id, give the poll its own unless the
-  earlier match is running or accepted. A missed start can still leave a repeat poll open. Late
-  model input keeps a completed or errored run; different arguments at `ToolInputEnd` get a separate
-  run. The latest turn's last part with the id also gives way to that earlier part when it is known
+  id. Exception in both reducers (`freshBatch`, `hostRunIndex`): after a model start, a new event id
+  for `ToolExecutionStarted`, `ToolExecutionCompleted` or `ToolExecutionError` on that stream before
+  the terminal can be an early poll. Only the client includes `ToolExecutionAccepted` alone and also
+  closes that window at `UserMessage`. With no current part or run for the id, give the poll its own
+  unless the earlier match is running or accepted. A missed start can still leave a repeat poll
+  open. The latest turn's last part with the id also gives way to that earlier part when it is known
   to be another call or to hold another request (`ReplayedPart` answers `true`/`false`/`undefined`,
   as the client's `ReplayedRun`; `InputStreaming` and parts without a request do not say;
   `matchedToolCallIndex`, #361): a replayed earlier turn's request, pause, batch event or answer
@@ -940,8 +940,11 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   first): the latest turn from `firstRun`, an earlier one between its `turnStart.earlier` entry
   (`AgentClientEarlierTurnStart`, appended by each new turn start, remapped by `flatMapToolRuns`)
   and the next start, an unseen earlier turn nothing. No `turnStart` (states built before it, no
-  start seen): last run holding the id, any turn. Tests: `test/chat/resume-turn-boundary.test.ts`
-  (real loop resumes through all three reducers).
+  start seen): lookup spans all runs. `putModelToolRun` ignores `ToolInputStart` when any finished
+  run (completed, accepted or errored) in `modelRunScope` holds the id, and `ToolInputEnd` when one
+  holds the same call. This protects a sibling run against late input. Without model starts an A/B/A
+  poll sequence under one id can look like an A replay (README). Tests:
+  `test/chat/resume-turn-boundary.test.ts` (real loop resumes through all three reducers).
 - Snapshot rebuilds: `buildAgentChatMessages` gives each `toolRuns` run to one part
   (`collectToolRunsByPart`, later runs first, one run per part). Phase 1, runs holding a call
   (`toolRunCall`, own or request's): the last untaken part holding the same call (`Equal.equals`;
