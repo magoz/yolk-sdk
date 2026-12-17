@@ -320,6 +320,36 @@ describe('Fastmail', () => {
     })
   )
 
+  it.effect('distinguishes HTTP rejections from uncertain writes in batch and single actions', () =>
+    Effect.gen(function* () {
+      for (const [httpStatus, status, code] of [
+        [400, 'failed', 'invalid_request'],
+        [408, 'unknown', 'write_unconfirmed'],
+        [429, 'failed', 'rate_limited'],
+        [500, 'unknown', 'write_unconfirmed']
+      ] as const) {
+        const answer = response(httpStatus, 'private')
+        const h = host(json(session), answer, json(session), answer)
+
+        expect(
+          yield* h.invoke('batch_set_read', { messageIds: ['a'], isRead: true })
+        ).toMatchObject({
+          value: { results: [{ messageId: 'a', status, code }] }
+        })
+        expect(yield* h.invoke('set_read', { messageId: 'a', isRead: true })).toMatchObject({
+          error: {
+            code: `fastmail_${code}`,
+            message:
+              status === 'failed'
+                ? 'The message was not changed.'
+                : expect.stringContaining('unconfirmed')
+          }
+        })
+        expect(h.requests).toHaveLength(4)
+      }
+    })
+  )
+
   it.effect('keeps malformed or contradictory method errors unconfirmed', () =>
     Effect.gen(function* () {
       for (const answer of [

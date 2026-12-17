@@ -8,6 +8,7 @@ import {
   EmailBatchResultItem,
   makeEmailBatchSummary
 } from '../email-batch.ts'
+import { ProviderFailure } from '../result.ts'
 import type { AccountConnection } from './jmap.ts'
 import {
   accountId,
@@ -138,7 +139,7 @@ const updateMessages = (connection: AccountConnection, ids: readonly string[], c
 
       let rejection: string | undefined
 
-      if ('code' in failure) {
+      if (failure instanceof ProviderFailure) {
         const code = failure.code.replace(/^fastmail_/u, '')
 
         // RFC 8620 §3.6.2: only serverPartialFail permits a method error after changes.
@@ -195,13 +196,14 @@ const mutations = <
         Effect.gen(function* () {
           const [item] = yield* updateMessages(connection, [input.messageId], change(input))
 
-          if (item?.status !== 'succeeded')
-            return yield* Effect.fail(
-              mailFailure(
-                item?.code ?? 'write_unconfirmed',
-                'Message change unconfirmed. Check the message before retrying.'
-              )
-            )
+          if (item?.status !== 'succeeded') {
+            const message =
+              item?.status === 'failed' || item?.status === 'not_attempted'
+                ? 'The message was not changed.'
+                : 'Message change unconfirmed. Check the message before retrying.'
+
+            return yield* Effect.fail(mailFailure(item?.code ?? 'write_unconfirmed', message))
+          }
 
           return { messageId: input.messageId }
         })
