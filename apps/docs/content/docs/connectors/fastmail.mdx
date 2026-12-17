@@ -39,6 +39,10 @@ The connector has 103 actions. All short names below take the `fastmail.` prefix
 - `set_read` takes `isRead`; `set_starred` takes `isStarred`. `modify_labels` adds or removes mailbox IDs with `addLabelIds` and `removeLabelIds` (removal wins). `move` replaces all memberships with `destinationMailboxId`; `trash` replaces them with Trash. `untrash` removes Trash and adds Inbox. It cannot recover prior folders.
 - `batch_set_read`, `batch_set_starred`, `batch_modify_labels`, `batch_move`, `batch_trash` and `batch_untrash` replace `messageId` with `messageIds` (1–100 unique IDs). Check `results` in input order and `summary`. A successful call can include `failed`, `unknown` or `not_attempted` items alongside `succeeded` ones. Reconcile unknown outcomes before retrying.
 
+Normalized messages use an empty string for a missing subject. Use `get_emails` to distinguish a missing header from an empty one.
+
+For batch writes, HTTP 4xx except 408 and JMAP method errors except `serverPartialFail` confirm rejection. Method and item rate limits both use `rate_limited`. Partial failures, transport errors, HTTP 408 or 5xx, and missing or contradictory acknowledgements leave affected writes `unknown`.
+
 ## Choose credentials
 
 Bind only the slots you need. Credentials stay in the host. Fastmail Basic plans exclude API tokens and app passwords.

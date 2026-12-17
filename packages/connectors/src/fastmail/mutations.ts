@@ -37,6 +37,11 @@ const codes = new Map([
   ['stateMismatch', 'state_mismatch'],
   ['invalidArguments', 'invalid_arguments'],
   ['accountReadOnly', 'account_read_only'],
+  ['accountNotFound', 'account_not_found'],
+  ['accountNotSupportedByMethod', 'account_not_supported_by_method'],
+  ['requestTooLarge', 'request_too_large'],
+  ['serverFail', 'server_fail'],
+  ['serverUnavailable', 'server_unavailable'],
   ['rateLimit', 'rate_limited']
 ])
 
@@ -136,8 +141,10 @@ const updateMessages = (connection: AccountConnection, ids: readonly string[], c
       if ('code' in failure) {
         const code = failure.code.replace(/^fastmail_/u, '')
 
-        if (failure.status === undefined) rejection = codes.get(code)
-        else if (failure.status >= 400 && failure.status < 500 && failure.status !== 408)
+        // RFC 8620 §3.6.2: only serverPartialFail permits a method error after changes.
+        if (failure.status === undefined) {
+          if (code !== 'serverPartialFail') rejection = codes.get(code) ?? 'method_error'
+        } else if (failure.status >= 400 && failure.status < 500 && failure.status !== 408)
           rejection = code
       }
 

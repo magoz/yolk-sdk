@@ -336,10 +336,12 @@ export const invokeMethod = (connection: AccountConnection, method: string, inpu
     const [name, result] = first
 
     if (name === 'error') {
-      const code =
-        Predicate.isString(result.type) && methodErrors.has(result.type)
-          ? result.type
-          : 'method_error'
+      if (rest.length || !Predicate.isString(result.type) || !result.type.trim())
+        return yield* Effect.fail(
+          invalid('Invalid JMAP method error. Reconcile writes before retrying.')
+        )
+
+      const code = methodErrors.has(result.type) ? result.type : 'method_error'
 
       return ActionResult.failure({
         code: `fastmail_${code}`,

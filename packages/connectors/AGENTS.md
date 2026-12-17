@@ -94,6 +94,9 @@
   verbs outside the standard HTTP port. Preserve separate slots, fixed origins, no redirects and
   strong ETag checks. DAV XML parsing is namespace-aware and refuses DTDs. Synthetic tests only; no
   live Fastmail account evidence yet.
+- Fastmail batch writes: HTTP 4xx except 408 and valid JMAP method errors except `serverPartialFail`
+  confirm rejection (RFC 8620 §3.6.2). Ambiguous writes stay `unknown`. Map both method and item
+  rate limits to `rate_limited`.
 - JMAP message content is immutable. Save a draft replacement before deleting the original, guard
   both writes by state and surface partial success with both IDs. Structured calendar updates read
   and patch under the same ETag. Preserve unedited properties; refuse complex series. Run the four

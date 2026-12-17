@@ -297,7 +297,13 @@ describe('Fastmail', () => {
       for (const [type, status, code] of [
         ['rateLimit', 'failed', 'rate_limited'],
         ['stateMismatch', 'failed', 'state_mismatch'],
-        ['serverFail', 'unknown', 'write_unconfirmed']
+        ['accountNotFound', 'failed', 'account_not_found'],
+        ['accountNotSupportedByMethod', 'failed', 'account_not_supported_by_method'],
+        ['requestTooLarge', 'failed', 'request_too_large'],
+        ['serverFail', 'failed', 'server_fail'],
+        ['serverUnavailable', 'failed', 'server_unavailable'],
+        ['vendorSpecific', 'failed', 'method_error'],
+        ['serverPartialFail', 'unknown', 'write_unconfirmed']
       ] as const) {
         const h = host(json(session), methods(['error', { type }, '0']))
         expect(
@@ -309,6 +315,25 @@ describe('Fastmail', () => {
               { messageId: 'b', status, code }
             ]
           }
+        })
+      }
+    })
+  )
+
+  it.effect('keeps malformed or contradictory method errors unconfirmed', () =>
+    Effect.gen(function* () {
+      for (const answer of [
+        methods(['error', {}, '0']),
+        methods(
+          ['error', { type: 'forbidden' }, '0'],
+          ['Email/set', { accountId: 'user', updated: { a: null } }, '0']
+        )
+      ]) {
+        const h = host(json(session), answer)
+        expect(
+          yield* h.invoke('batch_set_read', { messageIds: ['a'], isRead: true })
+        ).toMatchObject({
+          value: { results: [{ messageId: 'a', status: 'unknown', code: 'write_unconfirmed' }] }
         })
       }
     })
