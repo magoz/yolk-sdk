@@ -22,7 +22,7 @@ respect. The [Emulator APIs](../api-reference/emulators) and
 - A **fixture** is a committed recording of the exchanges a case relies on. Fixtures hold synthetic
   or scrubbed data only.
 - An **emulator** is a stand-in that answers from those committed fixtures. The Dropbox, Notion,
-  Todoist, Telegram, GitHub, Google, LinkedIn search, MCP, email, R2, OpenCode Go, and
+  Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search, MCP, email, R2, OpenCode Go, and
   subscription-usage emulators are fixture-only: they never invent an answer. Fortnox and Microsoft
   Graph add a few documented extrapolations, and the model-route emulators (Gateway, OpenAI,
   Anthropic, Codex, Grok) generate synthetic output or scripted turns in the recorded wire shapes.
@@ -208,7 +208,7 @@ await server.close()
 await github.close()
 ```
 
-The rewrite loses the origin. The Dropbox, Notion, GitHub, Google, LinkedIn search, and MCP
+The rewrite loses the origin. The Dropbox, Notion, GitHub, Google, Fastmail, LinkedIn search, and MCP
 emulators answer each route only on its recorded origin, so serve their `fetchOn(origin)` rather
 than `fetch`, with one server per origin for the services that have two (Dropbox, Google, LinkedIn
 search, and MCP with its `afloat` profile). The Fortnox, Microsoft Graph, Todoist, Telegram, model-route, and OpenCode Go emulators
@@ -222,7 +222,7 @@ The connector, MCP, email, and R2 emulators start from a typed seed. The default
 fixtures' synthetic entities, so the fixture seeds of the conformance cases (for example
 `githubConformanceFixtureSeeds`) match it. Most connector emulators take a `profile` (`default` or
 `empty`; Fortnox has its own profiles), and the other seed keys replace parts of it; LinkedIn
-search and MCP take no profile. The emulators that mint timestamps (Fortnox, Microsoft Graph,
+search and MCP take no profile. Fastmail takes no options and accepts only an empty seed (`{}`). The emulators that mint timestamps (Fortnox, Microsoft Graph,
 Dropbox, Notion, Todoist, Telegram, GitHub, Google) take an injectable `now` clock that keeps them
 deterministic. Each emulator's reference section lists its seed keys.
 
@@ -282,7 +282,7 @@ drill run.
 ## Read the ledger and the control plane
 
 On the fixture-only stateful emulators (Dropbox, Notion, Todoist, Telegram, GitHub, Google,
-LinkedIn search, and MCP), `ledger.entries()` records every request in arrival order: method,
+Fastmail, LinkedIn search, and MCP), `ledger.entries()` records every request in arrival order: method,
 path, route template, query and body with credential-named keys redacted, status, evidence, any
 `fault`, and, for a refusal, the `notEmulated` reason. All of them except Todoist and Telegram also
 record the non-credential headers they check. Other ledgers differ:
@@ -334,8 +334,8 @@ Emulators fail closed. On the fixture-only emulators, a request that no fixture 
 answered with one ledgered **400 not-emulated** (`{ error: { type: 'not_emulated', message } }`)
 before anything is written and before any fault is chosen. That includes other routes, other query
 parameters or body keys, unknown ids, cursors the emulator did not issue, and, on the emulators
-that check the origin (Dropbox, Notion, GitHub, Google, LinkedIn search, MCP), another origin.
-GitHub, Google, LinkedIn search, MCP, Todoist, and Telegram ledger a request on no emulated route
+that check the origin (Dropbox, Notion, GitHub, Google, Fastmail, LinkedIn search, MCP), another origin.
+GitHub, Google, Fastmail, LinkedIn search, MCP, Todoist, and Telegram ledger a request on no emulated route
 shape with constant text only (`/<unrecognised>`). Fortnox and Microsoft Graph refuse in the
 provider's error envelope (404 for an unknown route, 400 for an unsupported query or body), and
 the model-route emulators answer an unknown route with a 404. Each emulator's reference section
@@ -455,7 +455,7 @@ signal that the provider changed.
 
 - Use synthetic credentials only, never a real token. Emulators are test stand-ins, not
   secret-scrubbing boundaries.
-- Use a credential each emulator recognises. GitHub, Google, LinkedIn search, and MCP accept only
+- Use a credential each emulator recognises. GitHub, Google, Fastmail, LinkedIn search, and MCP accept only
   a synthetic bearer in the `b64token` form their sections define (see
   [GitHub](../api-reference/emulators#github-emulator)). `synthetic-github-test-token` qualifies;
   a UUID or an all-hex key does not. Such a bearer also suits the other bearer emulators.
@@ -465,9 +465,9 @@ signal that the provider changed.
 - Send the credential only where the provider expects it, such as the `Authorization` bearer or
   Telegram's bot token in the path. There it is never stored or ledgered.
 - Checks for a credential repeated elsewhere in a request differ by emulator:
-  - GitHub, Google, and LinkedIn search refuse a repeat in the path, query, recorded headers, or
+  - GitHub, Google, Fastmail, and LinkedIn search refuse a repeat in the path, query, recorded headers, or
     body.
-  - MCP also checks every other header.
+  - Fastmail and MCP also check every other header.
   - Todoist and Telegram check the path, query, and body.
   - Dropbox, Notion, Fortnox, Microsoft Graph, and the model routes do not check repeats, so a
     credential sent elsewhere can reach the ledger (Fortnox ledgers queries and bodies unredacted).

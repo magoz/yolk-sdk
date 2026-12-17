@@ -18,13 +18,14 @@ emulator is a stateful stand-in for the Fortnox `/3` API that reproduces the obs
 Fortnox conformance cases claim (and answers the connector's other reads with the unverified
 synthetic shapes of its read case fixtures), the Microsoft Graph emulator is a stateful stand-in for
 the Outlook, calendar, and OneDrive routes the Microsoft conformance cases use. The Dropbox, Notion,
-Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search, and MCP emulators are stateful,
-fixture-only stand-ins for the Dropbox RPC and upload routes, the Notion `/v1` routes, the Todoist
-API v1 routes, the Telegram Bot API routes, the GitHub REST routes, the Gmail, Calendar, and Drive
-routes, Fastmail JMAP reads, the Exa and Enrich Layer routes, and the two synthetic MCP servers and
-the Afloat and Figma MCP endpoints their conformance cases use: they answer only what the fixtures
-show and refuse everything else with a 400 not-emulated. The Kie emulator is a stateful,
-fixture-only stand-in for the Kie Market API task read and create routes.
+Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP emulators are stateful, fixture-only
+stand-ins for the Dropbox RPC and upload routes, the Notion `/v1` routes, the Todoist API v1 routes,
+the Telegram Bot API routes, the GitHub REST routes, the Gmail, Calendar, and Drive routes, the Exa
+and Enrich Layer routes, and the two synthetic MCP servers and the Afloat and Figma MCP endpoints
+their conformance cases use: they answer only what the fixtures show and refuse everything else with
+a 400 not-emulated. The Kie emulator is a stateful, fixture-only stand-in for the Kie Market API
+task read and create routes. The Fastmail emulator uses the same stateful wrapper for its ledger and
+faults, with fixed read-only JMAP fixtures.
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
 
@@ -2416,22 +2417,22 @@ catches it.
 `openCodeGoEmulatorRoutes`, the three subscription-usage manifests, `emailEmulatorRoutes`,
 `r2EmulatorRoutes`, `fortnoxEmulatorRoutes`, `microsoftEmulatorRoutes`, `dropboxEmulatorRoutes`,
 `notionEmulatorRoutes`, `todoistEmulatorRoutes`, `telegramEmulatorRoutes`, `githubEmulatorRoutes`,
-`googleEmulatorRoutes`, `linkedInSearchEmulatorRoutes`, and `mcpEmulatorRoutes` (one
-`RPC <origin><path>#<method>` row per JSON-RPC method) list every emulated route with `method`,
-`path`, `kind`, `write`, the conformance `caseIds` it follows, `evidence` (`verified` or
-`unverified`), and `observedAt`. Every response from an unverified route of a fetch-handler emulator
-carries `x-emulator-evidence: unverified`; the email and R2 emulators record evidence on each ledger
-entry instead, since their plain-JSON replies carry no header. The Gateway route is `verified`
-(`observedAt: '2026-09-30'`): its wire shapes are checked against the verified live recordings.
-Every other route (OpenAI, Anthropic, Codex, Grok, OpenCode Go, the usage routes, email, R2,
-Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search,
-and MCP) is unverified, like the synthetic fixtures it follows. Each manifest route maps to its own
-handler; an emulator whose manifest has a route without a handler throws when it is constructed. The
-Yolk repository checks these manifests: unknown case ids, duplicate routes, connector write routes
-without verified evidence, verified connector write routes whose `observedAt` is missing,
-unreadable, or in the future, and verified routes whose cited cases have no verified fixture fail,
-as do verified connector write routes citing no cases; unverified or stale (over 30 days) evidence
-and other routes citing no cases warn.
+`googleEmulatorRoutes`, `fastmailEmulatorRoutes`, `linkedInSearchEmulatorRoutes`,
+`kieEmulatorRoutes`, and `mcpEmulatorRoutes` (one `RPC <origin><path>#<method>` row per JSON-RPC
+method) list every emulated route with `method`, `path`, `kind`, `write`, the conformance `caseIds`
+it follows, `evidence` (`verified` or `unverified`), and `observedAt`. Every response from an
+unverified route of a fetch-handler emulator carries `x-emulator-evidence: unverified`; the email
+and R2 emulators record evidence on each ledger entry instead, since their plain-JSON replies carry
+no header. The Gateway route is `verified` (`observedAt: '2026-09-30'`): its wire shapes are checked
+against the verified live recordings. Every other route (OpenAI, Anthropic, Codex, Grok, OpenCode
+Go, the usage routes, email, R2, Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub,
+Google, Fastmail, LinkedIn search, and MCP) is unverified, like the synthetic fixtures it follows.
+Each manifest route maps to its own handler; an emulator whose manifest has a route without a
+handler throws when it is constructed. The Yolk repository checks these manifests: unknown case ids,
+duplicate routes, connector write routes without verified evidence, verified connector write routes
+whose `observedAt` is missing, unreadable, or in the future, and verified routes whose cited cases
+have no verified fixture fail, as do verified connector write routes citing no cases; unverified or
+stale (over 30 days) evidence and other routes citing no cases warn.
 
 The email emulator's eight write routes are unverified connector writes. Until an owner-approved
 live run against a practice mailbox verifies them, the repository lists them in a visible,
