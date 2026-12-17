@@ -39,6 +39,8 @@ budget without `maxMetadataBytes`; existing OneDrive download keeps its original
 
 ## Capability matrix
 
+For [Fastmail](./fastmail), agents can use `fastmail.list_attachments` and `fastmail.get_attachment` with `messageId` and a listed `blobId` (25 MiB maximum, host `ConnectorBinaryHttpClient`). Hosts can use `downloadFastmailBlob`, `streamFastmailBlob` and `uploadFastmailBlob` for JMAP attachments and contact photos. WebDAV storage uses `downloadFastmailFile`, `streamFastmailFile` and `uploadFastmailFile` with separate credentials.
+
 All names below are exported through the indicated `@yolk-sdk/connectors/*` subpath.
 
 | Provider/subpath       | Host byte retrieval                                                                                                                                                                                                                        | Host byte writes                                     | Discovery and limits                                                                                                                 |

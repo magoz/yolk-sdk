@@ -13,7 +13,7 @@ port-level fakes instead: plain-JSON backends for `EmailClient` and for `R2Presi
 conformance fixtures (verified recordings for the Gateway, synthetic placeholders elsewhere), and
 each emulated route names the conformance cases it follows. The package depends on `effect`; the
 Node-only `fortnox`, `microsoft`, `dropbox`, `notion`, `todoist`, `telegram`, `github`, `google`,
-`linkedin-search`, `mcp`, and `kie` subpaths also depend on the upstream `@emulators/core` runtime
+`fastmail`, `linkedin-search`, `mcp`, and `kie` subpaths also depend on the upstream `@emulators/core` runtime
 (Apache-2.0, pinned to exactly `0.12.0`).
 
 There is no root export. Import an explicit subpath.
@@ -1191,6 +1191,12 @@ Faults, the ledger, clock-free recovery, and the control plane behave as in the 
 429 fault with `retry-after` reaches the connector as `google_rate_limited`. The `drills` option
 (nineteen booleans, one per Google case) is a test-only knob that makes exactly the matching
 conformance case fail.
+
+## Fastmail emulator
+
+`@yolk-sdk/emulators/fastmail` exports `makeFastmailEmulator`, `fastmailEmulatorOrigin` and `fastmailEmulatorRoutes`. Route `https://api.fastmail.com` to the emulator's `fetch` for the four [Fastmail conformance cases](../connectors/fastmail#conformance-cases). Use `fetchOn(fastmailEmulatorOrigin)` over loopback. Close the emulator after testing.
+
+Only the fixture requests for `GET /jmap/session` and `POST /jmap/api/` are supported. Both are unverified reads. Use a synthetic bearer such as `synthetic-practice-key` following the shared GitHub emulator bearer rules. Extra headers, JSON key order and media-type parameters may differ. Other calls, writes, queries and repeated JSON keys return a ledgered 400 without consuming a fault.
 
 ## LinkedIn search emulator
 

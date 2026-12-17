@@ -27,6 +27,13 @@ import {
 } from '@yolk-sdk/connectors/dropbox'
 import { streamEmailAttachment } from '@yolk-sdk/connectors/email'
 import {
+  downloadFastmailBlob,
+  downloadFastmailFile,
+  streamFastmailBlob,
+  streamFastmailFile,
+  fastmailScopes
+} from '@yolk-sdk/connectors/fastmail'
+import {
   downloadFortnoxArchiveFile,
   downloadFortnoxInboxFile,
   downloadFortnoxInvoicePreview,
@@ -78,6 +85,7 @@ const pdfHalves = [pdfFile.slice(0, 2), pdfFile.slice(2)]
 
 /** Slots that are not `<connector>.oauth`. */
 const tokenSlots = new Map([
+  ['fastmail', 'fastmail.token'],
   ['todoist', 'todoist.api_token'],
   ['telegram', 'telegram.bot_token']
 ])
@@ -338,7 +346,44 @@ type HelperCase = {
 
 const fortnoxPreviewInput = { documentNumber: FortnoxDocumentNumber.make('1001') }
 
+const fastmailFiles = makeIntegration({
+  connectorId: 'fastmail',
+  credentialBindings: [makeCredentialBinding({ slotId: 'fastmail.files', credentialRef: 'files' })]
+})
+
+const blobInput = { accountId: 'user', blobId: 'blob' }
+
+const oneDriveAnswers = [
+  json(oneDriveFile),
+  { status: 302, headers: { Location: 'https://cdn.sharepoint-df.com/x?tempauth=SECRET' } },
+  { status: 200, chunks: halves }
+]
+
 const helperCases: ReadonlyArray<HelperCase> = [
+  {
+    name: 'Fastmail blob',
+    helper: streamFastmailBlob,
+    answers: [
+      json({
+        accounts: { user: { accountCapabilities: { [fastmailScopes.mail]: {} } } },
+        downloadUrl:
+          'https://www.fastmailusercontent.com/jmap/download/{accountId}/{blobId}/{name}?type={type}',
+        uploadUrl: 'https://api.fastmail.com/jmap/upload/{accountId}/'
+      }),
+      { status: 200, chunks: halves }
+    ],
+    buffered: downloadFastmailBlob(integration('fastmail'), blobInput, budget),
+    streamed: streamFastmailBlob(integration('fastmail'), blobInput, budget),
+    contentLength: undefined
+  },
+  {
+    name: 'Fastmail WebDAV',
+    helper: streamFastmailFile,
+    answers: [{ status: 200, chunks: halves }],
+    buffered: downloadFastmailFile(fastmailFiles, { path: '/user/files/test' }, budget),
+    streamed: streamFastmailFile(fastmailFiles, { path: '/user/files/test' }, budget),
+    contentLength: undefined
+  },
   {
     name: 'Dropbox',
     helper: streamDropboxFile,
@@ -350,11 +395,7 @@ const helperCases: ReadonlyArray<HelperCase> = [
   {
     name: 'OneDrive (through one unauthenticated redirect)',
     helper: streamOneDriveItem,
-    answers: [
-      json(oneDriveFile),
-      { status: 302, headers: { Location: 'https://cdn.sharepoint-df.com/x?tempauth=SECRET' } },
-      { status: 200, chunks: halves }
-    ],
+    answers: oneDriveAnswers,
     buffered: downloadOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget),
     streamed: streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget),
     // Graph's metadata size is not a byte snapshot: only a declared length binds the body.
@@ -703,7 +744,7 @@ describe('ConnectorBinaryHttpClient.stream guarantees, rechecked by the SDK', ()
       expect(dropbox.host.requests).toHaveLength(1)
       expect(JSON.stringify(error)).not.toContain('SECRET')
 
-      const host = scriptedHost(helperCases[1]?.answers ?? [], 'stream')
+      const host = scriptedHost(oneDriveAnswers, 'stream')
 
       yield* readAll(
         streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget)
@@ -858,7 +899,7 @@ describe('encoded lengths, per-hop scopes, early stops and revisions', () => {
 
   it.effect('closes each redirect hop at once, before the body is read', () =>
     Effect.gen(function* () {
-      const oneDrive = scriptedHost(helperCases[1]?.answers ?? [], 'stream')
+      const oneDrive = scriptedHost(oneDriveAnswers, 'stream')
 
       yield* Effect.scoped(
         streamOneDriveItem(integration('microsoft'), { itemId: oneDriveFile.id }, budget).pipe(
@@ -1254,7 +1295,7 @@ describe('getOneDriveDownloadUrl', () => {
 
   it.effect('never selects the downloadUrl for downloads', () =>
     Effect.gen(function* () {
-      const host = scriptedHost(helperCases[1]?.answers ?? [], 'request')
+      const host = scriptedHost(oneDriveAnswers, 'request')
 
       yield* downloadOneDriveItem(
         integration('microsoft'),

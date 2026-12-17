@@ -98,6 +98,10 @@
       "types": "./src/google.ts",
       "default": "./src/google.ts"
     },
+    "./fastmail": {
+      "types": "./src/fastmail.ts",
+      "default": "./src/fastmail.ts"
+    },
     "./linkedin-search": {
       "types": "./src/linkedin-search.ts",
       "default": "./src/linkedin-search.ts"
@@ -212,6 +216,11 @@
         "types": "./dist/google.d.mts",
         "import": "./dist/google.mjs",
         "default": "./dist/google.mjs"
+      },
+      "./fastmail": {
+        "types": "./dist/fastmail.d.mts",
+        "import": "./dist/fastmail.mjs",
+        "default": "./dist/fastmail.mjs"
       },
       "./linkedin-search": {
         "types": "./dist/linkedin-search.d.mts",

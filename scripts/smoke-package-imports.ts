@@ -72,6 +72,8 @@ const packages: ReadonlyArray<PackageManifest> = [
       './dropbox/conformance',
       './email',
       './email/conformance',
+      './fastmail',
+      './fastmail/conformance',
       './figma',
       './figma/conformance',
       './fortnox',
@@ -187,6 +189,7 @@ const packages: ReadonlyArray<PackageManifest> = [
       './telegram',
       './github',
       './google',
+      './fastmail',
       './linkedin-search',
       './mcp',
       './kie'
@@ -383,6 +386,10 @@ const main = async () => {
         xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',
         'gpt-tokenizer': '^4.1.2',
         react: '>=19',
+        // Dependency of @yolk-sdk/connectors (./fastmail).
+        saxes: '6.0.0',
+        'ical.js': '2.2.1',
+        'timezones-ical-library': '3.2.0',
         // Dependency of @yolk-sdk/codemode (./cloudflare).
         sucrase: '^3.35.1',
         workflow: '5.0.0-beta.42'
@@ -542,6 +549,13 @@ const main = async () => {
           'const r2Conformance = await import("@yolk-sdk/connectors/r2-storage/conformance")',
           'if (r2Conformance.r2ConformanceCases.length !== 6 || r2Conformance.r2ConformanceFixtures.length !== 14 || typeof r2Conformance.r2PortsLayerFromBackend !== "function" || typeof r2Conformance.makeR2ReplayBackend !== "function" || typeof r2Conformance.findR2PortFixtureSecrets !== "function") throw new Error("Missing R2 conformance cases/fixtures/bridge")',
           'if (r2Conformance.r2ConformanceCases.filter(testCase => testCase.safety === "read").length !== 4 || r2Conformance.r2ConformanceCases.filter(testCase => testCase.safety === "write-irreversible").length !== 2) throw new Error("R2 conformance safety mismatch")',
+          'const fastmail = await import("@yolk-sdk/connectors/fastmail")',
+          'if (fastmail.FastmailConnector.actions.length !== 103 || !fastmail.fastmailGetAttachmentAction.fileOutput) throw new Error("Fastmail action catalog mismatch")',
+          'const fmCases = await import("@yolk-sdk/connectors/fastmail/conformance")',
+          'if (fmCases.fastmailConformanceCases.length !== 4 || fmCases.fastmailConformanceFixtures.length !== 4 || fmCases.fastmailConformanceCases.some(c=>c.safety!=="read")) throw new Error("Fastmail conformance mismatch")',
+          'const fmEmulator = await import("@yolk-sdk/emulators/fastmail")',
+          'if (fmEmulator.fastmailEmulatorRoutes.length !== 2 || fmEmulator.fastmailEmulatorRoutes.some(r=>r.write)) throw new Error("Fastmail emulator mismatch")',
+          'if (fastmail.FastmailConnector.id !== "fastmail" || typeof fastmail.downloadFastmailBlob !== "function" || !fastmail.FastmailConnector.actions.some(a => a.id === "fastmail.list_events" && a.access === "read")) throw new Error("Missing Fastmail exports")',
           'const emailConformance = await import("@yolk-sdk/connectors/email/conformance")',
           'if (emailConformance.emailConformanceCases.length !== 10 || emailConformance.emailConformanceFixtures.length !== 32 || typeof emailConformance.emailClientLayerFromBackend !== "function" || typeof emailConformance.makeEmailReplayBackend !== "function") throw new Error("Missing email conformance cases/fixtures/bridge")',
           'if (emailConformance.emailConformanceCases.filter(testCase => testCase.safety === "write-irreversible").length !== 3 || emailConformance.emailConformanceCases.filter(testCase => testCase.safety === "read").length !== 3) throw new Error("Email conformance safety mismatch")',

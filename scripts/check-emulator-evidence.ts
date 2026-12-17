@@ -119,6 +119,11 @@ import {
 import { githubEmulatorRoutes } from '../packages/emulators/src/github.ts'
 import { googleEmulatorRoutes } from '../packages/emulators/src/google.ts'
 import { kieEmulatorRoutes } from '../packages/emulators/src/kie.ts'
+import {
+  fastmailConformanceCases,
+  fastmailConformanceFixtures
+} from '../packages/connectors/src/fastmail/conformance/index.ts'
+import { fastmailEmulatorRoutes } from '../packages/emulators/src/fastmail.ts'
 import { linkedInSearchEmulatorRoutes } from '../packages/emulators/src/linkedin-search.ts'
 import { mcpEmulatorRoutes } from '../packages/emulators/src/mcp.ts'
 import { microsoftEmulatorRoutes } from '../packages/emulators/src/microsoft.ts'
@@ -229,6 +234,7 @@ export const emulatorManifests: ReadonlyArray<EvidenceManifest> = [
   { name: 'telegram', routes: telegramEmulatorRoutes },
   { name: 'github', routes: githubEmulatorRoutes },
   { name: 'google', routes: googleEmulatorRoutes },
+  { name: 'fastmail', routes: fastmailEmulatorRoutes },
   { name: 'linkedin-search', routes: linkedInSearchEmulatorRoutes },
   { name: 'mcp', routes: mcpEmulatorRoutes },
   { name: 'kie', routes: kieEmulatorRoutes }
@@ -355,6 +361,7 @@ export const knownConformanceCaseIds: ReadonlySet<string> = new Set([
   ...telegramConformanceCases.map(testCase => testCase.id),
   ...githubConformanceCases.map(testCase => testCase.id),
   ...googleConformanceCases.map(testCase => testCase.id),
+  ...fastmailConformanceCases.map(testCase => testCase.id),
   ...linkedInSearchConformanceCases.map(testCase => testCase.id),
   ...mcpConformanceCases.map(testCase => testCase.id),
   // Opt-in, outside the default suite, but cited by the MCP emulator's synthetic legacy rows.
@@ -426,6 +433,7 @@ export const repoFixtureEvidenceByCase: ReadonlyMap<
   ...telegramConformanceFixtures,
   ...githubConformanceFixtures,
   ...googleConformanceFixtures,
+  ...fastmailConformanceFixtures,
   ...linkedInSearchConformanceFixtures,
   ...mcpConformanceFixtures,
   ...mcpConformanceServerPingFixtures,

@@ -19,6 +19,10 @@ import {
 import { makeConnectorToolModule, makeConnectorToolRegistration } from '@yolk-sdk/connectors/agent'
 import { EmailGetAttachmentFileOutput, emailGetAttachmentAction } from '@yolk-sdk/connectors/email'
 import {
+  FastmailGetAttachmentFileOutput,
+  fastmailGetAttachmentAction
+} from '@yolk-sdk/connectors/fastmail'
+import {
   GmailGetAttachmentFileOutput,
   GmailGetAttachmentOutput,
   gmailGetAttachmentAction
@@ -81,6 +85,7 @@ describe('connector actions that yield files', () => {
   })
 
   it('declares byte-free outputs for the email attachment actions', () => {
+    expect(fastmailGetAttachmentAction.fileOutput?.schema).toBe(FastmailGetAttachmentFileOutput)
     expect(gmailGetAttachmentAction.fileOutput?.schema).toBe(GmailGetAttachmentFileOutput)
     expect(outlookGetAttachmentAction.fileOutput?.schema).toBe(OutlookGetAttachmentFileOutput)
     expect(emailGetAttachmentAction.fileOutput?.schema).toBe(EmailGetAttachmentFileOutput)

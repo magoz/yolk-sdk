@@ -12,6 +12,7 @@ Connectors are typed external API actions. Use them directly or adapt them into 
 | Afloat          | `@yolk-sdk/connectors/afloat`          | `AfloatApiKeyCredentialSlot`                 | none                                               | `afloat.mcp_auth`                                                                                                          |
 | Dropbox         | `@yolk-sdk/connectors/dropbox`         | Dropbox OAuth slots                          | none                                               | metadata + file-management + host download                                                                                 |
 | Generic email   | `@yolk-sdk/connectors/email`           | incoming and SMTP credential slots           | incoming/SMTP protocol, host, port, security       | list, get, draft, send, IMAP message state                                                                                 |
+| Fastmail        | `@yolk-sdk/connectors/fastmail`        | JMAP token and separate DAV slots            | `username` for DAV OAuth discovery                 | mail, contacts, calendars, vacation replies, Masked Email and files                                                        |
 | Figma           | `@yolk-sdk/connectors/figma`           | `FigmaOAuthCredentialSlot`                   | none                                               | `figma.mcp_auth`                                                                                                           |
 | Fortnox         | `@yolk-sdk/connectors/fortnox`         | Fortnox OAuth slots                          | none                                               | company, customers, invoices, suppliers, articles, prices, cost centers, payments, offers, print, inbox, settings, profile |
 | GitHub          | `@yolk-sdk/connectors/github`          | `GithubTokenSlot`, `GithubUploadTokenSlot`   | `owner`, `repo`                                    | issue, PR, review, merge, repo context actions                                                                             |
@@ -45,6 +46,10 @@ agent access, approval, and file-handling policy.
 | Action id         | What it does                                                       |
 | ----------------- | ------------------------------------------------------------------ |
 | `afloat.mcp_auth` | builds Afloat remote MCP server URL, protocol version, and API key |
+
+## Fastmail
+
+Use `fastmail.search`, `fastmail.get_thread`, `fastmail.draft_reply` and `fastmail.get_attachment` for agent mail workflows. Attachment tools return `{ value, files }` through `fileOutput`. See [Fastmail](../connectors/fastmail) for structured events, native JMAP and DAV actions, batch outcomes, credentials and file helpers.
 
 ## Figma
 

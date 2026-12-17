@@ -60,6 +60,7 @@ There is no root export. Import an explicit subpath:
 | `@yolk-sdk/emulators/telegram`        | `makeTelegramEmulator`, `telegramEmulatorRoutes`, seed and fault schemas (Node only)                                                   |
 | `@yolk-sdk/emulators/github`          | `makeGithubEmulator`, `githubEmulatorRoutes`, seed and fault schemas (Node only)                                                       |
 | `@yolk-sdk/emulators/google`          | `makeGoogleEmulator`, `googleEmulatorRoutes`, seed and fault schemas (Gmail, Calendar, Drive; Node only)                               |
+| `@yolk-sdk/emulators/fastmail`        | `makeFastmailEmulator`, `fastmailEmulatorRoutes`, `fastmailEmulatorOrigin` (Node only)                                                 |
 | `@yolk-sdk/emulators/linkedin-search` | `makeLinkedInSearchEmulator`, `linkedInSearchEmulatorRoutes`, seed and fault schemas (Exa, Enrich Layer; Node only)                    |
 | `@yolk-sdk/emulators/mcp`             | `makeMcpEmulator`, `mcpEmulatorRoutes`, seed and fault schemas (synthetic, Afloat, and Figma MCP servers; Node only)                   |
 | `@yolk-sdk/emulators/kie`             | `makeKieEmulator`, `kieEmulatorRoutes`, seed and fault schemas (Kie Market API task read and create; Node only)                        |
@@ -1960,6 +1961,15 @@ Faults and the control plane behave as in the Dropbox emulator (the ledger recor
 `drills: { gmailPageRepeats, attachmentStandardBase64, notFoundWithoutMessage, gmailThreadPageRepeats, metadataHeadersIgnored, labelListingOmitsUserLabels, draftSearchDraftsNull, labelDeleteKeepsOnMessages, draftUpdateKeepsContent, trashAnswerOmitsTrash, sentMessageWithoutTo, calendarPageRepeats, eventQueryIgnored, eventPatchKeepsSummary, repeatedEventDeleteConflict, drivePageRepeats, getFileWithoutParents, trashedListingOmitsTrashed, listIncludesTrashed }`
 (booleans) each make the emulator disagree with exactly one Google case, only to prove that case
 catches it.
+
+## Fastmail emulator
+
+`await makeFastmailEmulator()` serves the four synthetic Fastmail conformance reads on
+`fastmailEmulatorOrigin` through `fetch` or `fetchOn(fastmailEmulatorOrigin)` over loopback. Call
+`close()` when finished. Only `GET /jmap/session` and the fixture `Thread/get` and `Email/get` calls
+at `POST /jmap/api/` are emulated. Both routes are unverified. Only the shared recognisable bearer
+(use `synthetic-practice-key`), extra headers, JSON key order and media-type parameters may differ.
+Queries, repeated JSON keys, writes and all other calls get a ledgered 400 before faults.
 
 ## LinkedIn search emulator
 

@@ -5,6 +5,12 @@ Effect `HttpClient` routing that points code at them.
 
 ## Subpaths
 
+`@yolk-sdk/emulators/fastmail` (`src/fastmail.ts`) uses the shared fail-closed wrapper and lazy
+`statefulCoreRuntime`. Its two read routes mirror the synthetic Fastmail JMAP fixtures. Only the
+shared recognisable bearer, extra headers, JSON key order and media-type parameters may differ;
+reject queries, repeated keys and all other calls before faults. `test/fastmail-conformance.test.ts`
+checks byte parity and the real connector in-process and over loopback.
+
 | Subpath                               | Source                                   | Role                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@yolk-sdk/emulators/router`          | `src/router.ts`                          | `EmulatorRoute`, `EmulatedHttpClient.layer`, `InProcessHttpClient.layer`                                                                                                                                                                                                                                           |

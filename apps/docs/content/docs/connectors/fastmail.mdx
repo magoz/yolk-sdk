@@ -1,0 +1,130 @@
+---
+title: Fastmail
+description: Search and send mail, sync contacts, manage calendars and access files through Fastmail's public protocols.
+---
+
+## Search mail
+
+Install `@yolk-sdk/connectors`, `@yolk-sdk/agent` and `effect` as shown in the [connector guide](./index). Bind a read-only [JMAP API token](https://www.fastmail.com/help/setup/other/api-tokens/) for the first search. Your host supplies `CredentialResolver` and `ConnectorHttpClient`.
+
+```ts title="Fastmail search (host fragment)"
+import { makeCredentialBinding, makeIntegration } from '@yolk-sdk/connectors'
+import { FastmailConnector, FastmailTokenSlot } from '@yolk-sdk/connectors/fastmail'
+
+const integration = makeIntegration({
+  connectorId: FastmailConnector.id,
+  credentialBindings: [
+    makeCredentialBinding({ slotId: FastmailTokenSlot.id, credentialRef: 'mail-token-ref' })
+  ]
+})
+
+const search = FastmailConnector.invoke({
+  integration,
+  action: 'fastmail.search',
+  input: { text: 'invoice', limit: 10 }
+})
+```
+
+Run the Effect with the host layer. On success, use `value.messages` for summaries. Pass a message's `id` as `messageId` to `fastmail.get_message`, or its `threadId` to `fastmail.get_thread`. Treat mail, HTML and attachments as untrusted.
+
+## Work with mail
+
+The connector has 103 actions. All short names below take the `fastmail.` prefix. Mail actions accept an optional `accountId` and otherwise use the primary mail account.
+
+- `search` and `list_drafts` return metadata newest first. Combine `text`, `mailboxId`, `isRead` and `isStarred`. Page these and `get_thread` with zero-based `position` and `limit` (default 20, maximum 50).
+- `get_message` and `get_thread` return recipients, flags, mailbox IDs, a snippet and attachment metadata. The default `full` format prefers plain text, then HTML. Check `bodyMimeType`, `encodingProblem` and `truncated` (16,000 characters per message, 64,000 bytes requested per part). Use `format: 'metadata'` to omit bodies. For native headers and body projections use `get_emails`.
+- `list_attachments` takes `messageId`. Pass that ID and a listed `blobId` to `get_attachment` with a host `ConnectorBinaryHttpClient`. The action checks membership, a 25 MiB limit and exact byte length. Direct invocation returns `contentBase64`. The agent adapter returns `{ value, files }` with metadata and a file reference or `FileUnavailable`.
+- `draft_compose` needs `from`, `to`, `subject` and `text`. `draft_reply` needs `messageId`, `from` and `text`; it uses Reply-To or From and carries the original Message-ID into the reply headers. Both accept `contentType: 'html'` and uploaded `attachments` (`blobId`, `name`, `type`). Review recipients before calling `send_message` separately with the saved `messageId` as `emailId`.
+- `draft_update` takes `messageId` and the complete replacement, including attachments. JMAP content is immutable. It saves a new ID, then conditionally deletes the old one. On `fastmail_draft_update_partial`, inspect both IDs in `error.underlying` before cleanup. `draft_delete` permanently removes a draft. Both require the draft to be filed only in Drafts.
+- `set_read` takes `isRead`; `set_starred` takes `isStarred`. `modify_labels` adds or removes mailbox IDs with `addLabelIds` and `removeLabelIds` (removal wins). `move` replaces all memberships with `destinationMailboxId`; `trash` replaces them with Trash. `untrash` removes Trash and adds Inbox. It cannot recover prior folders.
+- `batch_set_read`, `batch_set_starred`, `batch_modify_labels`, `batch_move`, `batch_trash` and `batch_untrash` replace `messageId` with `messageIds` (1–100 unique IDs). Check `results` in input order and `summary`. A successful call can include `failed`, `unknown` or `not_attempted` items alongside `succeeded` ones. Reconcile unknown outcomes before retrying.
+
+## Choose credentials
+
+Bind only the slots you need. Credentials stay in the host. Fastmail Basic plans exclude API tokens and app passwords.
+
+| Slot                                         | Credential and service                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `FastmailTokenSlot` (`fastmail.token`)       | JMAP bearer token, API key or OAuth access token for mail, contacts, vacation responses, Masked Email and blobs |
+| `FastmailCalendarSlot` (`fastmail.calendar`) | CalDAV at `caldav.fastmail.com`                                                                                 |
+| `FastmailContactsSlot` (`fastmail.contacts`) | CardDAV at `carddav.fastmail.com` for vCards; JMAP contacts use the token slot                                  |
+| `FastmailFilesSlot` (`fastmail.files`)       | WebDAV at `webdav.fastmail.com`, including shared folders                                                       |
+
+DAV accepts `UsernamePasswordCredential` with the full account username and a scoped [app password](https://www.fastmail.com/help/security/security-basics/app-passwords/), or `OAuthCredential` with the corresponding access. For OAuth calendar and address book discovery, set integration `config.username` to the Fastmail login address. Never use a normal login password.
+
+For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message` requires mail and submission. A mail scope can grant write access; enforce action permissions in the host.
+
+## Native JMAP actions
+
+`fastmail.get_session` returns the account map, primary accounts, capabilities, limits and URL templates. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim.
+
+All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620), [Mail](https://www.rfc-editor.org/rfc/rfc8621), [Contacts](https://www.rfc-editor.org/rfc/rfc9610) and [Masked Email](https://www.fastmail.com/dev/). Filter objects, projected record fields and patch objects use native JSON. A `create` map uses client-selected keys; an `update` map uses server IDs. Use `ifInState` to guard changes. Destruction actions take `destroy`, an array of IDs.
+
+| Resource                          | Actions                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Folders and labels                | `get_mailboxes`, `query_mailboxes`, `mailbox_changes`, `mailbox_query_changes`, `set_mailboxes`, `delete_mailboxes`                                                                                                      |
+| Conversations                     | `get_threads`, `thread_changes`                                                                                                                                                                                          |
+| Messages                          | `get_emails`, `query_emails`, `email_changes`, `email_query_changes`, `get_search_snippets`, `set_emails`, `delete_emails`, `copy_emails`, `import_emails`, `parse_emails`, `copy_blobs`                                 |
+| Sending                           | `create_draft`, `send_message`, `get_identities`, `identity_changes`, `set_identities`, `delete_identities`, `get_submissions`, `query_submissions`, `submission_changes`, `submission_query_changes`, `set_submissions` |
+| Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                               |
+| Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                 |
+| Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                         |
+
+Use `set_emails` with `update: { messageId: { 'keywords/$seen': true } }` to mark a message read. Replace `messageId` with the actual ID. To move a message, patch individual `mailboxIds` entries, using `null` to remove membership. `delete_emails` permanently destroys messages.
+
+For `set_masked_emails`, pass `create: { mask: { state: 'enabled', forDomain: 'https://example.com' } }`. Read the generated address from `result.created.mask.email`. Fastmail defaults to `pending` and automatically deletes addresses still pending after 24 hours. Update `state` to `disabled` to send incoming mail to trash, or `deleted` to bounce it.
+
+For a text draft, call `create_draft` with `draftsMailboxId`, `from`, `to` (an address array), `subject` and `text`. Optional attachments take `blobId`, `name` and `type`. Review the saved draft, then pass `result.created.draft.id` as `emailId` to `send_message` with `identityId`, `draftsMailboxId` and `sentMailboxId`. Use `set_emails` and `set_submissions` for native bodies, reply headers and envelopes. Acceptance does not guarantee delivery. A submission can succeed while the move to Sent fails. **Never automatically retry a write.** Inspect submissions and the mailbox first, including after transport or decoding errors.
+
+`fastmailJmapRequest(integration, { capabilities, methodCalls })` is a host-only batch helper. Use capability keys such as `['mail']`; core is automatic. Pass native `[method, arguments, callId]` tuples with explicit account IDs where required. It supports result references, `createdIds`, `Core/echo` and push subscription methods. Inspect every `methodResponses` entry, including errors inside HTTP 200. Keep arbitrary batches out of agent tools. The host owns push endpoints and event streams.
+
+## Calendars, vCards and files
+
+Provide `FastmailDavClient` in the same layer for DAV actions. Its `request` receives a `FastmailDavRequest` and returns an Effect of `ConnectorHttpResponse`. Support DAV methods including `PROPFIND`, `REPORT`, `PROPPATCH`, `MKCALENDAR`, `MKCOL`, `COPY` and `MOVE`. Preserve request headers, response ETags and XML bodies. Enforce HTTPS, network policy, timeouts and streamed size limits. Disable redirects, ambient credentials, automatic write retries and sensitive logging.
+
+| Service | Actions                                                                                                                                                                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CalDAV  | `list_calendars`, `create_calendar`, `rename_calendar`, `delete_calendar`, `sync_calendar`, `list_events`, `get_events`, `get_event`, `create_event`, `update_event`, `delete_event`, `get_free_busy`                                            |
+| CardDAV | `list_carddav_address_books`, `create_carddav_address_book`, `rename_carddav_address_book`, `delete_carddav_address_book`, `sync_carddav_address_book`, `list_vcards`, `get_vcards`, `get_vcard`, `create_vcard`, `update_vcard`, `delete_vcard` |
+| WebDAV  | `list_files`, `get_file_metadata`, `sync_files`, `create_folder`, `copy_file`, `move_file`, `delete_file`, `delete_folder`                                                                                                                       |
+
+Discover collections first. Use returned URL paths with their percent encoding, including trailing slashes for collections. Check each item's `status` and `failedProperties`. For `list_events` pass a calendar `path`, UTC `start` and `end` such as `20261201T000000Z` and `20270101T000000Z`. Set `expand: true` for recurring instances. Read `items[].calendarData` or `items[].addressData`. Fetch the original resource before editing a recurring series. Use complete iCalendar or vCard text as `data` for creates and replacements. Pass the quoted strong `etag` for updates and deletes; refetch on conflict. Event changes may notify attendees. Deleting a collection can remove all its contents.
+
+Start `list_files` at `/`. Use `path` and `destination` for a move or copy; overwriting is disabled. For sync actions, pass a collection path and retain the returned `syncToken` for the next request. Handle removed items (404) and rejected or expired tokens. Use `get_events` or `get_vcards` with the collection `path` and the changed resource `paths` to fetch multiple documents in one request.
+
+For host-only DAV discovery, call `fastmailDavRequest(integration, { service: 'calendar', method: 'OPTIONS', path: '/' })`. Services are `calendar`, `contacts` and `files`. The helper also accepts XML requests for custom reports, properties, collections, access control and locks where supported. Hosts must authorize individual operations, protect response headers, parse XML safely and inspect each status inside a 207 response. Keep this helper out of agent tools.
+
+### Structured events
+
+Use `calendar_list_events` with the same range as `list_events` or `calendar_get_event` with a resource path. Both return `events` with dates, time zones, recurrence rules, attendees, reminders and resource identifiers. Times ending in `Z` are UTC. A local time without a zone is floating.
+
+```ts title="Create a recurring event (host fragment)"
+const create = FastmailConnector.invoke({
+  integration,
+  action: 'fastmail.calendar_create_event',
+  input: {
+    path: calendarPath, // collection path returned by list_calendars
+    summary: 'Weekly review',
+    when: { start: '2027-01-07T09:00', end: '2027-01-07T09:45', timeZone: 'Europe/Stockholm' },
+    recurrence: { frequency: 'WEEKLY', weekdays: ['TH'], count: 6 },
+    reminderMinutes: 15
+  }
+})
+```
+
+Bind `fastmail.calendar` and provide `FastmailDavClient`. Use local times with an IANA zone (default UTC), or two `YYYY-MM-DD` dates with an exclusive end and no zone. Optional `meeting` takes an `organizer` email and an `attendees` array of emails. The server may send invitations. Recurrence supports daily, weekly, monthly and yearly frequencies, `interval`, `weekdays` and `count`.
+
+Use `calendar_update_event` with the event `path`, quoted strong `etag` and a `changes` object. Omitted fields are preserved. `meeting` replaces attendees; `reminderMinutes` replaces alarms. Use `null` to clear the alarm or recurrence rule. For exceptions and complex series, edit the original document with `get_event` and `update_event`. Use `delete_event` to remove the resource.
+
+### Host-only transfers
+
+Pass the integration, input and a `ConnectorFileTransferBudget` to each helper. Supply `ConnectorBinaryHttpClient` for reads and JMAP session discovery, and `ConnectorBinaryWriteHttpClient` for uploads. Consume streams inside a scope.
+
+- `downloadFastmailBlob` and `streamFastmailBlob` take `accountId` and `blobId`. `uploadFastmailBlob` takes `accountId`, `bytes` and media `type` and returns blob metadata.
+- `downloadFastmailFile` and `streamFastmailFile` take `path`. `uploadFastmailFile` takes `path`, `bytes` and `type`. Omit `etag` to create only; pass the current strong ETag to replace.
+
+Coverage follows Fastmail's [public protocols](https://www.fastmail.com/dev/). Tests use synthetic responses. Server support for individual methods, collection sync and writes varies by capability and permissions. The [generic email connector](./email) covers IMAP, POP3 and SMTP. Fastmail's [remote MCP endpoint](https://www.fastmail.com/help/setup/other/connecting-ai-tools-via-fastmails-mcp-server/) is available separately as `fastmailMcpServerUrl` and needs its own authorization.
+
+## Conformance cases
+
+`@yolk-sdk/connectors/fastmail/conformance` exports `fastmailConformanceCases`, `fastmailConformanceFixtures`, `FastmailConformanceConfig` and `fastmailConformanceFixtureSeeds`. Four read-only checks cover primary mail discovery, a plain-text message with attachment metadata, thread metadata and an absent message. The fixtures and [Fastmail emulator](../api-reference/emulators#fastmail-emulator) are synthetic and unverified. They cover JMAP reads only. DAV and write behavior have separate unit tests.

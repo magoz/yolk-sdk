@@ -12,6 +12,7 @@ import { makeConnectorToolRegistration } from '@yolk-sdk/connectors/agent'
 import { AfloatConnector } from '@yolk-sdk/connectors/afloat'
 import { DropboxConnector } from '@yolk-sdk/connectors/dropbox'
 import { EmailClient, EmailConnector } from '@yolk-sdk/connectors/email'
+import { FastmailConnector } from '@yolk-sdk/connectors/fastmail'
 import { FigmaConnector } from '@yolk-sdk/connectors/figma'
 import { FortnoxConnector } from '@yolk-sdk/connectors/fortnox'
 import { GithubConnector } from '@yolk-sdk/connectors/github'
@@ -66,6 +67,7 @@ const connectors: ReadonlyArray<
   ['afloat', () => parametersOf('afloat', AfloatConnector, unusedHost)],
   ['dropbox', () => parametersOf('dropbox', DropboxConnector, unusedHost)],
   ['email', () => parametersOf('email', EmailConnector, emailHost)],
+  ['fastmail', () => parametersOf('fastmail', FastmailConnector, unusedHost)],
   ['figma', () => parametersOf('figma', FigmaConnector, unusedHost)],
   ['fortnox', () => parametersOf('fortnox', FortnoxConnector, unusedHost)],
   ['github', () => parametersOf('github', GithubConnector, unusedHost)],

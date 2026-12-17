@@ -29,6 +29,8 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. I
 | `@yolk-sdk/connectors/dropbox/conformance`         | Experimental Dropbox conformance cases, seed config, and synthetic replay fixtures                                                                        |
 | `@yolk-sdk/connectors/email`                       | Portable IMAP reads/drafts/message state/labels, POP3 reads, and SMTP submission through a host email port                                                |
 | `@yolk-sdk/connectors/email/conformance`           | Experimental email port conformance cases, `PortFixture` replay, seeds, and a plain-JSON `EmailClient` bridge                                             |
+| `@yolk-sdk/connectors/fastmail`                    | Fastmail mail, contacts, vacation replies, Masked Email, calendars and files                                                                              |
+| `@yolk-sdk/connectors/fastmail/conformance`        | Experimental Fastmail JMAP read checks and synthetic fixtures                                                                                             |
 | `@yolk-sdk/connectors/figma`                       | Figma remote MCP auth action and OAuth constants                                                                                                          |
 | `@yolk-sdk/connectors/figma/conformance`           | Experimental Figma target, seeds, and synthetic fixtures for the `@yolk-sdk/mcp/conformance` cases                                                        |
 | `@yolk-sdk/connectors/fortnox`                     | Company, customer, invoice, supplier, supplier-invoice, article, price, cost-center, payment, offer, print, inbox, settings, profile, bookkeeping actions |
@@ -82,7 +84,8 @@ import { GoogleConnector } from '@yolk-sdk/connectors/google'
   (`{ unavailable, name, mimeType }`) when no file store is configured, the file is too large or
   storing failed (ADR 0013), so scripts check `'unavailable' in file` before reading
   `result.files[0].fileId`; `connector.invoke` keeps the full output. `gmail.get_attachment`,
-  `outlook.get_attachment`, `email.get_attachment` and `fortnox.get_sie_file` declare it.
+  `fastmail.get_attachment`, `outlook.get_attachment`, `email.get_attachment` and
+  `fortnox.get_sie_file` declare it.
 
 `makeConnectorToolModule` uses the connector `description` as the module description (override with
 `description`) and returns each action result as the JSON encoding of its `outputSchema` (`Chunk`s
@@ -428,6 +431,34 @@ failing with `EmailConformanceRestoreFailed` instead of hiding a failed restore;
 cases are `write-irreversible` and run live only when started by id. Live verification needs a host
 `EmailClient` implementation connected to a practice mailbox; no live probe ships in this
 repository.
+
+## Fastmail connector
+
+Import `FastmailConnector` and `FastmailTokenSlot` from `@yolk-sdk/connectors/fastmail`. Bind
+`fastmail.token` to a JMAP bearer token or OAuth credential. Invoke `fastmail.get_session` with `{}`
+to discover accounts, then `fastmail.query_emails` with
+`{ filter: { text: 'invoice' }, limit: 10 }`. Read `value.result.ids` on success and pass those IDs
+to `fastmail.get_emails` as `ids`.
+
+For normalized mail use `fastmail.search`, `fastmail.get_message` and `fastmail.get_thread`.
+`fastmail.get_attachment` requires `ConnectorBinaryHttpClient` and a listed blob ID (25 MiB max).
+Review reply drafts before submitting. `fastmail.draft_update` returns a replacement message ID.
+Batch operations return per-message outcomes in input order. For structured events use
+`fastmail.calendar_create_event` and `fastmail.calendar_update_event`.
+
+The four `fastmailConformanceCases` cover session discovery, full message, thread metadata and
+absent message reads. `pnpm conformance:fastmail` previews them offline. Live checks require an
+owner-approved practice mailbox with synthetic data, `FASTMAIL_API_TOKEN` (JMAP core and mail),
+`--live --owner-approved --account practice --message-id <id> --thread-id <id>`. Use a plain-text
+message with an attachment in the first 20 messages of its thread. Keep recordings private.
+
+Provide `FastmailDavClient` for calendars, vCards and file metadata. Bind `fastmail.calendar`,
+`fastmail.contacts` and `fastmail.files` separately as needed. Use a Fastmail username and app
+password, or OAuth with `config.username` for calendar and address book discovery. The host must
+bound responses, protect credentials and disable redirects and automatic write retries. An accepted
+submission can outlive a failed move to Sent. See the
+[Fastmail guide](../../apps/docs/content/docs/connectors/fastmail.mdx) for actions, host-only JMAP
+batches, blob and file transfers, and limitations. Tested against synthetic responses only.
 
 ## Google connector
 
@@ -2272,6 +2303,7 @@ orchestration only.
 | `@yolk-sdk/connectors/afloat`          | `afloat.mcp_auth`                                                                                                                                                                                                                                               |
 | `@yolk-sdk/connectors/dropbox`         | list/continue, search/continue, metadata, create folder, move, copy, delete; host-only download plus create/update                                                                                                                                              |
 | `@yolk-sdk/connectors/email`           | list/get messages, attachments, drafts, send, and IMAP read-state/flag/trash/restore/move/labels                                                                                                                                                                |
+| `@yolk-sdk/connectors/fastmail`        | JMAP mail, contacts, vacation replies, Masked Email; CalDAV, CardDAV and WebDAV                                                                                                                                                                                 |
 | `@yolk-sdk/connectors/figma`           | `figma.mcp_auth`                                                                                                                                                                                                                                                |
 | `@yolk-sdk/connectors/fortnox`         | company info; customers, invoices, suppliers, supplier invoices/files, articles, prices, cost centers, payments (incl. bookkeep), offers (incl. convert/cancel/email), print templates, inbox, settings registers, profile; host-only preview/archive/inbox I/O |
 | `@yolk-sdk/connectors/github`          | Issues, comments, labels, sub-issues, dependencies, issue fields, pull requests, reviews, merge, repo context                                                                                                                                                   |
