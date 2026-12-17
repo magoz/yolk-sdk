@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+# Git shares this one hook across worktrees. Only run in a checkout that opted in.
+test -f "$(git rev-parse --git-dir)/yolk-pre-push" || exit 0
+test -f hooks/pre-push && test -f scripts/ci.sh || exit 0
+# Git feeds one record per updated ref. Deleting a branch publishes no code.
+while read -r ref local_sha remote_ref remote_sha; do
+  if [ "$ref" != '(delete)' ]; then
+    exec pnpm pre-push </dev/null
+  fi
+done

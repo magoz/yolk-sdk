@@ -165,14 +165,19 @@ test reaches through a spawned process (the tooling suites' CLIs). It also never
 Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
 
 **Pre-commit checklist:** `pnpm verify` (`pnpm check`, then `pnpm test:run`: types, lint, docs,
-tooling and every suite, DB included), what CI's `verify.yml` runs beside its e2e job
-(`pnpm test:e2e`).
+tooling, unit and DB suites). Ready PRs also run Workflow directive integration
+(`pnpm --filter @yolk-sdk/vercel-workflows test:workflow`) and Playwright (`pnpm test:e2e`). Run the
+affected suites locally. See [CI gates](../docs/adr/0024-ci-gates.md) for retry policy.
 
 ## Anti-Patterns
 
 ### Flaky Tests
 
 Treat one flaky test as suite trust = 0.
+
+CI records Vitest failures and recovered retries per shard. A new flake fails CI. Repeated flakes
+still run under a bounded retry policy; see [ADR 0024](../docs/adr/0024-ci-gates.md). In end-to-end
+tests, wait for an observable result; `local/no-fixed-wait-in-e2e` rejects `waitForTimeout`.
 
 1. Quarantine or narrow immediately to preserve signal.
 2. Document failure mode, env, traces/logs, last stable step.

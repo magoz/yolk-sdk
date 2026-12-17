@@ -56,4 +56,7 @@ const program = Effect.gen(function* () {
   yield* writeGeneratedSkillset(generatedSource(manifestJson))
 })
 
-Effect.runPromise(program)
+Effect.runPromise(program).catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})

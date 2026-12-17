@@ -12,7 +12,7 @@
     },
     {
       "path": "packages/vercel-workflows/src/cloudflare/execution.ts",
-      "sha256": "24ca58d22cd08ede920c04db426391a51355dd7c14b02ad50711e364724c75cc"
+      "sha256": "17cb16723ea0f2087439f31c5cfdd10bbba3f33b0c124cd249cfc8fb7ee03197"
     },
     {
       "path": "packages/vercel-workflows/src/cloudflare/api.ts",

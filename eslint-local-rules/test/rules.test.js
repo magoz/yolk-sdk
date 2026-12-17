@@ -88,6 +88,23 @@ const messages = diagnostics => diagnostics.map(diagnostic => diagnostic.message
 
 const byCode = (diagnostics, code) => diagnostics.filter(diagnostic => diagnostic.code === code)
 
+it('distinguishes typed import failures and event waits from defects and fixed waits', () => {
+  const dir = makeTempDir('yolk-async-')
+
+  const { diagnostics } = lintLocal([
+    writeFile(dir, 'load.ts', `Effect['promise'](() => Promise.all([import('a'), import('b')]))`),
+    writeFile(dir, 'safe.ts', `Effect.tryPromise({ try: () => import('a'), catch: failure })`),
+    writeFile(dir, 'load.test.ts', `Effect.promise(() => import('fake'))`),
+    writeFile(dir, 'e2e/helper.ts', `await page['waitForTimeout'](200)`),
+    writeFile(dir, 'agent.spec.ts', `await expect(page.getByRole('button')).toBeVisible()`)
+  ])
+
+  expect(codes(diagnostics)).toEqual([
+    'local(no-effect-promise-import)',
+    'local(no-fixed-wait-in-e2e)'
+  ])
+})
+
 describe('local/prefer-option-from-nullable', () => {
   it('maps loose nullish guards to fromNullishOr and strict guards precisely', () => {
     const directory = makeTempDir('yolk-local-option-')

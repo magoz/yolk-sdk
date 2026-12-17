@@ -5,12 +5,12 @@ engine, test engine, or config owner in this tree.
 
 ## Split
 
-| Tool                                     | Owns                                                                                                                                                                                                                                            |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Oxlint 1.78.0 + `@oxlint/plugins` 1.78.0 | Native equivalents of the former ESLint 94/88 ruleset, the o-o correctness set, 8 local JS rules, React compat plugins, 19 active anti-slop rules at error, 4 retired unsound blankets explicitly off, plus native `oxc/no-accumulating-spread` |
-| Oxfmt 0.63.0                             | Formatting (`format:check` / `format:fix`); Markdown prose wraps at 100 (`proseWrap: always`, not `CHANGELOG.md`, `.changeset/` or `SKILL.md`)                                                                                                  |
-| `eslint-plugin-react-hooks` 7.0.1        | Original compiler rules loaded as `hooks-compat/*` (reserved `react-hooks` name)                                                                                                                                                                |
-| `eslint-plugin-react` 7.37.5             | Original `no-deprecated` loaded as `react-compat/no-deprecated`                                                                                                                                                                                 |
+| Tool                                     | Owns                                                                                                                                                                                           |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Oxlint 1.78.0 + `@oxlint/plugins` 1.78.0 | Native checks, type-aware rules, local JS rules, React compat plugins, 19 active anti-slop rules at error, 4 retired unsound blankets explicitly off, plus native `oxc/no-accumulating-spread` |
+| Oxfmt 0.63.0                             | Formatting (`format:check` / `format:fix`); Markdown prose wraps at 100 (`proseWrap: always`, not `CHANGELOG.md`, `.changeset/` or `SKILL.md`)                                                 |
+| `eslint-plugin-react-hooks` 7.0.1        | Original compiler rules loaded as `hooks-compat/*` (reserved `react-hooks` name)                                                                                                               |
+| `eslint-plugin-react` 7.37.5             | Original `no-deprecated` loaded as `react-compat/no-deprecated`                                                                                                                                |
 
 This folder owns the vendor pin, root Oxlint config, DB-free harness, and focused `test:anti-slop`
 runner. Do not rewrite anti-slop visitors. Root policy retires exactly four unsound syntax-only
@@ -28,8 +28,10 @@ decodes it), which tests the `vi.mock('workflow')` host pattern the package's RE
 pending #474, `examples/next/lib/agents/workflow-runtime/workflow-host.test.ts`, a file-level
 directive until the example's Workflow steps get a host port its typed fakes can use. A `SAFETY:`
 comment does not authorize assertions banned by `typescript/consistent-type-assertions`. Categories
-stay off. Do not enable type-aware Oxlint, unicorn, or a warning budget: `pnpm lint` runs with
-`--max-warnings 0`, so a warning-level rule is fixed when it fires.
+stay off. `pnpm lint` runs with `--type-aware --max-warnings 0` and the pinned `oxlint-tsgolint`.
+Keep type-aware mode on the CLI so the syntax-only corpus runs without a project. The floating and
+misused promise checks cover package sources, Cloudflare and scripts. In Workflow cancellation,
+never await a never-settling sentinel in a try/finally that must release an in-flight step.
 
 ## Rules ported from o-o
 
@@ -68,8 +70,6 @@ zero violations and no disable comment (the few hits were fixed):
 
 Evaluated and left off, with their hit counts on this repo when ported:
 
-- Type-aware rules (`no-floating-promises`, `switch-exhaustiveness-check`, …): this folder's policy
-  keeps Oxlint syntax-only; `pnpm tsc` is the type gate.
 - `local/no-test-throw-guard` (335) and `local/no-effect-run-in-test` (227): test-style rules that
   would rewrite a third of the suites; `patterns/EFFECT_TESTING.md` still allows both forms.
 - `local/no-exported-data-tagged-error` (99): `patterns/EFFECT_BEST_PRACTICES.md` allows

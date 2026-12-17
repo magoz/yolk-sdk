@@ -20,6 +20,8 @@
     "local/prefer-option-from-nullable": "warn",
     "local/no-stacked-jsdoc": "error",
     "local/max-comment-width": "error",
-    "local/effect-native-control-flow": "error"
+    "local/effect-native-control-flow": "error",
+    "local/no-effect-promise-import": "error",
+    "local/no-fixed-wait-in-e2e": "error"
   }
 }

@@ -1,6 +1,7 @@
 # CI runs the local gates on ready pull requests into main
 
-Status: accepted.
+Status: amended by [ADR 0024](./0024-ci-gates.md) for job layout, drafts, Workflow integration,
+artifact permissions and merge requirements. The original decision follows.
 
 Yolk had no CI on pull requests: `publish.yml` validated only at release (its `checks` job and
 Validate step), so a change that broke `pnpm check` or a suite merged unseen, and the drift checks

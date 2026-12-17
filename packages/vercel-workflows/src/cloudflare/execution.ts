@@ -315,18 +315,24 @@ class LiveRun {
           const value: unknown = await stepStorage.run(scope, body)
           const text = serialize(value)
 
+          // Awaiting the never-settling sentinel would prevent finally from draining the step.
+          // oxlint-disable-next-line typescript/return-await
           if (this.halted) return halted()
 
           store.writeJournal(key, { ok: true, value: text })
 
           return deserialize(text)
         } catch (error) {
+          // The cancellation path must reach finally even though the body waits forever.
+          // oxlint-disable-next-line typescript/return-await
           if (this.halted) return halted()
 
           if (!FatalError.is(error) && attempt <= maxRetries) {
             this.host.log(`Workflow step ${id} attempt ${attempt} failed; retrying`, error)
             await delay(retryDelayMs(attempt, error), this.cancellation.signal)
 
+            // A cancelled backoff must also drain the step in finally.
+            // oxlint-disable-next-line typescript/return-await
             if (this.halted) return halted()
 
             continue
@@ -688,7 +694,7 @@ export class WorkflowExecution {
 
     if (this.live?.resolveHook(key, deserialize(payloadText)) === true) return
 
-    this.kick()
+    void this.kick()
   }
 
   cancel(): void {
@@ -715,6 +721,6 @@ export class WorkflowExecution {
       return
     }
 
-    this.kick()
+    void this.kick()
   }
 }

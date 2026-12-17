@@ -13,6 +13,7 @@ import { noNodeDepsInAgentTools } from './no-node-deps-in-agent-tools.js'
 import { noStackedJsdoc } from './no-stacked-jsdoc.js'
 import { maxCommentWidth } from './max-comment-width.js'
 import { effectNativeControlFlow } from './effect-native-control-flow.js'
+import { noEffectPromiseImport, noFixedWaitInE2e } from './async-boundaries.js'
 
 /** @type {import('@oxlint/plugins').Plugin} */
 export const localRulesPlugin = {
@@ -29,7 +30,9 @@ export const localRulesPlugin = {
     'prefer-option-from-nullable': preferOptionFromNullable,
     'no-stacked-jsdoc': noStackedJsdoc,
     'max-comment-width': maxCommentWidth,
-    'effect-native-control-flow': effectNativeControlFlow
+    'effect-native-control-flow': effectNativeControlFlow,
+    'no-effect-promise-import': noEffectPromiseImport,
+    'no-fixed-wait-in-e2e': noFixedWaitInE2e
   }
 }
 
