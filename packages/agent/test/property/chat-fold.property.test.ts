@@ -1566,18 +1566,23 @@ describe('the chat fold, simulated (model-based testing)', () => {
     if (result === undefined || !Predicate.isTagged(result, 'ToolResult'))
       throw new Error('no resumed result')
 
-    expect(repaused.chat.chatMessages.flatMap(message => message.parts)).toContainEqual(
-      expect.objectContaining({
-        _tag: 'ToolCall',
-        state: expect.objectContaining({
-          _tag: 'Completed',
-          result: expect.objectContaining({
-            toolCallId: result.toolCallId,
-            content: result.content
-          })
-        })
-      })
+    if (!Predicate.isTagged(paused.run, 'Running') || paused.run.paused === undefined)
+      throw new Error('no paused call')
+
+    const completed = repaused.chat.chatMessages.flatMap(message =>
+      message.parts.flatMap(part =>
+        Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'Completed')
+          ? [{ call: part.call, result: part.state.result }]
+          : []
+      )
     )
+
+    expect(completed).toMatchObject([
+      {
+        call: paused.run.paused.call,
+        result: { toolCallId: result.toolCallId, content: result.content }
+      }
+    ])
 
     // No orphan result after the steer.
     expect(

@@ -1190,13 +1190,14 @@ and run that produced them, and `reduceAgentEvents`, `applyAgentEventToChatProje
   message holding its call id or open for a call (above, "Until a start is seen"); and a run whose
   `AgentStart` the chat missed after its stream's last run ended is that run's to the projection,
   whose model events it drops and whose host events act on that run's turns.
-- A poll can repeat an earlier turn's call before its answer arrives. Both reducers treat a new
-  batch event id on the current stream after its model start as the new poll, preserving an earlier
-  result. A running call can still receive a late completion. Keep event ids stable on redelivery:
-  without `streamId`, `eventId` or a known start, a batch can overwrite the earlier result. This and
-  the missed starts above can leave a `Called` card beside a result. Deliver human input requests
-  after the model's call: an earlier identical call can make a request arriving first look like a
-  replay and leave the pause with no pending request.
+- A poll can repeat an earlier turn's call before its answer arrives. When the current turn lacks
+  the call id, both reducers treat a new batch event id on its stream after its model start as a new
+  poll unless the earlier call is running or accepted. This ends at a terminal, or in the client
+  also at a `UserMessage`. Keep event ids stable on redelivery: without `streamId`, `eventId` or a
+  known start, a batch can overwrite the earlier result. This and the missed starts above can leave
+  a `Called` card beside a result. Deliver human input requests after the model's call: an earlier
+  identical call can make a request arriving first look like a replay and leave the pause with no
+  pending request.
 - After a promoted steer, an empty answer leaves earlier output in place once. A successful end or
   pause also clears a previous failure notice when the client missed `AgentStart`.
 

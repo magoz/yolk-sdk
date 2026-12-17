@@ -223,6 +223,24 @@ describe('tool runs of calls that reuse an id across turns', () => {
     expect(runs(state)).toEqual(['call_0 {"city":"Oslo"}:Completed'])
   })
 
+  it('keeps a sibling run when an earlier finished call replays its model input (#461)', () => {
+    const finished = reduce(batch(oslo, result('12C')))
+    const running = reduce([ToolExecutionStarted.make({ call: bergen })], finished)
+
+    const done = reduce(
+      [ToolExecutionCompleted.make({ call: bergen, result: result('9C') })],
+      running
+    )
+
+    const start = ToolInputStart.make({ id: oslo.id, name: oslo.name })
+    const end = ToolInputEnd.make({ call: oslo })
+
+    for (const state of [running, done]) {
+      expect(reduce([end], state).toolRuns).toEqual(state.toolRuns)
+      expect(reduce([start, end], state).toolRuns).toEqual(state.toolRuns)
+    }
+  })
+
   it.each(['tagged', 'plain'] as const)(
     "keeps an earlier turn's run when a later turn reuses its call id (%s)",
     tagging => {

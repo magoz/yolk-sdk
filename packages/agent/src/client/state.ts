@@ -705,19 +705,30 @@ const putToolRun = (
 
 /** Sets the run of a call a model event acts on (in the latest turn), or adds it there. */
 const putModelToolRun = (state: AgentClientState, run: AgentToolRun) => {
-  const index = toolRunIndex(state, toolRunId(run), undefined)
+  const id = toolRunId(run)
+  const index = toolRunIndex(state, id, undefined)
   const current = toolRunAt(state, index)
 
-  // A poll's result can arrive before its input. Wait for the arguments to tell a late
-  // input from a different call reusing the id. Accepted calls keep their existing fence.
+  // A poll's result can arrive before its input, even before a sibling reuses its id.
+  // Wait for the arguments, then match the finished call anywhere in this model turn.
   if (
     current !== undefined &&
-    (Predicate.isTagged(current, 'Completed') || Predicate.isTagged(current, 'Errored'))
+    (Predicate.isTagged(run, 'InputStreaming') || Predicate.isTagged(run, 'InputReady'))
   ) {
-    if (Predicate.isTagged(run, 'InputStreaming')) return state
+    const inScope = modelRunScope(state, id)
 
-    if (Predicate.isTagged(run, 'InputReady'))
-      return Equal.equals(current.call, run.call) ? state : putToolRun(state, -1, run)
+    const replay = state.toolRuns.some(
+      (held, at) =>
+        inScope(at) &&
+        isFinishedToolRun(held) &&
+        held.call.id === id &&
+        (Predicate.isTagged(run, 'InputStreaming') || Equal.equals(held.call, run.call))
+    )
+
+    if (replay) return state
+
+    if (Predicate.isTagged(current, 'Completed') || Predicate.isTagged(current, 'Errored'))
+      return putToolRun(state, -1, run)
   }
 
   return putToolRun(state, index, run)

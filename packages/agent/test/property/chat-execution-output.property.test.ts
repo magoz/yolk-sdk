@@ -1454,7 +1454,11 @@ describe('turn-scoped execution output', () => {
     }
 
     expect(lostCardLimits.flatMap(limit => limit.exempt(deliveredTurns(script)))).toEqual([])
-    expect(cards(foldBoth(script).production)).toHaveLength(3)
+    expect(cards(foldBoth(script).production)).toEqual([
+      'call_0 Completed turn ?',
+      'call_0 Completed turn ?',
+      'call_1 Completed turn 3'
+    ])
   })
 
   it('checks earlier cards when a model event recovers the missed start before the batch (#478)', () => {

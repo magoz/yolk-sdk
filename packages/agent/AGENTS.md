@@ -824,30 +824,30 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `requestId` (`toolStateRequestId`; denials: a pending `ApprovalRequested` part), else nothing
   (answers) or a new part after the start (requests, batch events); never a later call reusing the
   id. Exception in both reducers (`freshBatch`, `hostRunIndex`): after a model start, a new batch
-  event id on that stream before the terminal can be an early poll. With no current part or run for
-  the id, give it its own instead of updating an earlier completed or errored call. Keep routing
-  late results to running calls and keep the accepted-call fence. A missed start can still leave a
-  repeat poll open. Late model input keeps a completed or errored run; different arguments at
-  `ToolInputEnd` get a separate run. The latest turn's last part with the id also gives way to that
-  earlier part when it is known to be another call or to hold another request (`ReplayedPart`
-  answers `true`/`false`/`undefined`, as the client's `ReplayedRun`; `InputStreaming` and parts
-  without a request do not say; `matchedToolCallIndex`, #361): a replayed earlier turn's request,
-  pause, batch event or answer then reaches the earlier part, which `keepsToolState` keeps, and
-  status (`hostToolCallMessage`) reads it too; no earlier match: the latest turn's part for requests
-  and batch events; an answer whose reached part is known not to be its own changes nothing
-  (`updateToolCallState`, a stale answer, as the client's `answerRunIndex`; denials use
-  `pendingApproval`: `true` for `ApprovalRequested`, `false` for a part or run with its result or
-  holding a question, input or interaction request or answer, else `undefined`
-  (`Called`/`InputReady`, `Running`/`Executing`, `InputStreaming`, `Denied`), same in both
-  reducers). `answeredRequest` reads parts as the client's reads runs: answered/cancelled by
-  `response.requestId`, `Denied` by its kept approval `request` (`deniedState`/`approvalRequestOf`,
-  as the client's `deniedRun`), and a part with its result (`hasToolResultState`; client
-  `hasToolResultRun`: `Completed`/`Accepted`/`Errored`/`ProviderCompleted`) is `false` in both (the
-  loop asks only before a result), `Running` `undefined` (an answer can precede its request). Limits
-  (both reducers, README): request ids are name + call id, so a same-tool reuse cannot tell an
-  earlier turn's answer or denial from the later one's; an `InputStreaming` part keeps the event; no
-  start known means no earlier turn to give way to; a replay that gives way still acknowledges the
-  latest turn's provisional call with the id (`client/executions.ts` matches ids), so a superseded
+  event id on that stream before the terminal can be an early poll. In the client a `UserMessage`
+  also closes that window. With no current part or run for the id, give the poll its own unless the
+  earlier match is running or accepted. A missed start can still leave a repeat poll open. Late
+  model input keeps a completed or errored run; different arguments at `ToolInputEnd` get a separate
+  run. The latest turn's last part with the id also gives way to that earlier part when it is known
+  to be another call or to hold another request (`ReplayedPart` answers `true`/`false`/`undefined`,
+  as the client's `ReplayedRun`; `InputStreaming` and parts without a request do not say;
+  `matchedToolCallIndex`, #361): a replayed earlier turn's request, pause, batch event or answer
+  then reaches the earlier part, which `keepsToolState` keeps, and status (`hostToolCallMessage`)
+  reads it too; no earlier match: the latest turn's part for requests and batch events; an answer
+  whose reached part is known not to be its own changes nothing (`updateToolCallState`, a stale
+  answer, as the client's `answerRunIndex`; denials use `pendingApproval`: `true` for
+  `ApprovalRequested`, `false` for a part or run with its result or holding a question, input or
+  interaction request or answer, else `undefined` (`Called`/`InputReady`, `Running`/`Executing`,
+  `InputStreaming`, `Denied`), same in both reducers). `answeredRequest` reads parts as the client's
+  reads runs: answered/cancelled by `response.requestId`, `Denied` by its kept approval `request`
+  (`deniedState`/`approvalRequestOf`, as the client's `deniedRun`), and a part with its result
+  (`hasToolResultState`; client `hasToolResultRun`:
+  `Completed`/`Accepted`/`Errored`/`ProviderCompleted`) is `false` in both (the loop asks only
+  before a result), `Running` `undefined` (an answer can precede its request). Limits (both
+  reducers, README): request ids are name + call id, so a same-tool reuse cannot tell an earlier
+  turn's answer or denial from the later one's; an `InputStreaming` part keeps the event; no start
+  known means no earlier turn to give way to; a replay that gives way still acknowledges the latest
+  turn's provisional call with the id (`client/executions.ts` matches ids), so a superseded
   execution no longer discards it. A request (event or `AgentAwaitingInput` request) never changes a
   part past its request (`keepsToolState`/`isPastRequestToolState`: answered, cancelled, denied,
   finished; not `Running`, which has no result, so an aborted call is asked again on resume) holding
