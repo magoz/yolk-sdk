@@ -968,12 +968,13 @@ edit has them applied a second time: send the answering run's stream only.
 An unknown id answers `NotFound`, and editing a message that is not a user message answers
 `NotUserMessage`; neither changes the chat.
 
-For an in-order transcript, live and stored chat messages use the protocol message index for their
-ids. Each paired host result takes a slot even though it appears on its call's card. Within a row,
-text and reasoning are numbered separately from zero. Tool parts use the call id, with a suffix for
-collisions. A committed retry reuses the first row it replaces; if that row still holds another call
-or no row was created, the inserted answer takes the next free sequence. Edits and out-of-order
-insertions keep existing row ids, so rebuilding a reordered transcript can change them.
+For an in-order transcript, live and stored chat messages use the protocol message index after
+excluding hidden instructions (the loop emits no event for them). Each paired host result takes a
+slot even though it appears on its call's card. Within a row, text and reasoning are numbered
+separately from zero. Tool parts use the call id, with a suffix for collisions. A committed retry
+reuses the first row it replaces; if that row still holds another call or no row was created, the
+inserted answer takes the next free sequence. Edits and out-of-order insertions keep existing row
+ids, so rebuilding a reordered transcript can change them.
 
 Providers can reuse tool call ids across turns (some number calls per response: `call_0` in every
 turn). `applyAgentEventToChatProjection` and the `useAgentChat` reducer record where the latest
@@ -1193,7 +1194,9 @@ and run that produced them, and `reduceAgentEvents`, `applyAgentEventToChatProje
   batch event id on the current stream after its model start as the new poll, preserving an earlier
   result. A running call can still receive a late completion. Keep event ids stable on redelivery:
   without `streamId`, `eventId` or a known start, a batch can overwrite the earlier result. This and
-  the missed starts above can leave a `Called` card beside a result.
+  the missed starts above can leave a `Called` card beside a result. Deliver human input requests
+  after the model's call: an earlier identical call can make a request arriving first look like a
+  replay and leave the pause with no pending request.
 - After a promoted steer, an empty answer leaves earlier output in place once. A successful end or
   pause also clears a previous failure notice when the client missed `AgentStart`.
 

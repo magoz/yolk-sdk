@@ -142,6 +142,23 @@ describe('makeCodeModeTool limits and plumbing', () => {
     })
   )
 
+  it.effect('keeps a frames-only stack starting with the error message', () =>
+    Effect.gen(function* () {
+      const { executor } = capturingExecutor({
+        ok: false,
+        output: [],
+        error: { kind: 'script', message: 'script.js', stack: 'script.js:12:3' }
+      })
+
+      const result = yield* runCode(
+        [moduleOf('host', [makeCodeModeTool<TestContext>({ executor })])],
+        'main()'
+      )
+
+      expect(text(result.content)).toContain('script.js\nscript.js:12:3')
+    })
+  )
+
   it.effect('never reports store writes for failed scripts', () =>
     Effect.gen(function* () {
       const { executor } = capturingExecutor({

@@ -454,13 +454,20 @@ const projectExecutionEvent = (
 
   const modelTurn = runStart === undefined ? turn : undefined
 
+  // A new stream can deliver its batch before either start. Across a closed stream boundary
+  // only an exact call or request match can resume an older card, never just a reused id.
+  const hostTurn =
+    latest?.closed && event.streamId !== undefined && event.streamId !== latest.streamId
+      ? Option.fromNullishOr(committed.at(-1)?.id)
+      : turn
+
   // A missed start (`stepAgentChatProjection`) keeps the draft: a start only finalizes it here.
   const chatMessages =
     origin === 'missed'
       ? committed
       : applyExecutionEventToChatMessages(committed, event, options, {
           foreign: owner === undefined ? new Set<string>() : foreignMessages(executions, owner),
-          turn,
+          turn: hostTurn,
           modelTurn,
           hasRunOutput: latest?.hasRunOutput === true && latest.streamId === (event.streamId ?? ''),
           freshBatch:
@@ -527,7 +534,7 @@ const projectExecutionEvent = (
   // Read from the result, through the turn the event acted in: a request the chat kept leaves its
   // call past its request; one it applied made the call pending.
   const pendingRequests = event.requests.filter(
-    request => !isPastRequestToolCall(chatMessages, request.call, turn)
+    request => !isPastRequestToolCall(chatMessages, request.call, hostTurn)
   )
 
   return { ...projected, applied: true, pendingRequests }
@@ -538,7 +545,8 @@ const projectExecutionEvent = (
  * its execution's turn starts; an untagged retry of the latest turn keeps that turn's start; any
  * other starts before the chat's trailing tool-batch messages, a batch delivered ahead of its
  * answer, `trailingBatchMessages`), and `AgentStart` sets a run start (`runTurnStart`; a run's
- * turns are numbered afresh).
+ * turns are numbered afresh). Remember visible run output across steers until a terminal closes
+ * the turn and clears that flag.
  */
 const nextTurnStart = (
   latest: AgentChatTurnStart | undefined,

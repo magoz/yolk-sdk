@@ -704,8 +704,24 @@ const putToolRun = (
 }
 
 /** Sets the run of a call a model event acts on (in the latest turn), or adds it there. */
-const putModelToolRun = (state: AgentClientState, run: AgentToolRun) =>
-  putToolRun(state, toolRunIndex(state, toolRunId(run), undefined), run)
+const putModelToolRun = (state: AgentClientState, run: AgentToolRun) => {
+  const index = toolRunIndex(state, toolRunId(run), undefined)
+  const current = toolRunAt(state, index)
+
+  // A poll's result can arrive before its input. Wait for the arguments to tell a late
+  // input from a different call reusing the id. Accepted calls keep their existing fence.
+  if (
+    current !== undefined &&
+    (Predicate.isTagged(current, 'Completed') || Predicate.isTagged(current, 'Errored'))
+  ) {
+    if (Predicate.isTagged(run, 'InputStreaming')) return state
+
+    if (Predicate.isTagged(run, 'InputReady'))
+      return Equal.equals(current.call, run.call) ? state : putToolRun(state, -1, run)
+  }
+
+  return putToolRun(state, index, run)
+}
 
 /** Sets the run of the call a request or tool-batch event names, or adds it to the latest turn. */
 const putHostToolRun = (state: AgentClientState, call: ToolCall, run: AgentToolRun) =>
@@ -1101,7 +1117,15 @@ const executionOutput = (
   const runs = agentEventToolCallIds(event).flatMap(callId => {
     if (touched.has(callId)) return []
 
-    const prior = Option.fromNullishOr(toolRunAt(before, toolRunIndex(before, callId, undefined)))
+    const previous = toolRunAt(before, toolRunIndex(before, callId, undefined))
+
+    // A finished run left in place by late input needs no second copy on rollback.
+    const prior = Option.fromNullishOr(
+      previous !== undefined && isFinishedToolRun(previous) && after.toolRuns.includes(previous)
+        ? undefined
+        : previous
+    )
+
     const exists = toolRunIndex(after, callId, undefined) !== -1
 
     return Option.isSome(prior) || exists

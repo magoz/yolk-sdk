@@ -110,7 +110,7 @@ describe('ensureResettableDatabase', () => {
 
   it.effect('refuses inherited Neon URLs and changes after loading the test file', () =>
     Effect.gen(function* () {
-      const env = { DATABASE_URL: neonUrl, NODE_ENV: 'test' }
+      const env = { DATABASE_URL: neonUrl }
       expect(yield* refusal(env)).toContain('.env.test')
 
       const error = yield* Effect.flip(

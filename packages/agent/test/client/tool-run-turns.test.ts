@@ -184,17 +184,43 @@ describe('tool runs of calls that reuse an id across turns', () => {
   it('keeps both results of a keyed early poll and ignores a redelivery (#476)', () => {
     const first = batch(oslo, result('12C'))
     const second = batch(oslo, result('14C'))
+    const poll = modelTurn('tagged', 'next', 2, turnOne, oslo)
 
     const state = reduce([
       ...modelTurn('tagged', 'first', 1, turnOne, oslo),
       ...first,
-      LLMStreamStart.make({ ...identity('tagged', 'next'), turn: 2 }),
+      ...poll.slice(0, 1),
       ...first,
       ...second,
+      ...poll.slice(1),
       ...first
     ])
 
     expect(state.toolRuns).toMatchObject([{ result: result('12C') }, { result: result('14C') }])
+  })
+
+  it('keeps a finished call when model input with its id arrives late', () => {
+    const finished = reduce(batch(oslo, result('12C')))
+    const input = ToolInputStart.make({ id: oslo.id, name: oslo.name })
+
+    expect(reduce([ToolInputEnd.make({ call: oslo })], finished).toolRuns).toEqual(
+      finished.toolRuns
+    )
+    expect(runs(reduce([input, ToolInputEnd.make({ call: bergen })], finished))).toEqual([
+      'call_0 {"city":"Oslo"}:Completed',
+      'call_0 {"city":"Bergen"}:InputReady'
+    ])
+  })
+
+  it('does not duplicate a preserved result when the late input is superseded', () => {
+    const state = reduce([
+      LLMStreamStart.make({ ...identity('tagged', 'first'), turn: 1 }),
+      ...batch(oslo, result('12C')),
+      ToolInputEnd.make({ ...identity('tagged', 'first'), call: bergen }),
+      LLMStreamStart.make({ ...identity('tagged', 'second'), turn: 1 })
+    ])
+
+    expect(runs(state)).toEqual(['call_0 {"city":"Oslo"}:Completed'])
   })
 
   it.each(['tagged', 'plain'] as const)(

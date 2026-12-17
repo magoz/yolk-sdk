@@ -355,8 +355,8 @@ const lostCardLimits = [
     // Known limit: the tool batch of a turn the chat does not know started (its start missed, or
     // dropped in a run already ended), delivered ahead of its answer, goes to the only turn the
     // chat knows, the one before, whose card is still open: it takes over that card, so that
-    // turn's call shows nowhere. The card is open when its call never ran, when it polls and its
-    // batch came ahead of its answer (that batch reads as a replay of the earlier poll's), or when
+    // turn's call shows nowhere. The card is open when its call never ran, when an early repeat
+    // poll's start was missed (that batch reads as a replay of the earlier poll's), or when
     // it is an untagged retry whose first start was missed (its second answer's card never runs).
     name: 'early batch of an unknown turn after a turn left open',
     exempt: (turns: ReadonlyArray<DeliveredTurn>) => {
@@ -365,7 +365,10 @@ const lostCardLimits = [
       const exempt: Array<{ readonly turn: number; readonly from: number }> = []
 
       const isOpen = (at: number, turn: DeliveredTurn) =>
-        leftOpen.has(at) || isUnfinishedTurn(turn) || isEarlyPoll(turn) || isUntaggedRetry(turn)
+        leftOpen.has(at) ||
+        isUnfinishedTurn(turn) ||
+        isEarlyRepeatPoll(turns, at) ||
+        isUntaggedRetry(turn)
 
       for (const [index, current] of turns.entries()) {
         if (
@@ -410,7 +413,7 @@ const lostCardLimits = [
                 turn === index ||
                 earlier.plan.call === current.plan.call ||
                 isUnfinishedTurn(earlier) ||
-                isEarlyPoll(earlier)
+                isEarlyRepeatPoll(turns, turn)
                   ? [{ turn, from: index }]
                   : []
               )
@@ -431,7 +434,7 @@ const lostCardLimits = [
               .flatMap((earlier, turn) =>
                 earlier.plan.call === current.plan.call ||
                 isUnfinishedTurn(earlier) ||
-                isEarlyPoll(earlier)
+                isEarlyRepeatPoll(turns, turn)
                   ? [{ turn, from: index }]
                   : []
               )
@@ -1418,6 +1421,40 @@ describe('turn-scoped execution output', () => {
     expect(editedModelTurns(before, before.slice(0, -1), modelTurns, userTurns, new Map())).toEqual(
       new Set(['1'])
     )
+  })
+
+  it('keeps an early batch on a new stream off a stopped stream’s unfinished call', () => {
+    const { production } = foldBoth({
+      prefix: 0,
+      steps: [
+        run({ turns: [turn({ batch: 'none' })], closing: 'error' }),
+        run({ stream: 'same', turns: [turn({ call: 'none' })] }),
+        run({
+          opening: 'none',
+          turns: [turn({ missedStart: true, stream: false, poll: true, batch: 'before' })]
+        })
+      ]
+    })
+
+    expect(cards(production)).toEqual(['call_0 Called turn 1', 'call_0 Completed turn ?'])
+  })
+
+  it('keeps checking a settled early poll before a missed start (#478)', () => {
+    const script: Script = {
+      prefix: 0,
+      steps: [
+        run({
+          turns: [
+            turn({ poll: true }),
+            turn({ poll: true, batch: 'first' }),
+            turn({ missedStart: true, batch: 'first', call: 'call_1' })
+          ]
+        })
+      ]
+    }
+
+    expect(lostCardLimits.flatMap(limit => limit.exempt(deliveredTurns(script)))).toEqual([])
+    expect(cards(foldBoth(script).production)).toHaveLength(3)
   })
 
   it('checks earlier cards when a model event recovers the missed start before the batch (#478)', () => {

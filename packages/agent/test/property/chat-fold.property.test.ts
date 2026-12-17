@@ -1561,6 +1561,24 @@ describe('the chat fold, simulated (model-based testing)', () => {
       })
     ])
 
+    const [result] = run.created
+
+    if (result === undefined || !Predicate.isTagged(result, 'ToolResult'))
+      throw new Error('no resumed result')
+
+    expect(repaused.chat.chatMessages.flatMap(message => message.parts)).toContainEqual(
+      expect.objectContaining({
+        _tag: 'ToolCall',
+        state: expect.objectContaining({
+          _tag: 'Completed',
+          result: expect.objectContaining({
+            toolCallId: result.toolCallId,
+            content: result.content
+          })
+        })
+      })
+    )
+
     // No orphan result after the steer.
     expect(
       repaused.chat.chatMessages.flatMap(message =>

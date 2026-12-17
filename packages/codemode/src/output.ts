@@ -188,8 +188,14 @@ const stackFrames = ({ stack, message }: CodeModeError) => {
   // V8 repeats the message (sometimes with an error name) before its frames. Schema paths in
   // that header look like frames. A frames-only stack must keep its first frame.
   const start = stack.indexOf(message)
-  const header = start >= 0 && (start === 0 || /^[^\n]+: $/.test(stack.slice(0, start)))
-  const frames = header ? stack.slice(start + message.length) : stack
+  const end = start + message.length
+
+  const header =
+    start >= 0 &&
+    (start === 0 || /^[^\n]+: $/.test(stack.slice(0, start))) &&
+    (end === stack.length || stack.startsWith('\n', end) || stack.startsWith('\r\n', end))
+
+  const frames = header ? stack.slice(end) : stack
 
   return frames.split('\n').filter(line => /^\s+at\s/.test(line) || /^\s*\S+:\d+/.test(line))
 }

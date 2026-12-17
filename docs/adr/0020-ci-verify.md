@@ -37,7 +37,8 @@ minutes are metered, so drafts skip it).
   because e2e needed `.env.test`'s Neon database: three users of the database reached it through
   Neon's HTTP driver. Once they took a TCP driver (`pg`) for local URLs
   (`examples/next/e2e/AGENTS.md`), e2e ran on the local container like the DB suites. Its resets
-  refuse a local URL that is not the container's database (`ensureResettableDatabase`).
+  require the container's exact URL or, for provisioned runs, the Neon URL selected from `.env.test`
+  (`ensureResettableDatabase`).
 - No branch protection or required checks are set up here; that is the owner's call on GitHub.
 
 ## Consequences

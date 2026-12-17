@@ -85,7 +85,7 @@ const lastTurnId = (messages: ReadonlyArray<AgentChatMessage>) => messages.at(-1
 
 /**
  * Continue the highest sequence (committed answers can be inserted earlier). Reserve the
- * protocol slots of paired host results and instructions, just as a stored build does. Only
+ * protocol slots of paired host results, just as a stored build does. Only
  * inspect the parts of the highest message; earlier results are in its sequence already.
  */
 const nextMessageSequence = (messages: ReadonlyArray<AgentChatMessage>) => {
@@ -114,7 +114,7 @@ const nextMessageSequence = (messages: ReadonlyArray<AgentChatMessage>) => {
         ).length
       : 0
 
-  return latest.sequence + 1 + results + (latest.instructionsAfter?.length ?? 0)
+  return latest.sequence + 1 + results
 }
 
 /**
@@ -1406,30 +1406,20 @@ const targetAssistantIndex = (
 ) =>
   Option.filter(lastAssistantIndex(messages, foreign), index => hasStreamingPart(messages[index]))
 
-const appendAssistantPart = (
+const appendAssistantDraft = (
   messages: ReadonlyArray<AgentChatMessage>,
-  part: AgentChatPart,
-  foreign: ForeignMessages
-): ReadonlyArray<AgentChatMessage> =>
-  Option.match(targetAssistantIndex(messages, foreign), {
-    onNone: () => {
-      const sequence = nextMessageSequence(messages)
-      const currentTurnId = lastTurnId(messages) ?? turnId(sequence)
-
-      return [
-        ...messages,
-        {
-          id: messageId(sequence, 'assistant'),
-          turnId: currentTurnId,
-          sequence,
-          role: 'assistant',
-          parts: [part]
-        }
-      ]
-    },
-    onSome: index =>
-      updateMessageAt(messages, index, message => ({ ...message, parts: [...message.parts, part] }))
-  })
+  sequence: number,
+  part: AgentChatPart
+): ReadonlyArray<AgentChatMessage> => [
+  ...messages,
+  {
+    id: messageId(sequence, 'assistant'),
+    turnId: lastTurnId(messages) ?? turnId(sequence),
+    sequence,
+    role: 'assistant',
+    parts: [part]
+  }
+]
 
 const appendAssistantTextDelta = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -1442,14 +1432,14 @@ const appendAssistantTextDelta = (
   if (Option.isNone(index)) {
     const sequence = nextMessageSequence(messages)
 
-    return appendAssistantPart(
+    return appendAssistantDraft(
       messages,
+      sequence,
       AgentChatPart.Text({
         id: textPartId(sequence, 'Text', 0),
         content,
         state: 'streaming'
-      }),
-      foreign
+      })
     )
   }
 
@@ -1490,14 +1480,14 @@ const appendAssistantReasoningDelta = (
   if (Option.isNone(index)) {
     const sequence = nextMessageSequence(messages)
 
-    return appendAssistantPart(
+    return appendAssistantDraft(
       messages,
+      sequence,
       AgentChatPart.Reasoning({
         id: textPartId(sequence, 'Reasoning', 0),
         text,
         state: 'streaming'
-      }),
-      foreign
+      })
     )
   }
 
@@ -3533,6 +3523,10 @@ const buildChatMessagesAt = (
     toolRunsByPart: collectToolRunsByPart(slots, toolRuns, toolResultsByPart)
   }
 
+  // The loop emits no event for hidden instructions. Skip them in both paths' row ids, but
+  // retain the raw index for tool pairing.
+  let nextSequence = start.sequence
+
   // Built from empty, so the chat is never copied per input message; instruction messages before
   // anything is built are kept aside for the chat (`leading`).
   const built = messages.reduce<{
@@ -3546,7 +3540,7 @@ const buildChatMessagesAt = (
           : { ...current, messages: withInstructionAfterLast(current.messages, message) }
       }
 
-      const sequence = start.sequence + index
+      const sequence = nextSequence++
 
       const currentTurnId = Predicate.isTagged(message, 'User')
         ? turnId(sequence)

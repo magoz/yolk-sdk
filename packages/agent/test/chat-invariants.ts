@@ -3,8 +3,10 @@ import { expect } from '@effect/vitest'
 import type { AgentEvent, ToolCall } from '@yolk-sdk/agent/protocol'
 import type { AgentChatMessage, AgentChatPart, ChatToolState } from '../src/chat/chat-schemas.ts'
 
-/** An edit can keep earlier model answers to the same user. A turn whose batch moved into
- * another message has no row of its own: follow its card within that user turn instead. */
+/**
+ * An edit can keep earlier model answers to the same user. A turn whose batch moved into
+ * another message has no row of its own: follow its card within that user turn instead.
+ */
 export const editedModelTurns = (
   before: ReadonlyArray<AgentChatMessage>,
   after: ReadonlyArray<AgentChatMessage>,
