@@ -62,6 +62,14 @@
       "types": "./src/email/conformance/index.ts",
       "default": "./src/email/conformance/index.ts"
     },
+    "./fastmail": {
+      "types": "./src/fastmail/index.ts",
+      "default": "./src/fastmail/index.ts"
+    },
+    "./fastmail/conformance": {
+      "types": "./src/fastmail/conformance/index.ts",
+      "default": "./src/fastmail/conformance/index.ts"
+    },
     "./figma": {
       "types": "./src/figma/index.ts",
       "default": "./src/figma/index.ts"
@@ -208,6 +216,16 @@
         "import": "./dist/email/conformance/index.mjs",
         "default": "./dist/email/conformance/index.mjs"
       },
+      "./fastmail": {
+        "types": "./dist/fastmail/index.d.mts",
+        "import": "./dist/fastmail/index.mjs",
+        "default": "./dist/fastmail/index.mjs"
+      },
+      "./fastmail/conformance": {
+        "types": "./dist/fastmail/conformance/index.d.mts",
+        "import": "./dist/fastmail/conformance/index.mjs",
+        "default": "./dist/fastmail/conformance/index.mjs"
+      },
       "./figma": {
         "types": "./dist/figma/index.d.mts",
         "import": "./dist/figma/index.mjs",
@@ -328,7 +346,10 @@
   },
   "dependencies": {
     "@yolk-sdk/agent": "workspace:^",
-    "@yolk-sdk/conformance": "workspace:^"
+    "@yolk-sdk/conformance": "workspace:^",
+    "ical.js": "2.2.1",
+    "saxes": "6.0.0",
+    "timezones-ical-library": "3.2.0"
   },
   "peerDependencies": {
     "effect": "~4.2.0"

@@ -67,6 +67,7 @@
     "conformance:telegram": "tsx scripts/run-telegram-conformance.ts",
     "conformance:todoist": "tsx scripts/run-todoist-conformance.ts",
     "conformance:linkedin-search": "tsx scripts/run-linkedin-search-conformance.ts",
+    "conformance:fastmail": "tsx scripts/run-fastmail-conformance.ts",
     "conformance:mcp": "tsx scripts/run-mcp-conformance.ts",
     "conformance:microsoft": "tsx scripts/run-microsoft-conformance.ts",
     "conformance:notion": "tsx scripts/run-notion-conformance.ts",

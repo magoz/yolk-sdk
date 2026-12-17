@@ -437,6 +437,15 @@ importers:
       '@yolk-sdk/conformance':
         specifier: workspace:^
         version: link:../conformance
+      ical.js:
+        specifier: 2.2.1
+        version: 2.2.1
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
+      timezones-ical-library:
+        specifier: 3.2.0
+        version: 3.2.0
     devDependencies:
       '@yolk-sdk/mcp':
         specifier: workspace:^
@@ -6899,6 +6908,9 @@ packages:
     resolution: {integrity: sha512-eKCa6bwnJhvxj14kZk5NCPc6Hb6BdsU9DZcOnmQKSnO1VKrfV0zCvtttPZUsBvjmNDn8rpcJfpwSYnHBjc95MQ==}
     engines: {node: '>=18.18.0'}
 
+  ical.js@2.2.1:
+    resolution: {integrity: sha512-yK/UlPbEs316igb/tjRgbFA8ZV75rCsBJp/hWOatpyaPNlgw0dGDmU+FoicOcwX4xXkeXOkYiOmCqNPFpNPkQg==}
+
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
     engines: {node: '>=0.10.0'}
@@ -9354,6 +9366,9 @@ packages:
   time-span@5.1.0:
     resolution: {integrity: sha512-75voc/9G4rDIJleOo4jPvN4/YC4GRZrY8yy1uU4lwrB3XEQbWve8zXoO5No4eFrGcTAMYyoY67p8jRQdtA1HbA==}
     engines: {node: '>=12'}
+
+  timezones-ical-library@3.2.0:
+    resolution: {integrity: sha512-1cxrUpiRW5mzYAWjl1tBO962RkAv63w7wk4nXHZ+0Z1BMVBsLE4XB6EvrvQzRn5Wdz5uSwOhWy6inM8idD9dIg==}
 
   tiny-invariant@1.3.3:
     resolution: {integrity: sha512-+FbBPE1o9QAYvviau/qC5SE3caw21q3xkvWKBtja5vgqOWIHHJ3ioaq1VPfn/Szqctz2bU/oYeKd9/z5BL+PVg==}
@@ -16315,6 +16330,8 @@ snapshots:
 
   human-signals@8.0.1: {}
 
+  ical.js@2.2.1: {}
+
   iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
@@ -19375,6 +19392,8 @@ snapshots:
   time-span@5.1.0:
     dependencies:
       convert-hrtime: 5.0.0
+
+  timezones-ical-library@3.2.0: {}
 
   tiny-invariant@1.3.3: {}
 

@@ -203,6 +203,8 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './dropbox/conformance',
       './email',
       './email/conformance',
+      './fastmail',
+      './fastmail/conformance',
       './figma',
       './figma/conformance',
       './fortnox',
@@ -320,6 +322,7 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './telegram',
       './github',
       './google',
+      './fastmail',
       './linkedin-search',
       './mcp',
       './kie'

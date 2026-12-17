@@ -38,7 +38,7 @@
   declares `{ value: schema, files: Array<ToolFile> }` and returns the bytes as `FileBytes` file
   fields, captured into `FileRef`/`FileUnavailable` (ADR 0013); `connector.invoke` keeps the full
   output. Today: `gmail.get_attachment`, `outlook.get_attachment`, `email.get_attachment`,
-  `fortnox.get_sie_file`.
+  `fortnox.get_sie_file`, `fastmail.get_attachment`.
 
 ## Public model
 
@@ -60,6 +60,8 @@
 | `dropbox/conformance`         | Experimental Dropbox conformance cases, `DropboxConformanceConfig` seeds, and synthetic replay fixtures                                                                                                |
 | `email`                       | Portable IMAP reads/drafts/message state/labels, POP3 reads, and SMTP submission through a host email client                                                                                           |
 | `email/conformance`           | Experimental email port conformance cases, `EmailConformanceConfig` seeds, synthetic `PortFixture`s, and a plain-JSON bridge                                                                           |
+| `fastmail`                    | JMAP mail, contacts, Masked Email and vacation replies; normalized reads, drafts, attachment files and batches; structured events, CalDAV, CardDAV and WebDAV                                          |
+| `fastmail/conformance`        | Experimental read-only Fastmail JMAP cases and synthetic fixtures                                                                                                                                      |
 | `figma`                       | Figma remote MCP auth data action and OAuth constants                                                                                                                                                  |
 | `figma/conformance`           | Experimental Figma target (from the real `figma.mcp_auth`), seeds, and synthetic fixtures for the `@yolk-sdk/mcp` cases                                                                                |
 | `fortnox`                     | Company/customer/invoice/supplier, article, price, cost-center, payment, offer, print, inbox, settings, profile, bookkeeping actions, resource-scoped OAuth slots, host-only preview/archive/inbox I/O |
@@ -84,6 +86,25 @@
 | `todoist/conformance`         | Experimental Todoist conformance cases, `TodoistConformanceConfig` seeds, and synthetic replay fixtures                                                                                                |
 
 ## Design rules
+
+- Fastmail JMAP actions each fix their method and validate the session, account, response and call
+  ID. Keep `fastmailJmapRequest`, `fastmailDavRequest` and raw transfers host-only. The attachment
+  action checks message membership and length before delivering files. A submission can succeed
+  while its implicit email update fails; never automatically resend. `FastmailDavClient` carries DAV
+  verbs outside the standard HTTP port. Preserve separate slots, fixed origins, no redirects and
+  strong ETag checks. DAV XML parsing is namespace-aware and refuses DTDs. Synthetic tests only; no
+  live Fastmail account evidence yet.
+- Fastmail batch writes: HTTP 4xx except 408 and valid JMAP method errors except `serverPartialFail`
+  confirm rejection (RFC 8620 §3.6.2). Ambiguous writes stay `unknown`. Map both method and item
+  rate limits to `rate_limited`.
+- JMAP message content is immutable. Save a draft replacement before deleting the original, guard
+  both writes by state and surface partial success with both IDs. Structured calendar updates read
+  and patch under the same ETag. Preserve unedited properties; refuse complex series. Run the four
+  read-only JMAP cases with `pnpm conformance:fastmail` (dry run). Live: only with explicit owner
+  approval, `FASTMAIL_API_TOKEN` for a practice account,
+  `--live --owner-approved --account practice --message-id <id> --thread-id <id>`. Never commit
+  recordings. Replace mailbox data wholesale with synthetic data, updating the fixture copy in
+  `packages/emulators/src/fastmail.ts` together.
 
 - Connector = reusable implementation; Integration = host-owned config that makes a connector
   invokable.
@@ -113,7 +134,9 @@
 - Action input numbers follow `patterns/AI_TOOL_SCHEMAS.md` Tool arguments (`Schema.Int` or
   `Schema.Finite`). Counts and page sizes are at least 1, with an upper bound only where the
   provider rejects larger values rather than clamping (Notion 100, Todoist 200; Gmail and Calendar
-  clamp). `test/agent-input-number-schema.test.ts` covers every exported connector.
+  clamp). Fastmail normalized pages cap at 50 to bound combined message output, including up to
+  16,000 characters per full body. `test/agent-input-number-schema.test.ts` covers every exported
+  connector.
 - `defineAction` returns `TypedConnectorAction`: `execute`/connector `invoke` remain dynamic wire
   boundaries; `executeTyped` accepts decoded input and validates with `Schema.toType` without
   replaying encoding transforms. Implementations still validate external provider/host output; the
@@ -126,14 +149,14 @@
   download limits: hosts cap actual streamed bytes, allow bounded base64/JSON expansion only for
   successful trusted attachment requests, and keep ordinary/error bounds separate. Decoded limits
   and canonical base64 checks remain host policy; provider sizes are not byte-length proof.
-- `binary-http.ts` is a separate optional host-only port, not an adapter or action (one exception:
-  `fortnox.get_sie_file` reads it through `Effect.serviceOption`; see the Fortnox bookkeeping rule).
-  Its optional `stream` method (#439) answers the `ConnectorBinaryHttpStreamResponse` tagged enum
-  (`Stream` for HTTP 200, bounded `Bytes` otherwise) in a `Scope`; build answers with its
-  constructors, never literal `_tag` objects (lint). Hosts enforce streamed actual-byte/error-body
-  budgets, timeouts/cancellation, connection-time public DNS/IP policy, TLS, and no automatic
-  redirects/cookie jars/ambient auth. SDK syntax screens and post-buffer checks do not prove network
-  enforcement. See README host integration contract.
+- `binary-http.ts` is a separate optional host port. `fortnox.get_sie_file` and
+  `fastmail.get_attachment` read it through `Effect.serviceOption`. Its optional `stream` method
+  (#439) answers the `ConnectorBinaryHttpStreamResponse` tagged enum (`Stream` for HTTP 200, bounded
+  `Bytes` otherwise) in a `Scope`; build answers with its constructors, never literal `_tag` objects
+  (lint). Hosts enforce streamed actual-byte/error-body budgets, timeouts/cancellation,
+  connection-time public DNS/IP policy, TLS, and no automatic redirects/cookie jars/ambient auth.
+  SDK syntax screens and post-buffer checks do not prove network enforcement. See README host
+  integration contract.
 - Hosts provide credential resolution, storage, OAuth callbacks, refresh, auditing, and
   authorization.
 - Use `ActionResult.failure` for expected provider/API failures; use Effect errors for missing
@@ -155,29 +178,30 @@
   resource lives in its own module (`articles.ts`, `prices.ts`, `cost-centers.ts`, `payments.ts`,
   `offers.ts`, `print-templates.ts`, `inbox.ts`, `settings.ts`, `settings-registers.ts`,
   `profile.ts`, `bookkeeping.ts`, `voucher-files.ts`, `sie.ts`) exporting a `fortnox*Actions` array
-  that `index.ts` spreads; shared field schemas and `closedInput` live in internal `fields.ts`, the
-  byte-transfer core in internal `transfer.ts` (neither re-exported). New write and destructive
-  action inputs use `closedInput`. `fortnox.email_offer` is a side-effecting GET (Fortnox offers no
-  other method); its description and docs tell hosts not to retry it. Company Logo and the sales API
-  have no documented endpoints and are not modeled. None of the module endpoints is observed live;
-  the Fortnox emulator serves their reads (unverified synthetic shapes the read conformance cases
-  cite) and none of their writes or side-effecting GETs (`/offers/{n}/email`), which fail closed
-  until a conformance case and its live run exist. Hosts own licensing, OAuth lifecycle, and
-  throttling. Keep `GivenNumber` distinct from supplier `InvoiceNumber`, preserve public monetary
-  types (the wire may accept more forms), decode JSON arrays separately from runtime Chunks, and
-  accept both lowercase and PascalCase `ErrorInformation` fields (official guide/OpenAPI differ).
-  Optional Fortnox response fields accept JSON null and preserve it. Customer write inputs omit
-  read-only `Country` and list-only `Phone`; the customer create/update actions close them over a
-  Struct of the Class fields (unknown keys fail validation on `execute` and `executeTyped`, not
-  stripped; `Schema.toType` skips key checks on existing Class instances). Invoice write inputs
-  intentionally still strip unknown keys on `execute` (`executeTyped` trusts existing invoice Class
-  instances). Responses keep `Country`/`Phone`. Customer and invoice write fields still reject null.
-  Invoice write rows use `FortnoxInvoiceRowInput` (the OpenAPI row payload: no read-only
-  `PriceExcludingVAT`, `Total`, or `TotalExcludingVAT`, which Fortnox rejects with 2000321), a
-  `closedInput` schema, not a Class (a Class constructor strips unknown keys, and a dropped row key
-  would send a row without its price), rejecting null; build rows as plain objects. Read rows keep
-  `FortnoxInvoiceRow`. Invoice `Remarks` is the printed invoice text; `Comments` is internal. Lists
-  require pagination metadata rather than silently assuming a final page.
+  that `index.ts` spreads. Internal `fields.ts` defines field schemas and re-exports `closedInput`
+  from `src/closed-input.ts` (shared with Fastmail). Keep the byte-transfer core in internal
+  `transfer.ts`. Neither module is public. New write and destructive action inputs use
+  `closedInput`. `fortnox.email_offer` is a side-effecting GET (Fortnox offers no other method); its
+  description and docs tell hosts not to retry it. Company Logo and the sales API have no documented
+  endpoints and are not modeled. None of the module endpoints is observed live; the Fortnox emulator
+  serves their reads (unverified synthetic shapes the read conformance cases cite) and none of their
+  writes or side-effecting GETs (`/offers/{n}/email`), which fail closed until a conformance case
+  and its live run exist. Hosts own licensing, OAuth lifecycle, and throttling. Keep `GivenNumber`
+  distinct from supplier `InvoiceNumber`, preserve public monetary types (the wire may accept more
+  forms), decode JSON arrays separately from runtime Chunks, and accept both lowercase and
+  PascalCase `ErrorInformation` fields (official guide/OpenAPI differ). Optional Fortnox response
+  fields accept JSON null and preserve it. Customer write inputs omit read-only `Country` and
+  list-only `Phone`; the customer create/update actions close them over a Struct of the Class fields
+  (unknown keys fail validation on `execute` and `executeTyped`, not stripped; `Schema.toType` skips
+  key checks on existing Class instances). Invoice write inputs intentionally still strip unknown
+  keys on `execute` (`executeTyped` trusts existing invoice Class instances). Responses keep
+  `Country`/`Phone`. Customer and invoice write fields still reject null. Invoice write rows use
+  `FortnoxInvoiceRowInput` (the OpenAPI row payload: no read-only `PriceExcludingVAT`, `Total`, or
+  `TotalExcludingVAT`, which Fortnox rejects with 2000321), a `closedInput` schema, not a Class (a
+  Class constructor strips unknown keys, and a dropped row key would send a row without its price),
+  rejecting null; build rows as plain objects. Read rows keep `FortnoxInvoiceRow`. Invoice `Remarks`
+  is the printed invoice text; `Comments` is internal. Lists require pagination metadata rather than
+  silently assuming a final page.
 - Fortnox bookkeeping (`bookkeeping.ts`, `voucher-files.ts`, `sie.ts`; sources cited in each
   header): `financialYearId` is a financial year `Id`, sent as the `financialyear` query (omitted:
   Fortnox's current year), and a voucher is unique only by series, number, and year.
@@ -189,20 +213,20 @@
   the read-only account name). An answer in another series or year is the failure
   `fortnox_voucher_mismatch` (booked: never create again). Responses decode through wire structs
   that accept the archived examples' forms (`Project: 0`, `accountCharts`, string `VoucherNumber`).
-  `fortnox.get_sie_file` is the one action that reads `ConnectorBinaryHttpClient` (through
-  `Effect.serviceOption`, so `FortnoxConnector` needs no new layer; absent → `validation_failed`):
-  SIE files are IBM437 bytes the string port cannot carry. It returns the untouched bytes (must
-  start with `#FLAGGA`, at most `fortnoxSieFileMaxBytes`) through `fileOutput`, never decoded text.
-  Voucher file connections use `connectfile`. The parameters guide applies one resource-specific
-  filter at a time and matches substrings, so the list sends `vouchernumber` plus the global
-  `financialyear`, reads every page (at most 10 × 500, `MetaInformation` required), and keeps only
-  the requested voucher's rows; a matching row without `VoucherYear` fails closed. Series codes
-  compare case-insensitively (Fortnox searches use ILIKE). The create sends `VoucherYear` in the
-  body (OpenAPI) and as the `financialyear` query (the archived page selects the year in the URL,
-  `financialyeardate`) and fails with `fortnox_voucher_mismatch` unless the answer names the same
-  file, series, number, and year. `uploadFortnoxArchiveFile` shares the multipart core
-  (`uploadFortnoxMultipart` in `transfer.ts`) with the inbox upload; its own boundary prefix is
-  `yolk-fortnox-archive-`. None of these endpoints is observed live.
+  `fortnox.get_sie_file` reads `ConnectorBinaryHttpClient` (through `Effect.serviceOption`, so
+  `FortnoxConnector` needs no new layer; absent → `validation_failed`): SIE files are IBM437 bytes
+  the string port cannot carry. It returns the untouched bytes (must start with `#FLAGGA`, at most
+  `fortnoxSieFileMaxBytes`) through `fileOutput`, never decoded text. Voucher file connections use
+  `connectfile`. The parameters guide applies one resource-specific filter at a time and matches
+  substrings, so the list sends `vouchernumber` plus the global `financialyear`, reads every page
+  (at most 10 × 500, `MetaInformation` required), and keeps only the requested voucher's rows; a
+  matching row without `VoucherYear` fails closed. Series codes compare case-insensitively (Fortnox
+  searches use ILIKE). The create sends `VoucherYear` in the body (OpenAPI) and as the
+  `financialyear` query (the archived page selects the year in the URL, `financialyeardate`) and
+  fails with `fortnox_voucher_mismatch` unless the answer names the same file, series, number, and
+  year. `uploadFortnoxArchiveFile` shares the multipart core (`uploadFortnoxMultipart` in
+  `transfer.ts`) with the inbox upload; its own boundary prefix is `yolk-fortnox-archive-`. None of
+  these endpoints is observed live.
 - Fortnox conformance (`src/fortnox/conformance/`; case table in
   `apps/docs/content/docs/connectors/fortnox.mdx#conformance-cases`): cases run the real
   actions/helpers over the ports plus `FortnoxConformanceConfig` seeds, never hard-coded account
@@ -734,8 +758,8 @@
   `folder`; only `movedMessageId` is optional. Shared batch outcome shapes (`EmailBatchMessageIds`,
   `EmailBatchOperationStatus`, `EmailBatchResultCode`, `EmailBatchResultItem`, `EmailBatchSummary`,
   `EmailBatchOperationOutput`) live in internal `email-batch.ts` and are re-exported from `/email`,
-  `/google`, and `/microsoft`; provider-native move outputs stay provider-side and IMAP move output
-  stays under generic email.
+  `/fastmail`, `/google`, and `/microsoft`; provider-native move outputs stay provider-side and IMAP
+  move output stays under generic email.
 - `email.delete_permanently` is a separate destructive batch-shaped action through optional
   `EmailClient.deletePermanently`. Hosts delete exactly the identified UID-scoped messages, never
   blanket-expunge, and do not claim backup/retention erasure; approval remains host policy.
@@ -1011,6 +1035,7 @@
   erasing categories. `permanentDelete` moves items into Recoverable Items/Purges, so
   retention/holds may still preserve them. Gmail labels, Outlook flags/folders/categories, and IMAP
   flags/keywords/folders are provider-native models that must never be presented as identical.
+  Fastmail `modify_labels` adds or removes JMAP mailbox memberships; its label IDs are mailbox IDs.
 - `gmail.get_thread` is a bounded normalized boundary: require an explicit format, decode message
   text with plain text preferred over HTML (base64url only: Gmail answers `format=full` `body.data`
   already transfer-decoded, so a part's `Content-Transfer-Encoding` is never applied again; verified
@@ -1035,16 +1060,16 @@
   attachment actions, and R2 presigner compatible.
 - Streamed downloads (`streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`,
   `streamGoogleDriveExport`, `streamTodoistAttachment`, `streamGmailAttachment`,
-  `streamOutlookAttachment`, `streamNotionFile`, `streamTelegramFile`,
-  `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile`,
-  `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's optional
-  `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and request
-  code (one internal resolve step per provider; change both paths there) and open content only
-  through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs in a
-  child scope that closes at once for a `Bytes` answer or any failure before the body, so a chain
-  holds one connection; it uses `stream` when the host has it, else one `request` chunk, refuses a
-  declared length over `maxBytes` before reading and a ranged 200, and ignores a declared length on
-  an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
+  `streamFastmailBlob`, `streamFastmailFile`, `streamOutlookAttachment`, `streamNotionFile`,
+  `streamTelegramFile`, `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`,
+  `streamFortnoxArchiveFile`, `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's
+  optional `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and
+  request code (one internal resolve step per provider; change both paths there) and open content
+  only through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs
+  in a child scope that closes at once for a `Bytes` answer or any failure before the body, so a
+  chain holds one connection; it uses `stream` when the host has it, else one `request` chunk,
+  refuses a declared length over `maxBytes` before reading and a ranged 200, and ignores a declared
+  length on an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
   `Content-Length`). The body is reachable only through `checkedStream`, which counts it once
   against `maxBytes` and the expected length (the provider size when it is a byte length, else the
   declared one) and fails `partial_content` otherwise; OneDrive passes no size (Graph metadata is no

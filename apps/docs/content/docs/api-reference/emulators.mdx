@@ -13,7 +13,7 @@ port-level fakes instead: plain-JSON backends for `EmailClient` and for `R2Presi
 conformance fixtures (verified recordings for the Gateway, synthetic placeholders elsewhere), and
 each emulated route names the conformance cases it follows. The package depends on `effect`; the
 Node-only `fortnox`, `microsoft`, `dropbox`, `notion`, `todoist`, `telegram`, `github`, `google`,
-`linkedin-search`, `mcp`, and `kie` subpaths also depend on the upstream `@emulators/core` runtime
+`fastmail`, `linkedin-search`, `mcp`, and `kie` subpaths also depend on the upstream `@emulators/core` runtime
 (Apache-2.0, pinned to exactly `0.12.0`).
 
 There is no root export. Import an explicit subpath.
@@ -632,7 +632,7 @@ listing of a chat holding a sent message is not emulated.
 
 In a fault's `match`, `method` is the HTTP method, `path` the raw request path (a trailing `*`
 makes it a prefix), and `route` a route template of the manifest; a `route` that names no manifest
-row is rejected when the fault is added. The Notion, GitHub, Google, LinkedIn search, and MCP
+row is rejected when the fault is added. The Notion, GitHub, Google, Fastmail, LinkedIn search, and MCP
 faults take the same `match`.
 
 Each route answers only on the origin its fixtures record. `fetch` reads the origin from the
@@ -1192,6 +1192,12 @@ Faults, the ledger, clock-free recovery, and the control plane behave as in the 
 (nineteen booleans, one per Google case) is a test-only knob that makes exactly the matching
 conformance case fail.
 
+## Fastmail emulator
+
+`@yolk-sdk/emulators/fastmail` exports `makeFastmailEmulator`, `fastmailEmulatorOrigin` and `fastmailEmulatorRoutes`. Route `https://api.fastmail.com` to the emulator's `fetch` for the four [Fastmail conformance cases](../connectors/fastmail#conformance-cases). Use `fetchOn(fastmailEmulatorOrigin)` over loopback. Close the emulator after testing.
+
+Only the fixture requests for `GET /jmap/session` and `POST /jmap/api/` are supported. Both are unverified reads. Use a synthetic bearer such as `synthetic-practice-key` following the shared GitHub emulator bearer rules. Extra headers, JSON key order and media-type parameters may differ. Other calls, writes, queries and repeated JSON keys return a ledgered 400 without consuming a fault.
+
 ## LinkedIn search emulator
 
 `@yolk-sdk/emulators/linkedin-search`
@@ -1538,7 +1544,7 @@ replies carry no header, so they record the evidence on each ledger entry instea
 is verified (`observedAt: '2026-09-30'`): the emulator follows the verified live Gateway recordings,
 and the Yolk repository checks its response shapes against each recording. The OpenAI, Anthropic,
 Codex, Grok, OpenCode Go, subscription-usage, email, R2, Fortnox, Microsoft, Dropbox, Notion,
-Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP routes are unverified, like the
+Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search, and MCP routes are unverified, like the
 synthetic fixtures they follow (the LinkedIn search routes and the MCP rows are reads, so none is
 held in the pending list).
 The email write routes are connector writes: until an owner-approved live run against a practice

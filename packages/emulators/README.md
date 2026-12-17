@@ -18,13 +18,13 @@ emulator is a stateful stand-in for the Fortnox `/3` API that reproduces the obs
 Fortnox conformance cases claim (and answers the connector's other reads with the unverified
 synthetic shapes of its read case fixtures), the Microsoft Graph emulator is a stateful stand-in for
 the Outlook, calendar, and OneDrive routes the Microsoft conformance cases use. The Dropbox, Notion,
-Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP emulators are stateful, fixture-only
-stand-ins for the Dropbox RPC and upload routes, the Notion `/v1` routes, the Todoist API v1 routes,
-the Telegram Bot API routes, the GitHub REST routes, the Gmail, Calendar, and Drive routes, the Exa
-and Enrich Layer routes, and the two synthetic MCP servers and the Afloat and Figma MCP endpoints
-their conformance cases use: they answer only what the fixtures show and refuse everything else with
-a 400 not-emulated. The Kie emulator is a stateful, fixture-only stand-in for the Kie Market API
-task read and create routes.
+Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search, and MCP emulators are stateful,
+fixture-only stand-ins for the Dropbox RPC and upload routes, the Notion `/v1` routes, the Todoist
+API v1 routes, the Telegram Bot API routes, the GitHub REST routes, the Gmail, Calendar, and Drive
+routes, Fastmail JMAP reads, the Exa and Enrich Layer routes, and the two synthetic MCP servers and
+the Afloat and Figma MCP endpoints their conformance cases use: they answer only what the fixtures
+show and refuse everything else with a 400 not-emulated. The Kie emulator is a stateful,
+fixture-only stand-in for the Kie Market API task read and create routes.
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version.
 
@@ -60,6 +60,7 @@ There is no root export. Import an explicit subpath:
 | `@yolk-sdk/emulators/telegram`        | `makeTelegramEmulator`, `telegramEmulatorRoutes`, seed and fault schemas (Node only)                                                   |
 | `@yolk-sdk/emulators/github`          | `makeGithubEmulator`, `githubEmulatorRoutes`, seed and fault schemas (Node only)                                                       |
 | `@yolk-sdk/emulators/google`          | `makeGoogleEmulator`, `googleEmulatorRoutes`, seed and fault schemas (Gmail, Calendar, Drive; Node only)                               |
+| `@yolk-sdk/emulators/fastmail`        | `makeFastmailEmulator`, `fastmailEmulatorRoutes`, `fastmailEmulatorOrigin` (Node only)                                                 |
 | `@yolk-sdk/emulators/linkedin-search` | `makeLinkedInSearchEmulator`, `linkedInSearchEmulatorRoutes`, seed and fault schemas (Exa, Enrich Layer; Node only)                    |
 | `@yolk-sdk/emulators/mcp`             | `makeMcpEmulator`, `mcpEmulatorRoutes`, seed and fault schemas (synthetic, Afloat, and Figma MCP servers; Node only)                   |
 | `@yolk-sdk/emulators/kie`             | `makeKieEmulator`, `kieEmulatorRoutes`, seed and fault schemas (Kie Market API task read and create; Node only)                        |
@@ -1329,8 +1330,8 @@ unknown routes and methods, missing or malformed credentials, query parameters, 
 values no fixture records. A refused request writes nothing and uses up no fault (eligibility is
 checked against the request and the state before any fault is chosen, and the check, the fault
 decision, and the write run together, so concurrent requests never interleave). They run on the
-internal stateful wrapper the Dropbox, Notion, GitHub, Google, LinkedIn search, and MCP emulators
-share (ledger, faults, control plane, clock-free recovery); each returns
+internal stateful wrapper the Dropbox, Notion, GitHub, Google, Fastmail, LinkedIn search, and MCP
+emulators share (ledger, faults, control plane, clock-free recovery); each returns
 `{ fetch, ledger, faults, reset, seed, snapshot, coverage, close }` (Todoist adds `cursors`). Each
 call has its own state; `await close()` when done (later requests answer 503).
 
@@ -1961,6 +1962,15 @@ Faults and the control plane behave as in the Dropbox emulator (the ledger recor
 (booleans) each make the emulator disagree with exactly one Google case, only to prove that case
 catches it.
 
+## Fastmail emulator
+
+`await makeFastmailEmulator()` serves the four synthetic Fastmail conformance reads on
+`fastmailEmulatorOrigin` through `fetch` or `fetchOn(fastmailEmulatorOrigin)` over loopback. Call
+`close()` when finished. Only `GET /jmap/session` and the fixture `Thread/get` and `Email/get` calls
+at `POST /jmap/api/` are emulated. Both routes are unverified. Only the shared recognisable bearer
+(use `synthetic-practice-key`), extra headers, JSON key order and media-type parameters may differ.
+Queries, repeated JSON keys, writes and all other calls get a ledgered 400 before faults.
+
 ## LinkedIn search emulator
 
 > **Node only.** `@yolk-sdk/emulators/linkedin-search` runs on the same pinned `@emulators/core`
@@ -2414,10 +2424,10 @@ carries `x-emulator-evidence: unverified`; the email and R2 emulators record evi
 entry instead, since their plain-JSON replies carry no header. The Gateway route is `verified`
 (`observedAt: '2026-09-30'`): its wire shapes are checked against the verified live recordings.
 Every other route (OpenAI, Anthropic, Codex, Grok, OpenCode Go, the usage routes, email, R2,
-Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP) is
-unverified, like the synthetic fixtures it follows. Each manifest route maps to its own handler; an
-emulator whose manifest has a route without a handler throws when it is constructed. The Yolk
-repository checks these manifests: unknown case ids, duplicate routes, connector write routes
+Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search,
+and MCP) is unverified, like the synthetic fixtures it follows. Each manifest route maps to its own
+handler; an emulator whose manifest has a route without a handler throws when it is constructed. The
+Yolk repository checks these manifests: unknown case ids, duplicate routes, connector write routes
 without verified evidence, verified connector write routes whose `observedAt` is missing,
 unreadable, or in the future, and verified routes whose cited cases have no verified fixture fail,
 as do verified connector write routes citing no cases; unverified or stale (over 30 days) evidence
@@ -2431,13 +2441,14 @@ emulator's one write route, `PORT R2ObjectClient.put`, is held in the same list 
 owner-approved live run against a practice bucket, through a host `R2ObjectClient` implementation,
 verifies it.
 
-All Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP
-routes are currently `unverified` (no live recording yet), including four Fortnox, twelve Microsoft,
-five Dropbox, two Notion, five Todoist, one Telegram, six GitHub, and fifteen Google connector write
-routes (the three LinkedIn search routes and the twelve MCP rows are reads, so none of them needs an
-entry). Until an owner-approved live run verifies them, the repository lists them in a visible,
-time-bounded allowlist (`scripts/emulator-evidence-pending.json`, which holds each entry's expiry
-date): the check reports them as PENDING warnings until that date and fails again after it.
+All Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn
+search, and MCP routes are currently `unverified` (no live recording yet), including four Fortnox,
+twelve Microsoft, five Dropbox, two Notion, five Todoist, one Telegram, six GitHub, and fifteen
+Google connector write routes (the three LinkedIn search routes and the twelve MCP rows are reads,
+so none of them needs an entry). Until an owner-approved live run verifies them, the repository
+lists them in a visible, time-bounded allowlist (`scripts/emulator-evidence-pending.json`, which
+holds each entry's expiry date): the check reports them as PENDING warnings until that date and
+fails again after it.
 
 ## Node server
 
@@ -2459,5 +2470,5 @@ await server.close()
 ## License
 
 `@yolk-sdk/emulators` is MIT. The Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub,
-Google, LinkedIn search, and MCP emulators depend on (does not vendor or bundle) the Apache-2.0
+Google, Fastmail, LinkedIn search, and MCP emulators depend on the Apache-2.0
 [`@emulators/core`](https://github.com/vercel-labs/emulate) package, which ships no `NOTICE` file.

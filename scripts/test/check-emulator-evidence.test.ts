@@ -9,6 +9,7 @@ import { googleConformanceFixtures } from '../../packages/connectors/src/google/
 import { afloatMcpConformanceFixtures } from '../../packages/connectors/src/afloat/conformance/index.ts'
 import { figmaMcpConformanceFixtures } from '../../packages/connectors/src/figma/conformance/index.ts'
 import { kieConformanceFixtures } from '../../packages/connectors/src/kie/conformance/index.ts'
+import { fastmailConformanceFixtures } from '../../packages/connectors/src/fastmail/conformance/index.ts'
 import { linkedInSearchConformanceFixtures } from '../../packages/connectors/src/linkedin-search/conformance/index.ts'
 import { emailConformanceCases } from '../../packages/connectors/src/email/conformance/cases.ts'
 import { r2ConformanceCases } from '../../packages/connectors/src/r2-storage/conformance/cases.ts'
@@ -232,6 +233,7 @@ describe('checkEmulatorEvidence', () => {
     ...telegramConformanceFixtures,
     ...githubConformanceFixtures,
     ...googleConformanceFixtures,
+    ...fastmailConformanceFixtures,
     ...linkedInSearchConformanceFixtures,
     ...mcpConformanceFixtures,
     ...afloatMcpConformanceFixtures,
@@ -293,6 +295,7 @@ describe('checkEmulatorEvidence', () => {
     ['Telegram', telegramConformanceFixtures],
     ['GitHub', githubConformanceFixtures],
     ['Google', googleConformanceFixtures],
+    ['Fastmail', fastmailConformanceFixtures],
     ['LinkedIn search', linkedInSearchConformanceFixtures],
     ['MCP', mcpConformanceFixtures],
     ['Afloat MCP', afloatMcpConformanceFixtures],
@@ -746,6 +749,7 @@ describe('repo emulator manifests', () => {
       'telegram',
       'github',
       'google',
+      'fastmail',
       'linkedin-search',
       'mcp',
       'kie'
@@ -785,6 +789,7 @@ describe('repo emulator manifests', () => {
       'dropbox',
       'notion',
       'google',
+      'fastmail',
       'linkedin-search',
       'kie'
     ]) {
@@ -927,6 +932,7 @@ describe('repo emulator manifests', () => {
               finding.manifest === 'telegram' ||
               finding.manifest === 'github' ||
               finding.manifest === 'google' ||
+              finding.manifest === 'fastmail' ||
               finding.manifest === 'linkedin-search' ||
               finding.manifest === 'mcp' ||
               finding.manifest === 'kie') &&

@@ -66,15 +66,15 @@ metadata.
   `./ingestion`, `./search`, `./summarization`, `./errors`, and `./agent`.
 - `@yolk-sdk/connectors` is a sibling connector package. Public subpaths: `./agent`, `./afloat`,
   `./afloat/conformance`, `./conformance`, `./dropbox`, `./dropbox/conformance`, `./email`,
-  `./email/conformance`, `./figma`, `./figma/conformance`, `./fortnox`, `./fortnox/conformance`,
-  `./github`, `./github/conformance`, `./google`, `./google/conformance`, `./kie`,
-  `./kie/conformance`, `./linkedin-search`, `./linkedin-search/conformance`, `./microsoft`,
-  `./microsoft/conformance`, `./notion`, `./notion/conformance`, `./r2-storage`,
-  `./r2-storage/conformance`, `./telegram`, `./telegram/conformance`, `./todoist`, and
-  `./todoist/conformance`. `./conformance` (experimental) holds conformance/testing-only Effect
-  `HttpClient` bridges to the connector HTTP ports (string, binary read, and binary write with
-  upload sessions) plus a static credential resolver and the `ConformanceCleanupReporter` reference;
-  it is not a production adapter.
+  `./email/conformance`, `./fastmail`, `./fastmail/conformance`, `./figma`, `./figma/conformance`,
+  `./fortnox`, `./fortnox/conformance`, `./github`, `./github/conformance`, `./google`,
+  `./google/conformance`, `./kie`, `./kie/conformance`, `./linkedin-search`,
+  `./linkedin-search/conformance`, `./microsoft`, `./microsoft/conformance`, `./notion`,
+  `./notion/conformance`, `./r2-storage`, `./r2-storage/conformance`, `./telegram`,
+  `./telegram/conformance`, `./todoist`, and `./todoist/conformance`. `./conformance` (experimental)
+  holds conformance/testing-only Effect `HttpClient` bridges to the connector HTTP ports (string,
+  binary read, and binary write with upload sessions) plus a static credential resolver and the
+  `ConformanceCleanupReporter` reference; it is not a production adapter.
 - `@yolk-sdk/sandbox` owns sandbox execution plane contracts; `./agent` exports the agent tool,
   `./vercel` exports Vercel provider code, `./cloudflare` exports the Cloudflare Containers adapter
   (the `CloudflareSandbox` Durable Object class and `makeCloudflareSandboxLayer`), and `./testing`
@@ -148,25 +148,26 @@ metadata.
   fixture-only GitHub REST emulator on the same runtime and the `stateful-emulator.ts` wrapper in
   its fail-closed mode; Node subpath), `./google` (experimental stateful, fixture-only Gmail,
   Calendar, and Drive emulator on the same runtime, on the internal `stateful-emulator.ts` wrapper
-  in its fail-closed mode; Node subpath), `./linkedin-search` (experimental stateful, fixture-only
-  Exa and Enrich Layer emulator on the same runtime and wrapper, in its fail-closed mode with the
-  per-origin bearer digest; Node subpath), `./mcp` (experimental stateful, fixture-only emulator of
-  the two synthetic MCP servers of `@yolk-sdk/mcp/conformance` and the Afloat and Figma profiles, on
-  the same runtime and wrapper, in its fail-closed mode with constant refusals, the bearer digest,
-  JSON-RPC route variants, and truncation faults; Node subpath), and `./kie` (experimental stateful,
-  fixture-only Kie Market API emulator on the same runtime and wrapper, in its fail-closed mode with
-  the bearer digest; Node subpath); there is no root export.
+  in its fail-closed mode; Node subpath), `./fastmail` (experimental fixture-only JMAP reads on the
+  same runtime and fail-closed wrapper; Node subpath), `./linkedin-search` (experimental stateful,
+  fixture-only Exa and Enrich Layer emulator on the same runtime and wrapper, in its fail-closed
+  mode with the per-origin bearer digest; Node subpath), `./mcp` (experimental stateful,
+  fixture-only emulator of the two synthetic MCP servers of `@yolk-sdk/mcp/conformance` and the
+  Afloat and Figma profiles, on the same runtime and wrapper, in its fail-closed mode with constant
+  refusals, the bearer digest, JSON-RPC route variants, and truncation faults; Node subpath), and
+  `./kie` (experimental stateful, fixture-only Kie Market API emulator on the same runtime and
+  wrapper, in its fail-closed mode with the bearer digest; Node subpath); there is no root export.
 - Provider wire fixtures and conformance cases live under
   `@yolk-sdk/agent/providers/<vendor>/conformance` (currently `anthropic` (Messages and Claude
   usage), `openai` (OpenAI chat, Codex Responses, and Codex usage), `opencode` (Go protocols and
   usage), `vercel`, and `xai` (Grok Responses and usage)), `@yolk-sdk/mcp/conformance` (the generic
   MCP cases, run through the real `@yolk-sdk/mcp/client`; products supply only targets and seeds),
   and `@yolk-sdk/connectors/<provider>/conformance` (currently `afloat` and `figma` (MCP targets,
-  seeds, and fixtures for the generic MCP cases), `dropbox`, `email`, `fortnox`, `github`, `google`,
-  `kie`, `linkedin-search`, `microsoft`, `notion`, `r2-storage`, `telegram`, and `todoist`; `email`
-  and `r2-storage` use port fixtures over host ports (`EmailClient`; `R2Presigner` and
-  `R2ObjectClient`) instead of HTTP wire fixtures); see the conformance import rule under
-  [Dependency Direction](#dependency-direction).
+  seeds, and fixtures for the generic MCP cases), `dropbox`, `email`, `fastmail`, `fortnox`,
+  `github`, `google`, `kie`, `linkedin-search`, `microsoft`, `notion`, `r2-storage`, `telegram`, and
+  `todoist`; `email` and `r2-storage` use port fixtures over host ports (`EmailClient`;
+  `R2Presigner` and `R2ObjectClient`) instead of HTTP wire fixtures); see the conformance import
+  rule under [Dependency Direction](#dependency-direction).
 - OpenAI/Codex, Vercel AI Gateway, OpenCode Go, Anthropic/Claude, and xAI/Grok provider mechanics
   live under `@yolk-sdk/agent/providers/*`; Codex, Claude, Grok, and OpenCode Go also expose
   best-effort subscription-allowance snapshots from private provider endpoints.
@@ -217,7 +218,7 @@ examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpath
 @yolk-sdk/harness core -> Effect only; ./outcome -> @yolk-sdk/agent/{protocol,loop,compaction}; no app/auth/UI/product policy
 @yolk-sdk/conformance -> Effect only (no @yolk-sdk/*, Node builtins, React, Next); hosts supply the network HttpClient
 @yolk-sdk/emulators ./router -> Effect only; ./gateway, ./openai, ./anthropic, ./codex, ./xai, ./opencode -> Web fetch APIs + Effect Schema; ./email, ./r2 -> plain JSON + Effect Schema; ./node -> node:http; never @yolk-sdk/*, React, or Next (wire shapes come from conformance fixtures copied as data, linked by case id)
-@yolk-sdk/emulators/{fortnox,microsoft,dropbox,notion,todoist,telegram,github,google,linkedin-search,mcp,kie} -> @emulators/core (exact 0.12.0, Node-only, lazily imported) + Effect Schema; @emulators/core only for stateful connector and MCP emulators
+@yolk-sdk/emulators/{fortnox,microsoft,dropbox,notion,todoist,telegram,github,google,fastmail,linkedin-search,mcp,kie} -> @emulators/core (exact 0.12.0, Node-only, lazily imported) + Effect Schema; @emulators/core only for stateful connector and MCP emulators
 @yolk-sdk/connectors -> never @yolk-sdk/emulators (emulators plug into connector ports structurally)
 @yolk-sdk/agent/providers/*/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)
 @yolk-sdk/connectors/**/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)
@@ -251,7 +252,8 @@ only code under `src/conformance/` may. Package tests may import it.
   `@yolk-sdk/emulators/node`, `@yolk-sdk/emulators/fortnox`, `@yolk-sdk/emulators/microsoft`,
   `@yolk-sdk/emulators/dropbox`, `@yolk-sdk/emulators/notion`, `@yolk-sdk/emulators/todoist`,
   `@yolk-sdk/emulators/telegram`, `@yolk-sdk/emulators/github`, `@yolk-sdk/emulators/google`,
-  `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`, `@yolk-sdk/emulators/kie`).
+  `@yolk-sdk/emulators/fastmail`, `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`,
+  `@yolk-sdk/emulators/kie`).
 - Keep Cloudflare Workers APIs (`cloudflare:workers`) behind Workers subpaths
   (`@yolk-sdk/codemode/cloudflare`, `@yolk-sdk/sandbox/cloudflare`,
   `@yolk-sdk/vercel-workflows/cloudflare`, `@yolk-sdk/vercel-workflows/cloudflare/api`); type them
@@ -332,7 +334,8 @@ only code under `src/conformance/` may. Package tests may import it.
   `packages/emulators/src/google.ts`, `packages/emulators/src/google/**`,
   `packages/emulators/src/linkedin-search.ts`, `packages/emulators/src/linkedin-search/**`,
   `packages/emulators/src/mcp.ts`, `packages/emulators/src/mcp/**`, `packages/emulators/src/kie.ts`,
-  and `packages/emulators/src/kie/**`, and prevents connectors from importing `@yolk-sdk/emulators`.
+  `packages/emulators/src/kie/**`, and `packages/emulators/src/stateful-core.ts` (the lazy adapter
+  Fastmail uses), and prevents connectors from importing `@yolk-sdk/emulators`.
 - Evidence script (`scripts/check-emulator-evidence.ts`, `pnpm packages:evidence`) fails emulator
   route manifests that cite unknown conformance case ids, list a route twice, mark a connector write
   route without verified evidence (unless a non-expired entry in
