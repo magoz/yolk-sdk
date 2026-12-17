@@ -1631,14 +1631,19 @@ const toolErrorCode = (error: ToolError): AgentErrorCode => {
 type TurnCompletion = {
   readonly toolCalls: ReadonlyArray<ToolCall>
   readonly stopReason: 'stop' | 'tool_use'
+  readonly providerStopReason: string | undefined
   /** The provider's `Done` said the requested usage report never arrived. */
   readonly usageUnavailable: boolean
 }
 
-const llmStreamEnd = (turn: number, completion: TurnCompletion) =>
-  completion.usageUnavailable
-    ? LLMStreamEnd.make({ turn, usageUnavailable: true })
-    : LLMStreamEnd.make({ turn })
+const llmStreamEnd = (turn: number, completion: TurnCompletion) => {
+  const end =
+    completion.providerStopReason === undefined
+      ? { turn }
+      : { turn, providerStopReason: completion.providerStopReason }
+
+  return LLMStreamEnd.make(completion.usageUnavailable ? { ...end, usageUnavailable: true } : end)
+}
 
 const validateTurnCompletion = (
   events: ReadonlyArray<LLMEvent>
@@ -1683,6 +1688,7 @@ const validateTurnCompletion = (
   return Effect.succeed({
     toolCalls,
     stopReason,
+    providerStopReason: doneEvent.providerStopReason,
     usageUnavailable: doneEvent.usageUnavailable === true
   })
 }

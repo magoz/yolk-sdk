@@ -1,4 +1,4 @@
-import '@/lib/dotenv'
+import { testFileDatabaseUrl } from '@/lib/dotenv'
 import { Effect } from 'effect'
 import { ensureResettableDatabase } from '@/lib/services/db/testing/reset-guard'
 import { cleanupTestData } from './utils/cleanup'
@@ -9,7 +9,7 @@ import { cleanupTestData } from './utils/cleanup'
  */
 const globalTeardown = async () => {
   await Effect.gen(function* () {
-    yield* cleanupTestData(yield* ensureResettableDatabase(process.env))
+    yield* cleanupTestData(yield* ensureResettableDatabase(process.env, testFileDatabaseUrl))
     yield* Effect.log('Teardown complete')
   }).pipe(Effect.runPromise)
 }

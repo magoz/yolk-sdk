@@ -48,7 +48,8 @@ const apply = (env: AppEnv, values: Readonly<Record<string, string>>, override: 
 
 /**
  * Loads the app's env files from `appDir` into `env`. In `NODE_ENV=test`, only `.env.test`, over
- * inherited values; otherwise `.env.local`, then `.env`, under them.
+ * inherited values; otherwise `.env.local`, then `.env`, under them. Return the selected test
+ * file URL separately so destructive commands can distinguish it from inherited credentials.
  */
 export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => {
   if (env.NODE_ENV === 'test') {
@@ -66,6 +67,10 @@ export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => 
       delete env.DATABASE_URL_UNPOOLED
     } else if (unpooledUrl !== undefined && unpooledUrl.length > 0) {
       env.DATABASE_URL = unpooledUrl
+
+      return unpooledUrl
+    } else {
+      return testEnv?.DATABASE_URL
     }
   } else {
     for (const file of ['.env.local', '.env']) {
@@ -84,4 +89,8 @@ export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => 
 export const readEnvFile: EnvFileReader = path =>
   existsSync(path) ? dotenv.parse(readFileSync(path)) : undefined
 
-loadAppEnv(process.env, readEnvFile, join(dirname(fileURLToPath(import.meta.url)), '..'))
+export const testFileDatabaseUrl = loadAppEnv(
+  process.env,
+  readEnvFile,
+  join(dirname(fileURLToPath(import.meta.url)), '..')
+)

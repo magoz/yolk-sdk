@@ -108,16 +108,32 @@ describe('ensureResettableDatabase', () => {
     })
   )
 
-  it.effect("allows a clean Neon URL, any case, with a lease's sslmode and channel_binding", () =>
+  it.effect('refuses inherited Neon URLs and changes after loading the test file', () =>
     Effect.gen(function* () {
-      expect(yield* ensureResettableDatabase({ DATABASE_URL: neonUrl })).toBe(neonUrl)
+      const env = { DATABASE_URL: neonUrl }
+      expect(yield* refusal(env)).toContain('.env.test')
 
-      const upper = 'postgresql://u:p@EP-X.EU-CENTRAL-1.AWS.NEON.TECH/neondb'
-      const lease = `${neonUrl}&channel_binding=require`
+      const error = yield* Effect.flip(
+        ensureResettableDatabase(env, `${neonUrl}&channel_binding=require`)
+      )
 
-      expect(yield* ensureResettableDatabase({ DATABASE_URL: upper })).toBe(upper)
-      expect(yield* ensureResettableDatabase({ DATABASE_URL: lease })).toBe(lease)
+      expect(error.message).toContain('.env.test')
+      expect(error.message).not.toContain(neonUrl)
     })
+  )
+
+  it.effect(
+    "allows a clean Neon URL from the test file with a lease's sslmode and channel_binding",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* ensureResettableDatabase({ DATABASE_URL: neonUrl }, neonUrl)).toBe(neonUrl)
+
+        const upper = 'postgresql://u:p@EP-X.EU-CENTRAL-1.AWS.NEON.TECH/neondb'
+        const lease = `${neonUrl}&channel_binding=require`
+
+        expect(yield* ensureResettableDatabase({ DATABASE_URL: upper }, upper)).toBe(upper)
+        expect(yield* ensureResettableDatabase({ DATABASE_URL: lease }, lease)).toBe(lease)
+      })
   )
 
   it('is the only way to the destructive resets: both take its branded URL, not a string', () => {

@@ -636,6 +636,12 @@ for example, Anthropic stream snapshots become deltas and cached input tokens co
 totals. The loop aggregates usage and emits protocol `UsageUpdate` / terminal usage for hosts to
 persist or display.
 
+`LLMDone.providerStopReason` and the loop's `LLMStreamEnd.providerStopReason` carry the provider's
+own reason when available: Messages `stop_reason`, Chat Completions `finish_reason`, Responses
+`incomplete_details.reason` or `status`, and Google Interactions `status`. A host can distinguish
+`refusal`, `pause_turn` and `end_turn`, including on empty answers. Loop control still uses
+`stopReason` (`stop` or `tool_use`); rejected responses still fail without `LLMDone`.
+
 A stream can complete without the usage report its request asked for (or its protocol always sends):
 
 | Provider                                                      | Completes without the final usage when                                                                                                                   |
@@ -962,6 +968,14 @@ edit has them applied a second time: send the answering run's stream only.
 An unknown id answers `NotFound`, and editing a message that is not a user message answers
 `NotUserMessage`; neither changes the chat.
 
+For an in-order transcript, live and stored chat messages use the protocol message index after
+excluding hidden instructions (the loop emits no event for them). Each paired host result takes a
+slot even though it appears on its call's card. Within a row, text and reasoning are numbered
+separately from zero. Tool parts use the call id, with a suffix for collisions. A committed retry
+reuses the first row it replaces; if that row still holds another call or no row was created, the
+inserted answer takes the next free sequence. Edits and out-of-order insertions keep existing row
+ids, so rebuilding a reordered transcript can change them.
+
 Providers can reuse tool call ids across turns (some number calls per response: `call_0` in every
 turn). `applyAgentEventToChatProjection` and the `useAgentChat` reducer record where the latest
 model turn starts (`turnStart`, at each `LLMStreamStart`, with or without `executionId`), and a
@@ -1020,7 +1034,7 @@ emitted it: a host that normalizes arguments between the model's events and its 
 card for a replayed or late event. A replayed start of the same call leaves a completed, accepted or
 errored part, and the `useAgentChat` reducer's status, alone. A completed or errored part holds its
 call: a start or request whose arguments differ is another call's and gets a part of its own (an
-accepted part keeps its fence; `reduceAgentEvents` reopens the run instead), and the model's tool
+accepted part keeps its fence; `reduceAgentEvents` adds a separate run too), and the model's tool
 input never moves it back to its input. `ToolInputStart` then streams on a part of its own (that
 transient card goes at a terminal event if no `ToolInputEnd` comes), and `ToolInputEnd`, which
 carries the call's final arguments, sets it `Called`, unless a part of the model turn already holds
@@ -1042,8 +1056,8 @@ acceptance or interaction results update that one call, not every call with the 
 
 `reduceAgentEvents` scopes tool runs the same way: its state records where the latest turn's runs
 start in `toolRuns` (`turnStart`, an `AgentClientTurnStart`), so a later turn's call reusing an id
-gets a run of its own after the earlier turn's (`toolRuns` can hold one run per turn for an id; read
-by id, the last is the latest). The model's events (input, provider results) act only on the latest
+gets a run of its own after the earlier turn's (`toolRuns` can hold several runs for an id; read by
+id, the last is the latest). The model's events (input, provider results) act only on the latest
 turn's run; host events act on it first, else a request or tool-batch event on the last earlier run
 holding the same call and an answer on the last earlier run holding its request, else they add a run
 to the latest turn; the latest turn's run also gives way to that earlier run when it holds another
@@ -1070,8 +1084,14 @@ run carries only its response: it names its request id and call id, not the requ
 the client no longer holds, so a later request or start of that call cannot tell it from another
 call reusing the id. A replay without event ids of a whole finished resumed run (`AgentStart`
 included) therefore adds a second answered run, which its replayed start and result complete again;
-dedupe such replays by `eventId`. Until a start is seen, tool events act on the last run holding the
-call id, as before except those fences; a state built before `turnStart` behaves that way too.
+dedupe such replays by `eventId`.
+
+Send `LLMStreamStart` for every model turn. The client ignores `ToolInputStart` when a finished run
+(completed, accepted or errored) already holds the id in scope. At `ToolInputEnd` it checks the call
+against all those finished runs, so late input leaves a sibling with the same id alone. With no
+start seen (including older state without `turnStart`), lookup spans all runs. Without model starts,
+calls A, B, A under one id can therefore look like a replay of A and a later result can replace A's
+first result. A model start scopes this input check to one turn.
 
 Hosts that keep their own snapshot (stored messages, pending requests, accepted interaction
 receipts) rebuild state from it. `toolRuns` can hold runs of several turns for one call id, so
@@ -1176,11 +1196,18 @@ and run that produced them, and `reduceAgentEvents`, `applyAgentEventToChatProje
   message holding its call id or open for a call (above, "Until a start is seen"); and a run whose
   `AgentStart` the chat missed after its stream's last run ended is that run's to the projection,
   whose model events it drops and whose host events act on that run's turns.
-- A turn polling the same call as the turn before it (same id and arguments), whose tool batch comes
-  ahead of its answer, leaves a `Called` card, even with every start seen: host events carry no
-  `executionId`, so its batch falls back to the earlier turn's finished card of that call (its start
-  a replay, its result overwriting that turn's), and its answer adds a card no later event settles
-  (#476).
+- A poll can repeat an earlier turn's call before its answer arrives. When the current turn lacks
+  the call id, both reducers treat a new `ToolExecutionStarted`, `ToolExecutionCompleted` or
+  `ToolExecutionError` event id on its stream after its model start as a new poll unless the earlier
+  call is running or accepted. This ends at a terminal, or in the client also at a `UserMessage`.
+  Deliver `ToolExecutionStarted` before `ToolExecutionAccepted`, as the loop does. Only the client
+  applies the early poll rule to an acceptance alone; chat can apply it to an older matching card.
+  Keep event ids stable on redelivery: without `streamId`, `eventId` or a known start, a batch can
+  overwrite the earlier result. This and the missed starts above can leave a `Called` card beside a
+  result. Deliver human input requests after the model's call: an earlier identical call can make a
+  request arriving first look like a replay and leave the pause with no pending request.
+- After a promoted steer, an empty answer leaves earlier output in place once. A successful end or
+  pause also clears a previous failure notice when the client missed `AgentStart`.
 
 Carry `executions` and `turnStart` along with `seenEventIds` when you keep projection or client
 state yourself, and reset `executions` to `[]` per run if your events carry no `streamId`. Feed one

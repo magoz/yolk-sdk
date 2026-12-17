@@ -76,11 +76,9 @@ chart shows and a diff hides. How: the package README, "State charts".
   projection's event fold against the transcript a host stores (ask, steer, turns with reused call
   ids, results, pause, resume, end, stop, a stop in the middle of a model turn, replay, delete,
   edit, regenerate), with a coverage gate and the counterexamples it found on the code before #448
-  replayed first. Its known failures are pinned as tests, each under its issue's `TODO`, and kept
-  out of the generator until fixed: a terminal right after a promoted steer no turn answered (#455),
-  and a terminal-only run after a stopped one keeping the old notice (#457). A fix turns its pinned
-  test into a regression and lets the generator reach the case, as #456 did for a stop in the middle
-  of a model turn (#449).
+  replayed first. The generator and pinned regressions cover a terminal right after an unanswered
+  promoted steer (#455), a terminal-only run after a stopped one (#457), and a stop in the middle of
+  a model turn (#449).
 - `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
   ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
   failing heartbeats; a duplicate claiming at any moment), with a property that a running call

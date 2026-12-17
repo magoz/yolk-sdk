@@ -1,5 +1,4 @@
 import { describe, expect, it } from '@effect/vitest'
-import { Predicate } from 'effect'
 import {
   AgentAwaitingInput,
   AgentEnd,
@@ -166,6 +165,82 @@ const startedExport = answer('Starting the export', [exporting])
 const working = answer('Working on it')
 
 describe('tool runs of calls that reuse an id across turns', () => {
+  it('keeps a completed run beside another call with the same id, even on replay (#461)', () => {
+    const first = batch(oslo, result('12C'))
+
+    const state = reduce([
+      ...first,
+      ToolExecutionStarted.make({ call: bergen }),
+      ToolExecutionStarted.make({ call: oslo })
+    ])
+
+    expect(runs(state)).toEqual([
+      'call_0 {"city":"Oslo"}:Completed',
+      'call_0 {"city":"Bergen"}:Executing'
+    ])
+    expect(state.toolRuns[0]).toMatchObject({ result: result('12C') })
+  })
+
+  it('keeps both results of a keyed early poll and ignores a redelivery (#476)', () => {
+    const first = batch(oslo, result('12C'))
+    const second = batch(oslo, result('14C'))
+    const poll = modelTurn('tagged', 'next', 2, turnOne, oslo)
+
+    const state = reduce([
+      ...modelTurn('tagged', 'first', 1, turnOne, oslo),
+      ...first,
+      ...poll.slice(0, 1),
+      ...first,
+      ...second,
+      ...poll.slice(1),
+      ...first
+    ])
+
+    expect(state.toolRuns).toMatchObject([{ result: result('12C') }, { result: result('14C') }])
+  })
+
+  it('keeps a finished call when model input with its id arrives late', () => {
+    const finished = reduce(batch(oslo, result('12C')))
+    const input = ToolInputStart.make({ id: oslo.id, name: oslo.name })
+
+    expect(reduce([ToolInputEnd.make({ call: oslo })], finished).toolRuns).toEqual(
+      finished.toolRuns
+    )
+    expect(runs(reduce([input, ToolInputEnd.make({ call: bergen })], finished))).toEqual([
+      'call_0 {"city":"Oslo"}:Completed',
+      'call_0 {"city":"Bergen"}:InputReady'
+    ])
+  })
+
+  it('does not duplicate a preserved result when the late input is superseded', () => {
+    const state = reduce([
+      LLMStreamStart.make({ ...identity('tagged', 'first'), turn: 1 }),
+      ...batch(oslo, result('12C')),
+      ToolInputEnd.make({ ...identity('tagged', 'first'), call: bergen }),
+      LLMStreamStart.make({ ...identity('tagged', 'second'), turn: 1 })
+    ])
+
+    expect(runs(state)).toEqual(['call_0 {"city":"Oslo"}:Completed'])
+  })
+
+  it('keeps a sibling run when an earlier finished call replays its model input (#461)', () => {
+    const finished = reduce(batch(oslo, result('12C')))
+    const running = reduce([ToolExecutionStarted.make({ call: bergen })], finished)
+
+    const done = reduce(
+      [ToolExecutionCompleted.make({ call: bergen, result: result('9C') })],
+      running
+    )
+
+    const start = ToolInputStart.make({ id: oslo.id, name: oslo.name })
+    const end = ToolInputEnd.make({ call: oslo })
+
+    for (const state of [running, done]) {
+      expect(reduce([end], state).toolRuns).toEqual(state.toolRuns)
+      expect(reduce([start, end], state).toolRuns).toEqual(state.toolRuns)
+    }
+  })
+
   it.each(['tagged', 'plain'] as const)(
     "keeps an earlier turn's run when a later turn reuses its call id (%s)",
     tagging => {
@@ -930,13 +1005,15 @@ describe('tool runs of calls that reuse an id across turns', () => {
     })
   })
 
-  it('keeps one run per call id until a turn start is seen (states built before turn tracking)', () => {
+  it('keeps a completed run even before a turn start is seen', () => {
     const state = reduce([
       ...batch(oslo, result('12C')),
       ToolExecutionStarted.make({ ...host(), call: bergen })
     ])
 
-    expect(runs(state)).toEqual(['call_0 {"city":"Bergen"}:Executing'])
-    expect(state.toolRuns.filter(run => Predicate.isTagged(run, 'Completed'))).toEqual([])
+    expect(runs(state)).toEqual([
+      'call_0 {"city":"Oslo"}:Completed',
+      'call_0 {"city":"Bergen"}:Executing'
+    ])
   })
 })

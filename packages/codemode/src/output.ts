@@ -182,10 +182,23 @@ export const summarizeCodeModeCalls = (calls: ReadonlyArray<CodeModeCallSummary>
     .join('; ')
 }
 
-const stackFrames = (stack: string | undefined) =>
-  stack === undefined
-    ? []
-    : stack.split('\n').filter(line => /^\s+at\s/.test(line) || /^\s*\S+:\d+/.test(line))
+const stackFrames = ({ stack, message }: CodeModeError) => {
+  if (stack === undefined) return []
+
+  // V8 repeats the message (sometimes with an error name) before its frames. Schema paths in
+  // that header look like frames. A frames-only stack must keep its first frame.
+  const start = stack.indexOf(message)
+  const end = start + message.length
+
+  const header =
+    start >= 0 &&
+    (start === 0 || /^[^\n]+: $/.test(stack.slice(0, start))) &&
+    (end === stack.length || stack.startsWith('\n', end) || stack.startsWith('\r\n', end))
+
+  const frames = header ? stack.slice(end) : stack
+
+  return frames.split('\n').filter(line => /^\s+at\s/.test(line) || /^\s*\S+:\d+/.test(line))
+}
 
 const encodeValue = (value: unknown): string => {
   try {
@@ -271,7 +284,7 @@ export const codeModeResultSegments = (input: {
 
     text(`\n\nScript error: ${error.kind}: ${error.message}`)
 
-    const frames = stackFrames(error.stack)
+    const frames = stackFrames(error)
 
     if (frames.length > 0) text(`\n${frames.join('\n')}`)
 

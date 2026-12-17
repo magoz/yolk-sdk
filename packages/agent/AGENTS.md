@@ -781,21 +781,28 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `answer`, also from a dropped `AssistantMessage`); `AgentStart` retires the run so a reused
   `streamId` starts fresh. `AgentEnd`/`AgentAwaitingInput` reconcile every such turn
   (`disputedAgentTurns`, latest first): the committed answer is the turn's execution answer found in
-  the terminal's `messages` by `Equal.equals` (run-wide, not per turn; final live turn: else the
-  last assistant message); when it is not the shown one, the reducers discard the shown execution's
-  output (state: only runs still in a model-stream state, so a later reused-id call's run stays),
-  and the chat puts the committed message where the turn started (`After`, recorded at start and
-  inherited from the superseded execution) with the state of each committed call's first part within
-  the turn (through `Until`, recorded on kept executions when a later turn starts). Without the
-  anchor (older state, or the message is gone) the turn starts after the last user message and the
-  answer goes where the execution's first message was. The discard keeps everything up to the user
-  message at the anchor, not the last user message. A host event acknowledges a kept execution's
-  calls only while its turn is the run's latest. An owned event never changes a message another
-  execution keeps as output (`applyExecutionEventToChatMessages` with `foreignMessages`): its output
-  goes to its own message. An `AssistantMessage` never deletes a part a host event acted on (a batch
-  that ran another execution's call placed it there). Limits: README open cases. Untagged
-  `LLMStreamStart` discards the tail draft; a tagged one finalizes drafts. `reduceAgentEvents` has
-  one draft buffer, cleared by every start.
+  the terminal's `messages` by `Equal.equals` (run-wide, not per turn; only `turn === event.turns`
+  can fall back to the last assistant message); when it is not the shown one, the reducers discard
+  the shown execution's output (state: only runs still in a model-stream state, so a later reused-id
+  call's run stays), and the chat puts the committed message where the turn started (`After`,
+  recorded at start and inherited from the superseded execution) with the state of each committed
+  call's first part within the turn (through `Until`, recorded on kept executions when a later turn
+  starts). Without the anchor (older state, or the message is gone) the turn starts after the last
+  user message and the answer goes where the execution's first message was. The discard keeps
+  everything up to the user message at the anchor, not the last user message. A host event
+  acknowledges a kept execution's calls only while its turn is the run's latest. An owned event
+  never changes a message another execution keeps as output (`applyExecutionEventToChatMessages`
+  with `foreignMessages`): its output goes to its own message. An `AssistantMessage` never deletes a
+  part a host event acted on (a batch that ran another execution's call placed it there). Limits:
+  README open cases. Untagged `LLMStreamStart` discards the tail draft; a tagged one finalizes
+  drafts. `reduceAgentEvents` has one draft buffer, cleared by every start.
+- Chat ids count protocol messages including paired results, excluding hidden instructions (no live
+  event). Tool matching still uses raw input indices. A terminal closes `AgentChatTurnStart`
+  (`closed`) and clears `hasRunOutput`: until then, an answer or execution result shown in this run
+  prevents a terminal from appending the run's messages again after an unanswered steer. `AgentEnd`
+  and `AgentAwaitingInput` clear an earlier failure notice even without `AgentStart`. A new stream's
+  host events ahead of its first start can reach a closed stream's cards only by matching the call
+  or request (`hostTurn`), never by a reused call id alone.
 - Chat tool parts are turn-scoped (providers reuse call ids across turns):
   `applyExecutionEventToChatMessages` matches and places a call only after its turn's start
   (`turnStartIndex`), the owner execution's `After` for owned events, else the chat state's
@@ -816,7 +823,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   hosts must send the call as the model emitted it), answers on the last earlier part carrying their
   `requestId` (`toolStateRequestId`; denials: a pending `ApprovalRequested` part), else nothing
   (answers) or a new part after the start (requests, batch events); never a later call reusing the
-  id. The latest turn's last part with the id also gives way to that earlier part when it is known
+  id. Exception in both reducers (`freshBatch`, `hostRunIndex`): after a model start, a new event id
+  for `ToolExecutionStarted`, `ToolExecutionCompleted` or `ToolExecutionError` on that stream before
+  the terminal can be an early poll. Only the client includes `ToolExecutionAccepted` alone and also
+  closes that window at `UserMessage`. With no current part or run for the id, give the poll its own
+  unless the earlier match is running or accepted. A missed start can still leave a repeat poll
+  open. The latest turn's last part with the id also gives way to that earlier part when it is known
   to be another call or to hold another request (`ReplayedPart` answers `true`/`false`/`undefined`,
   as the client's `ReplayedRun`; `InputStreaming` and parts without a request do not say;
   `matchedToolCallIndex`, #361): a replayed earlier turn's request, pause, batch event or answer
@@ -846,10 +858,10 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   (`Completed`/`Accepted`/`Errored`, `isFinishedToolState`) of the same call (`keepsToolState`), as
   the client's `keepsToolRun`. A completed or errored part holds its call (`upsertToolCallPart`,
   #449): a host event naming another call with the id gets a part of its own (the client's
-  `putToolRun` still reopens the run), and the model's tool input never moves it back
-  (`keepsFinishedAgainstModel`): `ToolInputStart` appends a part (`toolCallPartId` numbers a second
-  part of an id in one message), and `ToolInputEnd` (`endToolInput`) drops the input when a part of
-  the scope already holds the same call (`isPlacedTwin`, `Equal.equals`: the call arriving after its
+  `hostRunIndex` adds a separate run), and the model's tool input never moves it back
+  (`keepsFinishedAgainstModel`): `ToolInputStart` appends a part (`callPartId` numbers a second part
+  of an id in one message), and `ToolInputEnd` (`endToolInput`) drops the input when a part of the
+  scope already holds the same call (`isPlacedTwin`, `Equal.equals`: the call arriving after its
   batch, or an untagged retry; same arguments under a reused id count as the same call, hosts send
   calls as the model emitted them), else sets `Called`. An `AssistantMessage` takes over a part of
   its scope holding a call it places (`gatherPlacedTwins`), so one card per call shows in each model
@@ -884,53 +896,55 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   it (`lostCards`: as many cards of a call as live turns placed it, so a poll taking over an earlier
   poll's card fails), with the turns the projection loses today exempt from their limit's turn on
   (`lostCardLimits`: that early batch, an untagged turn whose start the chat never saw, a run whose
-  `AgentStart` it missed after an ended run, and #458); dropping `toolBatch` from
-  `isBatchOnlyMessage` fails it. `test/property/chat-fold.property.test.ts` checks it on the tagged
-  main path with no exemption (a twin search spanning model turns fails it on polls). The chat
-  reducer blocks on an `AgentAwaitingInput`'s requests the chat shows pending after applying it
-  (`pendingRequests`, read through the event's own turn with `isPastRequestToolCall`;
-  `eventForStatus`), and skips status when there are none; it folds `stepAgentChatProjection`'s
-  `statusEvent`, the public step hosts use beside the projection, so the two cannot drift.
-  `isSettledToolCall` (`isFinishedToolCall`: the same lookup, `hostToolCallMessage`, same call,
-  finished) skips status for a replayed start, as the client's `isFinishedCall`. HITL answers and
-  `appendProtocolMessage` acceptance/interaction results update one part, not every part with the
-  id. A later start, tagged or not, records `Until` once on earlier kept executions
-  (`endEarlierTurns`; untagged ones can still be live); a disputed turn without `After` starts after
-  the user message before its first message. A discard restoring a replaced message keeps the
-  current part of each call a host event acted on (`restoredMessage`). `reduceAgentEvents` mirrors
-  this for `toolRuns` (`client/state.ts`): `turnStart` (`AgentClientTurnStart`: `streamId`, `turn`,
-  `firstRun` = index of the latest turn's first run, a union: `AgentClientModelTurnStart` with
-  `closed` after a terminal or user message and `earlier`, or `AgentClientRunStart`, `run: true`,
-  turn 0, neither) is set by each applied `LLMStreamStart` unless it retries the latest model turn
-  start, unclosed (same stream and turn; never a run start, so a host's turn 0 starts a new turn);
-  `AgentStart` and `submitAgentUserMessage` set a run start (`runTurnStart`: `firstRun` = retained
-  runs, no `earlier`: neither leaves a model-stream run of an earlier turn to reconcile; the next
-  start keeps it in `earlier` as turn 0); every removal goes through `flatMapToolRuns` so `firstRun`
-  keeps pointing at the same runs. Model events act only on runs from `firstRun` on (`toolRunIndex`
-  without `replayed`; under a run start `modelRunScope`: the runs before it when one holds the id,
-  else the run's own), else add one; host events fall back to the last earlier run with the same
-  call (`sameCall`, `Equal.equals`) or, for answers, holding their request (`answeredRequest`;
-  denials `pendingApproval`), else add a run (an answer too: after `AgentStart` dropped its pending
-  run, the resumed answer adds one; it carries only its response, README limit). `ReplayedRun`
-  predicates answer `true`/`false`/`undefined` (unknown); a latest-turn run known to be another call
-  or request gives way to an earlier run that matches. `answerRunIndex` answers nothing when the
-  latest-turn run it reaches holds another request and no run holds its own (a stale answer).
-  `putToolRun` keeps the `Accepted` fence, a finished-start fence (`Executing` never replaces a
-  `Completed`/`Errored` run of the same call) and the chat's request rule
-  (`keepsToolRun`/`isPastRequestToolRun`, the same settled list: answered or submitted, cancelled,
-  denied, finished; not `Executing`, so a stopped run re-asks a running call; `Denied` keeps the
-  approval's `request` for the same-call check). Status follows the chat's fence, decided from the
-  result (`eventForStatus`): a pause blocks only on requests whose call is not past its request
-  (none: status unchanged), and a start of a finished call leaves it; the transcript fence
-  (`acknowledgedReplay`) with a known start only fences host events naming the acknowledged call
-  when the latest turn lacks the id (model events under a run start: any event about the id,
-  dropping only stale active runs before the run start, #354). Execution output and discards act on
-  the execution's turn (`executionTurnRuns`; discards latest first): the latest turn from
-  `firstRun`, an earlier one between its `turnStart.earlier` entry (`AgentClientEarlierTurnStart`,
-  appended by each new turn start, remapped by `flatMapToolRuns`) and the next start, an unseen
-  earlier turn nothing. No `turnStart` (states built before it, no start seen): last run holding the
-  id, any turn. Tests: `test/chat/resume-turn-boundary.test.ts` (real loop resumes through all three
-  reducers).
+  `AgentStart` it missed after an ended run); dropping `toolBatch` from `isBatchOnlyMessage` fails
+  it. `test/property/chat-fold.property.test.ts` checks it on the tagged main path with no exemption
+  (a twin search spanning model turns fails it on polls). The chat reducer blocks on an
+  `AgentAwaitingInput`'s requests the chat shows pending after applying it (`pendingRequests`, read
+  through the event's own turn with `isPastRequestToolCall`; `eventForStatus`), and skips status
+  when there are none; it folds `stepAgentChatProjection`'s `statusEvent`, the public step hosts use
+  beside the projection, so the two cannot drift. `isSettledToolCall` (`isFinishedToolCall`: the
+  same lookup, `hostToolCallMessage`, same call, finished) skips status for a replayed start, as the
+  client's `isFinishedCall`. HITL answers and `appendProtocolMessage` acceptance/interaction results
+  update one part, not every part with the id. A later start, tagged or not, records `Until` once on
+  earlier kept executions (`endEarlierTurns`; untagged ones can still be live); a disputed turn
+  without `After` starts after the user message before its first message. A discard restoring a
+  replaced message keeps the current part of each call a host event acted on (`restoredMessage`).
+  `reduceAgentEvents` mirrors this for `toolRuns` (`client/state.ts`): `turnStart`
+  (`AgentClientTurnStart`: `streamId`, `turn`, `firstRun` = index of the latest turn's first run, a
+  union: `AgentClientModelTurnStart` with `closed` after a terminal or user message and `earlier`,
+  or `AgentClientRunStart`, `run: true`, turn 0, neither) is set by each applied `LLMStreamStart`
+  unless it retries the latest model turn start, unclosed (same stream and turn; never a run start,
+  so a host's turn 0 starts a new turn); `AgentStart` and `submitAgentUserMessage` set a run start
+  (`runTurnStart`: `firstRun` = retained runs, no `earlier`: neither leaves a model-stream run of an
+  earlier turn to reconcile; the next start keeps it in `earlier` as turn 0); every removal goes
+  through `flatMapToolRuns` so `firstRun` keeps pointing at the same runs. Model events act only on
+  runs from `firstRun` on (`toolRunIndex` without `replayed`; under a run start `modelRunScope`: the
+  runs before it when one holds the id, else the run's own), else add one; except for early polls
+  (`hostRunIndex` above), host events fall back to the last earlier run with the same call
+  (`sameCall`, `Equal.equals`) or, for answers, holding their request (`answeredRequest`; denials
+  `pendingApproval`), else add a run (an answer too: after `AgentStart` dropped its pending run, the
+  resumed answer adds one; it carries only its response, README limit). `ReplayedRun` predicates
+  answer `true`/`false`/`undefined` (unknown); a latest-turn run known to be another call or request
+  gives way to an earlier run that matches. `answerRunIndex` answers nothing when the latest-turn
+  run it reaches holds another request and no run holds its own (a stale answer). `putToolRun` keeps
+  the `Accepted` fence, a finished-start fence (`Executing` never replaces a `Completed`/`Errored`
+  run of the same call) and the chat's request rule (`keepsToolRun`/`isPastRequestToolRun`, the same
+  settled list: answered or submitted, cancelled, denied, finished; not `Executing`, so a stopped
+  run re-asks a running call; `Denied` keeps the approval's `request` for the same-call check).
+  Status follows the chat's fence, decided from the result (`eventForStatus`): a pause blocks only
+  on requests whose call is not past its request (none: status unchanged), and a start of a finished
+  call leaves it; the transcript fence (`acknowledgedReplay`) with a known start only fences host
+  events naming the acknowledged call when the latest turn lacks the id (model events under a run
+  start: any event about the id, dropping only stale active runs before the run start, #354).
+  Execution output and discards act on the execution's turn (`executionTurnRuns`; discards latest
+  first): the latest turn from `firstRun`, an earlier one between its `turnStart.earlier` entry
+  (`AgentClientEarlierTurnStart`, appended by each new turn start, remapped by `flatMapToolRuns`)
+  and the next start, an unseen earlier turn nothing. No `turnStart` (states built before it, no
+  start seen): lookup spans all runs. `putModelToolRun` ignores `ToolInputStart` when any finished
+  run (completed, accepted or errored) in `modelRunScope` holds the id, and `ToolInputEnd` when one
+  holds the same call. This protects a sibling run against late input. Without model starts an A/B/A
+  poll sequence under one id can look like an A replay (README). Tests:
+  `test/chat/resume-turn-boundary.test.ts` (real loop resumes through all three reducers).
 - Snapshot rebuilds: `buildAgentChatMessages` gives each `toolRuns` run to one part
   (`collectToolRunsByPart`, later runs first, one run per part). Phase 1, runs holding a call
   (`toolRunCall`, own or request's): the last untaken part holding the same call (`Equal.equals`;

@@ -144,6 +144,30 @@ const expectBothChats = (result: ReturnType<typeof project>, expected: ReadonlyA
 }
 
 describe('model-step executions', () => {
+  it('never substitutes an untagged later answer for an unknown committed retry (#458)', () => {
+    const later = answer('later')
+
+    const result = project([
+      start(A, 1),
+      start(B, 1),
+      message(B, answer('shown')),
+      plain(identity => LLMStreamStart.make({ ...identity, turn: 2 }), 'next'),
+      plain(identity => AssistantMessageEvent.make({ ...identity, message: later }), 'answer'),
+      plain(
+        identity =>
+          AgentEnd.make({
+            ...identity,
+            messages: [answer('unknown'), later],
+            turns: 2,
+            usage: zeroAgentUsage
+          }),
+        'end'
+      )
+    ])
+
+    expectBothChats(result, ['shown', 'later'])
+  })
+
   it('drops a superseded execution that keeps streaming beside the newer one (concurrent)', () => {
     const result = project([
       start(A, 1),
@@ -230,6 +254,7 @@ describe('model-step executions', () => {
     expect(result.client.text).toBe('')
     expect(result.client.liveMessages).toEqual([])
     expectBothChats(result, ['Hello world'])
+    expect(result.projection[0]?.id).toBe('message-0-assistant')
   })
 
   it('shows a committed answer once when a re-execution replays only the terminal event', () => {

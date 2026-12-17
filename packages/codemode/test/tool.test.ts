@@ -118,6 +118,47 @@ describe('makeCodeModeTool limits and plumbing', () => {
     })
   )
 
+  it.effect('prints Schema paths once and keeps real stack frames (#427)', () =>
+    Effect.gen(function* () {
+      const message = 'Missing key\n  at ["timeZone"]'
+      const frame = '    at main (codemode.js:5:9)'
+
+      for (const stack of [frame, `${message}\n${frame}`, `Error: ${message}\n${frame}`]) {
+        const { executor } = capturingExecutor({
+          ok: false,
+          output: [],
+          error: { kind: 'script', message, stack }
+        })
+
+        const result = yield* runCode(
+          [moduleOf('host', [makeCodeModeTool<TestContext>({ executor })])],
+          'main()'
+        )
+
+        expect(text(result.content)).toContain(
+          `Script error: script: ${message}\n${frame}\n\nTool calls`
+        )
+      }
+    })
+  )
+
+  it.effect('keeps a frames-only stack starting with the error message', () =>
+    Effect.gen(function* () {
+      const { executor } = capturingExecutor({
+        ok: false,
+        output: [],
+        error: { kind: 'script', message: 'script.js', stack: 'script.js:12:3' }
+      })
+
+      const result = yield* runCode(
+        [moduleOf('host', [makeCodeModeTool<TestContext>({ executor })])],
+        'main()'
+      )
+
+      expect(text(result.content)).toContain('script.js\nscript.js:12:3')
+    })
+  )
+
   it.effect('never reports store writes for failed scripts', () =>
     Effect.gen(function* () {
       const { executor } = capturingExecutor({

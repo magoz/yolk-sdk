@@ -220,7 +220,7 @@ describe('run', () => {
               LLMReasoningDelta.make({ text: 'thinking' }),
               LLMReasoningReplay.make({ replay }),
               LLMTextDelta.make({ text: 'ok' }),
-              LLMDone.make({ stopReason: 'stop' })
+              LLMDone.make({ stopReason: 'stop', providerStopReason: 'end_turn' })
             )
         })
       )
@@ -239,6 +239,9 @@ describe('run', () => {
         )
       )
 
+      expect(
+        events.find(event => Predicate.isTagged(event, 'LLMStreamEnd'))?.providerStopReason
+      ).toBe('end_turn')
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
         'TurnStart',

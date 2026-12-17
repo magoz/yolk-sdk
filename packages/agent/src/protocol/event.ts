@@ -414,6 +414,8 @@ export class InteractionCancelled extends Schema.TaggedClass<InteractionCancelle
 export class LLMStreamEnd extends Schema.TaggedClass<LLMStreamEnd>()('LLMStreamEnd', {
   ...EventIdentity,
   turn: Schema.Number,
+  /** The provider's raw completion reason, when present on `LLMDone`. */
+  providerStopReason: Schema.optional(Schema.String),
   /**
    * The model stream completed without the final usage report its request asked for (the
    * provider's `LLMDone.usageUnavailable`): the turn's token usage is missing from `UsageUpdate`

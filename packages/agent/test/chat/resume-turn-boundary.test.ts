@@ -507,10 +507,10 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
         all(ended)
       )
 
-      // Without the run start, the client's batch replaced the earlier turn's run.
+      // Even without the run start, different arguments preserve the completed run (#461).
       expect(
         calls(applyEvents(fromSnapshot(snapshot, false), afterCursor(resumed))).client
-      ).toEqual(['weather {"city":"Bergen"}:Completed'])
+      ).toEqual(['weather {"city":"Oslo"}:Completed', 'weather {"city":"Bergen"}:Completed'])
     })
   )
 

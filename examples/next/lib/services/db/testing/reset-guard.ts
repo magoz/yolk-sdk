@@ -47,7 +47,7 @@ const refusal = (reason: string) =>
   new TestDatabaseError({
     message:
       `Refusing to reset DATABASE_URL: ${reason}. Only pnpm test:pg's container database ` +
-      '(pnpm test:e2e) or a Neon URL (pnpm test:e2e:provisioned) may be reset.'
+      '(pnpm test:e2e) or the Neon URL from .env.test (pnpm test:e2e:provisioned) may be reset.'
   })
 
 /**
@@ -60,10 +60,11 @@ const refusal = (reason: string) =>
  * - `pnpm test:pg`'s container database: the URL `testPgUrl` accepts from `YOLK_TEST_PG_URL`
  *   (`127.0.0.1`, `yolk_test_<hash>`), string-equal, with no query or fragment.
  * - A Neon URL (`isNeonUrl`): `.env.test`'s disposable lease, with no query parameter but
- *   `sslmode` and `channel_binding`. Any Neon URL passes, not only the lease (#492).
+ *   `sslmode` and `channel_binding`. A shell-only URL never qualifies.
  */
 export const ensureResettableDatabase = (
-  env: Readonly<Record<string, string | undefined>>
+  env: Readonly<Record<string, string | undefined>>,
+  testFileUrl?: string
 ): Effect.Effect<ResettableDatabaseUrl, TestDatabaseError> => {
   const url = env.DATABASE_URL ?? ''
 
@@ -71,7 +72,11 @@ export const ensureResettableDatabase = (
 
   if (url !== url.trim()) return Effect.fail(refusal('it has surrounding whitespace'))
 
-  if (isNeonUrl(url)) return Effect.succeed(ResettableDatabaseUrl(url))
+  if (isNeonUrl(url)) {
+    return url === testFileUrl
+      ? Effect.succeed(ResettableDatabaseUrl(url))
+      : Effect.fail(refusal('it does not match the database selected from .env.test'))
+  }
 
   return testPgUrl(env).pipe(
     Effect.mapError(error =>

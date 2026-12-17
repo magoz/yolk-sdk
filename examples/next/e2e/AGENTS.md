@@ -62,10 +62,11 @@ Neon, take a TCP driver (`pg`) for a URL on this machine (`lib/services/db/datab
 Auth's adapter (`lib/services/auth/live-layer.ts`), `scripts/push-test-db.ts` (`test:db:push`'s
 schema reset) and `scripts/setup-db.ts` (the `vector` extension, through `scripts/database-sql.ts`).
 Only two databases are reset (`test:db:push`'s schema drop, global setup's and teardown's table
-wipe): the container's, exactly `YOLK_TEST_PG_URL`, and a clean Neon URL
-(`lib/services/db/testing/reset-guard.ts`). Anything else, a developer's own Postgres, a socket or a
-Neon URL with `?host=` included, is refused before any SQL runs, and both resets take the guard's
-branded `ResettableDatabaseUrl`.
+wipe): the container's, exactly `YOLK_TEST_PG_URL`, and the clean Neon URL selected from `.env.test`
+(`lib/services/db/testing/reset-guard.ts`). Forced pushes through `drizzle.config.ts` repeat the
+check. Anything else, a shell-only Neon URL, a developer's own Postgres, a socket or a Neon URL with
+`?host=` included, is refused before any SQL runs, and both resets take the guard's branded
+`ResettableDatabaseUrl`.
 
 ## Anti-Patterns
 

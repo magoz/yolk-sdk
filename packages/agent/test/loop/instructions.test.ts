@@ -20,6 +20,7 @@ import {
   type RunInstruction
 } from '../../src/loop'
 import { compactWindowMessages } from '../../src/compaction'
+import { applyAgentEventToChatProjection, makeAgentChatEventProjectionState } from '../../src/chat'
 import { FauxProvider, Reply } from '../../src/loop/testing'
 import { appendProtocolMessage, buildAgentChatMessages, toAgentMessages } from '../../src/react'
 
@@ -118,6 +119,24 @@ describe('instructions in the loop', () => {
       expect(contentOf(end?.messages ?? [])).toEqual(['catalog: {"tools":2}', 'Assistant'])
       // Never a user message event: instructions are not user input.
       expect(Array.from(events).some(event => Predicate.isTagged(event, 'UserMessage'))).toBe(false)
+
+      const build = (messages: ReadonlyArray<AgentMessage>) =>
+        buildAgentChatMessages({
+          messages,
+          userDraft: '',
+          assistantDraft: '',
+          reasoningDraft: '',
+          toolRuns: [],
+          error: null
+        })
+
+      const live = Array.from(events).reduce(
+        (state, event) => applyAgentEventToChatProjection(state, event),
+        makeAgentChatEventProjectionState(build([user]))
+      )
+
+      const stored = build([user, ...(end?.messages ?? [])])
+      expect(live.chatMessages[1]).toEqual(stored[1])
     })
   )
 
