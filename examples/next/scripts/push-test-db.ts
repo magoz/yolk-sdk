@@ -1,4 +1,4 @@
-import '../lib/dotenv'
+import { testFileDatabaseUrl } from '../lib/dotenv'
 import { Effect } from 'effect'
 import { ensureResettableDatabase } from '../lib/services/db/testing/reset-guard'
 import { resetPublicSchema } from './database-sql'
@@ -15,11 +15,13 @@ if (DATABASE_URL === undefined || DATABASE_URL.length === 0) {
   process.exit(0)
 }
 
-// Only `pnpm test:pg`'s container database or a Neon URL is reset (`ensureResettableDatabase`);
+// Only `pnpm test:pg`'s container database or `.env.test`'s Neon URL is reset;
 // the schema reset takes the URL the guard returned. The children below (`setup-db.ts`,
 // `drizzle.config.ts`) do not take it: they resolve `DATABASE_URL` again through `lib/dotenv` under
 // `NODE_ENV=test` (`.env.test`'s URL, or the container's), which gives the same URL.
-const resettableUrl = await Effect.runPromise(ensureResettableDatabase(process.env))
+const resettableUrl = await Effect.runPromise(
+  ensureResettableDatabase(process.env, testFileDatabaseUrl)
+)
 
 await resetPublicSchema(resettableUrl)
 
@@ -35,8 +37,7 @@ if (setupResult.status !== 0) {
   process.exit()
 }
 
-// `--force` drops what the schema lacks without asking. Guarded only here, by the check above: run
-// by hand, nothing stops it (#491).
+// `--force` drops what the schema lacks without asking. The config rechecks its resolved URL.
 const pushResult = spawnSync('drizzle-kit', ['push', '--config', 'drizzle.config.ts', '--force'], {
   stdio: 'inherit',
   env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: resettableUrl }

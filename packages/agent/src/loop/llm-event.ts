@@ -29,6 +29,8 @@ export class LLMReasoningReplay extends Schema.TaggedClass<LLMReasoningReplay>()
 
 export class LLMDone extends Schema.TaggedClass<LLMDone>()('Done', {
   stopReason: Schema.Literals(['stop', 'tool_use']),
+  /** Raw completion reason or status when supplied by the provider. Never drives the loop. */
+  providerStopReason: Schema.optional(Schema.String),
   /**
    * The stream completed without the final usage report its request asked for (a streamed chat
    * completion with `stream_options.include_usage` that ended without a usage chunk, a streamed

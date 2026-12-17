@@ -283,7 +283,11 @@ describe('Google AI plan provider', () => {
       })
 
       const done = events.at(-1)
-      expect(done?._tag === 'Done' ? done.stopReason : undefined).toBe('tool_use')
+      expect(done).toMatchObject({
+        _tag: 'Done',
+        stopReason: 'tool_use',
+        providerStopReason: 'requires_action'
+      })
     })
   )
 

@@ -227,7 +227,7 @@ describe('agent chat messages', () => {
         role: 'assistant',
         parts: [
           AgentChatPart.ToolCall({
-            id: `tool-call-${call.id}`,
+            id: `message-0-tool-call-${call.id}`,
             call: streamingCall,
             state: ChatToolState.InputStreaming({ input: '{"url":"https://e.com"}' })
           })
@@ -242,7 +242,7 @@ describe('agent chat messages', () => {
 
     expect(providerCompleted[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: `tool-call-${call.id}`,
+        id: `message-0-tool-call-${call.id}`,
         call,
         state: ChatToolState.ProviderCompleted({ result })
       })
@@ -273,12 +273,12 @@ describe('agent chat messages', () => {
         role: 'assistant',
         parts: [
           AgentChatPart.ToolCall({
-            id: 'tool-call-call_1',
+            id: 'message-0-tool-call-call_1',
             call: firstCall,
             state: ChatToolState.Running({ startedAtMs: 1000 })
           }),
           AgentChatPart.ToolCall({
-            id: 'tool-call-call_2',
+            id: 'message-0-tool-call-call_2',
             call: secondCall,
             state: ChatToolState.Called()
           })
@@ -314,14 +314,14 @@ describe('agent chat messages', () => {
     ])
     expect(secondReady[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: 'tool-call-call_1',
+        id: 'message-0-tool-call-call_1',
         call: firstCall,
         state: ChatToolState.Completed({ result, startedAtMs: 1000, endedAtMs: 1500 })
       })
     )
     expect(secondReady[1]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: 'tool-call-call_2',
+        id: 'message-2-tool-call-call_2',
         call: secondCall,
         state: ChatToolState.Called()
       })
@@ -357,14 +357,14 @@ describe('agent chat messages', () => {
 
     expect(requested[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: `tool-call-${call.id}`,
+        id: `message-0-tool-call-${call.id}`,
         call,
         state: ChatToolState.QuestionRequested({ request })
       })
     )
     expect(answered[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: `tool-call-${call.id}`,
+        id: `message-0-tool-call-${call.id}`,
         call,
         state: ChatToolState.QuestionAnswered({ response, request })
       })
@@ -411,7 +411,7 @@ describe('agent chat messages', () => {
 
     expect(repeated[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: `tool-call-${call.id}`,
+        id: `message-0-tool-call-${call.id}`,
         call,
         state: ChatToolState.QuestionAnswered({ response, request })
       })
@@ -889,7 +889,7 @@ describe('agent chat messages', () => {
       expect(toAgentMessages(ended).slice(-2)).toEqual([instruction, answered('answer')])
     })
 
-    it('keeps a leading instruction off an error message, which the next run drops', () => {
+    it('keeps leading instructions when the next terminal clears an earlier error', () => {
       const instruction = UserMessage.make({ content: 'be brief', instruction: { key: 'tone' } })
 
       const failed = applyAgentEventToChatMessages(
@@ -908,10 +908,10 @@ describe('agent chat messages', () => {
 
       // Several leading instructions all go to the question, never the error message.
       expect(ended[0]?.instructionsAfter).toEqual([instruction, instruction])
-      expect(ended[1]?.id).toBe('error-message')
+      expect(ended.map(message => message.role)).toEqual(['user', 'assistant'])
       expect(ended[1]?.instructionsAfter).toBeUndefined()
 
-      // The next run's start clears the error message; the instructions stay.
+      // The next run's start also keeps the instructions.
       const restarted = applyAgentEventToChatMessages(ended, AgentStart.make({}))
 
       expect(toAgentMessages(restarted)).toEqual([

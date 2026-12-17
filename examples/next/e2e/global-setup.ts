@@ -1,4 +1,4 @@
-import '@/lib/dotenv'
+import { testFileDatabaseUrl } from '@/lib/dotenv'
 import { Effect } from 'effect'
 
 import * as schema from '@/lib/services/db/schema'
@@ -21,8 +21,7 @@ const globalSetup = async () => {
   const token = await Effect.gen(function* () {
     yield* ensureTestEnv('Global Setup')
 
-    // Only `pnpm test:pg`'s container database or a Neon URL is wiped (`ensureResettableDatabase`).
-    const resettableUrl = yield* ensureResettableDatabase(process.env)
+    const resettableUrl = yield* ensureResettableDatabase(process.env, testFileDatabaseUrl)
 
     yield* Effect.log('Resetting database')
     yield* cleanupTestData(resettableUrl)

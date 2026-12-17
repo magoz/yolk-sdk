@@ -4,6 +4,7 @@ import {
   AgentFailed,
   hitlResponseEvent,
   idleAgentStatus,
+  isTerminalAgentEvent,
   nextAgentStatusTree,
   settleAgentStatusTree,
   startAgentStatusTree,
@@ -115,7 +116,7 @@ const withStatusTree = (state: AgentChatState, tree: AgentStatusTree): AgentChat
  * Whether the call a tool-batch event acts on (`hostToolCallMessage`) is that call, finished
  * (`isFinishedToolCall`): a start of it is a replay the chat keeps, as `reduceAgentEvents` does.
  */
-const isSettledToolCall = (state: AgentChatEventProjectionState, call: ToolCall) =>
+const isSettledToolCall = (state: ExecutionProjection, call: ToolCall) =>
   isFinishedToolCall(state.chatMessages, call, state.turnStart?.after)
 
 const started = (state: AgentChatState, next: AgentChatState): AgentChatState =>
@@ -251,7 +252,7 @@ export const stepAgentChatProjectionWith = (
       ...projectionFields(routed),
       seenEventIds: rememberEventId(state.seenEventIds, event)
     },
-    statusEvent: routed.applied ? eventForStatus(before, event, routed.pendingRequests) : undefined
+    statusEvent: routed.applied ? eventForStatus(routed, event, routed.pendingRequests) : undefined
   }
 
   return missed !== undefined && started?.applied === true ? { ...step, missedStart: missed } : step
@@ -461,6 +462,13 @@ const projectExecutionEvent = (
           foreign: owner === undefined ? new Set<string>() : foreignMessages(executions, owner),
           turn,
           modelTurn,
+          hasRunOutput: latest?.hasRunOutput === true && latest.streamId === (event.streamId ?? ''),
+          freshBatch:
+            event.eventId !== undefined &&
+            latest !== undefined &&
+            latest.streamId === event.streamId &&
+            latest.run !== true &&
+            !latest.closed,
           runOutput:
             runStart === undefined ? undefined : messagesAfterAnchor(committed, runStart.after)
         })
@@ -486,7 +494,14 @@ const projectExecutionEvent = (
         ]
   )
 
-  const nextStart = nextTurnStart(latest, event, route, startAnchor, chatMessages)
+  const nextStart = nextTurnStart(
+    latest,
+    event,
+    route,
+    startAnchor,
+    chatMessages,
+    chatMessages !== committed
+  )
 
   // The messages the event removed (a draft only tool input held, a tool batch an answer took
   // over, a superseded execution's output): the chat's next message may take one's id.
@@ -530,19 +545,40 @@ const nextTurnStart = (
   event: AgentEvent,
   route: AgentExecutionRoute<AgentChatExecutionOutput>,
   startAnchor: Option.Option<string> | undefined,
-  messages: ReadonlyArray<AgentChatMessage>
+  messages: ReadonlyArray<AgentChatMessage>,
+  changed: boolean
 ): AgentChatTurnStart | undefined => {
   if (Predicate.isTagged(event, 'AgentStart')) return runTurnStart(event.streamId ?? '', messages)
+
+  const streamId = event.streamId ?? ''
+
+  if (
+    latest?.streamId === streamId &&
+    changed &&
+    !latest.hasRunOutput &&
+    (Predicate.isTagged(event, 'AssistantMessage') ||
+      Predicate.isTagged(event, 'ToolExecutionCompleted') ||
+      Predicate.isTagged(event, 'ToolExecutionAccepted') ||
+      Predicate.isTagged(event, 'ToolExecutionError'))
+  ) {
+    return { ...latest, hasRunOutput: true }
+  }
+
+  if (latest !== undefined && isTerminalAgentEvent(event))
+    return { ...Struct.omit(latest, ['hasRunOutput']), closed: true }
 
   if (!Predicate.isTagged(event, 'LLMStreamStart') || Predicate.isTagged(route, 'Owned')) {
     return latest
   }
 
-  const streamId = event.streamId ?? ''
+  const output =
+    latest?.streamId === streamId && latest.hasRunOutput ? ({ hasRunOutput: true } as const) : {}
 
-  if (startAnchor !== undefined) return { streamId, turn: event.turn, after: startAnchor }
+  if (startAnchor !== undefined)
+    return { streamId, turn: event.turn, after: startAnchor, ...output }
 
   return latest !== undefined &&
+    !latest.closed &&
     latest.run !== true &&
     latest.streamId === streamId &&
     latest.turn === event.turn &&
@@ -551,6 +587,7 @@ const nextTurnStart = (
     : {
         streamId,
         turn: event.turn,
+        ...output,
         after: Option.fromNullishOr(messages.at(-trailingBatchMessages(messages).length - 1)?.id)
       }
 }
@@ -797,6 +834,8 @@ const removalScanStart = (
     return undefined
   }
 
+  // Before the first model start, replay lookup can reach before the run anchor. Only the
+  // current turn's draft or batch can be removed, so the run anchor still bounds this scan.
   return Math.max((turn === undefined ? twinsStart(before) : turnStartIndex(before, turn)) - 1, 0)
 }
 
@@ -961,14 +1000,14 @@ const withoutFailure = (state: AgentChatState): AgentChatState =>
   Predicate.isTagged(state.status, 'Failed') ? { ...state, status: idleAgentStatus } : state
 
 /**
- * The event the run's status follows after an applied event (`state`: the projection before it),
+ * The event the run's status follows after an applied event (`state`: the projection after it),
  * `undefined` when it must not move it: a replayed start of an already settled call must not
  * reopen the run, and a pause blocks only on the requests the chat shows pending
  * (`pendingRequests`), none when every one names a call past its request (a replay the chat kept
  * as it was).
  */
 const eventForStatus = (
-  state: AgentChatEventProjectionState,
+  state: ExecutionProjection,
   event: AgentEvent,
   pendingRequests: ReadonlyArray<HitlRequest> | undefined
 ): AgentEvent | undefined => {

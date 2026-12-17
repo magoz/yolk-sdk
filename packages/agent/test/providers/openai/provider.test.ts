@@ -1303,7 +1303,7 @@ describe('OpenAI provider streaming', () => {
       expect(Array.from(events)).toMatchObject([
         { _tag: 'TextDelta', text: 'Hello' },
         { _tag: 'TextDelta', text: ' world' },
-        { _tag: 'Done', stopReason: 'stop' },
+        { _tag: 'Done', stopReason: 'stop', providerStopReason: 'stop' },
         { _tag: 'Usage', usage: { input: { total: 10 }, output: { total: 5 } } }
       ])
     })

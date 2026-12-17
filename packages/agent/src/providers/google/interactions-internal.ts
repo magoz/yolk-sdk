@@ -1023,8 +1023,12 @@ const onCompleted = (
 
         events.push(
           usage === undefined || !usageComplete(hops)
-            ? LLMDone.make({ stopReason, usageUnavailable: true })
-            : LLMDone.make({ stopReason })
+            ? LLMDone.make({
+                stopReason,
+                providerStopReason: interaction.status,
+                usageUnavailable: true
+              })
+            : LLMDone.make({ stopReason, providerStopReason: interaction.status })
         )
         state.terminal = 'done'
 

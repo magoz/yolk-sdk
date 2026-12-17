@@ -1828,6 +1828,28 @@ describe('Anthropic Claude provider', () => {
     })
   )
 
+  it.effect('preserves raw JSON and streamed terminal reasons without changing loop control', () =>
+    Effect.gen(function* () {
+      for (const reason of ['end_turn', 'refusal', 'pause_turn', 'future_reason']) {
+        const json = Response.json({ content: [], stop_reason: reason })
+
+        const sse = responseFromChunks([
+          `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: reason } })}\n\n`,
+          'data: {"type":"message_stop"}\n\n'
+        ])
+
+        for (const response of [json, sse]) {
+          const events = yield* collectProviderEvents(response, [])
+          expect(events.at(-1)).toMatchObject({
+            _tag: 'Done',
+            stopReason: 'stop',
+            providerStopReason: reason
+          })
+        }
+      }
+    })
+  )
+
   it.effect('accepts null or blank JSON stop reasons for Claude compatibility', () =>
     Effect.gen(function* () {
       for (const stopReason of [null, '', '   ']) {

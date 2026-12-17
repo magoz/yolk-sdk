@@ -3,6 +3,44 @@ import { expect } from '@effect/vitest'
 import type { AgentEvent, ToolCall } from '@yolk-sdk/agent/protocol'
 import type { AgentChatMessage, AgentChatPart, ChatToolState } from '../src/chat/chat-schemas.ts'
 
+/** An edit can keep earlier model answers to the same user. A turn whose batch moved into
+ * another message has no row of its own: follow its card within that user turn instead. */
+export const editedModelTurns = (
+  before: ReadonlyArray<AgentChatMessage>,
+  after: ReadonlyArray<AgentChatMessage>,
+  modelTurns: ReadonlyMap<string, string>,
+  userTurns: ReadonlyMap<string, string>,
+  placed: ReadonlyMap<string, ReadonlyArray<ToolCall>>
+) => {
+  const kept = new Set(after.map(message => message.id))
+  const removed = new Set<string>()
+
+  for (const [turn, userTurn] of userTurns) {
+    const own = before.filter(message => modelTurns.get(message.id) === turn)
+
+    if (own.length > 0) {
+      if (own.some(message => !kept.has(message.id))) removed.add(turn)
+      continue
+    }
+
+    const holds = (message: AgentChatMessage) =>
+      message.turnId === userTurn &&
+      message.parts.some(
+        part =>
+          Predicate.isTagged(part, 'ToolCall') &&
+          placed.get(turn)?.some(call => Equal.equals(call, part.call))
+      )
+
+    if (
+      !after.some(message => message.turnId === userTurn) ||
+      (before.some(holds) && !after.some(holds))
+    )
+      removed.add(turn)
+  }
+
+  return removed
+}
+
 /**
  * Whether folding `event` into `before` settles the chat, so no part may still be streaming after
  * it: a run's terminal event (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) the projection
@@ -41,8 +79,8 @@ const isStreamingPart = (part: AgentChatPart) =>
  * host's render of that step. It takes any state with `chatMessages`, so it fits
  * `AgentChatState`, `AgentChatEventProjectionState` and a bare `{ chatMessages }`.
  *
- * 1. **Unique ids:** no two messages share an id. Hosts key lists by them, and delete, regenerate
- *    and edit find their target by id (#447).
+ * 1. **Unique ids:** messages have distinct ids and so do the parts within each message. Hosts key
+ *    lists by them, and delete, regenerate and edit find their target by id (#447, #508).
  * 2. **Own results:** a tool call holding a result (`Completed`, `Accepted`) holds its own call's
  *    result, never another call's.
  * 3. **No orphan results:** a tool result shown as its own system message has no call of the same
@@ -81,6 +119,11 @@ export const chatInvariants = (
   expect(new Set(ids).size, 'unique message ids').toBe(ids.length)
 
   for (const message of messages) {
+    expect(
+      new Set(message.parts.map(part => part.id)).size,
+      `unique part ids in ${message.id}`
+    ).toBe(message.parts.length)
+
     for (const part of message.parts) {
       if (
         Predicate.isTagged(part, 'ToolCall') &&

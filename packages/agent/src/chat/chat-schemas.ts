@@ -248,7 +248,11 @@ export const AgentChatTurnStartSchema = Schema.Struct({
    * as usual (`ChatEventScope.runOutput`). The run's first `LLMStreamStart` starts a new turn,
    * never retries this one.
    */
-  run: Schema.optional(Schema.Literal(true))
+  run: Schema.optional(Schema.Literal(true)),
+  /** A terminal closed the latest turn. Late batches can only replay its calls. */
+  closed: Schema.optional(Schema.Literal(true)),
+  /** This run has shown an answer or result, even if a promoted user message now follows it. */
+  hasRunOutput: Schema.optional(Schema.Literal(true))
 })
 
 export type AgentChatTurnStart = typeof AgentChatTurnStartSchema.Type

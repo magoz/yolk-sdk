@@ -187,7 +187,7 @@ describe('buildAgentChatItems', () => {
         text: 'Checked.'
       }),
       AgentChatItem.AssistantMessage({
-        id: 'message-1-assistant-text-1',
+        id: 'message-1-assistant-text-0',
         messageId: 'message-1-assistant',
         content: 'The check matched.',
         createdAtMs: 2_000,
@@ -505,7 +505,7 @@ describe('buildAgentChatItems', () => {
 
     expect(items).toEqual([
       AgentChatItem.ToolRun({
-        id: 'tool-call-call_1',
+        id: 'message-0-tool-call-call_1',
         messageId: 'message-0-assistant',
         call,
         state: ToolRunState.Errored({

@@ -35,7 +35,7 @@ describe('test environment database selection', () => {
       [`${appDir}/.env.test`]: { DATABASE_URL: pooledUrl, DATABASE_URL_UNPOOLED: directUrl }
     })
 
-    loadAppEnv(env, disk.read, appDir)
+    expect(loadAppEnv(env, disk.read, appDir)).toBe(directUrl)
 
     expect(disk.reads).toEqual([`${appDir}/.env.test`])
     expect(env.DATABASE_URL).toBe(directUrl)
@@ -51,7 +51,9 @@ describe('test environment database selection', () => {
     values => {
       const env = testEnv()
 
-      loadAppEnv(env, envFiles({ [`${appDir}/.env.test`]: values }).read, appDir)
+      expect(
+        loadAppEnv(env, envFiles({ [`${appDir}/.env.test`]: values }).read, appDir)
+      ).toBeUndefined()
 
       expect(env.DATABASE_URL).toBe(pooledUrl)
     }
@@ -60,7 +62,7 @@ describe('test environment database selection', () => {
   it('does not select an inherited unpooled URL when the test file is missing', () => {
     const env = testEnv()
 
-    loadAppEnv(env, envFiles({}).read, appDir)
+    expect(loadAppEnv(env, envFiles({}).read, appDir)).toBeUndefined()
 
     expect(env.DATABASE_URL).toBe(pooledUrl)
   })
@@ -68,7 +70,11 @@ describe('test environment database selection', () => {
   it('lets the test file override inherited values', () => {
     const env = testEnv({ APP_NAME: 'shell' })
 
-    loadAppEnv(env, envFiles({ [`${appDir}/.env.test`]: { APP_NAME: 'test' } }).read, appDir)
+    const disk = envFiles({
+      [`${appDir}/.env.test`]: { APP_NAME: 'test', DATABASE_URL: pooledUrl }
+    })
+
+    expect(loadAppEnv(env, disk.read, appDir)).toBe(pooledUrl)
 
     expect(env.APP_NAME).toBe('test')
   })

@@ -358,7 +358,7 @@ describe('a request that is not a replay', () => {
       settled
     )
 
-    expect(tags(next)).toEqual(['ApprovalRequested'])
+    expect(tags(next)).toEqual(['Completed', 'ApprovalRequested'])
   })
 
   it('replaces a still pending request with a newer one (an invalid input re-pends it)', () => {

@@ -45,7 +45,7 @@ import {
 } from '../../src/chat/chat-core.ts'
 import { buildAgentChatMessages, toAgentMessages } from '../../src/chat/chat-messages.ts'
 import type { AgentChatMessage, AgentChatState } from '../../src/chat/chat-schemas.ts'
-import { chatInvariants, lostCards, settlesChat } from '../chat-invariants.ts'
+import { chatInvariants, editedModelTurns, lostCards, settlesChat } from '../chat-invariants.ts'
 import { propertyRuns, propertyTimeout } from './property-options'
 
 /*
@@ -71,8 +71,8 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * Invariants:
  * - Lost cards: each model turn of a run seen live whose answer placed a call still shows a card
  *   holding it (`lostCards`, `Session.placed`), with no exemption: every event is tagged and no
- *   start is missed, so none of `chat-execution-output.property.test.ts`' `lostCardLimits` (nor
- *   #458, which needs an untagged turn) can arise. Reverting the `toolBatch` check cannot fail it
+ *   start is missed, so none of `chat-execution-output.property.test.ts`' `lostCardLimits`
+ *   can arise. Reverting the `toolBatch` check cannot fail it
  *   here (the mark matters only for a missed or untagged start); letting the twin search span model
  *   turns (`placedTwinIndex` from the chat's start) fails it on polls.
  * - I1, I3, I4, the one-card-per-call check (and I7, the settled check, after every terminal a
@@ -92,12 +92,7 @@ import { propertyRuns, propertyTimeout } from './property-options'
  *   (`seen: false`), because the terminal's run messages are appended only to a chat that shows no
  *   answer to its last question;
  * - a steer, a stop or a resume in a run seen only through its terminal: none of them is in the
- *   terminal's messages (the run's created messages), so such a client cannot show them;
- * - a terminal right after a promoted steer that no model turn answered (an `End`, or a resumed
- *   batch that asks again): the fold re-appends the run's messages after the steer (#455; the
- *   known-failure tests at the end). Nothing documented forbids a host from doing it;
- * - a run seen only through its terminal after a run that failed or stopped: the earlier run's
- *   notice stays above the new question (#457; the known-failure test at the end).
+ *   terminal's messages (the run's created messages), so such a client cannot show them.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -233,8 +228,6 @@ type Run =
       readonly pending: ReadonlyArray<ToolCall>
       /** Set while the run waits for an answer to this question. */
       readonly paused: QuestionRequest | undefined
-      /** A steer the host promoted that no model turn has answered yet. */
-      readonly steered: boolean
     }
 
 type Session = {
@@ -402,8 +395,7 @@ const startRun = (session: Session, seen: boolean, opening: UserMessage | undefi
       seen,
       created: [],
       pending: [],
-      paused: undefined,
-      steered: false
+      paused: undefined
     }
   }
 }
@@ -543,15 +535,6 @@ const turnEnd = (messages: ReadonlyArray<AgentChatMessage | AgentMessage>, start
 
 type EditKind = 'Delete' | 'Edit' | 'Regenerate'
 
-/**
- * TODO(#457): a run seen only through its terminal never clears an earlier run's notice (only
- * `AgentStart` does), so it would stay above the new question. A known failure, pinned at the end;
- * until #457 is fixed the generator asks no such question while the chat shows a notice. Edit and
- * regenerate need no guard: the notice follows the question they target, and goes with the rest.
- */
-const staleNoticeAhead = (session: Session, seen: boolean) =>
-  !seen && session.chat.chatMessages.some(isRunNotice)
-
 const editedContent = (k: number) => `edited ${k}`
 
 /** The transcript after an edit of the turn at `start` (the agent README's "Editing a chat"). */
@@ -584,22 +567,20 @@ const editAction = (kind: EditKind, target: AgentChatMessage, k: number) =>
     Match.exhaustive
   )
 
-/** The model turns an edit removed: those of the user turns whose messages it removed. */
+/** Forget only the model turns whose messages the edit removed. */
 const forgetEditedTurns = (
   session: Session,
   after: ReadonlyArray<AgentChatMessage>
 ): Pick<Session, 'placed' | 'userTurns'> => {
-  const kept = new Set(after.map(message => message.id))
-  const left = new Set(after.map(message => message.turnId))
-
-  const removed = new Set(
-    session.chat.chatMessages.flatMap(message => (kept.has(message.id) ? [] : [message.turnId]))
+  const removed = editedModelTurns(
+    session.chat.chatMessages,
+    after,
+    session.modelTurns,
+    session.userTurns,
+    session.placed
   )
 
-  const gone = (userTurn: string) =>
-    removed.size > 0 && (removed.has(userTurn) || !left.has(userTurn))
-
-  const live = [...session.userTurns].filter(([, userTurn]) => !gone(userTurn))
+  const live = [...session.userTurns].filter(([turn]) => !removed.has(turn))
   const turns = new Set(live.map(([turn]) => turn))
 
   return {
@@ -688,7 +669,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
 
   return Match.valueTags(command, {
     Ask: ({ seen }): [Session, ChatResponse] =>
-      !Predicate.isTagged(run, 'Idle') || staleNoticeAhead(session, seen)
+      !Predicate.isTagged(run, 'Idle')
         ? ignored
         : [
             startRun(session, seen, UserMessage.make({ content: `ask ${session.sequence + 1}` })),
@@ -713,8 +694,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
       return [
         {
           ...deliverAll(next, [event]),
-          transcript: [...next.transcript, message],
-          run: { ...run, steered: true }
+          transcript: [...next.transcript, message]
         },
         respond('Steered')
       ]
@@ -780,7 +760,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
           userTurns,
           transcript: [...next.transcript, answer],
           usedCallIds: [...new Set([...session.usedCallIds, ...calls.map(call => call.id)])],
-          run: { ...run, turn, created: [...run.created, answer], pending: calls, steered: false }
+          run: { ...run, turn, created: [...run.created, answer], pending: calls }
         },
         respond(
           run.seen && polledAgain
@@ -948,12 +928,7 @@ const stepOnce = (session: Session, command: ChatCommand): [Session, ChatRespons
     },
 
     End: (): [Session, ChatResponse] => {
-      // TODO(#455): an end right after a promoted steer that no model turn answered re-appends the
-      // run's messages after it (`appendRunMessagesIfEmpty` sees no answer after the last user
-      // message). Nothing documented forbids it, so it is a known failure, pinned at the end; drop
-      // `run.steered` here once #455 is fixed.
-      if (!Predicate.isTagged(run, 'Running') || run.paused !== undefined || run.steered)
-        return ignored
+      if (!Predicate.isTagged(run, 'Running') || run.paused !== undefined) return ignored
 
       const [end, next] = hostEvent(session, run.streamId, identity =>
         AgentEnd.make({
@@ -1157,7 +1132,7 @@ const brokenChatInvariant = (session: Session) => {
   }
 
   // Each model turn whose answer placed a call still shows a card holding it, with no exemption:
-  // every event is tagged and no start is missed (#458 needs an untagged turn).
+  // every event is tagged and no start is missed.
   const lost = lostCards(session.chat.chatMessages, session.placed)
 
   return lost.length === 0 ? undefined : `chat.lost-cards: ${lost.join('; ')}`
@@ -1515,10 +1490,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
     ])
   })
 
-  // TODO(#455): a terminal right after a promoted steer that no model turn answered re-appends the
-  // run's messages after the steer. These pin the known failure on both paths: when #455's fix
-  // lands they fail; then drop the `End` guard (`run.steered`) and replay them as regressions.
-  it("#455: an end right after a promoted steer repeats the run's answer (known)", () => {
+  it("#455: an end right after a promoted steer keeps the run's answer once", () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
 
     const [answered] = step(
@@ -1542,11 +1514,11 @@ describe('the chat fold, simulated (model-based testing)', () => {
       })
     ])
 
-    expect(ended.chat.chatMessages.filter(message => message.role === 'assistant')).toHaveLength(2)
-    expect(invariant({ ...ended, settledBy: 'AgentEnd' })).toContain('(I6)')
+    expect(ended.chat.chatMessages.filter(message => message.role === 'assistant')).toHaveLength(1)
+    expect(invariant({ ...ended, settledBy: 'AgentEnd' })).toBeUndefined()
   })
 
-  it('#455: a resumed batch that asks again after a promoted steer repeats a result (known)', () => {
+  it('#455: a resumed batch that asks again after a promoted steer keeps its result on the call', () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
 
     const [answered] = step(
@@ -1589,18 +1561,15 @@ describe('the chat fold, simulated (model-based testing)', () => {
       })
     ])
 
-    // The answered call's result shows on its call and again, after the steer, as an orphan.
+    // No orphan result after the steer.
     expect(
       repaused.chat.chatMessages.flatMap(message =>
         message.parts.filter(part => Predicate.isTagged(part, 'ToolResult'))
       )
-    ).toHaveLength(1)
+    ).toHaveLength(0)
   })
 
-  // TODO(#457): only `AgentStart` clears a run's notice, so a client that sees a later run only
-  // through its terminal keeps the "Stopped" notice above the new question. When #457's fix lands
-  // this fails; then drop `staleNoticeAhead` and replay it as a regression.
-  it("#457: a run seen only through its terminal keeps an earlier stop's notice (known)", () => {
+  it("#457: a run seen only through its terminal clears an earlier stop's notice", () => {
     const [asked] = step(startSession(0), Ask.make({ seen: true }))
     const [stopped] = step(asked, Stop.make({ midTurn: false }))
     const askedUnseen = startRun(stopped, false, UserMessage.make({ content: 'ask again' }))
@@ -1613,11 +1582,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
     const [ended] = step(answered, End.make({}))
 
     expect(ended.settledBy).toBe('AgentEnd')
-    expect(invariant(ended)).toContain('(I6)')
-    const notice = ended.chat.chatMessages.findIndex(isRunNotice)
-
-    // The notice is there, and a later message follows it.
-    expect(notice).toBeGreaterThanOrEqual(0)
-    expect(notice).toBeLessThan(ended.chat.chatMessages.length - 1)
+    expect(invariant(ended)).toBeUndefined()
+    expect(ended.chat.chatMessages.some(isRunNotice)).toBe(false)
   })
 })

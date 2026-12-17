@@ -2311,7 +2311,11 @@ const toLlmEvents = (
     const usageEvent =
       response.usage === undefined ? [] : [LLMUsage.make({ usage: toAgentUsage(response.usage) })]
 
-    return [...events, LLMDone.make({ stopReason }), ...usageEvent]
+    return [
+      ...events,
+      LLMDone.make({ stopReason, providerStopReason: response.stop_reason ?? undefined }),
+      ...usageEvent
+    ]
   })
 
 const decodeAnthropicMessageResponse = (json: Schema.Json) =>
@@ -2687,8 +2691,12 @@ const makeAnthropicStreamEmitter = (options: AnthropicResponseOptions) => {
         state: { ...state, hasDone: true },
         events: [
           state.hasFinalUsage
-            ? LLMDone.make({ stopReason })
-            : LLMDone.make({ stopReason, usageUnavailable: true })
+            ? LLMDone.make({ stopReason, providerStopReason: state.stopReason })
+            : LLMDone.make({
+                stopReason,
+                providerStopReason: state.stopReason,
+                usageUnavailable: true
+              })
         ]
       })
     }

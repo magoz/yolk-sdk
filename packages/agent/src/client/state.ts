@@ -144,7 +144,7 @@ export type AgentClientState = {
   readonly reasoning: string
   /**
    * Tool runs in the order their calls appeared. Providers reuse call ids across turns, so a call
-   * id can have one run per turn (see `turnStart`); reading them by id, the last run is the latest.
+   * id can have several runs (see `turnStart`); reading them by id, the last run is the latest.
    */
   readonly toolRuns: ReadonlyArray<AgentToolRun>
   readonly seenEventIds: ReadonlyArray<string>
@@ -579,7 +579,7 @@ const toolRunIndex = (
 
   const earlier = findLastRunIndex(
     state.toolRuns,
-    (run, runIndex) => runIndex < from && toolRunId(run) === callId && replayed(run) === true
+    run => toolRunId(run) === callId && replayed(run) === true
   )
 
   return earlier === -1 ? index : earlier
@@ -709,7 +709,39 @@ const putModelToolRun = (state: AgentClientState, run: AgentToolRun) =>
 
 /** Sets the run of the call a request or tool-batch event names, or adds it to the latest turn. */
 const putHostToolRun = (state: AgentClientState, call: ToolCall, run: AgentToolRun) =>
-  putToolRun(state, toolRunIndex(state, call.id, sameCall(call)), run)
+  putToolRun(state, hostRunIndex(state, call), run)
+
+/** A completed call keeps its result when another call reuses its id, including within a turn. */
+const hostRunIndex = (state: AgentClientState, call: ToolCall, batch?: AgentEvent) => {
+  const index = toolRunIndex(state, call.id, sameCall(call))
+  const current = toolRunAt(state, index)
+
+  if (
+    current === undefined ||
+    Predicate.isTagged(current, 'Executing') ||
+    Predicate.isTagged(current, 'Accepted')
+  )
+    return index
+
+  if (
+    (Predicate.isTagged(current, 'Completed') || Predicate.isTagged(current, 'Errored')) &&
+    !Equal.equals(current.call, call)
+  )
+    return -1
+
+  // The event id is new (checked before routing). A batch can precede a repeated poll's input.
+  const turn = state.turnStart
+
+  return batch?.eventId !== undefined &&
+    turn !== undefined &&
+    turn.streamId === batch.streamId &&
+    !turn.run &&
+    !turn.closed &&
+    index < turn.firstRun &&
+    toolRunIndex(state, call.id, undefined) === -1
+    ? -1
+    : index
+}
 
 /** Sets the run an answer acts on (`answerRunIndex`) to what `answered` makes of it. */
 const putAnswerToolRun = (
@@ -1507,7 +1539,7 @@ const applyAgentEventUnchecked = (
         )
       ),
       Match.tag('ToolExecutionStarted', current => {
-        const index = toolRunIndex(state, current.call.id, sameCall(current.call))
+        const index = hostRunIndex(state, current.call, current)
         const prior = toolRunAt(state, index)
         const executing = AgentToolRun.Executing({ call: current.call, startedAtMs: nowMs })
 
@@ -1522,7 +1554,7 @@ const applyAgentEventUnchecked = (
         )
       }),
       Match.tag('ToolExecutionAccepted', 'ToolExecutionCompleted', current => {
-        const index = toolRunIndex(state, current.call.id, sameCall(current.call))
+        const index = hostRunIndex(state, current.call, current)
         const prior = toolRunAt(state, index)
         const endedAtMs = nowMs
 
@@ -1548,9 +1580,9 @@ const applyAgentEventUnchecked = (
         )
       }),
       Match.tag('ToolExecutionError', current =>
-        putHostToolRun(
+        putToolRun(
           state,
-          current.call,
+          hostRunIndex(state, current.call, current),
           AgentToolRun.Errored({
             call: current.call,
             message: current.message,

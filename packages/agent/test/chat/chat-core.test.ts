@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
+  AgentEnd,
   AgentError,
   AgentFailed,
   agentStatusRetry,
@@ -8,6 +9,7 @@ import {
   AgentStart,
   AssistantAgentMessage,
   AssistantMessageEvent,
+  AssistantReasoningPart,
   AssistantTextPart,
   HostToolCallPart,
   LLMReasoningDelta,
@@ -28,6 +30,7 @@ import {
   ToolInputEnd,
   ToolInputStart,
   ToolResult,
+  ToolResultMessage,
   UserMessage,
   UserMessageEvent,
   idleAgentStatus,
@@ -45,9 +48,87 @@ import {
 } from '../../src/chat/chat-core.ts'
 import { Predicate } from 'effect'
 import { AgentChatAction } from '../../src/chat/chat-actions.ts'
+import { buildAgentChatMessages } from '../../src/chat/chat-messages.ts'
 import { AgentChatPart, ChatToolState } from '../../src/chat/chat-schemas.ts'
 
 describe('agent chat core', () => {
+  it('keeps message and part keys from streaming to stored history across two polls (#508)', () => {
+    const user = UserMessage.make({ content: 'check' })
+    const call = ToolCall.make({ id: 'poll', name: 'status', params: {} })
+    const poll = AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call })] })
+    const result = ToolResult.make({ toolCallId: call.id, content: 'ok' })
+    const storedResult = ToolResultMessage.make({ toolCallId: call.id, content: 'ok' })
+
+    const answer = AssistantAgentMessage.make({
+      parts: [
+        AssistantReasoningPart.make({ text: 'thought' }),
+        AssistantTextPart.make({ content: 'done' })
+      ]
+    })
+
+    const events = [
+      UserMessageEvent.make({ message: user }),
+      ...[1, 2].flatMap(turn => [
+        LLMStreamStart.make({ turn }),
+        ToolInputEnd.make({ call }),
+        AssistantMessageEvent.make({ message: poll }),
+        ToolExecutionCompleted.make({ call, result })
+      ]),
+      LLMStreamStart.make({ turn: 3 }),
+      LLMReasoningDelta.make({ text: 'thought' }),
+      LLMTextDelta.make({ text: 'done' })
+    ]
+
+    const live = events.reduce(
+      (state, event) => applyAgentEventToChatProjection(state, event),
+      makeAgentChatEventProjectionState()
+    )
+
+    const final = applyAgentEventToChatProjection(
+      live,
+      AssistantMessageEvent.make({ message: answer })
+    )
+
+    const stored = buildAgentChatMessages({
+      messages: [user, poll, storedResult, poll, storedResult, answer],
+      userDraft: '',
+      assistantDraft: '',
+      reasoningDraft: '',
+      toolRuns: [],
+      error: null
+    })
+
+    const keys = (rows: typeof stored) =>
+      rows.map(row => [row.id, ...row.parts.map(part => part.id)])
+
+    expect(stored.map(row => row.sequence)).toEqual([0, 1, 3, 5])
+    expect(keys(live.chatMessages)).toEqual(keys(stored))
+    expect(keys(final.chatMessages)).toEqual(keys(stored))
+  })
+
+  it('keeps earlier output once when a steer gets an empty assistant answer (#455)', () => {
+    const answer = AssistantAgentMessage.make({
+      parts: [AssistantTextPart.make({ content: 'one' })]
+    })
+
+    const empty = AssistantAgentMessage.make({ parts: [] })
+
+    const state = [
+      AgentStart.make({}),
+      LLMStreamStart.make({ turn: 1 }),
+      AssistantMessageEvent.make({ message: answer }),
+      UserMessageEvent.make({ message: UserMessage.make({ content: 'steer' }) }),
+      LLMStreamStart.make({ turn: 2 }),
+      AssistantMessageEvent.make({ message: empty }),
+      AgentEnd.make({ turns: 2, messages: [answer, empty], usage: zeroAgentUsage })
+    ].reduce(
+      (current, event) => applyAgentEventToChatProjection(current, event),
+      makeAgentChatEventProjectionState()
+    )
+
+    expect(state.chatMessages.map(row => row.role)).toEqual(['assistant', 'user'])
+  })
+
   it('submits user messages through the headless reducer', () => {
     const message = UserMessage.make({ content: 'hello' })
     const state = reduceAgentChatState(initialAgentChatState, AgentChatAction.Submit({ message }))
@@ -112,7 +193,7 @@ describe('agent chat core', () => {
         role: 'assistant',
         parts: [
           AgentChatPart.Text({
-            id: 'message-0-assistant-text',
+            id: 'message-0-assistant-text-0',
             content: 'hello',
             state: 'streaming'
           })
@@ -133,7 +214,7 @@ describe('agent chat core', () => {
 
     expect([...state.seenEventIds].sort()).toEqual(['workflow:1:0', 'workflow:1:1'])
     expect(state.chatMessages[0]?.parts).toEqual([
-      AgentChatPart.Text({ id: 'message-0-assistant-text', content: 'hello', state: 'streaming' })
+      AgentChatPart.Text({ id: 'message-0-assistant-text-0', content: 'hello', state: 'streaming' })
     ])
   })
 
@@ -149,7 +230,7 @@ describe('agent chat core', () => {
 
     expect([...state.seenEventIds].sort()).toEqual(['workflow:1:0', 'workflow:1:1'])
     expect(state.chatMessages[0]?.parts).toEqual([
-      AgentChatPart.Text({ id: 'message-0-assistant-text', content: 'hello', state: 'streaming' })
+      AgentChatPart.Text({ id: 'message-0-assistant-text-0', content: 'hello', state: 'streaming' })
     ])
   })
 
@@ -168,7 +249,7 @@ describe('agent chat core', () => {
 
     expect(state.chatMessages).toHaveLength(1)
     expect(state.chatMessages[0]?.parts).toEqual([
-      AgentChatPart.Text({ id: 'message-0-assistant-text', content: 'Sorry', state: 'streaming' })
+      AgentChatPart.Text({ id: 'message-0-assistant-text-0', content: 'Sorry', state: 'streaming' })
     ])
   })
 
@@ -238,7 +319,7 @@ describe('agent chat core', () => {
     expect([...state.seenEventIds].sort()).toEqual(['workflow:1:0', 'workflow:1:1'])
     expect(state.chatMessages[0]?.parts).toEqual([
       AgentChatPart.Reasoning({
-        id: 'message-0-reasoning',
+        id: 'message-0-reasoning-0',
         text: 'Think. Done.',
         state: 'streaming'
       })
@@ -256,7 +337,7 @@ describe('agent chat core', () => {
     )
 
     expect(state.chatMessages[0]?.parts).toEqual([
-      AgentChatPart.Text({ id: 'message-0-assistant-text', content: 'hello', state: 'streaming' })
+      AgentChatPart.Text({ id: 'message-0-assistant-text-0', content: 'hello', state: 'streaming' })
     ])
   })
 
@@ -276,7 +357,7 @@ describe('agent chat core', () => {
 
     expect(state.chatMessages[0]?.parts).toEqual([
       AgentChatPart.Reasoning({
-        id: 'message-0-reasoning',
+        id: 'message-0-reasoning-0',
         text: 'Think done',
         state: 'streaming'
       })
@@ -301,12 +382,12 @@ describe('agent chat core', () => {
         role: 'assistant',
         parts: [
           AgentChatPart.Reasoning({
-            id: 'message-0-reasoning',
+            id: 'message-0-reasoning-0',
             text: 'Thinking.',
             state: 'streaming'
           }),
           AgentChatPart.Text({
-            id: 'message-0-assistant-text',
+            id: 'message-0-assistant-text-0',
             content: 'hello',
             state: 'streaming'
           })
@@ -370,7 +451,7 @@ describe('agent chat core', () => {
 
     expect(toolPart).toMatchObject(
       AgentChatPart.ToolCall({
-        id: 'tool-call-call_1',
+        id: 'message-0-tool-call-call_1',
         call,
         state: ChatToolState.Completed({ result })
       })
@@ -415,7 +496,7 @@ describe('agent chat core', () => {
     expect(submitted.status._tag).toBe('Working')
     expect(submitted.chatMessages[0]?.parts[0]).toEqual(
       AgentChatPart.ToolCall({
-        id: 'tool-call-call_question',
+        id: 'message-0-tool-call-call_question',
         call,
         state: ChatToolState.QuestionAnswered({ response, request })
       })

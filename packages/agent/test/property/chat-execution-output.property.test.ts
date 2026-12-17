@@ -49,7 +49,7 @@ import {
   type AgentChatMessage,
   type AgentChatState
 } from '../../src/chat/chat-schemas.ts'
-import { chatInvariants, lostCards, settlesChat } from '../chat-invariants.ts'
+import { chatInvariants, editedModelTurns, lostCards, settlesChat } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
 // Turn-scoped execution output (`chatExecutionOutput` in `chat-core.ts`) compares only the
@@ -214,13 +214,11 @@ const Script = Schema.Struct({
 type Script = typeof Script.Type
 
 /**
- * A turn as delivered (`loopTurn`), with whether its run paused on it (its last turn) and whether
- * its run closes with `AgentEnd` or `AgentAwaitingInput`.
+ * A turn as delivered (`loopTurn`), with whether its run paused on it (its last turn).
  */
 type DeliveredTurn = {
   readonly plan: TurnPlan
   readonly paused: boolean
-  readonly terminal: boolean
   /**
    * Its run continues a stream whose last run ended, with no `AgentStart` (`opening`
    * `none`/`user`).
@@ -253,7 +251,6 @@ const deliveredTurns = (script: Script): ReadonlyArray<DeliveredTurn> => {
       turns.push({
         plan: loopTurn(planned, last),
         paused: last && step.closing === 'pause',
-        terminal: step.closing === 'end' || step.closing === 'pause',
         unstartedAfterEnd,
         stream
       })
@@ -317,17 +314,21 @@ const isUntaggedRetry = ({ plan }: DeliveredTurn) =>
 const isEarlyPoll = ({ plan }: DeliveredTurn) =>
   plan.call !== 'none' && plan.poll && plan.batch !== 'after' && plan.batch !== 'none'
 
-/**
- * Known limit (#476): a turn polling the same call as an earlier turn of its stream, its batch
- * ahead of its answer. Host events carry no `executionId`, so its start reads as a replay of the
- * earlier turn's finished call (a no-op), its result overwrites that turn's, and its answer then
- * adds a `Called` card no later event settles.
- */
+// A tagged model event before the batch replays a missed start. A non-streamed 'before'
+// batch can still arrive first; 'midStream' without a delta actually follows the answer.
+const unknownAtBatch = ({ plan, unstartedAfterEnd }: DeliveredTurn) =>
+  unstartedAfterEnd ||
+  (plan.missedStart &&
+    (plan.attempts === 1 || plan.cut > 0) &&
+    (plan.untagged || plan.batch === 'first' || (plan.batch === 'before' && !plan.stream)))
+
+/** An early repeat poll with no known start still looks like an earlier call's replay. */
 const isEarlyRepeatPoll = (turns: ReadonlyArray<DeliveredTurn>, index: number) => {
   const current = turns[index]
 
   return (
     current !== undefined &&
+    unknownAtBatch(current) &&
     isEarlyPoll(current) &&
     turns
       .slice(0, index)
@@ -368,7 +369,7 @@ const lostCardLimits = [
 
       for (const [index, current] of turns.entries()) {
         if (
-          !(current.plan.missedStart || current.unstartedAfterEnd) ||
+          !unknownAtBatch(current) ||
           current.plan.call === 'none' ||
           current.plan.batch === 'after' ||
           current.plan.batch === 'none'
@@ -434,21 +435,6 @@ const lostCardLimits = [
                   ? [{ turn, from: index }]
                   : []
               )
-          : []
-      )
-  },
-  {
-    // #458: a retried turn's shown execution stays live past an untagged later turn, so its
-    // committed answer falls back to the run's last answer, which takes the retried turn's place.
-    name: 'committed answer of a retried turn before an untagged turn (#458)',
-    exempt: (turns: ReadonlyArray<DeliveredTurn>) =>
-      turns.flatMap((current, index) =>
-        !current.plan.untagged &&
-        current.plan.attempts > 1 &&
-        turns
-          .slice(index + 1)
-          .some(later => later.stream === current.stream && later.plan.untagged && later.terminal)
-          ? [{ turn: index, from: index }]
           : []
       )
   }
@@ -866,11 +852,14 @@ const foldBoth = (script: Script): Folded => {
 
   // The calls each live model turn's answer placed, and the user turn it answers.
   const placed = new Map<string, ReadonlyArray<ToolCall>>()
+  // Keep the call identities of exempt polls too, so another poll completing the same call
+  // cannot make a stuck-card assertion about an exempt turn.
+  const observed = new Map<string, ReadonlyArray<ToolCall>>()
   const userTurns = new Map<string, string>()
   const executions = new Set<string>()
 
   // The calls each live model turn's tool batch completed, for the settle check below, and the
-  // turns exempt from it: the pinned early repeat poll (`isEarlyRepeatPoll`), the one-card known
+  // turns exempt from it: a repeat poll with no start (`isEarlyRepeatPoll`), the one-card known
   // limit's (`exempt`: its second answer holds the call again, which the batch never sees), and
   // the lost-card limits' (`lostCardLimits`).
   const completed = new Map<string, ReadonlyArray<ToolCall>>()
@@ -927,7 +916,8 @@ const foldBoth = (script: Script): Folded => {
       if (fresh || Predicate.isTagged(step.event, 'LLMStreamStart')) placed.delete(step.modelTurn)
     }
 
-    // An answer the projection applied (one it dropped, a stale run's, changes no message).
+    // Only answers that changed a message count. Stale runs are deliberately dropped; this
+    // check cannot distinguish them from a live answer silently dropped before placement.
     if (
       Predicate.isTagged(step, 'Event') &&
       step.modelTurn !== undefined &&
@@ -941,6 +931,7 @@ const foldBoth = (script: Script): Folded => {
       )
 
       const known = placed.get(turn) ?? []
+      observed.set(turn, calls)
 
       placed.set(turn, [
         ...known,
@@ -960,22 +951,18 @@ const foldBoth = (script: Script): Folded => {
       completed.set(step.modelTurn, [...(completed.get(step.modelTurn) ?? []), step.event.call])
     }
 
-    // An edit removes the turns of the user turns whose messages it removed.
     if (Predicate.isTagged(step, 'Edit')) {
-      const kept = new Set(production.chatMessages.map(message => message.id))
-
-      const removed = new Set(
-        prior.flatMap(message => (kept.has(message.id) ? [] : [message.turnId]))
-      )
-
-      const left = new Set(production.chatMessages.map(message => message.turnId))
-
-      for (const [turn, userTurn] of userTurns) {
-        if (removed.size > 0 && (removed.has(userTurn) || !left.has(userTurn))) {
-          placed.delete(turn)
-          completed.delete(turn)
-          userTurns.delete(turn)
-        }
+      for (const turn of editedModelTurns(
+        prior,
+        production.chatMessages,
+        modelTurns,
+        userTurns,
+        placed
+      )) {
+        placed.delete(turn)
+        observed.delete(turn)
+        completed.delete(turn)
+        userTurns.delete(turn)
       }
     }
 
@@ -1010,18 +997,26 @@ const foldBoth = (script: Script): Folded => {
 
     // Settled, a model turn whose batch completed a call shows no `Called` card for it.
     if (settled) {
+      // Check even unmapped and taken-over cards. A call shared by multiple polls can only be
+      // attributed by message when some of those polls are unfinished or exempt.
+      const checked = (turn: string) => !stuckExempt.has(turn) && !exempt.has(turn)
+      const finished = [...completed].flatMap(([turn, calls]) => (checked(turn) ? calls : []))
+
+      const ambiguous = [...observed].flatMap(([turn, calls]) =>
+        !checked(turn) || !completed.has(turn) ? calls : []
+      )
+
       const stuck = production.chatMessages.flatMap(message => {
         const turn = modelTurns.get(message.id)
 
-        const calls =
-          turn === undefined || stuckExempt.has(turn) || exempt.has(turn)
-            ? []
-            : (completed.get(turn) ?? [])
+        const calls = turn === undefined || !checked(turn) ? [] : (completed.get(turn) ?? [])
 
         return message.parts.flatMap(part =>
           Predicate.isTagged(part, 'ToolCall') &&
           Predicate.isTagged(part.state, 'Called') &&
-          calls.some(call => Equal.equals(call, part.call))
+          (calls.some(call => Equal.equals(call, part.call)) ||
+            (finished.some(call => Equal.equals(call, part.call)) &&
+              !ambiguous.some(call => Equal.equals(call, part.call))))
             ? [`${message.id}/${part.id}`]
             : []
         )
@@ -1141,10 +1136,8 @@ describe('turn-scoped execution output', () => {
           }
         }
 
-        // Measured on this seed: 18.7% exempt from the one-card check; 53.3% exempt from the
-        // lost-card check at some step (from their limit's turn on, `lostCardLimits`), leaving 47
-        // to 120 turns checked for lost cards in each batch position. `chat-fold`'s tagged sessions
-        // check lost cards with no exemption.
+        // Bound both exemptions independently of the per-position coverage below. `chat-fold`'s
+        // tagged sessions check lost cards with no exemption.
         expect(exempt / calls).toBeLessThan(0.2)
         expect(lostExempt / calls).toBeLessThan(0.65)
 
@@ -1386,12 +1379,7 @@ describe('turn-scoped execution output', () => {
     expect(cards(production)).toEqual(['call_1 Completed turn ?', 'call_1 Called turn 2'])
   })
 
-  // The known limits, pinned as the projection shows them today.
-  it('known limit (#476): a tagged poll whose batch comes ahead of its answer stays Called', () => {
-    // Host events carry no `executionId`: turn 2's batch falls back to turn 1's finished card of
-    // the same call (its start a no-op, its result overwriting turn 1's), and turn 2's answer then
-    // adds a `Called` card no later event settles. The settle check exempts only this case
-    // (`isEarlyRepeatPoll`) beside the accepted limits.
+  it('keeps both results when a tagged poll delivers its batch before its answer (#476)', () => {
     const script: Script = {
       prefix: 0,
       steps: [
@@ -1404,11 +1392,50 @@ describe('turn-scoped execution output', () => {
       ]
     }
 
-    expect(isEarlyRepeatPoll(deliveredTurns(script), 1)).toBe(true)
-    expect(cards(foldBoth(script).production)).toEqual([
-      'call_0 Completed turn ?',
-      'call_0 Called turn ?'
-    ])
+    expect(isEarlyRepeatPoll(deliveredTurns(script), 1)).toBe(false)
+    const { production } = foldBoth(script)
+    expect(
+      production.chatMessages.flatMap(message =>
+        message.parts.flatMap(part =>
+          Predicate.isTagged(part, 'ToolCall') && Predicate.isTagged(part.state, 'Completed')
+            ? [part.state.result.content]
+            : []
+        )
+      )
+    ).toEqual(['result 1', 'result 2'])
+    expect(cards(production)).toEqual(['call_0 Completed turn ?', 'call_0 Completed turn ?'])
+  })
+
+  it('keeps checking earlier answers of the same user turn after regeneration (#477)', () => {
+    const { production } = foldBoth({ prefix: 0, steps: [run({ turns: [turn(), turn()] })] })
+    const before = production.chatMessages
+    const modelTurns = new Map(before.slice(1).map((message, index) => [message.id, String(index)]))
+
+    const userTurns = new Map(
+      before.slice(1).map((message, index) => [String(index), message.turnId])
+    )
+
+    expect(editedModelTurns(before, before.slice(0, -1), modelTurns, userTurns, new Map())).toEqual(
+      new Set(['1'])
+    )
+  })
+
+  it('checks earlier cards when a model event recovers the missed start before the batch (#478)', () => {
+    for (const batch of ['before', 'midStream'] as const) {
+      const script: Script = {
+        prefix: 0,
+        steps: [
+          run({ turns: [turn({ batch: 'none' })], closing: 'none' }),
+          run({ stream: 'same', opening: 'none', turns: [turn({ missedStart: true, batch })] })
+        ]
+      }
+
+      expect(lostCardLimits.flatMap(limit => limit.exempt(deliveredTurns(script)))).toEqual([])
+      expect(cards(foldBoth(script).production)).toEqual([
+        'call_0 Called turn 1',
+        'call_0 Completed turn 2'
+      ])
+    }
   })
 
   it('known limit: an early batch of a missed-start turn after an unfinished turn', () => {

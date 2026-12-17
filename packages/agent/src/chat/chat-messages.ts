@@ -84,18 +84,37 @@ const turnId = (sequence: number) => `turn-${sequence}`
 const lastTurnId = (messages: ReadonlyArray<AgentChatMessage>) => messages.at(-1)?.turnId
 
 /**
- * The sequence of the next message: one past the highest (a committed answer can sit before later
- * messages, so the last message's is not always the highest). Runs only when an event creates a
- * message.
+ * Continue the highest sequence (committed answers can be inserted earlier). Reserve the
+ * protocol slots of paired host results and instructions, just as a stored build does. Only
+ * inspect the parts of the highest message; earlier results are in its sequence already.
  */
 const nextMessageSequence = (messages: ReadonlyArray<AgentChatMessage>) => {
-  let max = -1
+  let latest: AgentChatMessage | undefined
 
   for (const message of messages) {
-    if (message.sequence > max) max = message.sequence
+    if (message.sequence >= 0 && (latest === undefined || message.sequence > latest.sequence))
+      latest = message
   }
 
-  return max + 1
+  if (latest === undefined) return 0
+
+  const results =
+    latest.role === 'assistant'
+      ? latest.parts.filter(
+          part =>
+            Predicate.isTagged(part, 'ToolCall') &&
+            (Predicate.isTagged(part.state, 'Completed') ||
+              Predicate.isTagged(part.state, 'Accepted') ||
+              Predicate.isTagged(part.state, 'Errored') ||
+              Predicate.isTagged(part.state, 'Denied') ||
+              Predicate.isTagged(part.state, 'InputSubmitted') ||
+              Predicate.isTagged(part.state, 'InputCancelled') ||
+              Predicate.isTagged(part.state, 'QuestionAnswered') ||
+              Predicate.isTagged(part.state, 'QuestionCancelled'))
+        ).length
+      : 0
+
+  return latest.sequence + 1 + results + (latest.instructionsAfter?.length ?? 0)
 }
 
 /**
@@ -429,7 +448,7 @@ const answersToolRun = (answer: AgentToolRun, run: AgentToolRun) => {
 }
 
 /**
- * The run each tool call part shows. `toolRuns` can hold one run per turn for a reused call id
+ * The run each tool call part shows. `toolRuns` can hold several runs for a reused call id
  * (`reduceAgentEvents`), and snapshot hosts pass runs of several turns (pending requests, accepted
  * interactions), so a run goes to one part, later runs first (the last run of a call is its
  * latest), each part taking at most one:
@@ -791,6 +810,24 @@ type ToolPartPairing = {
 
 const unpaired: ToolPartPairing = { inputIndex: -1, sources: noToolPartSources }
 
+const textPartId = (sequence: number, kind: 'Text' | 'Reasoning', index: number) =>
+  `message-${sequence}-${kind === 'Text' ? 'assistant-text' : 'reasoning'}-${index}`
+
+/** Use the call id when unique, even if a provider repeats an id or uses a numbered suffix. */
+const uniquePartId = (base: string, ids: Set<string>) => {
+  let id = base
+  let suffix = 2
+
+  while (ids.has(id)) id = `${base}-${suffix++}`
+
+  ids.add(id)
+
+  return id
+}
+
+const callPartId = (sequence: number, callId: string, ids: Set<string>) =>
+  uniquePartId(`message-${sequence}-tool-call-${callId}`, ids)
+
 const assistantPartsFromMessage = ({
   message,
   sequence,
@@ -802,6 +839,9 @@ const assistantPartsFromMessage = ({
   readonly pairing: ToolPartPairing
 }): ReadonlyArray<AgentChatPart> => {
   const slot = (partIndex: number) => assistantToolPartKey(pairing.inputIndex, partIndex)
+  const ids = new Set<string>()
+  let texts = 0
+  let thoughts = 0
 
   return message.parts.flatMap((part, partIndex): ReadonlyArray<AgentChatPart> =>
     Match.value(part).pipe(
@@ -810,7 +850,7 @@ const assistantPartsFromMessage = ({
         current.text.length > 0
           ? [
               AgentChatPart.Reasoning({
-                id: `message-${sequence}-reasoning-${partIndex}`,
+                id: textPartId(sequence, 'Reasoning', thoughts++),
                 text: current.text,
                 state: 'done'
               })
@@ -819,14 +859,14 @@ const assistantPartsFromMessage = ({
       ),
       Match.tag('Text', current => [
         AgentChatPart.Text({
-          id: `message-${sequence}-assistant-text-${partIndex}`,
+          id: textPartId(sequence, 'Text', texts++),
           content: current.content,
           state: 'done'
         })
       ]),
       Match.tag('HostToolCall', 'ProviderToolCall', current => [
         AgentChatPart.ToolCall({
-          id: `message-${sequence}-tool-call-${current.call.id}`,
+          id: callPartId(sequence, current.call.id, ids),
           call: current.call,
           state: toolStateFor(
             pairing.sources.toolRunsByPart.get(slot(partIndex)),
@@ -837,7 +877,7 @@ const assistantPartsFromMessage = ({
       Match.tag('ProviderToolResult', current => [
         {
           ...toolResultMessageFromResult(current.result),
-          id: `message-${sequence}-provider-tool-result-${current.toolCallId}`,
+          id: uniquePartId(`message-${sequence}-provider-tool-result-${current.toolCallId}`, ids),
           toolCallId: current.toolCallId,
           name: current.toolCallId
         }
@@ -957,6 +997,7 @@ const noForeignMessages: ForeignMessages = new Set()
  * the next turn started), acts on the earlier part it replays (`matchedToolCallIndex`) instead.
  */
 type ToolPartScope = {
+  readonly freshBatch?: boolean
   readonly from: number
   readonly foreign: ForeignMessages
   readonly replays: boolean
@@ -1189,6 +1230,19 @@ const matchedToolCallIndex = (
     scope.from
   )
 
+  // An unseen batch id after a model start can be a new poll before its answer. Replays with
+  // ids were deduplicated before routing; unkeyed deliveries still use the earlier call.
+  if (scope.freshBatch && index === -1) {
+    const prior = lastToolCallPart(messages[earlier], callId)
+
+    if (
+      prior !== undefined &&
+      !Predicate.isTagged(prior.state, 'Running') &&
+      !Predicate.isTagged(prior.state, 'Accepted')
+    )
+      return -1
+  }
+
   return earlier === -1 ? index : earlier
 }
 
@@ -1391,7 +1445,7 @@ const appendAssistantTextDelta = (
     return appendAssistantPart(
       messages,
       AgentChatPart.Text({
-        id: `message-${sequence}-assistant-text`,
+        id: textPartId(sequence, 'Text', 0),
         content,
         state: 'streaming'
       }),
@@ -1413,7 +1467,11 @@ const appendAssistantTextDelta = (
       : [
           ...message.parts,
           AgentChatPart.Text({
-            id: `message-${message.sequence}-assistant-text`,
+            id: textPartId(
+              message.sequence,
+              'Text',
+              message.parts.filter(part => Predicate.isTagged(part, 'Text')).length
+            ),
             content,
             state: 'streaming'
           })
@@ -1435,7 +1493,7 @@ const appendAssistantReasoningDelta = (
     return appendAssistantPart(
       messages,
       AgentChatPart.Reasoning({
-        id: `message-${sequence}-reasoning`,
+        id: textPartId(sequence, 'Reasoning', 0),
         text,
         state: 'streaming'
       }),
@@ -1456,7 +1514,11 @@ const appendAssistantReasoningDelta = (
       : [
           ...message.parts,
           AgentChatPart.Reasoning({
-            id: `message-${message.sequence}-reasoning`,
+            id: textPartId(
+              message.sequence,
+              'Reasoning',
+              message.parts.filter(part => Predicate.isTagged(part, 'Reasoning')).length
+            ),
             text,
             state: 'streaming'
           })
@@ -1535,20 +1597,6 @@ const mergeToolState = (existing: ChatToolState, next: ChatToolState): ChatToolS
   return next
 }
 
-/** A part id for `callId` in `message`: `tool-call-<id>`, numbered when the message holds it. */
-const toolCallPartId = (message: AgentChatMessage | undefined, callId: string) => {
-  const base = `tool-call-${callId}`
-  const ids = new Set(message?.parts.map(part => part.id))
-
-  if (!ids.has(base)) return base
-
-  let suffix = 2
-
-  while (ids.has(`${base}-${suffix}`)) suffix += 1
-
-  return `${base}-${suffix}`
-}
-
 const appendToolCallPart = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
@@ -1579,7 +1627,9 @@ const appendToolCallPart = (
         turnId: currentTurnId,
         sequence,
         role: 'assistant',
-        parts: [AgentChatPart.ToolCall({ id: `tool-call-${call.id}`, call, state })]
+        parts: [
+          AgentChatPart.ToolCall({ id: callPartId(sequence, call.id, new Set()), call, state })
+        ]
       }
 
       // A host event's message is a tool batch until an answer places into it (`toolBatch`).
@@ -1590,7 +1640,11 @@ const appendToolCallPart = (
         ...message,
         parts: [
           ...message.parts,
-          AgentChatPart.ToolCall({ id: toolCallPartId(message, call.id), call, state })
+          AgentChatPart.ToolCall({
+            id: callPartId(message.sequence, call.id, new Set(message.parts.map(part => part.id))),
+            call,
+            state
+          })
         ]
       }))
   })
@@ -2186,7 +2240,7 @@ const appendOrphanToolResult = (
       parts: [
         {
           ...toolResultMessageFromResult(result),
-          id: `tool-result-${result.toolCallId}`,
+          id: `message-${sequence}-tool-result-${result.toolCallId}`,
           name: result.toolCallId
         }
       ]
@@ -2385,7 +2439,7 @@ export const discardChatExecutionOutput = (
     // the call before the execution's answer placed it again, or the answer took the part over
     // from the batch's message (`gatherPlacedTwins`). Any other part of a touched call goes back
     // to the one it replaced, once per message: a part the execution appended beside one of its
-    // id (`toolCallPartId`) goes.
+    // id (`callPartId`) goes.
     const held = new Set(
       message.parts.flatMap(part =>
         Predicate.isTagged(part, 'ToolCall') && isHostToolState(part.state)
@@ -2509,7 +2563,13 @@ export const replaceWithCommittedAnswer = (
 
   const found = taken.findIndex(message => (position.get(message.id) ?? 0) >= at)
   const insert = found === -1 ? taken.length : found
-  const sequence = nextMessageSequence(messages)
+  const replaced = messages[firstCreated]
+
+  const sequence =
+    replaced !== undefined && !taken.some(message => message.id === replaced.id)
+      ? replaced.sequence
+      : nextMessageSequence(messages)
+
   const neighbour = taken[insert - 1] ?? taken[insert]
   const shown = assistantChatMessage(answer, sequence, neighbour?.turnId ?? turnId(sequence))
 
@@ -2706,8 +2766,12 @@ const reusedNoteCard = (
 
 const appendRunMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
-  runMessages: ReadonlyArray<AgentMessage>
+  runMessages: ReadonlyArray<AgentMessage>,
+  hasRunOutput: boolean
 ) => {
+  // A promoted steer can be the last question even though this run's output is already visible.
+  if (hasRunOutput) return messages
+
   const turnFrom = lastUserIndex(messages) + 1
 
   const hasAssistantAfterLastUser =
@@ -2909,6 +2973,8 @@ export const applyAgentEventToChatMessages = (
     foreign: noForeignMessages,
     turn: undefined,
     modelTurn: undefined,
+    hasRunOutput: false,
+    freshBatch: false,
     runOutput: undefined
   })
 
@@ -2921,6 +2987,8 @@ export const applyAgentEventToChatMessages = (
  * when one holds its id, else as usual (a host that streams without `LLMStreamStart`).
  */
 type ChatEventScope = {
+  readonly freshBatch: boolean
+  readonly hasRunOutput: boolean
   readonly foreign: ForeignMessages
   readonly turn: ChatTurnAnchor
   readonly modelTurn: ChatTurnAnchor
@@ -2974,6 +3042,11 @@ export const applyExecutionEventToChatMessages = (
   const hostScope = (): ToolPartScope => ({
     from: turnStartIndex(messages, scope.turn),
     foreign: noForeignMessages,
+    freshBatch:
+      scope.freshBatch &&
+      (Predicate.isTagged(event, 'ToolExecutionStarted') ||
+        Predicate.isTagged(event, 'ToolExecutionCompleted') ||
+        Predicate.isTagged(event, 'ToolExecutionError')),
     replays: true
   })
 
@@ -3214,33 +3287,43 @@ export const applyExecutionEventToChatMessages = (
         markChatError(settleUnfinishedStream(messages), current.message)
       ),
       Match.tag('AgentEnd', current =>
-        appendRunMessagesIfEmpty(settleUnfinishedStream(messages), current.messages)
+        appendRunMessagesIfEmpty(
+          clearTransientParts(settleUnfinishedStream(messages)),
+          current.messages,
+          scope.hasRunOutput
+        )
       ),
       // Requests first, so a call whose input still streams shows its request where it streamed;
       // the stream settles after (`settleUnfinishedStream`).
       Match.tag('AgentAwaitingInput', current =>
-        settleUnfinishedStream(
-          current.requests.reduce(
-            (pending, request) =>
-              upsertToolCallPart(
-                pending,
-                request.call,
-                Match.value(request).pipe(
-                  Match.tag('ToolApprovalRequest', request =>
-                    ChatToolState.ApprovalRequested({ request })
+        clearTransientParts(
+          settleUnfinishedStream(
+            current.requests.reduce(
+              (pending, request) =>
+                upsertToolCallPart(
+                  pending,
+                  request.call,
+                  Match.value(request).pipe(
+                    Match.tag('ToolApprovalRequest', request =>
+                      ChatToolState.ApprovalRequested({ request })
+                    ),
+                    Match.tag('QuestionRequest', request =>
+                      ChatToolState.QuestionRequested({ request })
+                    ),
+                    Match.tag('InputRequest', request => ChatToolState.InputRequested({ request })),
+                    Match.tag('InteractionRequest', request =>
+                      ChatToolState.InteractionRequested({ request })
+                    ),
+                    Match.exhaustive
                   ),
-                  Match.tag('QuestionRequest', request =>
-                    ChatToolState.QuestionRequested({ request })
-                  ),
-                  Match.tag('InputRequest', request => ChatToolState.InputRequested({ request })),
-                  Match.tag('InteractionRequest', request =>
-                    ChatToolState.InteractionRequested({ request })
-                  ),
-                  Match.exhaustive
+                  hostScope()
                 ),
-                hostScope()
-              ),
-            appendRunMessagesIfEmpty(finalizeUnfinishedStream(messages), current.messages)
+              appendRunMessagesIfEmpty(
+                finalizeUnfinishedStream(messages),
+                current.messages,
+                scope.hasRunOutput
+              )
+            )
           )
         )
       ),

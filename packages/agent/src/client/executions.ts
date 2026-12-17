@@ -634,7 +634,7 @@ export const disputedAgentTurns = <Output>(
             execution.turn === turn &&
             execution.status === 'Superseded' &&
             isCommitted(execution.answer)
-        )?.answer ?? (shown.status === 'Live' ? lastAnswer : undefined)
+        )?.answer ?? (shown.status === 'Live' && turn === event.turns ? lastAnswer : undefined)
 
       return committed === undefined ? [] : [{ shown, committed }]
     })

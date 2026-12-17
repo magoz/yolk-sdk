@@ -1098,6 +1098,7 @@ const orderedResponseContentEvents = (
   })
 
 type ToLlmEventsOptions = {
+  readonly providerStopReason: string | undefined
   readonly allowEmptyStop: boolean
   readonly preserveOutputOrder: boolean
 }
@@ -1126,7 +1127,10 @@ const toLlmEvents = (
 
     const events: Array<LLMEvent> = [
       ...contentEvents,
-      LLMDone.make({ stopReason: hasToolCalls ? 'tool_use' : 'stop' })
+      LLMDone.make({
+        stopReason: hasToolCalls ? 'tool_use' : 'stop',
+        providerStopReason: options.providerStopReason
+      })
     ]
 
     if (response.usage !== undefined) {
@@ -1235,6 +1239,7 @@ const recoveredFinalResponse = (
 /** A final response as decoded, or as `recoveredFinalResponse` read it. */
 type FinalResponse = {
   readonly response: OpenAiResponsesResponse
+  readonly providerStopReason: string | undefined
   readonly recovered: boolean
 }
 
@@ -1261,7 +1266,12 @@ const decodeFinalResponse = (
       return recoveredFinalResponse(raw, streamed, failure).pipe(
         Effect.map(response => ({ response, recovered: true }))
       )
-    })
+    }),
+    Effect.map(final => ({
+      ...final,
+      providerStopReason:
+        stringField(jsonField(raw, 'incomplete_details'), 'reason') ?? stringField(raw, 'status')
+    }))
   )
 
 const parseOpenAiResponsesJsonResponse = (
@@ -1287,6 +1297,7 @@ const parseOpenAiResponsesJsonResponse = (
     // A recovered JSON response may hold nothing: it still completes, unmarked (JSON responses
     // never carry `usageUnavailable`).
     return yield* toLlmEvents(final.response, {
+      providerStopReason: final.providerStopReason,
       allowEmptyStop: final.recovered,
       preserveOutputOrder: descriptor.preserveOutputOrder === true
     })
@@ -1470,6 +1481,7 @@ const finalResponseToEvents = (
 
     // A recovered response completes even with nothing in it or streamed before it.
     const finalEvents = yield* toLlmEvents(responseWithoutReplayedToolCalls(parsedFinal, state), {
+      providerStopReason: final.providerStopReason,
       allowEmptyStop: final.recovered || state.hasTextDelta || hasToolCalls,
       preserveOutputOrder
     })
@@ -1491,8 +1503,8 @@ const finalResponseToEvents = (
       const stopReason = hasToolCalls ? 'tool_use' : event.stopReason
 
       return usageUnavailable
-        ? LLMDone.make({ stopReason, usageUnavailable: true })
-        : LLMDone.make({ stopReason })
+        ? LLMDone.make({ ...event, stopReason, usageUnavailable: true })
+        : LLMDone.make({ ...event, stopReason })
     })
   })
 

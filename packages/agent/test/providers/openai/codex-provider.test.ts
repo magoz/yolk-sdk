@@ -1172,7 +1172,7 @@ describe('OpenAI Codex provider', () => {
               item: codexFunctionCall('call-1', 'search')
             }
           ],
-          [{ type: 'response.completed', response: {} }]
+          [{ type: 'response.completed', response: { status: 'completed' } }]
         ])
       )
 
@@ -1181,6 +1181,7 @@ describe('OpenAI Codex provider', () => {
           Predicate.isTagged(event, 'ToolCall') ? [event.call.id] : []
         )
       ).toEqual(['call-1'])
+      expect(events.at(-1)).toMatchObject({ _tag: 'Done', providerStopReason: 'completed' })
       expect(
         Array.from(events).flatMap(event =>
           Predicate.isTagged(event, 'Done') ? [[event.stopReason, event.usageUnavailable]] : []

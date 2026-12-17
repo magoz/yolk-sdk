@@ -1337,11 +1337,14 @@ const toLlmEvents = (
       )
     )
 
-    if (toolCallEvents.length > 0) {
-      return [...textEvents, ...toolCallEvents, LLMDone.make({ stopReason: 'tool_use' })]
-    }
-
-    return [...textEvents, LLMDone.make({ stopReason: 'stop' })]
+    return [
+      ...textEvents,
+      ...toolCallEvents,
+      LLMDone.make({
+        stopReason: toolCallEvents.length > 0 ? 'tool_use' : 'stop',
+        providerStopReason: choice.finish_reason ?? undefined
+      })
+    ]
   })
 
 const toAgentUsage = (usage: OpenAiUsageResponse) => {
@@ -1860,8 +1863,12 @@ const finalizeChatStreamState = (
     // terminal, so a stream cut before the usage chunk still completes: say its usage is missing.
     events.push(
       state.usage === undefined
-        ? LLMDone.make({ stopReason, usageUnavailable: true })
-        : LLMDone.make({ stopReason })
+        ? LLMDone.make({
+            stopReason,
+            providerStopReason: state.finishReason,
+            usageUnavailable: true
+          })
+        : LLMDone.make({ stopReason, providerStopReason: state.finishReason })
     )
 
     if (state.usage !== undefined) {

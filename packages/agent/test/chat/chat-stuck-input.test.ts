@@ -533,7 +533,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
     chatInvariants(state, { distinctCalls: false })
     expect(states(state.chatMessages)).toEqual([
       ['message-1-assistant', 'Completed'],
-      ['message-2-assistant', 'Called']
+      ['message-3-assistant', 'Called']
     ])
   })
 
@@ -548,7 +548,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
 
     expect(states(state.chatMessages)).toEqual([
       ['message-1-assistant', 'Completed'],
-      ['message-2-assistant', 'Called']
+      ['message-3-assistant', 'Called']
     ])
   })
 
@@ -564,7 +564,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
 
     expect(states(messages)).toEqual([
       ['message-1-assistant', 'Completed'],
-      ['message-2-assistant', 'Called']
+      ['message-3-assistant', 'Called']
     ])
   })
 
@@ -582,7 +582,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
 
     expect(states(state.chatMessages)).toEqual([
       ['message-1-assistant', 'Completed'],
-      ['message-2-assistant', 'Called']
+      ['message-3-assistant', 'Called']
     ])
   })
 })
