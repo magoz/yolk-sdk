@@ -85,8 +85,8 @@ pnpm add @yolk-sdk/agent@canary
 
 Until the first stable release, npm `latest` also points at the newest canary on every public
 package. An untagged install (`pnpm add @yolk-sdk/agent`) then resolves to the same lockstep version
-as `@canary`, instead of an old canary that mixes versions with newer packages. The workflow
-publishes canaries with `--tag canary` only, so moving `latest` is a manual post-publish step (see
+as `@canary`. The workflow publishes with `--tag canary`, waits for npm to expose all packages, then
+updates and verifies `latest` (see
 [Move `latest` to the new canary](#move-latest-to-the-new-canary)). npm does not let you delete
 `latest`, and it assigns `latest` to a brand-new package's first version.
 
@@ -325,19 +325,27 @@ not visible).
 
 ### Move `latest` to the new canary
 
-While no stable version exists, after the publish is verified, point `latest` at the new canary on
-every public package. This is an owner action with npm account auth; one OTP usually covers all
-commands if they run back to back:
+One-time setup per public package: on npmjs.com → package → Settings → Trusted Publisher, edit the
+GitHub Actions entry for `magoz/yolk-sdk` and `publish.yml`. Keep `npm publish` enabled and select
+**Allow npm dist-tag**. This separate
+[OIDC permission](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing)
+covers every tag on the package. It requires npm 11.21+ on the 11.x line or 12.2+ on the 12.x line.
+No stored npm token or per-release OTP is needed.
+
+After a successful canary publish, `sync-latest` checks release ancestry and confirms the version
+still matches `main`. It waits for the matching public version and `canary` on every package. It
+runs `npm dist-tag add` only for packages behind, then verifies both tags. A newer canary blocks
+stale runs. A stable version on any package ends automatic promotion for the whole group.
+
+If npm validation outlasts the job or a package lacks permission, wait for visibility or fix the
+permission. Rerun the failed job or sync the currently tagged canary from `main` without publishing:
 
 ```bash
-version=<version>
-for package in agent mcp knowledge connectors sandbox vercel-workflows harness conformance emulators codemode extractors files pool; do
-  npm dist-tag add "@yolk-sdk/$package@$version" latest --otp=<code>
-done
+gh workflow run publish.yml --ref main -f tag=sync-latest
 ```
 
-Then confirm every package reports the same `latest` and `canary`. Stop doing this once a stable
-version exists; the workflow then publishes stable versions with `latest` itself.
+Tag writes are per package. A failed run can leave mixed tags; the next sync skips completed
+updates.
 
 Requirements:
 
@@ -356,7 +364,7 @@ Use the `package-release` skill for the guided release workflow.
 `.github/workflows/publish.yml` runs manually from `main`. The workflow fails immediately when
 dispatched against any other ref.
 
-Requirements before dispatch:
+Requirements before a publish dispatch (`sync-latest` skips checks and publication):
 
 - changesets consumed by `pnpm changeset:version`
 - every public package has same version
@@ -421,6 +429,7 @@ or npmjs.com → package → Settings → Trusted Publisher → GitHub Actions:
 - Repository: `yolk-sdk`
 - Workflow filename: `publish.yml`
 - Allowed action: `npm publish`
+- Enable **Allow npm dist-tag** in npm settings even when using the CLI to configure publishing.
 
 Rerun `.github/workflows/publish.yml` from `main`. The workflow skips already-published tarballs and
 creates the missing `v<version>` tag. Verify all package dist-tags; npm assigns `latest` to the

@@ -52,6 +52,7 @@
     "changeset:canary:enter": "changeset pre enter canary",
     "changeset:canary:exit": "changeset pre exit",
     "changeset:version": "changeset version && pnpm install --lockfile-only",
+    "release:sync-latest": "node --experimental-strip-types scripts/sync-npm-latest.ts",
     "codex-ws:smoke": "tsx scripts/codex-ws-smoke.ts",
     "conformance:anthropic": "tsx scripts/record-anthropic-fixtures.ts",
     "conformance:codex": "tsx scripts/record-responses-fixtures.ts --family codex",

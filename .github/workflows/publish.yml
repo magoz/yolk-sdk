@@ -4,13 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: npm dist-tag
+        description: Publish a channel or sync latest for an already tagged canary
         required: true
         default: canary
         type: choice
         options:
           - canary
           - latest
+          - sync-latest
+
+# Keep new releases out of the interval between checking canary and writing latest.
+concurrency: npm-release
 
 permissions:
   contents: read
@@ -20,11 +24,15 @@ jobs:
   # everystate binary (ADR 0015's note) and the DB suites' Docker container, a pinned
   # `pgvector/pgvector` image (`scripts/test-pg.ts`, ADR 0018).
   checks:
+    if: inputs.tag != 'sync-latest' || github.ref != 'refs/heads/main'
     name: Check models and DB suites
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: Reject non-main dispatches including repairs
+        run: test "$GITHUB_REF" = "refs/heads/main"
+
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -52,6 +60,7 @@ jobs:
 
   publish:
     name: Publish packages
+    if: inputs.tag != 'sync-latest'
     needs: checks
     runs-on: ubuntu-latest
     permissions:
@@ -211,3 +220,34 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "$tag"
           git push origin "$tag"
+
+  sync-latest:
+    name: Sync npm latest
+    needs: publish
+    # A repair deliberately skips both earlier jobs. Never promote a failed publish.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((inputs.tag == 'canary' && needs.publish.result == 'success') ||
+       (inputs.tag == 'sync-latest' && needs.publish.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install npm with trusted dist-tag support
+        run: npm install -g npm@11.21.3 --ignore-scripts
+      - name: Install script dependencies
+        run: corepack pnpm --filter yolk install --prod --frozen-lockfile --ignore-scripts
+      - name: Fetch current release state even on a rerun of an old commit
+        run: git fetch --no-tags origin refs/heads/main:refs/remotes/origin/release-main
+      - name: Wait for all packages, promote and verify
+        run: corepack pnpm release:sync-latest --apply
