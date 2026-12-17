@@ -1,5 +1,13 @@
 # @yolk-sdk/sandbox
 
+## 0.1.0-canary.190
+
+### Patch Changes
+
+- 016ae81: Advance in lockstep with the Fastmail connector and emulator. No direct changes.
+- Updated dependencies [016ae81]
+  - @yolk-sdk/agent@0.1.0-canary.190
+
 ## 0.1.0-canary.189
 
 ### Patch Changes
