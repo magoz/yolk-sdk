@@ -31,11 +31,18 @@ const metadata = Schema.decodeUnknownPromise(
   })
 )
 
-async function release() {
-  const dirs = readdirSync('packages', { withFileTypes: true }).filter(dir => dir.isDirectory())
+const newerCanary = (candidate: string, version: string) =>
+  canary.test(candidate) && candidate.localeCompare(version, 'en', { numeric: true }) > 0
+
+export async function taggedRelease(root: string) {
+  const dirs = readdirSync(resolve(root, 'packages'), { withFileTypes: true }).filter(dir =>
+    dir.isDirectory()
+  )
 
   const manifests = await Promise.all(
-    dirs.map(dir => manifest(readFileSync(`packages/${dir.name}/package.json`, 'utf8')))
+    dirs.map(dir =>
+      manifest(readFileSync(resolve(root, 'packages', dir.name, 'package.json'), 'utf8'))
+    )
   )
 
   const packages = manifests.filter(pkg => !pkg.private)
@@ -46,7 +53,33 @@ async function release() {
     versions.size === 1 && version && canary.test(version),
     'Expected one lockstep canary version'
   )
-  execFileSync('git', ['merge-base', '--is-ancestor', `refs/tags/v${version}`, 'HEAD'])
+  execFileSync('git', ['merge-base', '--is-ancestor', `refs/tags/v${version}`, 'HEAD'], {
+    cwd: root
+  })
+
+  // Reruns check out the original commit. A newer release tag can precede npm visibility.
+  const tags = execFileSync('git', ['tag', '--list', 'v*'], { cwd: root, encoding: 'utf8' })
+
+  const releases = tags
+    .trim()
+    .split('\n')
+    .map(tag => tag.slice(1))
+
+  if (releases.some(tag => stable.test(tag))) return
+  assert(!releases.some(tag => newerCanary(tag, version)), 'A newer canary is tagged')
+
+  // A partial stable publish has no git tag. Check main before trusting cached npm data.
+  for (const dir of dirs) {
+    const current = await manifest(
+      execFileSync(
+        'git',
+        ['show', `refs/remotes/origin/release-main:packages/${dir.name}/package.json`],
+        { cwd: root, encoding: 'utf8' }
+      )
+    )
+
+    if (!current.private) assert.equal(current.version, version, `${current.name} advanced on main`)
+  }
 
   return { names, version }
 }
@@ -89,10 +122,7 @@ export async function syncLatest(
 
     for (const pkg of packages) {
       for (const value of [...pkg.versions, pkg.latest, pkg.canary ?? version]) {
-        assert(
-          !canary.test(value) || value.localeCompare(version, 'en', { numeric: true }) <= 0,
-          `${pkg.name} already has a newer canary: ${value}`
-        )
+        assert(!newerCanary(value, version), `${pkg.name} already has a newer canary: ${value}`)
       }
 
       assert(canary.test(pkg.latest), `Unexpected latest for ${pkg.name}: ${pkg.latest}`)
@@ -128,11 +158,17 @@ export async function syncLatest(
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   assert(process.argv[2] === '--apply' && process.env.GITHUB_REF === 'refs/heads/main')
-  await syncLatest(await release(), {
-    view,
-    promote: (name, version) => {
-      execFileSync('npm', ['dist-tag', 'add', `${name}@${version}`, 'latest'], { stdio: 'inherit' })
-    },
-    wait: () => Effect.runPromise(Effect.sleep('30 seconds'))
-  })
+  const release = await taggedRelease(process.cwd())
+
+  if (!release) console.log('Stable release tagged; leaving latest alone.')
+  else
+    await syncLatest(release, {
+      view,
+      promote: (name, version) => {
+        execFileSync('npm', ['dist-tag', 'add', `${name}@${version}`, 'latest'], {
+          stdio: 'inherit'
+        })
+      },
+      wait: () => Effect.runPromise(Effect.sleep('30 seconds'))
+    })
 }

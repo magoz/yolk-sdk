@@ -227,7 +227,7 @@ jobs:
       ((inputs.tag == 'canary' && needs.publish.result == 'success') ||
        (inputs.tag == 'sync-latest' && needs.publish.result == 'skipped'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     permissions:
       contents: read
       id-token: write
@@ -244,5 +244,7 @@ jobs:
         run: npm install -g npm@11.21.3 --ignore-scripts
       - name: Install script dependencies
         run: corepack pnpm --filter yolk install --prod --frozen-lockfile --ignore-scripts
+      - name: Fetch current release state even on a rerun of an old commit
+        run: git fetch --no-tags origin refs/heads/main:refs/remotes/origin/release-main
       - name: Wait for all packages, promote and verify
-        run: node --experimental-strip-types scripts/sync-npm-latest.ts --apply
+        run: corepack pnpm release:sync-latest --apply

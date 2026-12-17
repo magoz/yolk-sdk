@@ -52,6 +52,11 @@ stays script-local.
 `cloudflare/agent/src/generated/skillset.ts` and includes a formatter post-stage. Direct
 `tsx scripts/build-skillset.ts` does not format.
 
+`sync-npm-latest.ts` (`pnpm release:sync-latest --apply`) runs on `main` in `publish.yml`. It checks
+release ancestry, refuses older canaries, stops after stable, and waits for all public packages
+before writing `latest` via npm OIDC. It verifies without repeating writes. See
+`test/sync-npm-latest.test.ts` and `patterns/PACKAGE_DISTRIBUTION.md` for recovery.
+
 ## Rules
 
 - Run scripts through `pnpm` package scripts; do not add ad hoc npm/yarn commands.

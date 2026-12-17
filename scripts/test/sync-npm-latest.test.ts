@@ -1,5 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { syncLatest } from '../sync-npm-latest.ts'
+import { syncLatest, taggedRelease } from '../sync-npm-latest.ts'
 
 const version = '0.1.0-canary.100'
 
@@ -8,6 +12,56 @@ const old = '0.1.0-canary.99'
 const release = { names: ['agent', 'connectors'], version }
 
 const published = { versions: [old, version], canary: version, latest: old }
+
+it('requires a tagged lockstep ancestor and rejects stale runs before npm catches up', async ({
+  onTestFinished
+}) => {
+  const root = mkdtempSync(join(tmpdir(), 'sync-npm-'))
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+      cwd: root
+    })
+
+  const pkg = (name: string, value: string, hidden: boolean) => {
+    const dir = join(root, 'packages', name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: `@yolk-sdk/${name}`, version: value, private: hidden })
+    )
+  }
+
+  git('init', '-q')
+  pkg('internal', '0.0.0', true)
+  pkg('agent', version, false)
+  pkg('connectors', version, false)
+  git('add', 'packages')
+  git('commit', '-qm', 'base')
+  git('commit', '--allow-empty', '-qm', 'release')
+  git('tag', `v${version}`)
+  git('update-ref', 'refs/remotes/origin/release-main', 'HEAD')
+  pkg('connectors', old, false)
+  await expect(taggedRelease(root)).rejects.toThrow('lockstep')
+  pkg('connectors', version, false)
+  git('checkout', '-q', 'HEAD~1')
+  await expect(taggedRelease(root)).rejects.toThrow('merge-base')
+  git('checkout', '-q', `v${version}`)
+  await expect(taggedRelease(root)).resolves.toEqual({
+    names: ['@yolk-sdk/agent', '@yolk-sdk/connectors'],
+    version
+  })
+  pkg('agent', '0.1.0', false)
+  git('commit', '-qam', 'prepare stable')
+  git('update-ref', 'refs/remotes/origin/release-main', 'HEAD')
+  git('checkout', '-q', `v${version}`)
+  await expect(taggedRelease(root)).rejects.toThrow('advanced on main')
+  git('tag', 'v0.1.0-canary.101')
+  await expect(taggedRelease(root)).rejects.toThrow('newer canary')
+  git('tag', 'v0.1.0')
+  await expect(taggedRelease(root)).resolves.toBeUndefined()
+})
 
 it('waits for all packages, skips current tags and verifies after a delayed registry update', async () => {
   let waits = 0

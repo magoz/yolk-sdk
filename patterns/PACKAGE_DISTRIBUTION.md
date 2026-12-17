@@ -329,12 +329,13 @@ One-time setup per public package: on npmjs.com → package → Settings → Tru
 GitHub Actions entry for `magoz/yolk-sdk` and `publish.yml`. Keep `npm publish` enabled and select
 **Allow npm dist-tag**. This separate
 [OIDC permission](https://docs.npmjs.com/trusted-publishers/#managing-dist-tags-with-trusted-publishing)
-covers every tag on the package. No stored npm token or per-release OTP is needed.
+covers every tag on the package. It requires npm 11.21+ on the 11.x line or 12.2+ on the 12.x line.
+No stored npm token or per-release OTP is needed.
 
-After a successful canary publish, `sync-latest` checks the release tag is in the history of `main`
-and waits for the matching public version and `canary` on every package. It runs `npm dist-tag add`
-only for packages behind, then verifies both tags. A newer canary blocks stale runs. A stable
-version on any package ends automatic promotion for the whole group.
+After a successful canary publish, `sync-latest` checks release ancestry and confirms the version
+still matches `main`. It waits for the matching public version and `canary` on every package. It
+runs `npm dist-tag add` only for packages behind, then verifies both tags. A newer canary blocks
+stale runs. A stable version on any package ends automatic promotion for the whole group.
 
 If npm validation outlasts the job or a package lacks permission, wait for visibility or fix the
 permission. Rerun the failed job or sync the currently tagged canary from `main` without publishing:
