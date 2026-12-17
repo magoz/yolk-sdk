@@ -8,6 +8,7 @@ export type VoiceInputTurn = {
 
 /**
  * One per connection. Only microphone finals open a turn, never injected text or model arguments.
+ * Hosts must order events and drop stale finals: an unseen item ID starts a new turn on arrival.
  * Call `interrupt` on barge-in or teardown and `endResponse` after the first model response.
  * Providers without speech-start events still supersede the previous turn on the next final.
  * This is a presentation guard, not a substitute for host authorization or durable receipts.
