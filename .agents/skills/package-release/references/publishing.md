@@ -101,7 +101,7 @@ pnpm test:checker
 pnpm test:db
 ```
 
-`publish` (`needs: checks`; the only job with `contents: write` and `id-token: write`):
+`publish` (`needs: checks`; the only job with `contents: write`):
 
 ```bash
 pnpm packages:build
@@ -148,10 +148,11 @@ A version can be published yet held by npm's validation scan (404 to `npm view`)
 package's status endpoint before moving `latest` or pinning the version downstream; see
 [troubleshooting.md](./troubleshooting.md) → Version published but not visible (npm validation).
 
-Until the first stable release, finish with the owner-approved `latest` move on every public package
-(`npm dist-tag add @yolk-sdk/<name>@<version> latest`, owner OTP), as described in
-`patterns/PACKAGE_DISTRIBUTION.md` → Move `latest` to the new canary. The workflow only applies
-`--tag canary` to prereleases, so `latest` otherwise stays on an older canary.
+Until the first stable release, `sync-latest` waits for all public canaries, moves `latest` and
+verifies both tags. If only this job fails, fix the permission or wait for npm validation, then
+rerun the failed job. For an already tagged canary,
+`gh workflow run publish.yml --ref main -f tag=sync-latest` skips publication. See
+`patterns/PACKAGE_DISTRIBUTION.md` → Move `latest` to the new canary.
 
 Preconditions:
 
@@ -195,14 +196,15 @@ Configure each npm package trusted publisher:
 - Repository: `yolk-sdk`
 - Workflow filename: `publish.yml`
 - Allowed action: `npm publish`
+- In npm package settings, also select **Allow npm dist-tag** for this publisher.
 
 Current workflow policy:
 
 - Manual `workflow_dispatch` only.
-- Top-level permissions are `contents: read`. Only the `publish` job has `contents: write` (git
-  tags) and `id-token: write`; it publishes with `--provenance` (npm attestation linking each
-  version to its commit and workflow run). The `checks` job it needs runs `pnpm models:check`,
-  `pnpm test:checker` and `pnpm test:db` read-only.
+- Top-level permissions are `contents: read`. Both `publish` and `sync-latest` use `id-token: write`
+  for npm. Only `publish` has `contents: write` (git tags); it publishes with `--provenance` (npm
+  attestation linking each version to its commit and workflow run). The `checks` job it needs runs
+  `pnpm models:check`, `pnpm test:checker` and `pnpm test:db` read-only.
 - Installs/builds/tests with `pnpm`.
 - Fails before publish if the requested dist-tag does not match the version channel (`canary` for
   prereleases, `latest` for stable versions).

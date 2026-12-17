@@ -238,10 +238,10 @@ Cloudflare fallback, and run `pnpm cloudflare:check`.
     - After action completes, verify every public package dist-tag and new `v<version>` git tag.
       A 404 for a new version may be npm's validation scan: check its status before moving
       `latest` (`references/troubleshooting.md` → Version published but not visible).
-    - Until the first stable release, ask the owner to approve moving `latest` to the new canary on
-      every public package (`npm dist-tag add`, owner OTP); see `patterns/PACKAGE_DISTRIBUTION.md`
-      → Move `latest` to the new canary. Verify every package then reports the same `latest` and
-      `canary`.
+    - Until the first stable release, the workflow syncs `latest` after a canary publish. Verify
+      both tags on every package. If only promotion failed, fix npm visibility or trusted publisher
+      permissions and rerun the failed job; see `patterns/PACKAGE_DISTRIBUTION.md` → Move `latest`
+      to the new canary. Do not republish to repair tags.
 
 ## PR Workflow
 
