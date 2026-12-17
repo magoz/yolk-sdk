@@ -1,5 +1,13 @@
 # @yolk-sdk/extractors
 
+## 0.1.0-canary.191
+
+### Patch Changes
+
+- 1d59be9: Advance in lockstep with the Fastmail connector fixes. No direct changes.
+- Updated dependencies [1d59be9]
+  - @yolk-sdk/knowledge@0.1.0-canary.191
+
 ## 0.1.0-canary.190
 
 ### Patch Changes
