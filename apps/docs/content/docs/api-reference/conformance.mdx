@@ -479,7 +479,7 @@ See [Figma MCP conformance](../connectors/figma#conformance-cases).
 
 > **Experimental.** Conformance/testing only.
 
-[Fastmail](../connectors/fastmail#conformance-cases) provides four synthetic JMAP reads through `@yolk-sdk/connectors/fastmail/conformance`. Supply `FastmailConformanceConfig` with `messageId` and `threadId` for a plain-text message with an attachment in the first 20 messages of its thread.
+[Fastmail](../connectors/fastmail#conformance-cases) provides four synthetic JMAP reads through `@yolk-sdk/connectors/fastmail/conformance`. Use `fastmailConformanceFixtureSeeds` for replay. For a practice account, supply `FastmailConformanceConfig` with `messageId` and `threadId` for a plain-text message with an attachment in the first 20 messages of its thread. Preview the cases with `pnpm conformance:fastmail` in the SDK checkout.
 
 `@yolk-sdk/connectors/conformance` provides the connector ports from an Effect `HttpClient`, so
 connector cases run the real connector actions over replay, an emulator, or a host's live client:

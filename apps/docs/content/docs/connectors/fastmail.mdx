@@ -60,7 +60,7 @@ For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public
 
 ## Native JMAP actions
 
-`fastmail.get_session` returns the account map, primary accounts, capabilities, limits and URL templates. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim.
+`fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim.
 
 All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620), [Mail](https://www.rfc-editor.org/rfc/rfc8621), [Contacts](https://www.rfc-editor.org/rfc/rfc9610) and [Masked Email](https://www.fastmail.com/dev/). Filter objects, projected record fields and patch objects use native JSON. A `create` map uses client-selected keys; an `update` map uses server IDs. Use `ifInState` to guard changes. Destruction actions take `destroy`, an array of IDs.
 
@@ -126,7 +126,7 @@ On update, `when` replaces both boundaries. Include `timeZone` to keep a local t
 
 ### Host-only transfers
 
-Pass the integration, input and a `ConnectorFileTransferBudget` to each helper. Supply `ConnectorBinaryHttpClient` for reads and JMAP session discovery, and `ConnectorBinaryWriteHttpClient` for uploads. Consume streams inside a scope.
+Pass the integration, input and a `ConnectorFileTransferBudget` to each helper. Supply `ConnectorBinaryHttpClient` for reads and `ConnectorBinaryWriteHttpClient` for uploads. `uploadFastmailBlob` needs both clients because it first discovers the JMAP session. Consume streams inside a scope.
 
 - `downloadFastmailBlob` and `streamFastmailBlob` take `accountId` and `blobId`. `uploadFastmailBlob` takes `accountId`, `bytes` and media `type` and returns blob metadata.
 - `downloadFastmailFile` and `streamFastmailFile` take `path`. `uploadFastmailFile` takes `path`, `bytes` and `type`. Omit `etag` to create only; pass the current strong ETag to replace.
@@ -135,4 +135,13 @@ Coverage follows Fastmail's [public protocols](https://www.fastmail.com/dev/). T
 
 ## Conformance cases
 
-`@yolk-sdk/connectors/fastmail/conformance` exports `fastmailConformanceCases`, `fastmailConformanceFixtures`, `FastmailConformanceConfig` and `fastmailConformanceFixtureSeeds`. Four read-only checks cover primary mail discovery, a plain-text message with attachment metadata, thread metadata and an absent message. The fixtures and [Fastmail emulator](../api-reference/emulators#fastmail-emulator) are synthetic and unverified. They cover JMAP reads only. DAV and write behavior have separate unit tests.
+Use `fastmailConformanceCases`, `fastmailConformanceFixtures` and `fastmailConformanceFixtureSeeds` from `@yolk-sdk/connectors/fastmail/conformance` for offline replay. The fixtures and [Fastmail emulator](../api-reference/emulators#fastmail-emulator) are synthetic and unverified. All four cases are read-only. DAV and write behavior have separate unit tests.
+
+| Case                    | Seeds for `FastmailConformanceConfig` | Check                                                          |
+| ----------------------- | ------------------------------------- | -------------------------------------------------------------- |
+| `fastmail.session.mail` | None                                  | Discover the primary mail account.                             |
+| `fastmail.mail.message` | `messageId`                           | Read plain text and attachment metadata.                       |
+| `fastmail.mail.thread`  | `threadId`, `messageId`               | Find that message among the first 20 without reading its body. |
+| `fastmail.mail.missing` | None                                  | Check that `M_yolk_absent` is missing.                         |
+
+In the SDK checkout, `pnpm conformance:fastmail` previews the plan without credentials or network access. For live checks, use only an owner-approved practice mailbox containing synthetic mail. Set `FASTMAIL_API_TOKEN` in the environment and run `pnpm conformance:fastmail --live --owner-approved --account practice --message-id <id> --thread-id <id>` with the practice message and thread IDs. Keep recordings private.

@@ -1194,7 +1194,9 @@ conformance case fail.
 
 ## Fastmail emulator
 
-`@yolk-sdk/emulators/fastmail` exports `makeFastmailEmulator`, `fastmailEmulatorOrigin` and `fastmailEmulatorRoutes`. Route `https://api.fastmail.com` to the emulator's `fetch` for the four [Fastmail conformance cases](../connectors/fastmail#conformance-cases). Use `fetchOn(fastmailEmulatorOrigin)` over loopback. Close the emulator after testing.
+Call `await makeFastmailEmulator()` from `@yolk-sdk/emulators/fastmail` with no options. The resulting `FastmailEmulator` exposes `fetch`, `fetchOn`, `ledger`, `faults`, `reset`, `seed`, `snapshot`, `coverage` and `close`. The mailbox fixtures are fixed: `seed` accepts only `{}` and rejects invalid input with `FastmailEmulatorInputInvalid`.
+
+Route `https://api.fastmail.com` to `fetch` for the four [Fastmail conformance cases](../connectors/fastmail#conformance-cases). Use `fetchOn(fastmailEmulatorOrigin)` over loopback. Inspect `fastmailEmulatorRoutes` for evidence and `await emulator.close()` after testing.
 
 Only the fixture requests for `GET /jmap/session` and `POST /jmap/api/` are supported. Both are unverified reads. Use a synthetic bearer such as `synthetic-practice-key` following the shared GitHub emulator bearer rules. Extra headers, JSON key order and media-type parameters may differ. Other calls, writes, queries and repeated JSON keys return a ledgered 400 without consuming a fault.
 

@@ -30,6 +30,10 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Fastmail connector and emulator
+
+To use [Fastmail](./connectors/fastmail), import `FastmailConnector` from `@yolk-sdk/connectors/fastmail`. Bind JMAP and DAV credentials separately. Existing generic email integrations need no changes. For offline JMAP reads, use `@yolk-sdk/emulators/fastmail` in Node.
+
 ### Next canary: Anthropic response diagnostics
 
 Update exhaustive matches on `AgentResponseIssue` and `LLMResponseIssue` for the eight new
