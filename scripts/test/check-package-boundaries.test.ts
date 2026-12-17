@@ -226,6 +226,29 @@ describe('runCheck on a fixture workspace', () => {
   })
 })
 
+describe('provider dependencies', () => {
+  it('rejects tools through public and relative paths while allowing protocol', () => {
+    const root = fixtureDirectory()
+    scaffoldPackages(root)
+    write(
+      root,
+      'packages/agent/package.json',
+      JSON.stringify({
+        ...agentManifest,
+        exports: { ...agentManifest.exports, './tools': './src/tools/index.ts' }
+      })
+    )
+    write(root, 'packages/agent/src/tools/index.ts', 'export const tool = 1')
+    const file = 'packages/agent/src/providers/leak.ts'
+    write(
+      root,
+      file,
+      `import '@yolk-sdk/agent/tools'\nimport '../tools/index.ts'\nimport '../protocol/index.ts'`
+    )
+    expect(violationsFor(root, file)).toHaveLength(2)
+  })
+})
+
 describe('classification core boundary', () => {
   it('keeps provider code out of the classification core, by subpath or relative path', () => {
     const root = fixtureDirectory()

@@ -73,6 +73,7 @@
     "effect": "~4.2.0"
   },
   "devDependencies": {
+    "@yolk-sdk/model-testing": "workspace:*",
     "effect": "catalog:"
   }
 }

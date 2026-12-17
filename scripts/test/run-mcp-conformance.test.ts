@@ -15,7 +15,6 @@ import {
 import { defineConformanceCase } from '../../packages/conformance/src/case.ts'
 import {
   afloatMcpAuthRejectedFixture,
-  afloatMcpConformanceFixtures,
   afloatMcpConformanceFixtureFor,
   afloatMcpConformanceFixtureSeeds,
   afloatMcpConformanceLiveSeeds,
@@ -723,26 +722,36 @@ describe('run-mcp-conformance: no tool call from the environment', () => {
 
     const sent: Array<HttpClientRequest.HttpClientRequest> = []
 
-    const http = Layer.effect(
-      HttpClient.HttpClient,
-      makeReplayHttpClient(afloatMcpConformanceFixtures).pipe(
-        Effect.map(({ client }) =>
-          client.pipe(HttpClient.tapRequest(request => Effect.sync(() => sent.push(request))))
+    // Cases share discover/list requests but require different replies. Replaying a single
+    // combined tape can time out before either absent-tool call is ever exercised.
+    for (const testCase of prepared.runner.cases) {
+      const fixture = afloatMcpConformanceFixtureFor(testCase.id)
+
+      if (!fixture) throw new Error(`Missing fixture: ${testCase.id}`)
+
+      const http = Layer.effect(
+        HttpClient.HttpClient,
+        makeReplayHttpClient([fixture]).pipe(
+          Effect.map(({ client }) =>
+            client.pipe(HttpClient.tapRequest(request => Effect.sync(() => sent.push(request))))
+          )
         )
       )
-    )
 
-    await Effect.runPromise(
-      runLive(prepared.runner, prepared.options, prepared.inputs, {
-        http,
-        out: () => undefined,
-        err: () => undefined
-      })
-    )
+      const report: string[] = []
+      await Effect.runPromise(
+        runLive({ ...prepared.runner, cases: [testCase] }, prepared.options, prepared.inputs, {
+          http,
+          out: line => report.push(line),
+          err: line => report.push(line)
+        })
+      )
+      expect(report.join('\n')).toContain('1 passed')
+    }
 
     const calls = sent.filter(request => request.headers['mcp-method'] === 'tools/call')
 
-    expect(sent.length).toBeGreaterThan(0)
+    expect(calls).toHaveLength(2)
     // Only the absent-tool cases call, and only the name the listing proves absent.
     expect(calls.map(request => request.headers['mcp-name'])).toEqual(
       calls.map(() => 'yolk_conformance_absent')

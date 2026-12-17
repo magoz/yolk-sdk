@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { Predicate } from 'effect'
+import { subpathFailures, referencePage } from './package-catalog.ts'
 import {
   catalogFailures,
   effectPeerFailures,
@@ -425,13 +426,25 @@ const sorted = (values: ReadonlyArray<string>) =>
 const sameMembers = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
   sorted(left).join('\n') === sorted(right).join('\n')
 
+const architecture = readFileSync('patterns/PACKAGE_ARCHITECTURE.md', 'utf8')
+
 const failures = packageExportContracts.flatMap(packageExport => {
   const packageJsonPath = join(workspaceRoot, packageExport.packageDir, 'package.json')
   const packageJson = readPackageManifest(packageJsonPath)
   const exportKeys = packageJson.exportKeys
 
   const rootPath = join(workspaceRoot, packageExport.packageDir, 'src/index.ts')
-  const packageFailures: Array<string> = []
+
+  const packageFailures = subpathFailures(
+    packageExport.packageName,
+    exportKeys,
+    architecture,
+    readFileSync(join(packageExport.packageDir, 'README.md'), 'utf8'),
+    readFileSync(
+      `apps/docs/content/docs/api-reference/${referencePage(packageExport.packageName)}.mdx`,
+      'utf8'
+    )
+  )
 
   if (packageExport.root === 'none') {
     if (exportKeys.includes('.')) {

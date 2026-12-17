@@ -6,6 +6,7 @@ import { Predicate } from 'effect'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { parse, parseDocument } from 'yaml'
 import { record } from '../ci-reporter.ts'
+import { partition } from '../ci-shards.ts'
 
 const scratch = () => {
   // The fake pnpm must execute even in a runner with a noexec temporary directory.
@@ -138,7 +139,20 @@ describe('CI gates', () => {
         static: {
           if: full,
           'runs-on': 'ubuntu-latest',
-          strategy: { matrix: { suite: ['types', 'packages', 'tools', 'source'] } }
+          strategy: {
+            matrix: {
+              suite: [
+                'check:types',
+                'check:packages',
+                'test:anti-slop',
+                'test:scripts',
+                'models:check',
+                'check:source',
+                'packages:api',
+                'packages:report'
+              ]
+            }
+          }
         },
         suites: {
           if: full,
@@ -212,7 +226,7 @@ if [[ $2 == list ]]; then echo 10; else mkdir -p "\${!#}"; touch "\${!#}/history
     }
   })
 
-  it('finishes the source-writing lint corpus before Box readers, then runs DB and Workflow', () => {
+  it('finishes the source-writing lint corpus before all Box lanes, including DB and Workflow', () => {
     const dir = scratch()
     writeFileSync(
       join(dir, 'pnpm'),
@@ -235,15 +249,16 @@ esac
       .split('\n')
 
     expect(output.slice(0, 3)).toEqual(['install', 'test:anti-slop', 'docs:check'])
-    expect(output.slice(3, -2).sort()).toEqual([
+    expect(output.slice(3).sort()).toEqual([
+      '--filter',
       'check:packages',
       'check:root',
       'check:source',
       'models:check',
+      'test:db',
       'test:scripts',
       'test:unit'
     ])
-    expect(output.slice(-2)).toEqual(['test:db', '--filter'])
   })
 
   it('collects parallel failures and never treats a failed push lane as success', () => {
@@ -321,9 +336,9 @@ describe('test history', () => {
   it('a real Vitest retry fails until two main observations, then still runs the test', () => {
     const dir = scratch()
     const file = join(dir, 'sample.test.js')
-    const previous = join(dir, 'previous')
+    const previous = join(dir, 'previous', 'vitest-2-a1')
 
-    mkdirSync(previous)
+    mkdirSync(previous, { recursive: true })
     writeFileSync(file, `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`)
 
     for (const status of [1, 1, 0]) {
@@ -347,5 +362,31 @@ describe('test history', () => {
       expect(result.status).toBe(status)
       writeFileSync(join(previous, 'history.json'), readFileSync(join(dir, 'history.json')))
     }
+  })
+
+  it('reports entries and expiry against prior observations only', () => {
+    expect(record(['flake'], 'flake')).toMatchObject({
+      quarantined: false,
+      next: true,
+      blocks: true
+    })
+    expect(
+      record(
+        ['flake', 'flake', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'],
+        'pass'
+      )
+    ).toMatchObject({ quarantined: true, next: false })
+  })
+
+  it('balances long files and partitions every file exactly once across independent runners', () => {
+    const files = ['new', 'b', 'c', 'a', 'unknown']
+
+    const plan = (paths: string[]) =>
+      partition(paths, 2, path => path, { a: 3000, b: 1300, c: 1300 })
+
+    const shards = plan(files)
+    expect(plan([...files].reverse())).toEqual(shards)
+    expect(shards.flatMap(shard => shard.files).sort()).toEqual([...files].sort())
+    expect(shards.map(shard => shard.ms)).toEqual([3800, 3800])
   })
 })

@@ -243,7 +243,15 @@ const rules: ReadonlyArray<BoundaryRule> = [
   },
   {
     packageDir: 'packages/agent/src/providers',
-    forbiddenImports: agentCoreForbiddenImports
+    forbiddenImports: [
+      ...agentCoreForbiddenImports,
+      '@yolk-sdk/agent/tools',
+      '@yolk-sdk/agent/runtime',
+      '@yolk-sdk/agent/client',
+      '@yolk-sdk/agent/chat',
+      '@yolk-sdk/agent/skillset',
+      '@yolk-sdk/agent/compaction'
+    ]
   },
   {
     packageDir: 'packages/agent/src/skillset',

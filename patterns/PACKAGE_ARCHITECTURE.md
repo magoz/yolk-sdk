@@ -93,7 +93,7 @@ metadata.
   the lazily loaded SheetJS optional peer, PPTX and Office archive validation via `fflate` and
   `node:zlib`/`node:stream`) and `normalizeOfficeArchive`; `./knowledge` exports
   `FileKnowledgeExtractorLayer`, a `@yolk-sdk/knowledge/extraction` `KnowledgeExtractor` backed by
-  `FileExtractor`.
+  `FileExtractor`. `./node/extraction-worker` is the isolated worker entry point.
 - `@yolk-sdk/files` owns the file claim check tools (ADR 0009): the root exports
   `makeObjectStorageFileStore` (a `FileStoreApi` over a host `ObjectStorageApi`, keys
   `<prefix>/<scope>/<fileId>`, no database), `deleteScopeFiles`, `fileIdFor`, and

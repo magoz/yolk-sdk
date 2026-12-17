@@ -580,6 +580,9 @@ importers:
         specifier: workspace:^
         version: link:../agent
     devDependencies:
+      '@yolk-sdk/model-testing':
+        specifier: workspace:*
+        version: link:../model-testing
       effect:
         specifier: 'catalog:'
         version: 4.2.0
