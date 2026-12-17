@@ -1,5 +1,11 @@
 # @yolk-sdk/emulators
 
+## 0.1.0-canary.191
+
+### Patch Changes
+
+- 1d59be9: Advance in lockstep with the Fastmail connector fixes. No direct changes.
+
 ## 0.1.0-canary.190
 
 ### Minor Changes

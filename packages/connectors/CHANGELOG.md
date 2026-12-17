@@ -1,5 +1,16 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.191
+
+### Patch Changes
+
+- 1d59be9: Accept Fastmail's regional JMAP and blob endpoints and preserve empty state strings when reading
+  vacation replies and masked addresses. Explain when to rerun a query or list files if the server
+  does not support incremental sync.
+- Updated dependencies [1d59be9]
+  - @yolk-sdk/agent@0.1.0-canary.191
+  - @yolk-sdk/conformance@0.1.0-canary.191
+
 ## 0.1.0-canary.190
 
 ### Minor Changes
