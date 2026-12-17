@@ -109,7 +109,9 @@ export async function syncLatest(
   // writing during that window. After writing, wait for visibility without writing again.
   let verifying = false
 
-  for (let attempt = 0; attempt < 45; attempt++) {
+  let waits = 0
+
+  while (true) {
     const packages = await Promise.all(
       names.map(async name => ({ name, ...(await registry.view(name)) }))
     )
@@ -143,7 +145,12 @@ export async function syncLatest(
     if (!pending.length && !verifying) {
       for (const pkg of behind) registry.promote(pkg.name, version)
       verifying = true
+      waits = 0
       continue
+    }
+
+    if (waits >= (verifying ? 5 : 44)) {
+      throw new Error('npm tags did not converge. Run sync-latest after npm validation completes.')
     }
 
     console.log(
@@ -151,9 +158,8 @@ export async function syncLatest(
       (pending.length ? pending : behind).map(pkg => pkg.name)
     )
     await registry.wait()
+    waits++
   }
-
-  throw new Error('npm tags did not converge. Run sync-latest after npm validation completes.')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

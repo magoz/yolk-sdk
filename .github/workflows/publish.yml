@@ -24,12 +24,15 @@ jobs:
   # everystate binary (ADR 0015's note) and the DB suites' Docker container, a pinned
   # `pgvector/pgvector` image (`scripts/test-pg.ts`, ADR 0018).
   checks:
-    if: inputs.tag != 'sync-latest'
+    if: inputs.tag != 'sync-latest' || github.ref != 'refs/heads/main'
     name: Check models and DB suites
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: Reject non-main dispatches including repairs
+        run: test "$GITHUB_REF" = "refs/heads/main"
+
       - name: Checkout
         uses: actions/checkout@v6
 

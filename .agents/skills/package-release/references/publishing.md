@@ -91,9 +91,9 @@ gh run watch <run-id> --exit-status
 
 Use `canary` by default. Use `latest` only after explicit stable approval.
 
-Workflow runs two jobs. `checks` (`contents: read` only) runs the pinned everystate binary and the
-DB suites' Docker container (a digest-pinned `pgvector/pgvector` image), away from the npm OIDC
-token:
+A canary release runs `checks`, `publish`, then `sync-latest`. Stable releases skip the last job.
+`checks` (`contents: read` only) runs the pinned everystate binary and the DB suites' Docker
+container (a digest-pinned `pgvector/pgvector` image), away from the npm OIDC token:
 
 ```bash
 pnpm models:check

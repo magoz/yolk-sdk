@@ -300,6 +300,7 @@ Yolk should mirror Effect + MCP SDK:
 - Human or explicitly approved agent triggers GitHub Actions publish from `main`.
 - GitHub Actions builds, validates version/tag state, packs, publishes missing tarballs, then tags
   `v<version>`.
+- Until stable, GitHub Actions syncs and verifies `latest` once all canaries are public.
 
 ## Guardrails
 

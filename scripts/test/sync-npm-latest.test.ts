@@ -20,9 +20,23 @@ it('requires a tagged lockstep ancestor and rejects stale runs before npm catche
   onTestFinished(() => rmSync(root, { recursive: true, force: true }))
 
   const git = (...args: string[]) =>
-    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
-      cwd: root
-    })
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'tag.gpgsign=false',
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        ...args
+      ],
+      {
+        cwd: root
+      }
+    )
 
   const pkg = (name: string, value: string, hidden: boolean) => {
     const dir = join(root, 'packages', name)
@@ -40,7 +54,7 @@ it('requires a tagged lockstep ancestor and rejects stale runs before npm catche
   git('add', 'packages')
   git('commit', '-qm', 'base')
   git('commit', '--allow-empty', '-qm', 'release')
-  git('tag', `v${version}`)
+  git('tag', '-a', `v${version}`, '-m', 'release')
   git('update-ref', 'refs/remotes/origin/release-main', 'HEAD')
   pkg('connectors', old, false)
   await expect(taggedRelease(root)).rejects.toThrow('lockstep')
@@ -86,6 +100,26 @@ it('waits for all packages, skips current tags and verifies after a delayed regi
 
   expect(waits).toBe(3)
   expect(promote.mock.calls).toEqual([['agent', version]])
+})
+
+it('reserves verification reads when npm exposes the canary on the last attempt', async () => {
+  let waits = 0
+  const promote = vi.fn()
+
+  await syncLatest(release, {
+    view: async () => ({
+      ...published,
+      canary: waits < 44 ? old : version,
+      latest: waits < 45 ? old : version
+    }),
+    promote,
+    wait: async () => {
+      waits++
+    }
+  })
+
+  expect(waits).toBe(45)
+  expect(promote).toHaveBeenCalledTimes(2)
 })
 
 it('stops promotion for the whole group after even one stable release', async () => {
