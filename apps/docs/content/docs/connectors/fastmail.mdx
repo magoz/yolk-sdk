@@ -60,13 +60,14 @@ For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public
 
 ## Regional endpoints
 
-Fastmail can return regional URLs during discovery or failover. If your host restricts outbound HTTPS, add these exact hosts alongside the global ones. Keep redirects disabled.
+Discovery uses `api.fastmail.com`. Fastmail can return global or regional URLs during discovery or failover. If your host restricts outbound HTTPS, allow these exact hosts. Keep redirects disabled.
 
-| JMAP requests and uploads | Blob downloads                    |
-| ------------------------- | --------------------------------- |
-| `ams.api.fastmail.com`    | `ams-www.fastmailusercontent.com` |
-| `phl.api.fastmail.com`    | `phl-www.fastmailusercontent.com` |
-| `stl.api.fastmail.com`    | `stl-www.fastmailusercontent.com` |
+| JMAP requests and uploads               | Blob downloads                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| `api.fastmail.com`, `jmap.fastmail.com` | `api.fastmail.com`, `jmap.fastmail.com`, `www.fastmailusercontent.com` |
+| `ams.api.fastmail.com`                  | `ams-www.fastmailusercontent.com`                                      |
+| `phl.api.fastmail.com`                  | `phl-www.fastmailusercontent.com`                                      |
+| `stl.api.fastmail.com`                  | `stl-www.fastmailusercontent.com`                                      |
 
 ## Native JMAP actions
 

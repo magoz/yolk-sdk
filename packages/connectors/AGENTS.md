@@ -96,7 +96,8 @@
 - Fastmail discovery can return regional endpoints. Check the exact HTTPS host and path before
   sending a bearer token. When adding a site, cover JMAP requests, uploads and downloads together in
   `test/fastmail.test.ts`. Hosts with their own download allowlist must also admit the site's
-  download origin.
+  download origin. Only `VacationResponse/get` and `MaskedEmail/get` accept empty result states.
+  Keep `ifInState` and change tokens nonempty.
 - Fastmail batch writes: HTTP 4xx except 408 and valid JMAP method errors except `serverPartialFail`
   confirm rejection (RFC 8620 §3.6.2). Ambiguous writes stay `unknown`. Map both method and item
   rate limits to `rate_limited`.

@@ -1164,6 +1164,20 @@ describe('Fastmail', () => {
     })
   )
 
+  it.effect('rejects empty mailbox states and empty write guards', () =>
+    Effect.gen(function* () {
+      const result = { accountId: 'user', list: [], state: '', notFound: [] }
+      const read = host(json(session), methods(['Mailbox/get', result, '0']))
+      expect((yield* Effect.flip(read.invoke('get_mailboxes'))).cause).toBe('validation_failed')
+
+      const write = host()
+      const input = { ifInState: '', update: { singleton: { isEnabled: false } } }
+      const error = yield* Effect.flip(write.invoke('set_vacation_response', input))
+      expect(error.cause).toBe('validation_failed')
+      expect(write.requests).toHaveLength(0)
+    })
+  )
+
   it.effect('rejects regional lookalikes before posting a JMAP request', () =>
     Effect.gen(function* () {
       for (const apiUrl of [

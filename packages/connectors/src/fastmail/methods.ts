@@ -305,7 +305,7 @@ export const fastmailJmapActions = [
     'read',
     closedInput({ ...delta, sortAsTree: flag, filterAsTree: flag }),
     queryDelta,
-    'Sync a mailbox query only if canCalculateChanges was true. Otherwise rerun the query.'
+    'Sync a mailbox query only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   mail(
     'set_mailboxes',
@@ -355,7 +355,7 @@ export const fastmailJmapActions = [
     'read',
     closedInput({ ...delta, collapseThreads: flag }),
     queryDelta,
-    'Sync a message search only if canCalculateChanges was true. Otherwise rerun the query.'
+    'Sync a message search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   mail(
     'set_emails',
@@ -460,7 +460,7 @@ export const fastmailJmapActions = [
     'read',
     queryChanges,
     queryDelta,
-    'Sync a submission search only if canCalculateChanges was true. Otherwise rerun the query.'
+    'Sync a submission search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   submission(
     'set_submissions',
@@ -534,7 +534,7 @@ export const fastmailJmapActions = [
     'read',
     queryChanges,
     queryDelta,
-    'Sync a contact search only if canCalculateChanges was true. Otherwise rerun the query.'
+    'Sync a contact search only if canCalculateChanges was true. Otherwise or on cannotCalculateChanges, rerun the query.'
   ),
   contacts(
     'set_contacts',
