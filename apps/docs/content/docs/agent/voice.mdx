@@ -18,7 +18,7 @@ Add `react` for `@yolk-sdk/agent/voice/react`.
 | Subpath                                     | Use for                                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `@yolk-sdk/agent/voice`                     | voice events/commands, controller, server tool handler, transcript projection, speech contracts |
-| `@yolk-sdk/agent/voice/browser`             | browser WebRTC transport                                                                        |
+| `@yolk-sdk/agent/voice/browser`             | browser WebRTC transport and microphone input turns                                             |
 | `@yolk-sdk/agent/voice/react`               | headless `useYolkVoice` hook                                                                    |
 | `@yolk-sdk/agent/providers/openai/realtime` | OpenAI Realtime session config + event codecs                                                   |
 | `@yolk-sdk/agent/providers/openai/speech`   | OpenAI one-shot TTS/STT service layers                                                          |
@@ -68,6 +68,19 @@ const voice = useYolkVoice({
 ```
 
 When projecting into chat state built on `@yolk-sdk/agent/react`, emit each projected assistant message as an `AssistantMessage` event — it deterministically replaces the streamed bubble — before any `AgentEnd` status event. Realtime ordering (late user transcript finals, duplicate final event families, back-to-back responses) breaks the text-runtime assumptions behind `AgentEnd`'s fallback append and can duplicate messages.
+
+## Match a host request to speech
+
+If your browser forwards spoken requests to a host, create one `makeVoiceInputTurns()` from `@yolk-sdk/agent/voice/browser` per connection.
+
+The guard uses arrival order. Match each final to its response before passing events to the guard. Drop stale finals: a late final after `endResponse()` would open a new turn. Observe response completion before normalization if the mapper omits it. For example, `openAiRealtimeServerEventToVoiceEvents` emits no event for a successful `ResponseDone`.
+
+1. Call `turns.heard(itemId, transcript)` only for final microphone transcripts. Never pass injected text or model arguments.
+2. On a tool call, use `const turn = turns.take(callId)`. Skip the request if it returns `undefined`. Otherwise send `turn.transcript` to the host. Repeated item IDs do not reopen turns, and a repeated call ID cannot claim another turn.
+3. Call `turns.endResponse()` when the first response ends. This expires unused speech but keeps a claimed turn valid for a delayed answer.
+4. Call `turns.interrupt()` on barge-in or disconnect. Check `turn.current()` before presenting a delayed answer. A new microphone final also invalidates the previous answer, even without a speech-start event.
+
+This guard controls presentation. It does not cancel work. Your server still authorizes requests and stores receipts to prevent duplicate execution across connections.
 
 ## Server tool endpoint
 

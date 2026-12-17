@@ -64,7 +64,7 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. I
 | `@yolk-sdk/agent/providers/subscription-usage`           | Shared allowance snapshot and safe error schemas                                                                                                                             |
 | `@yolk-sdk/agent/skillset`                               | Portable skill and slash-command parsing/catalogs                                                                                                                            |
 | `@yolk-sdk/agent/voice`                                  | Voice protocol, controller, tool handler, projection, speech                                                                                                                 |
-| `@yolk-sdk/agent/voice/browser`                          | Browser WebRTC voice transport                                                                                                                                               |
+| `@yolk-sdk/agent/voice/browser`                          | Browser WebRTC transport and microphone input turns                                                                                                                          |
 | `@yolk-sdk/agent/voice/react`                            | Headless browser voice React hook                                                                                                                                            |
 
 ## Imports
@@ -1364,6 +1364,12 @@ approval HITL, transcript projection, and one-shot TTS/STT contracts.
   `VoiceSpeechRequest.instructions` steers delivery style only, and provider 429s (rate limit or
   exhausted credits) surface as `VoiceSpeechError` code `rate_limited` so hosts can distinguish
   quota from outage.
+- Create one `makeVoiceInputTurns()` from `@yolk-sdk/agent/voice/browser` per connection. The host
+  orders events and drops late finals. Pass only final microphone transcripts to
+  `heard(itemId, transcript)`. `take(callId)` returns a `VoiceInputTurn` at most once per final.
+  Call `endResponse()` after the first response and `interrupt()` on barge-in or disconnect. Check
+  `turn.current()` before playing a delayed answer. The host still authorizes requests, persists
+  receipts and decides when to cancel work.
 - Browser WebRTC hosts that implement `WebRtcPeerConnectionLike` (`@yolk-sdk/agent/voice/browser`)
   treat `addTrack(track, stream)` as a void command. The transport discards the DOM `RTCRtpSender`.
   Hosts and fakes must not read a sender from this capability. Real `RTCPeerConnection.addTrack`
