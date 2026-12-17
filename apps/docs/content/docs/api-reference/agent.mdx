@@ -649,9 +649,10 @@ Transport layers are `webSocketVoiceTransportLayer` (`voice`) and `webRtcVoiceTr
 
 `@yolk-sdk/agent/voice/browser`
 
-| Export                                                  | Purpose                                              |
-| ------------------------------------------------------- | ---------------------------------------------------- |
-| `makeWebRtcVoiceTransport`, `defaultWebRtcVoiceRuntime` | browser WebRTC transport with fake-able runtime seam |
+| Export                                                  | Purpose                                                                                |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `makeWebRtcVoiceTransport`, `defaultWebRtcVoiceRuntime` | browser WebRTC transport with fake-able runtime seam                                   |
+| `makeVoiceInputTurns`, `VoiceInputTurn`                 | claim a microphone final once and check `current()` before presenting a delayed answer |
 
 `@yolk-sdk/agent/voice/react`
 

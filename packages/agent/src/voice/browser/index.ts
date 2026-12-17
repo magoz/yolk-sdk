@@ -1,3 +1,5 @@
+export { makeVoiceInputTurns, type VoiceInputTurn } from './turns.ts'
+
 export {
   defaultWebRtcVoiceRuntime,
   makeWebRtcVoiceTransport,
