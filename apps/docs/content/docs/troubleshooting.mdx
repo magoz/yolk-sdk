@@ -493,6 +493,10 @@ missing destinations. A moved message gets a new destination UID, so omitted `me
 re-list the destination rather than reusing the source UID. Hosts own partial-move
 reconciliation. See [the generic-email catalog](./integrations/connectors#mark-readunread-and-move-tofrom-trash).
 
+### Fastmail requests or sync fail
+
+If discovery succeeds but JMAP or blob transfers fail, check the host's [regional allowlist](./connectors/fastmail#regional-endpoints). If a query cannot calculate changes, [rerun the query](./connectors/fastmail#native-jmap-actions). For `sync_files` HTTP 501, use `list_files`.
+
 ### Fastmail mail works but calendars or attachments fail
 
 Calendar actions need `FastmailDavClient` and a separate `fastmail.calendar` binding. For DAV OAuth discovery set `config.username` to the full login address. Attachment retrieval needs `ConnectorBinaryHttpClient` and a `blobId` listed on the same message. See [Fastmail](./connectors/fastmail).

@@ -7,7 +7,7 @@ Yolk packages are canary-stage. APIs can change between canary releases.
 
 ## Version rule
 
-Keep every public package on the same canary version:
+Until the first stable release, npm's `latest` tag tracks the newest canary. Keep every public package on the same canary version:
 
 ```bash
 pnpm add @yolk-sdk/agent@canary @yolk-sdk/mcp@canary @yolk-sdk/knowledge@canary @yolk-sdk/connectors@canary @yolk-sdk/sandbox@canary @yolk-sdk/vercel-workflows@canary @yolk-sdk/harness@canary @yolk-sdk/codemode@canary @yolk-sdk/extractors@canary @yolk-sdk/files@canary @yolk-sdk/pool@canary
@@ -31,6 +31,8 @@ Do not mix versions unless a release note explicitly says it is safe.
 ## Recent canary migrations
 
 ### Fastmail connector and emulator
+
+If you restrict outbound requests, add the [regional endpoints](./connectors/fastmail#regional-endpoints) for JMAP and blob transfers. Vacation and masked email reads can return an empty state string. Keep it out of `ifInState`.
 
 To use [Fastmail](./connectors/fastmail), import `FastmailConnector` from `@yolk-sdk/connectors/fastmail`. Bind JMAP and DAV credentials separately. Existing generic email integrations need no changes. For offline JMAP reads, use `@yolk-sdk/emulators/fastmail` in Node.
 
