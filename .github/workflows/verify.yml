@@ -1,104 +1,126 @@
-# What local `pnpm verify` runs, plus the e2e suite, on ready pull requests into `main` and on
-# `main` itself. Ported from o-o's `verify.yml`; the decision is `docs/adr/0020-ci-verify.md`.
 name: verify
-
-# Draft pushes do not run it: drafts rely on the same commands run locally. Marking a pull request
-# ready runs it, and so does every later push. Only pull requests into `main` run it, so a stacked
-# pull request runs it once it is retargeted at `main` (`edited` with a base change). Each push to
-# `main` runs it after merge, and `gh workflow run verify --ref <branch>` runs it on demand.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [opened, synchronize, reopened, ready_for_review, edited, converted_to_draft]
     branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
 
-# A newer push to a pull request cancels its superseded run. Each main commit, each manual run and
-# each `edited` event that changed no base (its jobs are skipped) gets a group of its own, so those
-# never cancel a real run.
 concurrency:
-  group: >-
-    verify-${{
-    github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) ||
-    github.event_name == 'pull_request' && github.ref ||
-    github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) ||
-    github.sha }}
-  cancel-in-progress: true
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-# No dependency cache, as in `publish.yml`, and a cold install takes about a minute. GitHub scopes
-# caches by ref, so a pull request's run cannot write one `main` restores; but a cache saved by a
-# run on `main` would sit in the scope releases run in.
+# No self-hosted runner or release cache on this public repository. All jobs use the
+# checked-out packageManager pin. Only a newer PR run cancels a previous one.
 jobs:
-  check:
-    if: >-
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
-      (github.event.action != 'edited' || github.event.changes.base)
+  fast:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/install
+        with:
+          node: 24
+      - run: pnpm check:source
+      - run: pnpm tsc
+      - run: pnpm test:unit --changed HEAD^1 --passWithNoTests
+
+  static:
+    if: github.event.pull_request.draft != true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [types, packages, tools, source]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      # Node 24: `pnpm check` runs the vendored anti-slop harness, which pins Node 24 (its upstream
-      # suites run in native Node 24 processes; `tools/oxlint/anti-slop/UPSTREAM.md`). Release
-      # validation does not run that harness; its other gates also pass on Node 22.
-      - uses: actions/setup-node@v6
+      - uses: ./.github/actions/install
         with:
-          node-version: 24
-          package-manager-cache: false
+          node: 24
+      - run: pnpm check:${{ matrix.suite }}
 
-      - name: Setup pnpm
+  # Keep the required contexts stable across changes to the matrices. A failed, cancelled
+  # or unexpectedly skipped dependency must never produce a green aggregate.
+  check:
+    name: ${{ github.event.pull_request.draft && 'deferred check' || 'check' }}
+    if: always() && github.event.pull_request.draft != true
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.static.result }}" = success
+
+  suites:
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/3', '2/3', '3/3', db, workflow]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Only previous main pushes supply observations. A missing report starts strict.
+      - name: Restore test history
+        if: matrix.part != 'workflow'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ strategy.job-index }}
         run: |
-          corepack enable
-          corepack prepare pnpm@11.0.9 --activate
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm check
+          previous=$(gh run list --workflow verify.yml --branch main --event push --limit 10 \
+            --json databaseId,status --jq "map(select(.status == \"completed\" and .databaseId < $GITHUB_RUN_ID))[0].databaseId // empty")
+          if [[ -n "$previous" ]]; then
+            gh run download "$previous" --name "vitest-$PART-a1" --dir "$RUNNER_TEMP/previous" ||
+              echo '::warning::History unavailable; all retries must pass on first attempt.'
+          fi
+      # Match the release runtime, including checker tests. Each DB run owns its container.
+      - uses: ./.github/actions/install
+        with:
+          node: 22
+      - if: matrix.part == 'workflow'
+        run: pnpm --filter @yolk-sdk/vercel-workflows test:workflow
+      - if: matrix.part != 'db' && matrix.part != 'workflow'
+        run: pnpm test:unit --shard=${{ matrix.part }} --retry=1 --reporter=default --reporter=./scripts/ci-reporter.ts
+      - if: matrix.part == 'db'
+        run: pnpm test:db --retry=1 --reporter=default --reporter=./scripts/ci-reporter.ts
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.part != 'workflow'
+        with:
+          name: vitest-${{ strategy.job-index }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/history.json
+          if-no-files-found: error
+          retention-days: 14
 
   test:
-    if: >-
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
-      (github.event.action != 'edited' || github.event.changes.base)
+    name: ${{ github.event.pull_request.draft && 'deferred test' || 'test' }}
+    if: always() && github.event.pull_request.draft != true
+    needs: suites
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - run: test "${{ needs.suites.result }}" = success
 
-      # The Node `publish.yml` validates releases on: runtime limits (stack depth and others) differ
-      # between versions, so a suite that passes on 24 can fail the release there.
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          package-manager-cache: false
-
-      - name: Setup pnpm
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.0.9 --activate
-
-      - run: pnpm install --frozen-lockfile
-
-      # Every suite, the `*.checker.test.ts` files included (no npm token here), then the DB suites
-      # on the runner's Docker through `pnpm test:pg`.
-      - run: pnpm test:run
-
-  # The Next example's Playwright suite on the runner's Docker through `pnpm test:pg` (root
-  # `pnpm test:e2e`), as it runs locally: the container's database, never a Neon one. The app env is
-  # dummies: the suite signs in through its own session token, and the specs that need a real
-  # service (`OPENAI_API_KEY`, `CLOUDFLARE_AGENT_URL`) skip without it.
   e2e:
-    if: >-
-      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
-      (github.event.action != 'edited' || github.event.changes.base)
-    runs-on: ubuntu-latest
+    name: ${{ github.event.pull_request.draft && 'deferred e2e' || 'e2e' }}
+    if: github.event.pull_request.draft != true
+    # Playwright 1.57 supports Ubuntu 24.04 (#489).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       BETTER_AUTH_SECRET: ci-e2e-better-auth-secret-0123456789
@@ -111,32 +133,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      # Node 24, the version the example runs on locally (`check`'s): e2e drives the app, and no
-      # release validation runs it, so the publish pin (`test`'s Node 22) does not apply.
-      - uses: actions/setup-node@v6
+      - uses: ./.github/actions/install
         with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Setup pnpm
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.0.9 --activate
-
-      - run: pnpm install --frozen-lockfile
-
-      # No browser cache, for the reason the dependency store has none (above).
-      - name: Install Playwright Chromium
-        run: pnpm --filter @yolk-example/next exec playwright install --with-deps chromium
-
+          node: 24
+      - run: pnpm --filter @yolk-example/next exec playwright install --with-deps chromium
       - run: pnpm test:e2e
-
-      # On a failure or the job's timeout (a cancelled run), so a hung suite leaves its report.
       - uses: actions/upload-artifact@v7
-        if: ${{ failure() || cancelled() }}
+        if: failure() || cancelled()
         with:
-          name: playwright-report
+          name: playwright-report-a${{ github.run_attempt }}
           path: |
             examples/next/playwright-report/
             examples/next/test-results/

@@ -23,17 +23,19 @@ Small project-local Oxlint JS plugin enforcing Effect/type-safety conventions fr
 
 ## Enforced Rules
 
-| Rule                          | Contract                                               |
-| ----------------------------- | ------------------------------------------------------ |
-| `no-disable-validation`       | Ban `{ disableValidation: true }`                      |
-| `no-catch-all-cause`          | Ban `Effect.catchCause`                                |
-| `no-schema-from-self`         | Ban removed `*FromSelf` schemas                        |
-| `no-schema-decode-sync`       | Ban synchronous Schema decode/encode                   |
-| `prefer-option-from-nullable` | Prefer Effect nullish helpers                          |
-| `no-node-deps-in-agent-tools` | Ban Node-only deps and raw `fetch()` in Next app tools |
-| `no-stacked-jsdoc`            | Ban a JSDoc block directly followed by another one     |
-| `max-comment-width`           | Comment lines fit 100 columns where wrapping can fix   |
-| `effect-native-control-flow`  | Ban `try`/`async`/`await`/`new Promise` in core SDK    |
+| Rule                          | Contract                                                               |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| `no-disable-validation`       | Ban `{ disableValidation: true }`                                      |
+| `no-catch-all-cause`          | Ban `Effect.catchCause`                                                |
+| `no-schema-from-self`         | Ban removed `*FromSelf` schemas                                        |
+| `no-schema-decode-sync`       | Ban synchronous Schema decode/encode                                   |
+| `prefer-option-from-nullable` | Prefer Effect nullish helpers                                          |
+| `no-node-deps-in-agent-tools` | Ban Node-only deps and raw `fetch()` in Next app tools                 |
+| `no-stacked-jsdoc`            | Ban a JSDoc block directly followed by another one                     |
+| `max-comment-width`           | Comment lines fit 100 columns where wrapping can fix                   |
+| `effect-native-control-flow`  | Ban `try`/`async`/`await`/`new Promise` in core SDK                    |
+| `no-effect-promise-import`    | Handle rejected dynamic imports with `Effect.tryPromise` outside tests |
+| `no-fixed-wait-in-e2e`        | Use events or assertions instead of Playwright `waitForTimeout`        |
 
 TypeScript's `no-explicit-any` and `consistent-type-assertions` rules enforce the related bans on
 `any` and `as Type`; see `patterns/TYPESCRIPT_CONVENTIONS.md`.

@@ -174,6 +174,10 @@ tooling and every suite, DB included), what CI's `verify.yml` runs beside its e2
 
 Treat one flaky test as suite trust = 0.
 
+CI records Vitest failures and recovered retries per shard. A new flake fails CI. Repeated flakes
+still run under a bounded retry policy; see [ADR 0024](../docs/adr/0024-ci-gates.md). In end-to-end
+tests, wait for an observable result; `local/no-fixed-wait-in-e2e` rejects `waitForTimeout`.
+
 1. Quarantine or narrow immediately to preserve signal.
 2. Document failure mode, env, traces/logs, last stable step.
 3. Reproduce isolated with minimum app/deps.

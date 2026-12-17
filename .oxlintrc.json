@@ -112,6 +112,12 @@
     "typescript/no-extra-non-null-assertion": "error",
     "typescript/no-misused-new": "error",
     "typescript/no-namespace": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-unary-minus": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/restrict-plus-operands": "error",
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/no-require-imports": "error",
     "typescript/no-this-alias": "error",
@@ -275,9 +281,18 @@
       }
     ],
     "local/max-comment-width": "error",
-    "local/effect-native-control-flow": "error"
+    "local/effect-native-control-flow": "error",
+    "local/no-effect-promise-import": "error",
+    "local/no-fixed-wait-in-e2e": "error"
   },
   "overrides": [
+    {
+      "files": ["packages/*/src/**/*.{ts,tsx}", "cloudflare/**/*.ts", "scripts/**/*.ts"],
+      "rules": {
+        "typescript/no-floating-promises": "error",
+        "typescript/no-misused-promises": "error"
+      }
+    },
     {
       "files": ["**/*.{js,jsx,mjs,cjs}"],
       "rules": {

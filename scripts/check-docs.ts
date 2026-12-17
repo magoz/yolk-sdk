@@ -514,7 +514,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
   { doc: 'docs/adr/0013-typed-tool-results.md', token: 'tool/mcp.ts', reason: allowed.otherRepo },
   { doc: 'examples/next/README.md', token: 'xlsx.mjs', reason: allowed.sheetjsBuild },
   { doc: 'examples/next/app/AGENTS.md', token: 'search-params.ts', reason: allowed.convention },
-  { doc: 'examples/next/e2e/AGENTS.md', token: 'waitForTimeout', reason: allowed.playwright },
   {
     doc: 'examples/next/lib/agents/mcp/AGENTS.md',
     token: '.opencode/mcp.json',
@@ -538,11 +537,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
   {
     doc: 'examples/next/patterns/E2E_TESTING.md',
     token: 'getByTestId',
-    reason: allowed.playwright
-  },
-  {
-    doc: 'examples/next/patterns/E2E_TESTING.md',
-    token: 'waitForTimeout',
     reason: allowed.playwright
   },
   {

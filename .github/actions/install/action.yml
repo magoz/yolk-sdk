@@ -1,0 +1,17 @@
+name: Install Yolk
+description: Frozen workspace install without sharing a cache with releases
+inputs:
+  node:
+    description: Node major
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: ${{ inputs.node }}
+        package-manager-cache: false
+    - shell: bash
+      run: |
+        corepack enable
+        pnpm install --frozen-lockfile

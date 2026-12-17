@@ -18,6 +18,8 @@ node_modules
 /coverage
 /test-results/
 /playwright-report/
+/examples/next/playwright-report/
+/examples/next/test-results/
 /blob-report/
 /playwright/.cache/
 .workflow-data/

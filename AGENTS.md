@@ -151,12 +151,12 @@ Keep `.repos/**` out of workspace, lint, typecheck, test, and build.
 
 ## NOTES
 
-- CI: `.github/workflows/verify.yml` runs `pnpm check`, `pnpm test:run` and `pnpm test:e2e` (the
-  Next example's Playwright suite on `pnpm test:pg`, dummy app env) on ready (non-draft) pull
-  requests into `main` and on pushes to `main` (`docs/adr/0020-ci-verify.md`); drafts and pull
-  requests between work branches rely on `pnpm verify` run locally, and a stacked pull request runs
-  CI once retargeted at `main`. The repository is public, so runs use no metered Actions minutes.
-  Vercel auto-deploys the app. Package publish policy lives in `patterns/PACKAGE_DISTRIBUTION.md`.
+- CI: `pnpm install` sets up `hooks/pre-push` unless hooks are already managed. `pnpm pre-push` runs
+  types, source checks, models and incremental units. `.github/workflows/verify.yml` runs fast
+  checks on drafts into `main`, full checks on ready PRs into `main` and `main` pushes. Keep all
+  public workflows on GitHub-hosted runners. Private verification, test history and required checks:
+  `docs/adr/0024-ci-gates.md`. Vercel auto-deploys the app. Package publish policy lives in
+  `patterns/PACKAGE_DISTRIBUTION.md`.
 - `pnpm tsc` is TypeScript 7 (Effect-patched tsrs) with Effect diagnostics; editors should run the
   Effect language server (`patterns/TYPESCRIPT_CONVENTIONS.md`), and `pnpm tsc` is the truth.
 - Root `vitest.config.ts` runs every package as its own project (its own `vitest.config.ts`, so a
