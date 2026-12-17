@@ -60,6 +60,13 @@ function install() {
   return lstatSync(marker).isFile()
 }
 
-if (!process.env.CI && existsSync('.git') && existsSync('hooks/pre-push') && !install()) {
-  console.warn('Leaving Git hooks unchanged. Run pnpm pre-push before pushing.')
+if (!process.env.CI && existsSync('.git') && existsSync('hooks/pre-push')) {
+  try {
+    if (!install()) console.warn('Leaving Git hooks unchanged. Run pnpm pre-push before pushing.')
+  } catch (error) {
+    // Git metadata can be read-only or on a filesystem without hard links.
+    if (!error.syscall) throw error
+
+    console.warn(`Hook setup failed: ${error.message}. Run pnpm pre-push before pushing.`)
+  }
 }

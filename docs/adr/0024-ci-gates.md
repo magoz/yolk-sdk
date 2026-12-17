@@ -35,8 +35,9 @@ Outside CI, install copies only `hooks/pre-push` into Git's hooks directory and 
 worktree in its Git directory. Other worktrees stay inactive until they install. Any configured
 hooks path (including `/dev/null`) or different pre-push hook takes precedence. Run `pnpm pre-push`
 manually there. An older hook also counts as different: inspect it before removing a stale copy and
-reinstalling. The hook skips deletions and checks the current checkout; CI verifies the pushed code.
-Push and Box checks finish docs generation before starting type-aware lint and other source scans.
+reinstalling. If Git's filesystem cannot store the hook, installation warns and continues. The hook
+skips deletions and checks the current checkout; CI verifies the pushed code. Push and Box checks
+finish docs generation before starting type-aware lint and other source scans.
 
 ## Private verification
 

@@ -82,6 +82,33 @@ describe('CI gates', () => {
     expect(push(join(dir, 'other'), 'refs/heads/main a b c\n')).toBe('pre-push\n')
   })
 
+  it('warns without breaking dependency installation when Git cannot store hooks', () => {
+    const dir = scratch()
+
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: 'test',
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+
+    execFileSync('git', ['init', '-q', '--template='], { cwd: dir, env })
+    mkdirSync(join(dir, 'hooks'))
+    writeFileSync(join(dir, 'hooks/pre-push'), readFileSync('hooks/pre-push'))
+    writeFileSync(join(dir, '.git/hooks'), 'occupied')
+
+    const result = spawnSync(process.execPath, [resolve('scripts/install-hooks.mjs')], {
+      cwd: dir,
+      env,
+      encoding: 'utf8'
+    })
+
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('pnpm pre-push')
+    expect(readFileSync(join(dir, '.git/hooks'), 'utf8')).toBe('occupied')
+    expect(existsSync(join(dir, '.git/yolk-pre-push'))).toBe(false)
+  })
+
   it('keeps every full check and unit shard behind a fail-closed hosted job', () => {
     const workflow: unknown = parse(readFileSync('.github/workflows/verify.yml', 'utf8'))
     const event = "(github.event.action != 'edited' || github.event.changes.base)"
@@ -242,6 +269,26 @@ esac
       'test:unit:since'
     ])
     expect(result.stderr).toContain('check:source failed')
+  })
+
+  it.each(['push', 'box'])('waits for docs generation before starting %s readers', mode => {
+    const dir = scratch()
+
+    writeFileSync(
+      join(dir, 'pnpm'),
+      '#!/bin/sh\necho "$1"\nif [ "$1" = docs:check ]; then exit 23; fi\n',
+      { mode: 0o755 }
+    )
+
+    const result = spawnSync('bash', ['scripts/ci.sh', mode], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CI_RUNNER_CACHE: dir },
+      encoding: 'utf8'
+    })
+
+    expect(result.status).toBe(23)
+    expect(result.stdout.trim().split('\n')).toEqual(
+      mode === 'push' ? ['docs:check'] : ['install', 'test:anti-slop', 'docs:check']
+    )
   })
 })
 
