@@ -1,5 +1,18 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.189
+
+### Minor Changes
+
+- 48d5f98: Add `makeVoiceInputTurns` and `VoiceInputTurn` to `@yolk-sdk/agent/voice/browser`. Use each final
+  microphone transcript for at most one host request per connection and skip stale answers after an
+  interruption or a newer transcript.
+
+### Patch Changes
+
+- Updated dependencies [48d5f98]
+  - @yolk-sdk/conformance@0.1.0-canary.189
+
 ## 0.1.0-canary.188
 
 ### Patch Changes
