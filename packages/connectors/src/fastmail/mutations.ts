@@ -34,6 +34,9 @@ const codes = new Map([
   ['invalidPatch', 'invalid_patch'],
   ['invalidProperties', 'invalid_properties'],
   ['overQuota', 'over_quota'],
+  ['stateMismatch', 'state_mismatch'],
+  ['invalidArguments', 'invalid_arguments'],
+  ['accountReadOnly', 'account_read_only'],
   ['rateLimit', 'rate_limited']
 ])
 
@@ -128,22 +131,20 @@ const updateMessages = (connection: AccountConnection, ids: readonly string[], c
       if (Result.isSuccess(outcome)) return resultFor(messageId, outcome.success)
       const failure = outcome.failure
 
-      const rejected =
-        'code' in failure &&
-        (failure.status !== undefined
-          ? failure.status >= 400 && failure.status < 500 && failure.status !== 408
-          : [
-              'fastmail_stateMismatch',
-              'fastmail_forbidden',
-              'fastmail_rateLimit',
-              'fastmail_invalidArguments',
-              'fastmail_accountReadOnly'
-            ].includes(failure.code))
+      let rejection: string | undefined
+
+      if ('code' in failure) {
+        const code = failure.code.replace(/^fastmail_/u, '')
+
+        if (failure.status === undefined) rejection = codes.get(code)
+        else if (failure.status >= 400 && failure.status < 500 && failure.status !== 408)
+          rejection = code
+      }
 
       return EmailBatchResultItem.make({
         messageId,
-        status: rejected ? 'failed' : 'unknown',
-        code: rejected ? failure.code.replace(/^fastmail_/u, '').toLowerCase() : 'write_unconfirmed'
+        status: rejection ? 'failed' : 'unknown',
+        code: rejection ?? 'write_unconfirmed'
       })
     })
   })

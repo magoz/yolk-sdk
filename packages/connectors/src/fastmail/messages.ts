@@ -42,7 +42,7 @@ const WireMessage = Schema.Struct({
   threadId: Id,
   mailboxIds,
   keywords: flags,
-  subject: Schema.String,
+  subject: Schema.NullOr(Schema.String),
   receivedAt: Schema.String,
   from: optionalAddresses,
   to: optionalAddresses,
@@ -90,7 +90,7 @@ const normalize = (email: typeof WireMessage.Type, full: boolean): typeof Fastma
   const base = {
     id,
     threadId,
-    subject,
+    subject: subject ?? '',
     receivedAt,
     attachments,
     mailboxIds: Object.keys(email.mailboxIds),
@@ -113,9 +113,18 @@ const normalize = (email: typeof WireMessage.Type, full: boolean): typeof Fastma
     const parts = type === 'text/plain' ? email.textBody : email.htmlBody
 
     const values = (parts ?? []).flatMap(part => {
-      const value = part.type === type && part.partId ? email.bodyValues?.[part.partId] : undefined
+      const { partId } = part
 
-      return value && Object.hasOwn(value, 'value') ? [value] : []
+      if (
+        part.type !== type ||
+        !partId ||
+        !email.bodyValues ||
+        !Object.hasOwn(email.bodyValues, partId)
+      )
+        return []
+      const value = email.bodyValues[partId]
+
+      return value ? [value] : []
     })
 
     if (!values.length) continue

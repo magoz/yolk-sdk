@@ -1,5 +1,8 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Layer, Option, Predicate, Schema } from 'effect'
+import { ToolCall } from '@yolk-sdk/agent/protocol'
+import { resolveTools } from '@yolk-sdk/agent/tools'
+import { makeConnectorToolModule } from '@yolk-sdk/connectors/agent'
 import {
   BearerTokenCredential,
   ConnectorBinaryHttpClient,
@@ -156,6 +159,161 @@ const xml = (href: string, props: string) =>
   )
 
 describe('Fastmail', () => {
+  it.effect('rejects stray discovery arguments before direct or agent execution', () =>
+    Effect.gen(function* () {
+      const h = host()
+
+      const tools = yield* resolveTools(
+        [makeConnectorToolModule(FastmailConnector, { integration, layer: h.layer })],
+        {}
+      )
+
+      for (const action of ['get_session', 'list_calendars', 'list_carddav_address_books']) {
+        const params = { unexpected: true }
+        expect((yield* Effect.flip(h.invoke(action, params))).cause).toBe('validation_failed')
+
+        const failure = yield* tools.execute(
+          ToolCall.make({ id: 'c', name: `fastmail.${action}`, params })
+        )
+
+        expect(failure).toMatchObject({
+          isError: true,
+          structuredContent: { reason: 'validation' }
+        })
+        expect(failure.content).toContain('unexpected')
+      }
+
+      expect(h.slots).toEqual([])
+    })
+  )
+
+  it.effect('keeps property failures distinct from removed resources during DAV sync', () =>
+    Effect.gen(function* () {
+      const status = '<status>HTTP/1.1 404 Not Found</status>'
+      const propstat = `<propstat><prop><getetag/></prop>${status}</propstat>`
+
+      const item = (name: string, body: string) =>
+        `<response><href>${path}${name}.ics</href>${body}</response>`
+
+      const xml = (items: string) =>
+        response(
+          207,
+          `<multistatus xmlns="DAV:">${items}<sync-token>next</sync-token></multistatus>`
+        )
+
+      const h = host(
+        xml(item('present', propstat) + item('gone', status)),
+        xml(item('mixed', status + propstat))
+      )
+
+      expect(yield* h.invoke('sync_calendar', { path })).toMatchObject({
+        value: {
+          items: [
+            { path: `${path}present.ics`, status: 207, failedProperties: ['getetag'] },
+            { path: `${path}gone.ics`, status: 404, failedProperties: [] }
+          ],
+          syncToken: 'next'
+        }
+      })
+      yield* Effect.flip(h.invoke('sync_calendar', { path }))
+    })
+  )
+
+  it.effect(
+    'inherits a duration’s zone and refuses to keep a timed UNTIL on an all-day event',
+    () =>
+      Effect.gen(function* () {
+        const original = data.replace(
+          'UID:test',
+          'UID:test\r\nDTSTART;TZID=Europe/Stockholm:20261201T090000\r\nDURATION:PT1H\r\nRRULE:FREQ=DAILY;UNTIL=20261210T080000Z'
+        )
+
+        const etag = '"v1"'
+        const read = ConnectorHttpResponse.make({ status: 200, body: original, headers: { etag } })
+        const h = host(read, read, read, response(204, ''))
+        const target = { path: `${path}a.ics` }
+        expect(yield* h.invoke('calendar_get_event', target)).toMatchObject({
+          value: {
+            events: [
+              {
+                end: '2026-12-01T10:00:00',
+                timeZone: 'Europe/Stockholm',
+                endTimeZone: 'Europe/Stockholm'
+              }
+            ]
+          }
+        })
+        const when = { start: '2026-12-01', end: '2026-12-02' }
+        yield* Effect.flip(
+          h.invoke('calendar_update_event', { ...target, etag, changes: { when } })
+        )
+        expect(h.requests.map(r => r.method)).toEqual(['GET', 'GET'])
+        expect(
+          yield* h.invoke('calendar_update_event', {
+            ...target,
+            etag,
+            changes: { when, recurrence: null }
+          })
+        ).toMatchObject({ value: { uid: 'test' } })
+        expect(h.requests.at(-1)?.body).not.toContain('RRULE')
+      })
+  )
+
+  it.effect(
+    'normalizes missing subjects in a thread and constructs single-line reply subjects',
+    () =>
+      Effect.gen(function* () {
+        for (const [subject, expected] of [
+          [null, 'Re:'],
+          ['First\r\nSecond', 'Re: First Second']
+        ] as const) {
+          const raw = { ...email, subject, messageId: ['msg@example.test'] }
+
+          const h = host(
+            json(session),
+            get([{ id: 't', emailIds: ['m'] }], 'Thread/get'),
+            get([raw]),
+            json(session),
+            get([raw]),
+            mailboxes,
+            set({ created: { draft: { id: 'r' } } })
+          )
+
+          expect(yield* h.invoke('get_thread', { threadId: 't' })).toMatchObject({
+            value: { messages: [{ subject: subject ?? '' }] }
+          })
+          expect(
+            yield* h.invoke('draft_reply', { messageId: 'm', from: username, text: 'Answer' })
+          ).toMatchObject({ value: { messageId: 'r' } })
+          expect(
+            JSON.parse(h.requests.at(-1)?.body ?? '').methodCalls[0][1].create.draft.subject
+          ).toBe(expected)
+        }
+      })
+  )
+
+  it.effect('distinguishes method rejections from unconfirmed batch writes', () =>
+    Effect.gen(function* () {
+      for (const [type, status, code] of [
+        ['rateLimit', 'failed', 'rate_limited'],
+        ['stateMismatch', 'failed', 'state_mismatch'],
+        ['serverFail', 'unknown', 'write_unconfirmed']
+      ] as const) {
+        const h = host(json(session), methods(['error', { type }, '0']))
+        expect(
+          yield* h.invoke('batch_set_read', { messageIds: ['a', 'b'], isRead: true })
+        ).toMatchObject({
+          value: {
+            results: [
+              { messageId: 'a', status, code },
+              { messageId: 'b', status, code }
+            ]
+          }
+        })
+      }
+    })
+  )
+
   it.effect('writes only the requested flags or mailbox changes in single and batch mode', () =>
     Effect.gen(function* () {
       const cases = [
@@ -252,7 +410,7 @@ describe('Fastmail', () => {
           { accountId: 'user', ids: ['m', 'n'], total: 2, position: 0, queryState: 'q' },
           '0'
         ]),
-        get([{ ...email, id: 'n' }, email])
+        get([{ ...email, id: 'n', subject: null }, email])
       )
 
       expect(
@@ -268,7 +426,7 @@ describe('Fastmail', () => {
               to: [],
               attachments: [file]
             },
-            { id: 'n' }
+            { id: 'n', subject: '' }
           ],
           total: 2
         }

@@ -17,6 +17,7 @@ import {
   ObjectData,
   scopesFor,
   transportError,
+  noInput,
   type Capability
 } from './shared.ts'
 
@@ -77,7 +78,7 @@ export const fastmailGetSessionAction = defineAction({
   id: 'fastmail.get_session',
   access: 'read',
   description: 'Discover Fastmail accounts, capabilities, limits and JMAP URLs.',
-  inputSchema: closedInput({}),
+  inputSchema: noInput,
   outputSchema: FastmailSession,
   execute: ({ integration }) =>
     Effect.gen(function* () {

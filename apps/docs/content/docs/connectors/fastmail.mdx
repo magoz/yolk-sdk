@@ -94,6 +94,8 @@ Start `list_files` at `/`. Use `path` and `destination` for a move or copy; over
 
 For host-only DAV discovery, call `fastmailDavRequest(integration, { service: 'calendar', method: 'OPTIONS', path: '/' })`. Services are `calendar`, `contacts` and `files`. The helper also accepts XML requests for custom reports, properties, collections, access control and locks where supported. Hosts must authorize individual operations, protect response headers, parse XML safely and inspect each status inside a 207 response. Keep this helper out of agent tools.
 
+Only a resource-level 404 means removal. If every requested property fails, the item has `status: 207` and `failedProperties` lists the missing or inaccessible properties.
+
 ### Structured events
 
 Use `calendar_list_events` with the same range as `list_events` or `calendar_get_event` with a resource path. Both return `events` with dates, time zones, recurrence rules, attendees, reminders and resource identifiers. Times ending in `Z` are UTC. A local time without a zone is floating.
@@ -115,6 +117,8 @@ const create = FastmailConnector.invoke({
 Bind `fastmail.calendar` and provide `FastmailDavClient`. Use local times with an IANA zone (default UTC), or two `YYYY-MM-DD` dates with an exclusive end and no zone. Optional `meeting` takes an `organizer` email and an `attendees` array of emails. The server may send invitations. Recurrence supports daily, weekly, monthly and yearly frequencies, `interval`, `weekdays` and `count`.
 
 Use `calendar_update_event` with the event `path`, quoted strong `etag` and a `changes` object. Omitted fields are preserved. `meeting` replaces attendees; `reminderMinutes` replaces alarms. Use `null` to clear the alarm or recurrence rule. For exceptions and complex series, edit the original document with `get_event` and `update_event`. Use `delete_event` to remove the resource.
+
+On update, `when` replaces both boundaries. Include `timeZone` to keep a local time zone; timed input defaults to UTC. Replace or clear the recurrence when converting an event with an incompatible `UNTIL` between timed and all-day.
 
 ### Host-only transfers
 

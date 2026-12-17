@@ -15,7 +15,7 @@ import {
   type Service
 } from './dav-client.ts'
 import { escapeXml, FastmailDavListing, listing, namespaces } from './dav-xml.ts'
-import { httpFailure, invalid } from './shared.ts'
+import { httpFailure, invalid, noInput } from './shared.ts'
 
 type Input = Schema.Schema<unknown> & { readonly DecodingServices: never }
 
@@ -154,7 +154,7 @@ const sync = (service: Service, id: string) =>
   readListing(
     service,
     id,
-    'List changes since a DAV syncToken. Omit for initial sync. A 404 item is a removal.',
+    'List changes since a DAV syncToken. Omit for initial sync. Item status 404 means removal; 207 means no requested property succeeded.',
     closedInput({
       path: resourcePath(service, true),
       syncToken: Schema.optionalKey(Schema.NonEmptyString)
@@ -181,7 +181,7 @@ const collectionActions = (service: 'calendar' | 'contacts', collection: string,
       service,
       `list_${collection}s`,
       `Discover ${collection} collections. Use the returned URL paths for DAV actions.`,
-      closedInput({}),
+      noInput,
       () => ({ method: 'PROPFIND', headers: { depth: '1' }, body: collectionInfo(calendar) })
     ),
     sync(service, `sync_${collection}`),

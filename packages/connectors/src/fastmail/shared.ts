@@ -7,6 +7,9 @@ import { ActionResult } from '../result.ts'
 
 export const fastmailConnectorId = 'fastmail'
 
+// Effect's empty Struct accepts arbitrary objects, including inside closedInput.
+export const noInput = Schema.Record(Schema.String, Schema.Never)
+
 export const fastmailSessionUrl = 'https://api.fastmail.com/jmap/session'
 
 export const fastmailMcpServerUrl = 'https://api.fastmail.com/mcp'

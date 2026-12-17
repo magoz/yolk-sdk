@@ -153,7 +153,7 @@ const eventDetails = (data: string, path: string, etag: string | undefined) =>
             end: textValue(event, 'dtend') ?? new ICAL.Event(event).endDate.toString(),
             allDay: start.isDate,
             timeZone: zone('dtstart'),
-            endTimeZone: zone('dtend'),
+            endTimeZone: event.hasProperty('dtend') ? zone('dtend') : zone('dtstart'),
             recurrenceRule: textValue(event, 'rrule'),
             recurrenceId: textValue(event, 'recurrence-id'),
             organizer: organizer ? address(organizer) : undefined,
@@ -216,7 +216,22 @@ const edit = (
     if (input[key] !== undefined) event.updatePropertyWithValue(key, input[key])
   }
 
-  if (input.when) setTime(calendar, event, input.when)
+  if (input.when) {
+    // RFC 5545 §3.3.10: a DATE needs a DATE limit. Structured timed starts
+    // are UTC or zoned, so a retained UNTIL must be a UTC date-time.
+    if (input.recurrence === undefined) {
+      const rule = event.getFirstPropertyValue('rrule')
+
+      if (rule instanceof ICAL.Recur && rule.until) {
+        const allDay = input.when.start.length === 10
+
+        if (rule.until.isDate !== allDay || (!allDay && !rule.until.toString().endsWith('Z')))
+          throw new Error('Replace or clear the incompatible recurrence')
+      }
+    }
+
+    setTime(calendar, event, input.when)
+  }
 
   if (input.meeting) {
     const current = textValue(event, 'organizer')

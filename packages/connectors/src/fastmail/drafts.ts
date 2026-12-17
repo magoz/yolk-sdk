@@ -27,7 +27,7 @@ const threading = { references: headerIds, inReplyTo: headerIds }
 
 const original = Schema.Struct({
   id: Id,
-  subject: draftFields.subject,
+  subject: Schema.NullOr(Schema.String),
   from: optionalAddresses,
   replyTo: optionalAddresses,
   messageId: headerIds,
@@ -127,7 +127,8 @@ export const fastmailDraftReplyAction = defineAction({
         if (!to?.length || !to.every(Schema.is(address)) || !item.messageId?.length)
           return yield* Effect.fail(invalid('Cannot determine reply recipients or Message-ID'))
         const drafts = yield* draftsMailbox(connection)
-        const subject = /^re:/iu.test(item.subject) ? item.subject : `Re: ${item.subject}`
+        const title = (item.subject ?? '').replace(/[\r\n]+/gu, ' ').trim()
+        const subject = /^re:/iu.test(title) ? title : `Re: ${title}`.trimEnd()
         const parent = item.references ?? (item.inReplyTo?.length === 1 ? item.inReplyTo : [])
 
         return yield* save(connection, drafts, {

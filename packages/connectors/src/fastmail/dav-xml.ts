@@ -128,7 +128,10 @@ export const listing = (xml: string, origin: string, validPath: (path: string) =
           } else failedProperties.push(...prop.children.map(p => p.local))
         }
 
-        const status = success ? 200 : statusOf(blocks[0] ?? response)
+        // RFC 6578: only a resource status can signal deletion. Property failures
+        // (including a missing optional property) stay inside the multistatus.
+        if (blocks.length && child(response, 'status')) throw new Error('Mixed DAV statuses')
+        const status = blocks.length ? (success ? 200 : 207) : statusOf(response)
         const types = child(props, 'resourcetype') ?? props
         const size = child(props, 'getcontentlength')?.text
         const displayName = child(props, 'displayname')?.text

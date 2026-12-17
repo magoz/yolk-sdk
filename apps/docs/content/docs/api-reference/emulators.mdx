@@ -632,7 +632,7 @@ listing of a chat holding a sent message is not emulated.
 
 In a fault's `match`, `method` is the HTTP method, `path` the raw request path (a trailing `*`
 makes it a prefix), and `route` a route template of the manifest; a `route` that names no manifest
-row is rejected when the fault is added. The Notion, GitHub, Google, LinkedIn search, and MCP
+row is rejected when the fault is added. The Notion, GitHub, Google, Fastmail, LinkedIn search, and MCP
 faults take the same `match`.
 
 Each route answers only on the origin its fixtures record. `fetch` reads the origin from the
@@ -1544,7 +1544,7 @@ replies carry no header, so they record the evidence on each ledger entry instea
 is verified (`observedAt: '2026-09-30'`): the emulator follows the verified live Gateway recordings,
 and the Yolk repository checks its response shapes against each recording. The OpenAI, Anthropic,
 Codex, Grok, OpenCode Go, subscription-usage, email, R2, Fortnox, Microsoft, Dropbox, Notion,
-Todoist, Telegram, GitHub, Google, LinkedIn search, and MCP routes are unverified, like the
+Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn search, and MCP routes are unverified, like the
 synthetic fixtures they follow (the LinkedIn search routes and the MCP rows are reads, so none is
 held in the pending list).
 The email write routes are connector writes: until an owner-approved live run against a practice

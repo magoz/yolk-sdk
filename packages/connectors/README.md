@@ -457,8 +457,9 @@ Provide `FastmailDavClient` for calendars, vCards and file metadata. Bind `fastm
 password, or OAuth with `config.username` for calendar and address book discovery. The host must
 bound responses, protect credentials and disable redirects and automatic write retries. An accepted
 submission can outlive a failed move to Sent. See the
-[Fastmail guide](../../apps/docs/content/docs/connectors/fastmail.mdx) for actions, host-only JMAP
-batches, blob and file transfers, and limitations. Tested against synthetic responses only.
+[Fastmail guide](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/connectors/fastmail.mdx)
+for actions, host-only JMAP batches, blob and file transfers, and limitations. Tested against
+synthetic responses only.
 
 ## Google connector
 

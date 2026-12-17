@@ -60,7 +60,7 @@
 | `dropbox/conformance`         | Experimental Dropbox conformance cases, `DropboxConformanceConfig` seeds, and synthetic replay fixtures                                                                                                |
 | `email`                       | Portable IMAP reads/drafts/message state/labels, POP3 reads, and SMTP submission through a host email client                                                                                           |
 | `email/conformance`           | Experimental email port conformance cases, `EmailConformanceConfig` seeds, synthetic `PortFixture`s, and a plain-JSON bridge                                                                           |
-| `fastmail`                    | JMAP mail, contacts, Masked Email and vacation replies; CalDAV, CardDAV and WebDAV; host-only batches and transfers                                                                                    |
+| `fastmail`                    | JMAP mail, contacts, Masked Email and vacation replies; normalized reads, drafts, attachment files and batches; structured events, CalDAV, CardDAV and WebDAV                                          |
 | `fastmail/conformance`        | Experimental read-only Fastmail JMAP cases and synthetic fixtures                                                                                                                                      |
 | `figma`                       | Figma remote MCP auth data action and OAuth constants                                                                                                                                                  |
 | `figma/conformance`           | Experimental Figma target (from the real `figma.mcp_auth`), seeds, and synthetic fixtures for the `@yolk-sdk/mcp` cases                                                                                |
@@ -131,7 +131,9 @@
 - Action input numbers follow `patterns/AI_TOOL_SCHEMAS.md` Tool arguments (`Schema.Int` or
   `Schema.Finite`). Counts and page sizes are at least 1, with an upper bound only where the
   provider rejects larger values rather than clamping (Notion 100, Todoist 200; Gmail and Calendar
-  clamp). `test/agent-input-number-schema.test.ts` covers every exported connector.
+  clamp). Fastmail normalized pages cap at 50 to bound combined message output, including up to
+  16,000 characters per full body. `test/agent-input-number-schema.test.ts` covers every exported
+  connector.
 - `defineAction` returns `TypedConnectorAction`: `execute`/connector `invoke` remain dynamic wire
   boundaries; `executeTyped` accepts decoded input and validates with `Schema.toType` without
   replaying encoding transforms. Implementations still validate external provider/host output; the
@@ -753,8 +755,8 @@
   `folder`; only `movedMessageId` is optional. Shared batch outcome shapes (`EmailBatchMessageIds`,
   `EmailBatchOperationStatus`, `EmailBatchResultCode`, `EmailBatchResultItem`, `EmailBatchSummary`,
   `EmailBatchOperationOutput`) live in internal `email-batch.ts` and are re-exported from `/email`,
-  `/google`, and `/microsoft`; provider-native move outputs stay provider-side and IMAP move output
-  stays under generic email.
+  `/fastmail`, `/google`, and `/microsoft`; provider-native move outputs stay provider-side and IMAP
+  move output stays under generic email.
 - `email.delete_permanently` is a separate destructive batch-shaped action through optional
   `EmailClient.deletePermanently`. Hosts delete exactly the identified UID-scoped messages, never
   blanket-expunge, and do not claim backup/retention erasure; approval remains host policy.
@@ -1030,6 +1032,7 @@
   erasing categories. `permanentDelete` moves items into Recoverable Items/Purges, so
   retention/holds may still preserve them. Gmail labels, Outlook flags/folders/categories, and IMAP
   flags/keywords/folders are provider-native models that must never be presented as identical.
+  Fastmail `modify_labels` adds or removes JMAP mailbox memberships; its label IDs are mailbox IDs.
 - `gmail.get_thread` is a bounded normalized boundary: require an explicit format, decode message
   text with plain text preferred over HTML (base64url only: Gmail answers `format=full` `body.data`
   already transfer-decoded, so a part's `Content-Transfer-Encoding` is never applied again; verified
@@ -1054,16 +1057,16 @@
   attachment actions, and R2 presigner compatible.
 - Streamed downloads (`streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`,
   `streamGoogleDriveExport`, `streamTodoistAttachment`, `streamGmailAttachment`,
-  `streamOutlookAttachment`, `streamNotionFile`, `streamTelegramFile`,
-  `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile`,
-  `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's optional
-  `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and request
-  code (one internal resolve step per provider; change both paths there) and open content only
-  through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs in a
-  child scope that closes at once for a `Bytes` answer or any failure before the body, so a chain
-  holds one connection; it uses `stream` when the host has it, else one `request` chunk, refuses a
-  declared length over `maxBytes` before reading and a ranged 200, and ignores a declared length on
-  an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
+  `streamFastmailBlob`, `streamFastmailFile`, `streamOutlookAttachment`, `streamNotionFile`,
+  `streamTelegramFile`, `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`,
+  `streamFortnoxArchiveFile`, `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's
+  optional `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and
+  request code (one internal resolve step per provider; change both paths there) and open content
+  only through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs
+  in a child scope that closes at once for a `Bytes` answer or any failure before the body, so a
+  chain holds one connection; it uses `stream` when the host has it, else one `request` chunk,
+  refuses a declared length over `maxBytes` before reading and a ranged 200, and ignores a declared
+  length on an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
   `Content-Length`). The body is reachable only through `checkedStream`, which counts it once
   against `maxBytes` and the expected length (the provider size when it is a byte length, else the
   declared one) and fails `partial_content` otherwise; OneDrive passes no size (Graph metadata is no

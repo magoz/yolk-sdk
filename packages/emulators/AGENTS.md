@@ -5,12 +5,6 @@ Effect `HttpClient` routing that points code at them.
 
 ## Subpaths
 
-`@yolk-sdk/emulators/fastmail` (`src/fastmail.ts`) uses the shared fail-closed wrapper and lazy
-`statefulCoreRuntime`. Its two read routes mirror the synthetic Fastmail JMAP fixtures. Only the
-shared recognisable bearer, extra headers, JSON key order and media-type parameters may differ;
-reject queries, repeated keys and all other calls before faults. `test/fastmail-conformance.test.ts`
-checks byte parity and the real connector in-process and over loopback.
-
 | Subpath                               | Source                                   | Role                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@yolk-sdk/emulators/router`          | `src/router.ts`                          | `EmulatorRoute`, `EmulatedHttpClient.layer`, `InProcessHttpClient.layer`                                                                                                                                                                                                                                           |
@@ -31,6 +25,7 @@ checks byte parity and the real connector in-process and over loopback.
 | `@yolk-sdk/emulators/telegram`        | `src/telegram.ts`                        | Stateful, fixture-only Telegram Bot API emulator on `@emulators/core` (token in the path, never kept; sends recorded in state)                                                                                                                                                                                     |
 | `@yolk-sdk/emulators/github`          | `src/github.ts`                          | Stateful, fixture-only GitHub REST emulator on `@emulators/core` (issues, comments, labels, contents; fail closed; minted `Link`)                                                                                                                                                                                  |
 | `@yolk-sdk/emulators/google`          | `src/google.ts`                          | Stateful, fixture-only Gmail, Calendar, and Drive emulator on `@emulators/core` (two origins; fail closed; the practice send recorded in state)                                                                                                                                                                    |
+| `@yolk-sdk/emulators/fastmail`        | `src/fastmail.ts`                        | Fixture-only JMAP session and mail reads through the shared Node wrapper                                                                                                                                                                                                                                           |
 | `@yolk-sdk/emulators/linkedin-search` | `src/linkedin-search.ts`                 | Stateful, fixture-only Exa and Enrich Layer emulator on `@emulators/core` (two origins; fail closed; reads only; rejected keys kept as per-origin digests)                                                                                                                                                         |
 | `@yolk-sdk/emulators/mcp`             | `src/mcp.ts`                             | Stateful, fixture-only MCP servers on `@emulators/core` (synthetic modern and legacy profiles, the derived Afloat profile, the synthetic Figma profile; JSON-RPC rows; fail closed, constant refusals; minted sessions)                                                                                            |
 | `@yolk-sdk/emulators/kie`             | `src/kie.ts`                             | Stateful, fixture-only Kie Market API emulator on `@emulators/core` (task read and create; fail closed; bearer digest; created tasks recorded in state, never readable)                                                                                                                                            |
@@ -57,7 +52,7 @@ checks byte parity and the real connector in-process and over loopback.
 | (internal)                            | `src/microsoft/graph.ts`                 | Graph error envelope and codes, `$select`, paging/nextLink, `Prefer`, handler types                                                                                                                                                                                                                                |
 | (internal)                            | `src/microsoft/{calendar,mail,drive}.ts` | Calendar, Outlook (with `$batch`), and OneDrive (with copy monitor) handlers                                                                                                                                                                                                                                       |
 | (internal)                            | `src/microsoft/teams-sites*.ts`          | Fixture-only SharePoint site and Teams handlers (`teams-sites.ts`) and the eight fixtures copied as data (`teams-sites-recordings.ts`)                                                                                                                                                                             |
-| (internal)                            | `src/stateful-emulator.ts`               | Shared wrapper of `/dropbox`, `/notion`, `/todoist`, `/telegram`, `/github`, `/google`, `/linkedin-search`, `/mcp`, `/kie`: routes, shape checks, 400 not-emulated, faults, ledger, control plane; opt-ins (fail-closed, resolved mode, digest, bearer prefixes, variants, truncation; no core import)             |
+| (internal)                            | `src/stateful-emulator.ts`               | Wrapper for `/dropbox`, `/notion`, `/todoist`, `/telegram`, `/github`, `/google`, `/fastmail`, `/linkedin-search`, `/mcp`, `/kie`: routes, shape checks, 400 not-emulated, faults, ledger, control plane; opt-ins (fail-closed, resolved mode, digest, bearer prefixes, variants, truncation; no core import)      |
 | (internal)                            | `src/stateful-core.ts`                   | The `@emulators/core` adapter every subpath on the stateful wrapper passes as `createCore` (`statefulCoreRuntime`; Node-only, loads the core lazily)                                                                                                                                                               |
 | (internal)                            | `src/dropbox/{state,api}.ts`             | Dropbox state/seed schemas and default seed; route table, fixture error envelopes, metadata, cursors                                                                                                                                                                                                               |
 | (internal)                            | `src/notion/{state,api}.ts`              | Notion state/seed schemas and default seed; route table, error envelopes, object rendering, cursor paging                                                                                                                                                                                                          |
@@ -90,25 +85,26 @@ There is no root export or barrel.
   `src/stateful-core.ts` (also enforced). `src/fortnox.ts` and `src/microsoft.ts` import the core
   lazily (`await import`) inside their `make*Emulator`; `src/dropbox.ts`, `src/notion.ts`,
   `src/todoist.ts`, `src/telegram.ts`, `src/github.ts`, `src/google.ts`, `src/linkedin-search.ts`,
-  `src/mcp.ts`, and `src/kie.ts` do it through the shared adapter `statefulCoreRuntime`
-  (`src/stateful-core.ts`), which imports it lazily when their `make*Emulator`
+  `src/fastmail.ts`, `src/mcp.ts`, and `src/kie.ts` do it through the shared adapter
+  `statefulCoreRuntime` (`src/stateful-core.ts`), which imports it lazily when their `make*Emulator`
   (`makeDropboxEmulator`, `makeNotionEmulator`, `makeTodoistEmulator`, `makeTelegramEmulator`,
-  `makeGithubEmulator`, `makeGoogleEmulator`, `makeLinkedInSearchEmulator`, `makeMcpEmulator`,
-  `makeKieEmulator`) builds the runtime. So importing a subpath (for example the manifest, from the
-  evidence check) has no side effects. The one shared stateful wrapper, `src/stateful-emulator.ts`,
-  never imports the core: each subpath hands it the runtime (issue #139 merged the second wrapper,
-  `src/stateful-fixture.ts`, into it). Its credential guarding and unrecognised-ledger constants
-  live in `src/stateful-secrets.ts`, which imports no wrapper; the `/r2` port emulator also imports
-  it (`textClosureOutcome`, through `src/r2-guard.ts`). Build every new fixture-only stateful
-  emulator on `src/stateful-emulator.ts` (as `/github`, `/google`, `/linkedin-search`, `/mcp`, and
-  `/kie` are, in its opt-in fail-closed mode); a guarantee it lacks is added as an opt-in that
-  leaves the other emulators unchanged (shared helpers go to `src/stateful-secrets.ts`), with tests
-  (`test/stateful-emulator.test.ts`), never as a second wrapper.
+  `makeGithubEmulator`, `makeGoogleEmulator`, `makeFastmailEmulator`, `makeLinkedInSearchEmulator`,
+  `makeMcpEmulator`, `makeKieEmulator`) builds the runtime. So importing a subpath (for example the
+  manifest, from the evidence check) has no side effects. The one shared stateful wrapper,
+  `src/stateful-emulator.ts`, never imports the core: each subpath hands it the runtime (issue #139
+  merged the second wrapper, `src/stateful-fixture.ts`, into it). Its credential guarding and
+  unrecognised-ledger constants live in `src/stateful-secrets.ts`, which imports no wrapper; the
+  `/r2` port emulator also imports it (`textClosureOutcome`, through `src/r2-guard.ts`). Build every
+  new fixture-only stateful emulator on `src/stateful-emulator.ts` (as `/github`, `/google`,
+  `/fastmail`, `/linkedin-search`, `/mcp`, and `/kie` are, in its opt-in fail-closed mode); a
+  guarantee it lacks is added as an opt-in that leaves the other emulators unchanged (shared helpers
+  go to `src/stateful-secrets.ts`), with tests (`test/stateful-emulator.test.ts`), never as a second
+  wrapper.
 - `router` is Effect code; `gateway`, `openai`, `anthropic`, `codex`, `xai`, and `opencode` are
   plain Web fetch handlers (no Effect runtime needed, no Node builtins); `email` and `r2` are plain
   structural objects (no HTTP, socket, TLS, MIME, mail library, SigV4 signer, or S3 client); `node`,
   `fortnox`, `microsoft`, `dropbox`, `notion`, `todoist`, `telegram`, `github`, `google`,
-  `linkedin-search`, `mcp`, and `kie` are the Node subpaths.
+  `fastmail`, `linkedin-search`, `mcp`, and `kie` are the Node subpaths.
 - No top-level side effects, env reads, or network calls. `NODE_ENV` is read with `Config` inside
   `Effect.gen` when a router layer builds.
 - `@emulators/core` is Apache-2.0 and a dependency (not vendored or bundled; `tsdown` never bundles
@@ -142,45 +138,45 @@ There is no root export or barrel.
   `xAiGrokSubscriptionUsageEmulatorRoutes`, `fortnoxEmulatorRoutes`, `microsoftEmulatorRoutes`,
   `dropboxEmulatorRoutes`, `notionEmulatorRoutes`, `todoistEmulatorRoutes`,
   `telegramEmulatorRoutes`, `githubEmulatorRoutes`, `googleEmulatorRoutes`,
-  `linkedInSearchEmulatorRoutes`, `mcpEmulatorRoutes`, `kieEmulatorRoutes`). Each manifest route
-  needs its own handler: the fetch-handler emulators use `bindRouteHandlers`
-  (`src/route-evidence.ts`), which pairs them at construction and throws `EmulatorRouteUnmapped` for
-  a manifest route without a handler or a handler without a manifest route; Fortnox, Microsoft,
-  Dropbox, Notion, Todoist, Telegram, GitHub, Google, LinkedIn search, MCP, and Kie derive both from
-  one table (`src/fortnox/api.ts`, `src/microsoft/api.ts`, `src/dropbox/api.ts`,
-  `src/notion/api.ts`, `src/todoist/api.ts`, `src/telegram/api.ts`, `src/github/api.ts`,
-  `src/google.ts` over `src/google/{gmail,calendar,drive}.ts`, `src/linkedin-search/api.ts`,
-  `src/mcp/api.ts`, whose routes list their JSON-RPC rows as variants, and `src/kie/api.ts`). Every
-  Fortnox route cites a case. Besides the seven invoice and customer cases, eighteen `read` cases
-  cite `GET /3/companyinformation`, `GET /3/customers` (and `GET /3/customers/{CustomerNumber}`),
-  the 34 read-only `GET` routes of `src/fortnox/read-api.ts` (articles, price lists and prices, cost
-  centers, customer and supplier invoice payments, offers and the offer preview, print templates,
-  the inbox, company settings, the locked period, predefined accounts, labels, the five settings
-  registers, `/me`), and the 10 bookkeeping `GET` routes of `src/fortnox/bookkeeping-api.ts`
-  (financial years, accounts, voucher series, vouchers and the series sublist, voucher file
-  connections, SIE files). As for every emulator, the wire shapes come from those conformance
-  fixtures: synthetic bodies shaped from the Fortnox OpenAPI spec and the archived resource pages'
-  JSON examples (first rendered by this emulator's default seed, which fixed their key order, `@url`
-  links, and extra fields, then checked against the spec). `test/fortnox-conformance.test.ts` sends
-  every read fixture request to the default emulator and requires the fixture's status, content
-  type, and body byte for byte, so the emulator cannot drift from them; a fixture edit needs a cited
-  spec or live-run reason, never only an emulator change. The shapes stay minimal ones named after
-  the connector's read fields, rendered in the wire types the connector's schemas accept; like every
-  `/fortnox` route, they also answer requests no fixture records (other pages, filters, searches,
-  ids) from the state. Their writes (and side-effecting GETs such as
-  `/offers/{DocumentNumber}/email`, and the voucher, voucher file connection, and archive creates)
-  are not emulated and fail closed with the 404: a connector write route needs verified evidence or
-  a pending entry naming a conformance case's live run, and none of them has a case yet. The
-  owner-approved exception for fixtureless Fortnox reads (PR #202) is retired: no Fortnox route is
-  without a fixture, and no other emulator ever had a fixtureless-route exception (the Microsoft
-  emulator's legacy extrapolations, below, are behaviours on fixture-backed routes, not routes
-  without a fixture). The fixture-only `/todoist`, `/telegram`, `/github`, `/google`,
-  `/linkedin-search`, `/mcp`, and `/kie` emulators never add a route without a fixture: every route
-  cites a case (the leftover lookups' reads were added only with read cases recording them, tracking
-  #115: Todoist's project listing, `todoist.projects.list-cursor-paging`; GitHub's open-issue
-  listing and first comment page, `github.issues.open-listing`; Google's label listing, draft
-  search, free-text event query, and trashed-included Drive listing, `google.gmail.label-listing`,
-  `google.gmail.draft-search`, `google.calendar.free-text-query`,
+  `fastmailEmulatorRoutes`, `linkedInSearchEmulatorRoutes`, `mcpEmulatorRoutes`,
+  `kieEmulatorRoutes`). Each manifest route needs its own handler: the fetch-handler emulators use
+  `bindRouteHandlers` (`src/route-evidence.ts`), which pairs them at construction and throws
+  `EmulatorRouteUnmapped` for a manifest route without a handler or a handler without a manifest
+  route; Fortnox, Microsoft, Dropbox, Notion, Todoist, Telegram, GitHub, Google, Fastmail, LinkedIn
+  search, MCP, and Kie derive both from one table (`src/fortnox/api.ts`, `src/microsoft/api.ts`,
+  `src/dropbox/api.ts`, `src/notion/api.ts`, `src/todoist/api.ts`, `src/telegram/api.ts`,
+  `src/github/api.ts`, `src/google.ts` over `src/google/{gmail,calendar,drive}.ts`,
+  `src/fastmail.ts`, `src/linkedin-search/api.ts`, `src/mcp/api.ts`, whose routes list their
+  JSON-RPC rows as variants, and `src/kie/api.ts`). Every Fortnox route cites a case. Besides the
+  seven invoice and customer cases, eighteen `read` cases cite `GET /3/companyinformation`,
+  `GET /3/customers` (and `GET /3/customers/{CustomerNumber}`), the 34 read-only `GET` routes of
+  `src/fortnox/read-api.ts` (articles, price lists and prices, cost centers, customer and supplier
+  invoice payments, offers and the offer preview, print templates, the inbox, company settings, the
+  locked period, predefined accounts, labels, the five settings registers, `/me`), and the 10
+  bookkeeping `GET` routes of `src/fortnox/bookkeeping-api.ts` (financial years, accounts, voucher
+  series, vouchers and the series sublist, voucher file connections, SIE files). As for every
+  emulator, the wire shapes come from those conformance fixtures: synthetic bodies shaped from the
+  Fortnox OpenAPI spec and the archived resource pages' JSON examples (first rendered by this
+  emulator's default seed, which fixed their key order, `@url` links, and extra fields, then checked
+  against the spec). `test/fortnox-conformance.test.ts` sends every read fixture request to the
+  default emulator and requires the fixture's status, content type, and body byte for byte, so the
+  emulator cannot drift from them; a fixture edit needs a cited spec or live-run reason, never only
+  an emulator change. The shapes stay minimal ones named after the connector's read fields, rendered
+  in the wire types the connector's schemas accept; like every `/fortnox` route, they also answer
+  requests no fixture records (other pages, filters, searches, ids) from the state. Their writes
+  (and side-effecting GETs such as `/offers/{DocumentNumber}/email`, and the voucher, voucher file
+  connection, and archive creates) are not emulated and fail closed with the 404: a connector write
+  route needs verified evidence or a pending entry naming a conformance case's live run, and none of
+  them has a case yet. The owner-approved exception for fixtureless Fortnox reads (PR #202) is
+  retired: no Fortnox route is without a fixture, and no other emulator ever had a fixtureless-route
+  exception (the Microsoft emulator's legacy extrapolations, below, are behaviours on fixture-backed
+  routes, not routes without a fixture). The fixture-only `/todoist`, `/telegram`, `/github`,
+  `/google`, `/fastmail`, `/linkedin-search`, `/mcp`, and `/kie` emulators never add a route without
+  a fixture: every route cites a case (the leftover lookups' reads were added only with read cases
+  recording them, tracking #115: Todoist's project listing, `todoist.projects.list-cursor-paging`;
+  GitHub's open-issue listing and first comment page, `github.issues.open-listing`; Google's label
+  listing, draft search, free-text event query, and trashed-included Drive listing,
+  `google.gmail.label-listing`, `google.gmail.draft-search`, `google.calendar.free-text-query`,
   `google.drive.list-includes-trashed`). The Google draft search and event query are recorded only
   empty: they answer only while the state can match nothing (the draft search: no draft created here
   and no held message labelled `DRAFT`; the event query: no event of the calendar, cancelled
@@ -205,13 +201,14 @@ There is no root export or barrel.
   composed beside the chat route like the usage routes) today, on `src/fixture-route.ts`, the
   `/email` port emulator (its own latitude, not-emulated answer, faults, and parity test, below; it
   does not use the kernel), and the stateful `/dropbox`, `/notion`, `/github`, `/google`,
-  `/linkedin-search`, `/mcp`, and `/kie` emulators and `/todoist` and `/telegram` emulators (all on
-  `src/stateful-emulator.ts`; each with its own latitude and drift tests, below). The earlier model
-  routes (`/gateway`, `/openai`, `/anthropic`, `/codex`, `/xai` Messages and Responses) predate the
-  rule and keep their synthetic behaviour and 404 fallback unchanged; do not copy that behaviour
-  into new routes. The stateful `/fortnox` and `/microsoft` emulators predate the rule and are not
-  fixture-only: they keep entity state on `@emulators/core`, answer unknown routes with a ledgered
-  404 in the provider's error envelope, and fail closed on anything not emulated (below).
+  `/fastmail`, `/linkedin-search`, `/mcp`, and `/kie` emulators and `/todoist` and `/telegram`
+  emulators (all on `src/stateful-emulator.ts`; each with its own latitude and drift tests, below).
+  The earlier model routes (`/gateway`, `/openai`, `/anthropic`, `/codex`, `/xai` Messages and
+  Responses) predate the rule and keep their synthetic behaviour and 404 fallback unchanged; do not
+  copy that behaviour into new routes. The stateful `/fortnox` and `/microsoft` emulators predate
+  the rule and are not fixture-only: they keep entity state on `@emulators/core`, answer unknown
+  routes with a ledgered 404 in the provider's error envelope, and fail closed on anything not
+  emulated (below).
 - Request-shape latitude (fixture-only HTTP routes, the only accepted deviations): any credential
   value (never checked or stored); extra request headers; JSON key order; any string value except
   the discriminators `model`, `role`, `type`, and `phase`; any positive integer where the recording
@@ -229,13 +226,13 @@ There is no root export or barrel.
 - Evidence policy: unknown emulated API routes fail closed and are written to the ledger (404 JSON
   on the earlier model-route emulators, `/fortnox`, and `/microsoft`, 400 not-emulated on
   fixture-only routes, `/dropbox`, `/notion`, `/todoist`, `/telegram`, `/github`, `/google`,
-  `/linkedin-search`, `/mcp`, and `/kie`; control-plane requests are never recorded); unverified
-  routes answer but carry `x-emulator-evidence: unverified` (the `/email` port emulator has no
-  headers: its ledger entries carry `evidence`), are tagged in the ledger, and are listed by the
-  evidence check; evidence older than 30 days warns; connector write routes need `verified` evidence
-  with a readable, not-future `observedAt` and at least one cited case, and a verified route fails
-  when none of its cited cases has a `verified` fixture (the check fails otherwise, except for
-  pending entries below).
+  `/fastmail`, `/linkedin-search`, `/mcp`, and `/kie`; control-plane requests are never recorded);
+  unverified routes answer but carry `x-emulator-evidence: unverified` (the `/email` port emulator
+  has no headers: its ledger entries carry `evidence`), are tagged in the ledger, and are listed by
+  the evidence check; evidence older than 30 days warns; connector write routes need `verified`
+  evidence with a readable, not-future `observedAt` and at least one cited case, and a verified
+  route fails when none of its cited cases has a `verified` fixture (the check fails otherwise,
+  except for pending entries below).
 - Pending evidence: `scripts/emulator-evidence-pending.json` is the only way to keep an unverified
   connector write route from failing the check, and only until its `expires` date (a PENDING
   warning, reported first). Never weaken the rule, extend an expiry silently, or add an entry
@@ -256,18 +253,18 @@ There is no root export or barrel.
   answers an evidence-tagged 500 in the service's error envelope, recorded in the ledger
   (`responseError`); that recovery never depends on the injectable clock (a clock that throws falls
   back to a fixed synthetic date). The fixture-only `/dropbox`, `/notion`, `/todoist`, `/telegram`,
-  `/github`, `/google`, `/linkedin-search`, `/mcp`, and `/kie` answer
+  `/github`, `/google`, `/fastmail`, `/linkedin-search`, `/mcp`, and `/kie` answer
   `{ error: { type: 'emulator_error' } }` instead and their recovery reads no clock at all (see
   below).
 - Every model and fixture-route fetch-handler emulator is built on `src/emulator-kernel.ts` (the
   `/email` port emulator is not; the stateful `/fortnox` and `/microsoft` keep their own wrappers,
-  `/dropbox`, `/notion`, `/todoist`, `/telegram`, `/github`, `/google`, `/linkedin-search`, `/mcp`,
-  and `/kie` share `src/stateful-emulator.ts`; see below): fault and scripted-turn state (strict
-  decoding), the ledger, pull-driven bodies with `error-after-chunks` / `truncate-after-chunks`,
-  status-fault and scripted-error responses, the `/_emulate/*` control plane, coverage, evidence
-  tagging, and route binding (`serve` throws `EmulatorRouteUnmapped`). Wire cores add only request
-  parsing, framing, their ledger fields, and wire-specific faults; do not re-implement kernel pieces
-  in a core.
+  `/dropbox`, `/notion`, `/todoist`, `/telegram`, `/github`, `/google`, `/fastmail`,
+  `/linkedin-search`, `/mcp`, and `/kie` share `src/stateful-emulator.ts`; see below): fault and
+  scripted-turn state (strict decoding), the ledger, pull-driven bodies with `error-after-chunks` /
+  `truncate-after-chunks`, status-fault and scripted-error responses, the `/_emulate/*` control
+  plane, coverage, evidence tagging, and route binding (`serve` throws `EmulatorRouteUnmapped`).
+  Wire cores add only request parsing, framing, their ledger fields, and wire-specific faults; do
+  not re-implement kernel pieces in a core.
 - OpenAI-compatible Chat Completions emulators share `src/chat-completions.ts`: request parsing, SSE
   framing, JSON mode, and scripted completions on top of the kernel. Each subpath supplies only its
   path and manifest, model lists, error envelope and unknown-model status and error (or whole body),
@@ -848,6 +845,9 @@ There is no root export or barrel.
   or whose list changed) is not emulated. The bullet has four copies that change together with
   `test/google.test.ts`: this one, the `src/google.ts` header, `README.md` (Google emulator), and
   `apps/docs/content/docs/api-reference/emulators.mdx` (Google emulator).
+- Fastmail (`src/fastmail.ts`): two unverified read routes mirror the synthetic JMAP fixtures. Only
+  the shared recognisable bearer, extra headers, JSON key order and media-type parameters may
+  differ; reject queries, repeated keys and all other calls before faults.
 - LinkedIn search (`src/linkedin-search.ts` + `src/linkedin-search/{state,api}.ts`) is stateful AND
   fixture-only, without exceptions, on `src/stateful-emulator.ts` in its opt-in fail-closed mode,
   and follows the shared fail-closed rule stated for GitHub above, unchanged (no route has a path
@@ -1117,6 +1117,9 @@ There is no root export or barrel.
 - Synthetic data only: model ids, texts, and hosts must be synthetic.
 
 ## Tests
+
+`test/fastmail-conformance.test.ts` checks byte parity and the real connector in process and over
+loopback.
 
 `test/router.test.ts`, `test/router-redirects.test.ts` (redirects and `mapRequest` never escape the
 route table, with a second unrouted loopback server), `test/gateway.test.ts`,
