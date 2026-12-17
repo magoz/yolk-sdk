@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { Predicate } from 'effect'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { parse } from 'yaml'
+import { parse, parseDocument } from 'yaml'
 import { record } from '../ci-reporter.ts'
 
 const scratch = () => {
@@ -15,12 +16,12 @@ const scratch = () => {
 }
 
 describe('CI gates', () => {
-  it('installs only into a free hooks directory and respects custom hooks', () => {
+  it('installs only pre-push, respects existing hooks and opts in per worktree', () => {
     const dir = scratch()
 
     const env: NodeJS.ProcessEnv = {
       NODE_ENV: 'test',
-      PATH: process.env.PATH,
+      PATH: `${dir}:${process.env.PATH}`,
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1'
     }
@@ -33,36 +34,81 @@ describe('CI gates', () => {
 
     git('init', '-q')
     mkdirSync(join(dir, 'hooks'))
-    writeFileSync(join(dir, 'hooks/pre-push'), '')
-    writeFileSync(join(dir, '.git/hooks/pre-commit'), '')
+    mkdirSync(join(dir, 'scripts'))
+    writeFileSync(join(dir, 'scripts/ci.sh'), '')
+    writeFileSync(join(dir, 'hooks/pre-push'), readFileSync('hooks/pre-push'))
+    writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\necho "$1"\n', { mode: 0o755 })
+    const hook = join(dir, '.git/hooks/pre-push')
+
+    for (const path of ['custom', '/dev/null']) {
+      git('config', 'core.hooksPath', path)
+      install()
+      expect(git('config', 'core.hooksPath').trim()).toBe(path)
+      expect(existsSync(hook)).toBe(false)
+    }
+
+    git('config', '--unset', 'core.hooksPath')
+    writeFileSync(hook, 'custom')
+    install()
+    expect(readFileSync(hook, 'utf8')).toBe('custom')
+    rmSync(hook)
+    writeFileSync(join(dir, '.git/hooks/pre-commit'), 'keep')
+    install()
     install()
     expect(git('config', '--local', '--list')).not.toContain('hookspath')
-    rmSync(join(dir, '.git/hooks/pre-commit'))
-    install()
-    expect(git('config', 'core.hooksPath').trim()).toBe('hooks')
-    git('config', 'core.hooksPath', 'custom')
-    install()
-    expect(git('config', 'core.hooksPath').trim()).toBe('custom')
+    expect(readFileSync(join(dir, '.git/hooks/pre-commit'), 'utf8')).toBe('keep')
+
+    const push = (cwd: string, input: string) =>
+      execFileSync(hook, [], { cwd, env, input, encoding: 'utf8' })
+
+    expect(push(dir, '(delete) a b c\n')).toBe('')
+    expect(push(dir, 'refs/heads/main a b c\n')).toBe('pre-push\n')
+    git('add', 'hooks', 'scripts')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init')
+    git('worktree', 'add', '-q', '--detach', 'other')
+    expect(push(join(dir, 'other'), 'refs/heads/main a b c\n')).toBe('')
   })
 
   it('keeps every full check and unit shard behind a fail-closed hosted job', () => {
     const workflow: unknown = parse(readFileSync('.github/workflows/verify.yml', 'utf8'))
+    const event = "(github.event.action != 'edited' || github.event.changes.base)"
+    const full = `github.event.pull_request.draft != true && ${event}`
 
     expect(workflow).toMatchObject({
       permissions: { contents: 'read' },
+      concurrency: {
+        group:
+          "verify-${{ github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) || github.event.pull_request.number || github.run_id }}",
+        'cancel-in-progress': "${{ github.event_name == 'pull_request' }}"
+      },
       jobs: {
         static: {
+          if: full,
           'runs-on': 'ubuntu-latest',
           strategy: { matrix: { suite: ['types', 'packages', 'tools', 'source'] } }
         },
         suites: {
+          if: full,
           'runs-on': 'ubuntu-latest',
           strategy: { matrix: { part: ['1/3', '2/3', '3/3', 'db', 'workflow'] } }
         },
-        fast: { 'runs-on': 'ubuntu-latest' },
-        e2e: { 'runs-on': 'ubuntu-24.04' }
+        fast: {
+          'runs-on': 'ubuntu-latest',
+          if: `github.event_name == 'pull_request' && github.event.pull_request.draft && ${event}`
+        },
+        e2e: { 'runs-on': 'ubuntu-24.04', if: full }
       }
     })
+
+    for (const name of ['check', 'test', 'e2e']) {
+      expect(workflow).toMatchObject({
+        jobs: {
+          [name]: {
+            name: `\${{ (github.event.pull_request.draft || (github.event.action == 'edited' && !github.event.changes.base)) && 'deferred ${name}' || '${name}' }}`
+          }
+        }
+      })
+    }
 
     for (const [name, dependency] of [
       ['check', 'static'],
@@ -72,12 +118,79 @@ describe('CI gates', () => {
         jobs: {
           [name]: {
             needs: dependency,
-            if: 'always() && github.event.pull_request.draft != true',
+            if: `always() && ${full}`,
             steps: [{ run: 'test "${{ needs.' + dependency + '.result }}" = success' }]
           }
         }
       })
     }
+  })
+
+  it('starts strict on history lookup failure or partial download', () => {
+    const workflow = parseDocument(readFileSync('.github/workflows/verify.yml', 'utf8'))
+    const restore = workflow.getIn(['jobs', 'suites', 'steps', 1, 'run'])
+
+    if (!Predicate.isString(restore)) throw new Error('Missing history step')
+
+    for (const failure of ['list', 'download', 'none']) {
+      const dir = scratch()
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/bash
+if [[ $2 == list ]]; then echo 10; else mkdir -p "\${!#}"; touch "\${!#}/history.json"; fi
+[[ $2 != ${failure} ]]
+`,
+        { mode: 0o755 }
+      )
+
+      const output = execFileSync('bash', ['-euc', restore], {
+        env: {
+          NODE_ENV: 'test',
+          PATH: `${dir}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          GITHUB_RUN_ID: '11',
+          PART: '0'
+        },
+        encoding: 'utf8'
+      })
+
+      expect(output.includes('::warning::')).toBe(failure !== 'none')
+      expect(existsSync(join(dir, 'previous/history.json'))).toBe(failure === 'none')
+    }
+  })
+
+  it('finishes the source-writing lint corpus before Box readers, then runs DB and Workflow', () => {
+    const dir = scratch()
+    writeFileSync(
+      join(dir, 'pnpm'),
+      `#!/bin/sh
+echo "$1"
+case "$1" in
+  install) exit 0 ;;
+  test:anti-slop) touch "$CI_RUNNER_CACHE/clean" ;;
+  *) test -f "$CI_RUNNER_CACHE/clean" ;;
+esac
+`,
+      { mode: 0o755 }
+    )
+
+    const output = execFileSync('bash', ['scripts/ci.sh', 'box'], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CI_RUNNER_CACHE: dir },
+      encoding: 'utf8'
+    })
+      .trim()
+      .split('\n')
+
+    expect(output.slice(0, 2)).toEqual(['install', 'test:anti-slop'])
+    expect(output.slice(2, -2).sort()).toEqual([
+      'check:packages',
+      'check:source',
+      'check:types',
+      'models:check',
+      'test:scripts',
+      'test:unit'
+    ])
+    expect(output.slice(-2)).toEqual(['test:db', '--filter'])
   })
 
   it('collects parallel failures and never treats a failed push lane as success', () => {

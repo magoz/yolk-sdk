@@ -18,7 +18,10 @@ case ${1:-} in
     mkdir -p "$cache"
     pnpm install --frozen-lockfile --prefer-offline
     export NODE_COMPILE_CACHE="$cache/node"
-    lanes=(check:types check:packages check:source check:tools test:unit)
+    # The lint corpus briefly writes invalid files under real source roots. Finish it
+    # before any compiler, package boundary check or other source scan starts.
+    pnpm test:anti-slop
+    lanes=(check:types check:packages check:source test:scripts models:check test:unit)
     ;;
   *) exit 2 ;;
 esac

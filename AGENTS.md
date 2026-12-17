@@ -21,9 +21,10 @@ in `apps/*`; private runnable examples live in `examples/*` and `cloudflare/*`.
   covers: CI (`.github/workflows/verify.yml`) runs it on ready pull requests into `main`, and the
   publish workflow's read-only `checks` job (with `pnpm test:checker` and the DB suites) before a
   release; `publish` needs that job.
-- Run `pnpm verify` (`pnpm check`, then `pnpm test:run`) before marking a pull request ready: it is
-  what `.github/workflows/verify.yml` runs, beside its e2e job (`pnpm test:e2e`; run the specs a
-  change affects locally).
+- Run `pnpm verify` (`pnpm check`, then `pnpm test:run`) before marking a pull request ready.
+  `.github/workflows/verify.yml` also runs Workflow integration
+  (`pnpm --filter @yolk-sdk/vercel-workflows test:workflow`) and e2e (`pnpm test:e2e`); run the
+  affected suites locally.
 - Follow local `AGENTS.md` before editing scoped app/package areas; root owns repo-wide boundaries
   only.
 - Never commit ignored generated/dev artifacts (`.next`, `.turbo`, `.source`, package `dist`,
@@ -151,12 +152,12 @@ Keep `.repos/**` out of workspace, lint, typecheck, test, and build.
 
 ## NOTES
 
-- CI: `pnpm install` sets up `hooks/pre-push` unless hooks are already managed. `pnpm pre-push` runs
-  types, source checks, models and incremental units. `.github/workflows/verify.yml` runs fast
-  checks on drafts into `main`, full checks on ready PRs into `main` and `main` pushes. Keep all
-  public workflows on GitHub-hosted runners. Private verification, test history and required checks:
-  `docs/adr/0024-ci-gates.md`. Vercel auto-deploys the app. Package publish policy lives in
-  `patterns/PACKAGE_DISTRIBUTION.md`.
+- CI: `pnpm install` opts this worktree into `hooks/pre-push` unless a hook path or a different
+  pre-push hook is already configured. `pnpm pre-push` runs types, source checks, models and
+  incremental units. `.github/workflows/verify.yml` runs fast checks on drafts into `main`, full
+  checks on ready PRs into `main` and `main` pushes. Keep all public workflows on GitHub-hosted
+  runners. Private verification, test history and required checks: `docs/adr/0024-ci-gates.md`.
+  Vercel auto-deploys the app. Package publish policy lives in `patterns/PACKAGE_DISTRIBUTION.md`.
 - `pnpm tsc` is TypeScript 7 (Effect-patched tsrs) with Effect diagnostics; editors should run the
   Effect language server (`patterns/TYPESCRIPT_CONVENTIONS.md`), and `pnpm tsc` is the truth.
 - Root `vitest.config.ts` runs every package as its own project (its own `vitest.config.ts`, so a

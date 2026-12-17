@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  group: verify-${{ github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -18,7 +18,7 @@ permissions:
 # checked-out packageManager pin. Only a newer PR run cancels a previous one.
 jobs:
   fast:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,7 +34,7 @@ jobs:
       - run: pnpm test:unit --changed HEAD^1 --passWithNoTests
 
   static:
-    if: github.event.pull_request.draft != true
+    if: &full github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.base)
     strategy:
       fail-fast: false
       matrix:
@@ -53,8 +53,8 @@ jobs:
   # Keep the required contexts stable across changes to the matrices. A failed, cancelled
   # or unexpectedly skipped dependency must never produce a green aggregate.
   check:
-    name: ${{ github.event.pull_request.draft && 'deferred check' || 'check' }}
-    if: always() && github.event.pull_request.draft != true
+    name: ${{ (github.event.pull_request.draft || (github.event.action == 'edited' && !github.event.changes.base)) && 'deferred check' || 'check' }}
+    if: &aggregate always() && github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.base)
     needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -62,7 +62,7 @@ jobs:
       - run: test "${{ needs.static.result }}" = success
 
   suites:
-    if: github.event.pull_request.draft != true
+    if: *full
     permissions:
       contents: read
       actions: read
@@ -83,11 +83,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PART: ${{ strategy.job-index }}
         run: |
-          previous=$(gh run list --workflow verify.yml --branch main --event push --limit 10 \
-            --json databaseId,status --jq "map(select(.status == \"completed\" and .databaseId < $GITHUB_RUN_ID))[0].databaseId // empty")
-          if [[ -n "$previous" ]]; then
-            gh run download "$previous" --name "vitest-$PART-a1" --dir "$RUNNER_TEMP/previous" ||
-              echo '::warning::History unavailable; all retries must pass on first attempt.'
+          if ! previous=$(gh run list --workflow verify.yml --branch main --event push --limit 10 \
+            --json databaseId,status --jq "map(select(.status == \"completed\" and .databaseId < $GITHUB_RUN_ID))[0].databaseId // empty"); then
+            echo '::warning::History lookup failed; all tests must pass on first attempt.'
+          elif [[ -n "$previous" ]]; then
+            if gh run download "$previous" --name "vitest-$PART-a1" --dir "$RUNNER_TEMP/download"; then
+              mv "$RUNNER_TEMP/download" "$RUNNER_TEMP/previous"
+            else
+              echo '::warning::History unavailable; all tests must pass on first attempt.'
+            fi
           fi
       # Match the release runtime, including checker tests. Each DB run owns its container.
       - uses: ./.github/actions/install
@@ -108,8 +112,8 @@ jobs:
           retention-days: 14
 
   test:
-    name: ${{ github.event.pull_request.draft && 'deferred test' || 'test' }}
-    if: always() && github.event.pull_request.draft != true
+    name: ${{ (github.event.pull_request.draft || (github.event.action == 'edited' && !github.event.changes.base)) && 'deferred test' || 'test' }}
+    if: *aggregate
     needs: suites
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -117,8 +121,8 @@ jobs:
       - run: test "${{ needs.suites.result }}" = success
 
   e2e:
-    name: ${{ github.event.pull_request.draft && 'deferred e2e' || 'e2e' }}
-    if: github.event.pull_request.draft != true
+    name: ${{ (github.event.pull_request.draft || (github.event.action == 'edited' && !github.event.changes.base)) && 'deferred e2e' || 'e2e' }}
+    if: *full
     # Playwright 1.57 supports Ubuntu 24.04 (#489).
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -165,8 +165,9 @@ test reaches through a spawned process (the tooling suites' CLIs). It also never
 Run the full `pnpm test:unit` (or `pnpm test:run`) before finishing.
 
 **Pre-commit checklist:** `pnpm verify` (`pnpm check`, then `pnpm test:run`: types, lint, docs,
-tooling and every suite, DB included), what CI's `verify.yml` runs beside its e2e job
-(`pnpm test:e2e`).
+tooling, unit and DB suites). Ready PRs also run Workflow directive integration
+(`pnpm --filter @yolk-sdk/vercel-workflows test:workflow`) and Playwright (`pnpm test:e2e`). Run the
+affected suites locally. See [CI gates](../docs/adr/0024-ci-gates.md) for retry policy.
 
 ## Anti-Patterns
 

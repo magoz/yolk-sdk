@@ -70,8 +70,6 @@ zero violations and no disable comment (the few hits were fixed):
 
 Evaluated and left off, with their hit counts on this repo when ported:
 
-- Type-aware rules (`no-floating-promises`, `switch-exhaustiveness-check`, …): this folder's policy
-  keeps Oxlint syntax-only; `pnpm tsc` is the type gate.
 - `local/no-test-throw-guard` (335) and `local/no-effect-run-in-test` (227): test-style rules that
   would rewrite a third of the suites; `patterns/EFFECT_TESTING.md` still allows both forms.
 - `local/no-exported-data-tagged-error` (99): `patterns/EFFECT_BEST_PRACTICES.md` allows

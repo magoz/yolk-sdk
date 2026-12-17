@@ -15,6 +15,9 @@ use `Option.fromNullishOr` rather than manually branching into `Option.some`/`Op
 `unknown` / `object` at decode, JSON-walk, and opaque-reject contracts; do not introduce aliases or
 casts to satisfy retired syntax-only lint.
 
+Dynamic `import()` can reject. Use `Effect.tryPromise` and map the rejection to a typed error.
+`local/no-effect-promise-import` flags dynamic imports inside `Effect.promise` outside tests.
+
 ### 2. NEVER Use `catch` When Error Type Is `never`
 
 ```typescript

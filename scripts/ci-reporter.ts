@@ -15,8 +15,8 @@ const Observation = Schema.Struct({
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Observation)))
 
-// Every test still runs. Two recovered failures in ten main pushes earn one retry;
-// ten clean runs clear it. A persistent failure always fails Vitest itself.
+// Every test still runs. A retry can pass only while at least two recovered failures
+// remain in the previous ten main observations. Persistent failures always fail Vitest.
 export const record = (previous: readonly Outcome[], result: Outcome) => {
   const recent = previous.slice(-10)
   const quarantined = recent.filter(outcome => outcome === 'flake').length >= 2
