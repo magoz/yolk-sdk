@@ -107,6 +107,15 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
   const narrowsMethod = (previous: ts.Symbol, current: ts.Symbol) => {
     if (!(previous.flags & ts.SymbolFlags.Method)) return false
 
+    // Both revisions instantiate methods inherited from the same installed library (e.g.
+    // Effect Schema). Their anonymous generic parameters have distinct checker identities.
+    // Leave those shared declarations to the enclosing type's assignability check.
+    if (
+      previous.declarations?.length &&
+      previous.declarations.every(node => current.declarations?.includes(node))
+    )
+      return false
+
     const calls = (symbol: ts.Symbol) =>
       checker.getNonNullableType(checker.getTypeOfSymbol(symbol)).getCallSignatures()
 

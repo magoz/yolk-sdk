@@ -75,6 +75,27 @@ it('checks subpaths in the owning package and each public document independently
   ).toEqual([`${full} missing from README`, `${full} missing from API reference`])
 })
 
+it('accepts unchanged Effect unions inheriting methods from the same dependency', () => {
+  // Both source copies must resolve the installed Effect declarations, like the real comparison.
+  const dir = mkdtempSync(join(process.cwd(), 'node_modules', 'yolk-release-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+
+  const entry = (version: string) => {
+    const file = join(dir, `${version}.ts`)
+    writeFileSync(
+      file,
+      `import { Schema } from 'effect'
+      class A extends Schema.TaggedClass<A>()('A', { value: Schema.String }) {}
+      class B extends Schema.TaggedClass<B>()('B', { value: Schema.String }) {}
+      export const Union = Schema.Union([A, B])`
+    )
+
+    return { specifier: 'pkg', file }
+  }
+
+  expect(compareApi([entry('before')], [entry('after')])).toEqual([])
+})
+
 it('finds removed paths, lost re-exports, erased values, narrowed inputs and required fields', () => {
   const dir = fixture()
 
