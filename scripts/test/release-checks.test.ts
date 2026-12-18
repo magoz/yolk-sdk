@@ -85,8 +85,8 @@ it('accepts unchanged Effect unions inheriting methods from the same dependency'
     writeFileSync(
       file,
       `import { Schema } from 'effect'
-      class A extends Schema.TaggedClass<A>()('A', { value: Schema.String }) {}
-      class B extends Schema.TaggedClass<B>()('B', { value: Schema.String }) {}
+      export class A extends Schema.TaggedClass<A>()('A', { value: Schema.String }) {}
+      export class B extends Schema.TaggedClass<B>()('B', { value: Schema.String }) {}
       export const Union = Schema.Union([A, B])`
     )
 
