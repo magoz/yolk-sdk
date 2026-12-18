@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { compareApi } from '../api-compatibility.ts'
 import { subpathFailures } from '../package-catalog.ts'
-import { noteCoverage } from '../release-notes.ts'
+import { noteCoverage, unexpectedBreaks } from '../release-notes.ts'
 
 const fixture = () => {
   const root = mkdtempSync(join(tmpdir(), 'yolk-release-'))
@@ -27,6 +27,7 @@ it('requires real unconsumed notes across exactly the fixed group', () => {
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ fixed: [['a', 'b']] }))
   writeFileSync(join(dir, 'pre.json'), JSON.stringify({ mode: 'pre', changesets: ['old'] }))
   writeFileSync(join(dir, 'old.md'), '---\nb: major\n---\nPrior canary')
+  writeFileSync(join(dir, 'readme.md'), '---\nb: major\n---\nIgnored by Changesets')
   writeFileSync(join(dir, 'new.md'), '---\na: patch\nb: none\n---\nFix a')
   expect(noteCoverage(root)).toEqual(['b'])
   writeFileSync(join(dir, 'rest.md'), '---\nb: patch\n---\n  ')
@@ -35,6 +36,29 @@ it('requires real unconsumed notes across exactly the fixed group', () => {
   expect(noteCoverage(root)).toEqual([])
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ fixed: [['a']] }))
   expect(() => noteCoverage(root)).toThrow('Fixed group')
+})
+
+it('matches only the exact break in a new note with the right owner and bump', () => {
+  const file = join(fixture(), 'change.md')
+  const failure = 'Incompatible type: @yolk-sdk/agent/protocol: Event'
+  const versions = new Map([['@yolk-sdk/agent', '0.1.0-canary.191']])
+
+  const note = (pkg: string, bump: string) =>
+    writeFileSync(file, `---\n'${pkg}': ${bump}\n---\nBreaking API: \`${failure}\``)
+
+  note('@yolk-sdk/agent', 'minor')
+  expect(unexpectedBreaks([failure], [], versions)).toEqual([failure])
+  expect(unexpectedBreaks([failure, 'another'], [file], versions)).toEqual(['another'])
+  expect(unexpectedBreaks([], [file], versions)).toEqual([expect.stringContaining('stale')])
+  note('@yolk-sdk/pool', 'major')
+  expect(unexpectedBreaks([failure], [file], versions)).toContain(failure)
+  note('@yolk-sdk/agent', 'patch')
+  expect(unexpectedBreaks([failure], [file], versions)).toContain(failure)
+  versions.set('@yolk-sdk/agent', '1.0.0')
+  note('@yolk-sdk/agent', 'minor')
+  expect(unexpectedBreaks([failure], [file], versions)).toContain(failure)
+  note('@yolk-sdk/agent', 'major')
+  expect(unexpectedBreaks([failure], [file], versions)).toEqual([])
 })
 
 it('checks subpaths in the owning package and each public document independently', () => {
@@ -66,6 +90,8 @@ it('finds removed paths, lost re-exports, erased values, narrowed inputs and req
   const old = entry(
     'before',
     `export { helper, Item } from './helper';
+    export interface Config { id: string; reservePercent?: number }
+    export declare class Factory { static create(): Factory }
     export type Options = { id: string }; export declare function run(s: string): string;
     export declare function wider(s: string): string; export type Box<T> = { value: T }
     export class Stable { private id: string; read(): string { return this.id } }`
@@ -74,13 +100,18 @@ it('finds removed paths, lost re-exports, erased values, narrowed inputs and req
   const current = entry(
     'after',
     `export type { Item } from './helper';
+    export interface Config { id: string }
+    export declare class Factory { create(): Factory }
     export type Options = { id: string, required: boolean }; export declare function run(s: 'x'): string;
     export declare function wider(s: string | number): string; export type Box<T> = { value: T }; export const added = 0
     export class Stable { private id: string; read(): string { return this.id.trim() } }`
   )
 
   expect(compareApi([old, { ...old, specifier: 'pkg/lost' }], [current]).sort()).toEqual([
+    'Incompatible type: pkg: Config',
+    'Incompatible type: pkg: Factory',
     'Incompatible type: pkg: Options',
+    'Incompatible value: pkg: Factory',
     'Incompatible value: pkg: Item',
     'Incompatible value: pkg: run',
     'Removed export: pkg: helper',

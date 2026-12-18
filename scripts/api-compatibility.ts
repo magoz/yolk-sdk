@@ -44,7 +44,7 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
 
             if (method)
               return [
-                `${member.name?.getText() ?? 'constructor'}:${checker.signatureToString(method, member, ts.TypeFormatFlags.NoTruncation)}`
+                `${member.kind}:${ts.getCombinedModifierFlags(member)}:${member.name?.getText() ?? 'constructor'}:${checker.signatureToString(method, member, ts.TypeFormatFlags.NoTruncation)}`
               ]
           }
 
@@ -102,6 +102,21 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
     )
   }
 
+  // Structural assignability permits losing optional members, breaking reads and literal inputs.
+  const losesMember = (old: ts.Type, current: ts.Type) =>
+    checker.getPropertiesOfType(old).some(property => {
+      if (property.name.startsWith('__@') || property.name.startsWith('__#')) return false
+
+      if (
+        property.declarations?.some(
+          node => ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Private
+        )
+      )
+        return false
+
+      return !checker.getPropertyOfType(current, property.name)
+    })
+
   const failures: string[] = []
   const current = new Map(after.map(entry => [entry.specifier, entry]))
 
@@ -124,6 +139,7 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
         if (
           old.value &&
           (!replacement.value ||
+            losesMember(old.value, replacement.value) ||
             (!checker.isTypeAssignableTo(replacement.value, old.value) &&
               signature(old.target, old.value) !==
                 signature(replacement.target, replacement.value)))
@@ -133,6 +149,7 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
         if (
           old.type &&
           (!replacement.type ||
+            losesMember(old.type, replacement.type) ||
             ((!checker.isTypeAssignableTo(old.type, replacement.type) ||
               !checker.isTypeAssignableTo(replacement.type, old.type)) &&
               signature(old.target, old.type) !== signature(replacement.target, replacement.type)))

@@ -19,6 +19,10 @@ permissions:
 jobs:
   fast:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [source, '1/4', '2/4', '3/4', '4/4']
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,9 +33,12 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm check:source
-      - run: pnpm tsc
-      - run: pnpm test:unit --changed HEAD^1 --passWithNoTests
+      - if: matrix.part == 'source'
+        run: |
+          pnpm check:source
+          pnpm tsc
+      - if: matrix.part != 'source'
+        run: pnpm test:unit --changed HEAD^1 --passWithNoTests --shard=${{ matrix.part }}
 
   static:
     if: &full github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.base)
@@ -95,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/3', '2/3', '3/3', db, workflow]
+        part: ['1/4', '2/4', '3/4', '4/4', db, workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -164,7 +171,7 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm --filter @yolk-example/next exec playwright install --with-deps chromium
+      - run: pnpm --filter @yolk-example/next exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()

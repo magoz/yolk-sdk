@@ -228,7 +228,7 @@ examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpath
 @yolk-sdk/agent/react -> @yolk-sdk/agent/chat + @yolk-sdk/agent/client + @yolk-sdk/agent/protocol + Effect + React peer
 @yolk-sdk/agent/compaction -> @yolk-sdk/agent/{loop,protocol} + Effect
 @yolk-sdk/agent/classification -> @yolk-sdk/agent/protocol + Effect; never provider code
-@yolk-sdk/agent/providers/* -> @yolk-sdk/agent/oauth + @yolk-sdk/agent/{loop,protocol} + Effect; openai/realtime + openai/speech may also use @yolk-sdk/agent/voice contracts; vercel/ai-gateway-classifier implements @yolk-sdk/agent/classification
+@yolk-sdk/agent/providers/* -> @yolk-sdk/agent/oauth + @yolk-sdk/agent/{loop,protocol} + Effect; openai/realtime + openai/speech may also use @yolk-sdk/agent/voice contracts; vercel/ai-gateway-classifier and vercel/conformance/classifier-cases may use @yolk-sdk/agent/classification
 @yolk-sdk/agent/voice -> @yolk-sdk/agent/{loop,protocol}
 @yolk-sdk/agent/voice/browser -> voice core + browser WebRTC globals (lazy, behind a runtime seam)
 @yolk-sdk/agent/voice/react -> voice core + voice/browser + React peer
@@ -298,6 +298,9 @@ only code under `src/conformance/` may. Package tests may import it.
   `@yolk-sdk/agent/react`, Next, React, or Node builtins, and `@yolk-sdk/agent/classification` from
   importing provider code. `@yolk-sdk/agent/react` and `@yolk-sdk/agent/voice/react` are the only
   React-using subpaths.
+- Providers cannot import tools, runtime, client, chat, skillset, compaction, browser voice or React
+  voice. The boundary script limits voice contracts and classification to the adapter files listed
+  in [Dependency Direction](#dependency-direction), including through relative imports.
 - Boundary script prevents knowledge from importing MCP/React/Next/Node.
 - Boundary script prevents sandbox core from importing agent deps and `@vercel/sandbox` outside
   `packages/sandbox/src/vercel`, keeps `cloudflare:workers` in `packages/sandbox/src/cloudflare`,
@@ -355,4 +358,8 @@ only code under `src/conformance/` may. Package tests may import it.
 2. Add an explicit subpath export in `package.json`.
 3. Add tests under the matching `test/*` area.
 4. Update `packages/AGENTS.md` and the package-local `AGENTS.md` if the boundary changes.
-5. Run `pnpm packages:check`, `pnpm tsc`, `pnpm lint`, and `pnpm test:run`.
+5. Add each feature subpath to the package's Public Shape bullet, README and API reference. Update
+   the export and smoke lists. Add one import sample per new package in
+   `scripts/measure-package-imports.ts`.
+6. Run `pnpm packages:check`, `pnpm packages:api`, `pnpm packages:report`, `pnpm tsc`, `pnpm lint`,
+   and `pnpm test:run`. See [distribution](PACKAGE_DISTRIBUTION.md) for breaking changes.

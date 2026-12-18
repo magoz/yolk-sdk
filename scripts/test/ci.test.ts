@@ -157,10 +157,11 @@ describe('CI gates', () => {
         suites: {
           if: full,
           'runs-on': 'ubuntu-latest',
-          strategy: { matrix: { part: ['1/3', '2/3', '3/3', 'db', 'workflow'] } }
+          strategy: { matrix: { part: ['1/4', '2/4', '3/4', '4/4', 'db', 'workflow'] } }
         },
         fast: {
           'runs-on': 'ubuntu-latest',
+          strategy: { matrix: { part: ['source', '1/4', '2/4', '3/4', '4/4'] } },
           if: `github.event_name == 'pull_request' && github.event.pull_request.draft && ${event}`
         },
         e2e: { 'runs-on': 'ubuntu-latest', if: full }

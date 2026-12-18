@@ -254,6 +254,26 @@ const rules: ReadonlyArray<BoundaryRule> = [
     ]
   },
   {
+    packageDir: 'packages/agent/src/providers',
+    forbiddenImports: ['@yolk-sdk/agent/voice'],
+    excludedDirs: [
+      'packages/agent/src/providers/openai/realtime',
+      'packages/agent/src/providers/openai/speech.ts'
+    ]
+  },
+  ...['openai/realtime', 'openai/speech.ts'].map(adapter => ({
+    packageDir: `packages/agent/src/providers/${adapter}`,
+    forbiddenImports: ['@yolk-sdk/agent/voice/react', '@yolk-sdk/agent/voice/browser']
+  })),
+  {
+    packageDir: 'packages/agent/src/providers',
+    forbiddenImports: ['@yolk-sdk/agent/classification'],
+    excludedDirs: [
+      'packages/agent/src/providers/vercel/ai-gateway-classifier.ts',
+      'packages/agent/src/providers/vercel/conformance/classifier-cases.ts'
+    ]
+  },
+  {
     packageDir: 'packages/agent/src/skillset',
     forbiddenImports: agentCoreForbiddenImports
   },

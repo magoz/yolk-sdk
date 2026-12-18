@@ -26,6 +26,56 @@ const bumps = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.Literals(['major', 'minor', 'patch', 'none']))
 )
 
+export const isNote = (file: string) =>
+  !file.startsWith('.') && file.endsWith('.md') && file.toLowerCase() !== 'readme.md'
+
+const readNote = (file: string, text = readFileSync(file, 'utf8')) => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text)
+
+  if (!match || !match[2]?.trim()) throw new Error(`Missing front matter or release note: ${file}`)
+
+  return {
+    body: match[2],
+    changes: Option.getOrThrowWith(
+      bumps(parse(match[1])),
+      () => new Error(`Invalid changeset: ${file}`)
+    )
+  }
+}
+
+// Only newly added notes can acknowledge a break. Reusing an old canary note would
+// let a second, unrelated change to the same symbol through without review.
+export const unexpectedBreaks = (
+  failures: readonly string[],
+  addedNotes: readonly string[],
+  versions: ReadonlyMap<string, string>
+) => {
+  const remaining = new Set(failures)
+  const errors: string[] = []
+
+  for (const file of addedNotes) {
+    const text = readFileSync(file, 'utf8')
+
+    if (!text.includes('Breaking API:')) continue
+    const { body, changes } = readNote(file, text)
+
+    for (const [, diagnostic] of body.matchAll(/Breaking API:\s*`([^`]+)`/g)) {
+      const owner = diagnostic.match(/: (@yolk-sdk\/[^/:\s]+)/)?.[1]
+      const bump = owner && changes[owner]
+
+      if (
+        !owner ||
+        !(bump === 'major' || (bump === 'minor' && versions.get(owner)?.startsWith('0.')))
+      )
+        errors.push(`${file}: missing breaking bump for ${diagnostic}`)
+      else if (!remaining.delete(diagnostic))
+        errors.push(`${file}: stale or duplicate break: ${diagnostic}`)
+    }
+  }
+
+  return [...remaining, ...errors]
+}
+
 export const noteCoverage = (root: string) => {
   const directory = join(root, '.changeset')
 
@@ -65,25 +115,9 @@ export const noteCoverage = (root: string) => {
   const covered = new Set<string>()
 
   for (const file of readdirSync(directory)) {
-    if (
-      file.startsWith('.') ||
-      !file.endsWith('.md') ||
-      file === 'README.md' ||
-      consumed.has(file.slice(0, -3))
-    )
-      continue
+    if (!isNote(file) || consumed.has(file.slice(0, -3))) continue
 
-    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(
-      readFileSync(join(directory, file), 'utf8')
-    )
-
-    if (!match || !match[2]?.trim())
-      throw new Error(`Missing front matter or release note: ${file}`)
-
-    const changes = Option.getOrThrowWith(
-      bumps(parse(match[1])),
-      () => new Error(`Invalid changeset: ${file}`)
-    )
+    const { changes } = readNote(join(directory, file))
 
     for (const [name, bump] of Object.entries(changes)) {
       if (!group.includes(name)) throw new Error(`${file}: unexpected package ${name}`)

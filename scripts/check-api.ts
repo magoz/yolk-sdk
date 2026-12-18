@@ -3,11 +3,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Option, Predicate, Schema } from 'effect'
 import { compareApi, type Entry } from './api-compatibility.ts'
+import { isNote, unexpectedBreaks } from './release-notes.ts'
 
 const decode = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
+      version: Schema.String,
       private: Schema.optionalKey(Schema.Boolean),
       exports: Schema.Record(
         Schema.String,
@@ -17,6 +19,8 @@ const decode = Schema.decodeUnknownOption(
   )
 )
 
+const versions = new Map<string, string>()
+
 const entries = (dir: string) => {
   const manifest = Option.getOrThrowWith(
     decode(readFileSync(resolve(dir, 'package.json'), 'utf8')),
@@ -24,6 +28,8 @@ const entries = (dir: string) => {
   )
 
   if (manifest.private) return []
+
+  if (!versions.has(manifest.name)) versions.set(manifest.name, manifest.version)
 
   return Object.entries(manifest.exports).flatMap(([path, target]) => {
     if (path === './package.json') return []
@@ -35,11 +41,16 @@ const entries = (dir: string) => {
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 
+const args = process.argv.slice(2).filter(arg => arg !== '--all')
+
+if (args.length > 1 || args[0]?.startsWith('-'))
+  throw new Error('Usage: pnpm packages:api [base] [--all]')
+
 const base = git(
   'rev-parse',
   '--verify',
   '--end-of-options',
-  `${process.argv[2] ?? 'origin/main'}^{commit}`
+  `${args[0] ?? 'origin/main'}^{commit}`
 )
 
 const before: Entry[] = []
@@ -71,7 +82,11 @@ try {
     after.push(...entries(dir))
   }
 
-  const failures = compareApi(before, after)
+  const addedNotes = git('diff', '--name-only', '--diff-filter=A', base, '--', '.changeset/*.md')
+    .split('\n')
+    .filter(path => /^\.changeset\/[^/]+$/.test(path) && isNote(path.slice('.changeset/'.length)))
+
+  const failures = unexpectedBreaks(compareApi(before, after), addedNotes, versions)
   console.log(`Compared ${before.length} public entry points against ${base}`)
 
   if (failures.length) {

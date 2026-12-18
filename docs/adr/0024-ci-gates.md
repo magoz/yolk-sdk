@@ -5,15 +5,16 @@ Status: accepted. Amends [ADR 0020](./0020-ci-verify.md).
 ## Public CI
 
 The public repository uses GitHub-hosted runners only. Every draft into `main` gets source checks,
-types and the unit tests Vitest relates to the diff against the first parent of the merge commit.
-These are early feedback: indirect inputs and dynamic imports can escape that selection.
+types and four shards of the unit tests Vitest relates to the diff against the first parent of the
+merge commit. These are early feedback: indirect inputs and dynamic imports can escape that
+selection.
 
 Require a pull request up to date with `main`, with three successful Actions checks:
 
 - `check`: types, packages, lint fixtures, tooling tests, formal models and source checks in
   parallel, plus the API comparison and
   [package cost report](../../patterns/PACKAGE_DISTRIBUTION.md).
-- `test`: three unit shards, the local PostgreSQL suites and Workflow directive integration tests.
+- `test`: four unit shards, the local PostgreSQL suites and Workflow directive integration tests.
 - `e2e`: the Next example on its own disposable database with dummy configuration.
 
 Ready PRs and pushes to `main` run every part. The two aggregates run even on failure and require
@@ -29,9 +30,9 @@ get `actions: read` to restore history. History follows a test between shards. A
 download, a missing artifact or a renamed test leaves affected tests with empty history. The job
 summary compares flakes with previous observations and shows quarantine entries and exits if this
 run were recorded on main. Vitest retries once for diagnosis. A recovered failure blocks unless the
-same test already flaked twice in that window. This quarantine expires as those observations age
-out. A persistent failure always fails; no test is removed from the suite. Local and release runs
-keep their original retry settings.
+same test already flaked twice in that window. Each new flake on main can extend quarantine, which
+ends once fewer than two remain. A persistent failure always fails; no test is removed from the
+suite. Local and release runs keep their original retry settings.
 
 Every runner partitions the same files using `scripts/unit-durations.json`. Never use local cache or
 independently downloaded timings for assignment: inconsistent plans can omit tests. Refresh the

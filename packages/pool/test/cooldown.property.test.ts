@@ -5,6 +5,7 @@ import type { DriverFactory, Model } from '@yolk-sdk/model-testing/model'
 import { checkModel, fixtureCommands } from '@yolk-sdk/model-testing/run'
 import { PoolAuthCooldown, PoolQuotaCooldown, type PoolStoreError } from '@yolk-sdk/pool'
 import { makeMemoryPoolStore } from '@yolk-sdk/pool/store'
+import { poolPropertyOptions } from './property-options'
 
 // Small, deliberately overlapping intervals exercise out-of-order writes, equal timestamps
 // and a reader clearing a quota after another worker has reported an auth failure (ADR 0011).
@@ -149,9 +150,7 @@ const driver: DriverFactory<Command, Response, Observation, PoolStoreError, neve
   }
 )
 
-const requested = Number(process.env.PROPERTY_RUNS)
-
-const runs = Number.isInteger(requested) ? Math.max(500, requested) : 500
+const options = poolPropertyOptions(500)
 
 it.effect(
   'merges failures and refuses stale quota clears',
@@ -172,7 +171,7 @@ it.effect(
             )
           ],
           size: 50,
-          runs,
+          runs: options.arbitrary.runs,
           coverage
         }
       )
@@ -182,5 +181,5 @@ it.effect(
         states: ['empty', 'auth', 'quota', 'merged', 'changed guard']
       })
     }),
-  Math.max(5000, runs * 40)
+  options.timeout
 )
