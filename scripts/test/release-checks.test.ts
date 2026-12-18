@@ -91,6 +91,8 @@ it('finds removed paths, lost re-exports, erased values, narrowed inputs and req
     'before',
     `export { helper, Item } from './helper';
     export interface Config { id: string; reservePercent?: number }
+    export interface Channel { send(data: string): void }
+    export interface Logger { log(data: string): void }
     export declare class Factory { static create(): Factory }
     export type Options = { id: string }; export declare function run(s: string): string;
     export declare function wider(s: string): string; export type Box<T> = { value: T }
@@ -101,6 +103,8 @@ it('finds removed paths, lost re-exports, erased values, narrowed inputs and req
     'after',
     `export type { Item } from './helper';
     export interface Config { id: string }
+    export interface Channel { send(data: 'only'): void }
+    export interface Logger { log(data: string | number): void }
     export declare class Factory { create(): Factory }
     export type Options = { id: string, required: boolean }; export declare function run(s: 'x'): string;
     export declare function wider(s: string | number): string; export type Box<T> = { value: T }; export const added = 0
@@ -108,6 +112,7 @@ it('finds removed paths, lost re-exports, erased values, narrowed inputs and req
   )
 
   expect(compareApi([old, { ...old, specifier: 'pkg/lost' }], [current]).sort()).toEqual([
+    'Incompatible type: pkg: Channel',
     'Incompatible type: pkg: Config',
     'Incompatible type: pkg: Factory',
     'Incompatible type: pkg: Options',

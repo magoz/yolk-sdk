@@ -102,6 +102,35 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
     )
   }
 
+  // Method parameters stay bivariant even in strict mode. Each old call must still have
+  // an overload accepting its arguments. Compare normalized signatures for nominal copies.
+  const narrowsMethod = (previous: ts.Symbol, current: ts.Symbol) => {
+    if (!(previous.flags & ts.SymbolFlags.Method)) return false
+
+    const calls = (symbol: ts.Symbol) =>
+      checker.getNonNullableType(checker.getTypeOfSymbol(symbol)).getCallSignatures()
+
+    const next = calls(current)
+
+    return calls(previous).some(
+      old =>
+        !next.some(candidate =>
+          old.parameters.every((parameter, index) => {
+            const replacement = candidate.parameters[index]
+
+            if (!replacement) return false
+            const input = checker.getTypeOfSymbol(parameter)
+            const accepted = checker.getTypeOfSymbol(replacement)
+
+            return (
+              checker.isTypeAssignableTo(input, accepted) ||
+              signature(parameter, input) === signature(replacement, accepted)
+            )
+          })
+        )
+    )
+  }
+
   // Structural assignability permits losing optional members, breaking reads and literal inputs.
   const losesMember = (old: ts.Type, current: ts.Type) =>
     checker.getPropertiesOfType(old).some(property => {
@@ -114,7 +143,9 @@ export const compareApi = (before: readonly Entry[], after: readonly Entry[]) =>
       )
         return false
 
-      return !checker.getPropertyOfType(current, property.name)
+      const replacement = checker.getPropertyOfType(current, property.name)
+
+      return !replacement || narrowsMethod(property, replacement)
     })
 
   const failures: string[] = []
