@@ -226,6 +226,74 @@ describe('runCheck on a fixture workspace', () => {
   })
 })
 
+describe('provider dependencies', () => {
+  it('limits voice and classifier contracts to the adapters and classifier cases', () => {
+    const root = fixtureDirectory()
+    scaffoldPackages(root)
+    write(
+      root,
+      'packages/agent/package.json',
+      JSON.stringify({
+        ...agentManifest,
+        exports: {
+          ...agentManifest.exports,
+          './voice': './src/voice/index.ts',
+          './voice/react': './src/voice/react.ts',
+          './classification': './src/classification/index.ts'
+        }
+      })
+    )
+
+    for (const name of ['voice/index', 'voice/react', 'classification/index'])
+      write(root, `packages/agent/src/${name}.ts`, 'export const value = 1')
+
+    const probe = (name: string, imports: string) => {
+      const file = `packages/agent/src/providers/${name}.ts`
+      write(root, file, imports)
+
+      return violationsFor(root, file)
+        .map(row => row.specifier)
+        .sort()
+    }
+
+    const voice = `import '@yolk-sdk/agent/voice'`
+    const classifier = `import '@yolk-sdk/agent/classification'`
+    expect(probe('openai/speech', voice)).toEqual([])
+    expect(
+      probe(
+        'openai/realtime/session',
+        `${voice}\nimport '../../../voice/react.ts'\nimport '@yolk-sdk/agent/voice/browser'`
+      )
+    ).toEqual(['../../../voice/react.ts', '@yolk-sdk/agent/voice/browser'])
+    expect(probe('vercel/ai-gateway-classifier', classifier)).toEqual([])
+    expect(probe('vercel/conformance/classifier-cases', classifier)).toEqual([])
+    expect(probe('vercel/other', `${voice}\n${classifier}\nimport '../../voice/index.ts'`)).toEqual(
+      ['../../voice/index.ts', '@yolk-sdk/agent/classification', '@yolk-sdk/agent/voice']
+    )
+  })
+
+  it('rejects tools through public and relative paths while allowing protocol', () => {
+    const root = fixtureDirectory()
+    scaffoldPackages(root)
+    write(
+      root,
+      'packages/agent/package.json',
+      JSON.stringify({
+        ...agentManifest,
+        exports: { ...agentManifest.exports, './tools': './src/tools/index.ts' }
+      })
+    )
+    write(root, 'packages/agent/src/tools/index.ts', 'export const tool = 1')
+    const file = 'packages/agent/src/providers/leak.ts'
+    write(
+      root,
+      file,
+      `import '@yolk-sdk/agent/tools'\nimport '../tools/index.ts'\nimport '../protocol/index.ts'`
+    )
+    expect(violationsFor(root, file)).toHaveLength(2)
+  })
+})
+
 describe('classification core boundary', () => {
   it('keeps provider code out of the classification core, by subpath or relative path', () => {
     const root = fixtureDirectory()
@@ -274,7 +342,9 @@ describe('classification core boundary', () => {
       ['node:fs', 'node:']
     ])
     expect(violationsFor(root, 'packages/agent/src/classification/ok.ts')).toEqual([])
-    expect(violationsFor(root, 'packages/agent/src/providers/vercel/uses-core.ts')).toEqual([])
+    expect(violationsFor(root, 'packages/agent/src/providers/vercel/uses-core.ts')).toMatchObject([
+      { forbidden: '@yolk-sdk/agent/classification' }
+    ])
   })
 })
 

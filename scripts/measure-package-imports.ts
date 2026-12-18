@@ -11,7 +11,7 @@
  * Filters keep the subpaths whose specifier contains any of them (`knowledge/chunking`,
  * `codemode`).
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +83,33 @@ const baseline: Entry = {
 
 const filters = process.argv.slice(2).filter(argument => argument !== '--')
 
+// One representative consumer entry per package. Avoid tiny empty roots and worker-only
+// entry points. Keep the unfiltered local command exhaustive.
+const samples = [
+  'agent/loop',
+  'codemode',
+  'conformance/runner',
+  'connectors/agent',
+  'emulators/router',
+  'extractors',
+  'files',
+  'harness/coordinator',
+  'knowledge/chunking',
+  'mcp/client',
+  'pool',
+  'sandbox',
+  'vercel-workflows'
+].map(path => `@yolk-sdk/${path}`)
+
+const report = filters.includes('--report')
+
+const size = (directory: string): number =>
+  readdirSync(directory, { withFileTypes: true }).reduce((total, entry) => {
+    const path = join(directory, entry.name)
+
+    return total + (entry.isDirectory() ? size(path) : statSync(path).size)
+  }, 0)
+
 // Runs in the child process: plain ESM, no TypeScript.
 const childSource = `
 import { registerHooks } from 'node:module'
@@ -145,10 +172,28 @@ const cloudflareStubSource = [
 const main = Effect.gen(function* () {
   const entries = yield* readEntries
 
+  if (report) {
+    const packages = new Set(entries.map(entry => entry.specifier.split('/')[1]))
+
+    if (
+      packages.size !== samples.length ||
+      samples.some(sample => !entries.some(entry => entry.specifier === sample))
+    )
+      throw new Error('Refresh the import sample for every public package')
+    console.log('| Package | Built dist KB |')
+    console.log('| --- | ---: |')
+
+    for (const name of packages)
+      console.log(`| ${name} | ${kilobytes(size(join(packagesDir, name, 'dist')))} |`)
+    console.log('')
+  }
+
   const selected = [
     baseline,
-    ...entries.filter(
-      entry => filters.length === 0 || filters.some(filter => entry.specifier.includes(filter))
+    ...entries.filter(entry =>
+      report
+        ? samples.includes(entry.specifier)
+        : filters.length === 0 || filters.some(filter => entry.specifier.includes(filter))
     )
   ]
 
@@ -199,6 +244,7 @@ const main = Effect.gen(function* () {
     const result = yield* Effect.result(measure(entry))
 
     if (Result.isFailure(result)) {
+      if (report) process.exitCode = 1
       console.log(`| \`${entry.specifier}\` | failed | | | ${result.failure} |`)
       continue
     }

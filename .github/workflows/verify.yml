@@ -19,6 +19,10 @@ permissions:
 jobs:
   fast:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [source, '1/4', '2/4', '3/4', '4/4']
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,26 +33,58 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm check:source
-      - run: pnpm tsc
-      - run: pnpm test:unit --changed HEAD^1 --passWithNoTests
+      - if: matrix.part == 'source'
+        run: |
+          pnpm check:source
+          pnpm tsc
+      - if: matrix.part != 'source'
+        run: pnpm test:unit --changed HEAD^1 --passWithNoTests --shard=${{ matrix.part }}
 
   static:
     if: &full github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.base)
     strategy:
       fail-fast: false
       matrix:
-        suite: [types, packages, tools, source]
+        suite:
+          [
+            check:types,
+            check:packages,
+            test:anti-slop,
+            'test:scripts --shard=1/2',
+            'test:scripts --shard=2/2',
+            models:check,
+            lint,
+            check:metadata,
+            packages:api,
+            packages:report
+          ]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm check:${{ matrix.suite }}
+          root-only: ${{ matrix.suite == 'test:anti-slop' }}
+      - if: matrix.suite == 'packages:api'
+        run: pnpm packages:api HEAD^1
+      - if: matrix.suite == 'packages:report'
+        shell: bash
+        run: |
+          pnpm packages:build
+          pnpm --silent packages:import-cost --report | tee "$RUNNER_TEMP/packages.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: matrix.suite == 'packages:report'
+        with:
+          name: package-cost-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages.md
+          if-no-files-found: error
+          retention-days: 30
+      - if: matrix.suite != 'packages:api' && matrix.suite != 'packages:report'
+        run: pnpm ${{ matrix.suite }}
 
   # Keep the required contexts stable across changes to the matrices. A failed, cancelled
   # or unexpectedly skipped dependency must never produce a green aggregate.
@@ -69,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/3', '2/3', '3/3', db, workflow]
+        part: ['1/4', '2/4', '3/4', '4/4', db, workflow]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -81,13 +117,12 @@ jobs:
         if: matrix.part != 'workflow'
         env:
           GH_TOKEN: ${{ github.token }}
-          PART: ${{ strategy.job-index }}
         run: |
           if ! previous=$(gh run list --workflow verify.yml --branch main --event push --limit 10 \
             --json databaseId,status --jq "map(select(.status == \"completed\" and .databaseId < $GITHUB_RUN_ID))[0].databaseId // empty"); then
             echo '::warning::History lookup failed; all tests must pass on first attempt.'
           elif [[ -n "$previous" ]]; then
-            if gh run download "$previous" --name "vitest-$PART-a1" --dir "$RUNNER_TEMP/download"; then
+            if gh run download "$previous" --pattern 'vitest-*-a1' --dir "$RUNNER_TEMP/download"; then
               mv "$RUNNER_TEMP/download" "$RUNNER_TEMP/previous"
             else
               echo '::warning::History unavailable; all tests must pass on first attempt.'
@@ -139,7 +174,18 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm --filter @yolk-example/next exec playwright install --with-deps chromium
+      - name: Prepare PostgreSQL and Chromium
+        shell: bash
+        run: |
+          pnpm test:pg up &
+          pg=$!
+          pnpm --filter @yolk-example/next exec playwright install --only-shell chromium
+          # Hosted runners normally have the shared libraries. Avoid apt unless launch fails.
+          if ! pnpm --filter @yolk-example/next exec node --input-type=module -e \
+            "import { chromium } from '@playwright/test'; await (await chromium.launch()).close()"; then
+            pnpm --filter @yolk-example/next exec playwright install-deps chromium
+          fi
+          wait "$pg"
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()

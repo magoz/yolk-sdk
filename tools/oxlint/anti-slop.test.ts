@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { Effect, Exit } from 'effect'
 import * as Schema from 'effect/Schema'
 import { describe, expect, it } from 'vitest'
@@ -332,57 +333,58 @@ describe('vendored anti-slop integration', () => {
     ).toBe(true)
   })
 
-  it.each([...probes.map(probe => probe.suite), 'rules/require-readable-spacing-cli.test.ts'])(
-    'executes native Node RuleTester/CLI assertions: %s',
-    suite => {
-      const result = execute(path.join(vendor, suite), [])
+  it.concurrent.each([
+    ...probes.map(probe => probe.suite),
+    'rules/require-readable-spacing-cli.test.ts'
+  ])('executes native Node RuleTester/CLI assertions: %s', async suite => {
+    await promisify(execFile)(process.execPath, [path.join(vendor, suite)], {
+      cwd: root,
+      timeout: 30000
+    })
+  })
+
+  // Pay plugin startup once. Keep each assertion scoped to its own file, including the
+  // negative probes: a diagnostic in another fixture must never satisfy a positive check.
+  const probeReport = () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'yolk-anti-slop-reachability-'))
+    const filename = (probe: (typeof probes)[number]) => path.join(directory, `${probe.rule}.ts`)
+
+    try {
+      for (const probe of probes) writeFileSync(filename(probe), `${probe.source}\n`)
+
+      const result = execute(oxlint, [
+        '--config',
+        rootConfig,
+        '--format',
+        'json',
+        ...probes.map(filename)
+      ])
 
       expect(result.error).toBeUndefined()
       expect(result.signal).toBeNull()
-      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+      expect(result.status, result.stderr).toBe(1)
+
+      return { filename, diagnostics: parseOxlintJson(result).diagnostics }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
     }
-  )
+  }
+
+  let report: ReturnType<typeof probeReport> | undefined
 
   it.each(activeProbes)(
     'reaches $namespace/$rule as an error through the actual root config',
     probe => {
-      const directory = mkdtempSync(path.join(tmpdir(), 'yolk-anti-slop-reachability-'))
-      const filename = path.join(directory, 'runtime.ts')
-
-      try {
-        writeFileSync(filename, `${probe.source}\n`)
-
-        const result = execute(oxlint, ['--config', rootConfig, '--format', 'json', filename])
-
-        expect(result.error).toBeUndefined()
-        expect(result.signal).toBeNull()
-        expect(result.status, result.stderr).toBe(1)
-
-        expectRuleHit(parseOxlintJson(result).diagnostics, probe, filename)
-      } finally {
-        rmSync(directory, { recursive: true, force: true })
-      }
+      report ??= probeReport()
+      expectRuleHit(report.diagnostics, probe, report.filename(probe))
     }
   )
 
   it.each(retiredProbes)(
     'does not fire retired $namespace/$rule through the actual root config',
     probe => {
-      const directory = mkdtempSync(path.join(tmpdir(), 'yolk-anti-slop-retired-'))
-      const filename = path.join(directory, 'runtime.ts')
-
-      try {
-        writeFileSync(filename, `${probe.source}\n`)
-
-        const result = execute(oxlint, ['--config', rootConfig, '--format', 'json', filename])
-
-        expect(result.error).toBeUndefined()
-        expect(result.signal).toBeNull()
-
-        expectRuleAbsent(parseOxlintJson(result).diagnostics, probe, filename)
-      } finally {
-        rmSync(directory, { recursive: true, force: true })
-      }
+      report ??= probeReport()
+      expectRuleAbsent(report.diagnostics, probe, report.filename(probe))
     }
   )
 

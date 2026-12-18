@@ -5,7 +5,8 @@ import { promisify } from 'node:util'
 import { Predicate } from 'effect'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { parse, parseDocument } from 'yaml'
-import { record } from '../ci-reporter.ts'
+import { readHistory, record } from '../ci-reporter.ts'
+import { partition } from '../ci-shards.ts'
 
 const scratch = () => {
   // The fake pnpm must execute even in a runner with a noexec temporary directory.
@@ -138,15 +139,31 @@ describe('CI gates', () => {
         static: {
           if: full,
           'runs-on': 'ubuntu-latest',
-          strategy: { matrix: { suite: ['types', 'packages', 'tools', 'source'] } }
+          strategy: {
+            matrix: {
+              suite: [
+                'check:types',
+                'check:packages',
+                'test:anti-slop',
+                'test:scripts --shard=1/2',
+                'test:scripts --shard=2/2',
+                'models:check',
+                'lint',
+                'check:metadata',
+                'packages:api',
+                'packages:report'
+              ]
+            }
+          }
         },
         suites: {
           if: full,
           'runs-on': 'ubuntu-latest',
-          strategy: { matrix: { part: ['1/3', '2/3', '3/3', 'db', 'workflow'] } }
+          strategy: { matrix: { part: ['1/4', '2/4', '3/4', '4/4', 'db', 'workflow'] } }
         },
         fast: {
           'runs-on': 'ubuntu-latest',
+          strategy: { matrix: { part: ['source', '1/4', '2/4', '3/4', '4/4'] } },
           if: `github.event_name == 'pull_request' && github.event.pull_request.draft && ${event}`
         },
         e2e: { 'runs-on': 'ubuntu-latest', if: full }
@@ -176,6 +193,41 @@ describe('CI gates', () => {
           }
         }
       })
+    }
+  })
+
+  it('installs browser libraries only after a failed launch and requires both setup steps', () => {
+    const workflow = parseDocument(readFileSync('.github/workflows/verify.yml', 'utf8'))
+    const setup = workflow.getIn(['jobs', 'e2e', 'steps', 2, 'run'])
+
+    if (!Predicate.isString(setup)) throw new Error('Missing browser setup')
+    expect(workflow.getIn(['jobs', 'e2e', 'steps', 3, 'run'])).toBe('pnpm test:e2e')
+
+    const dir = scratch()
+    writeFileSync(
+      join(dir, 'pnpm'),
+      `#!/bin/bash
+echo "$*"
+case "$*" in
+  'test:pg up') [[ $failure != pg ]] ;;
+  *'playwright install --only-shell chromium') [[ $failure != download ]] ;;
+  *'exec node '*) [[ $failure != launch && $failure != deps ]] ;;
+  *'playwright install-deps chromium') [[ $failure != deps ]] ;;
+  *) exit 2 ;;
+esac`,
+      { mode: 0o755 }
+    )
+
+    for (const failure of ['none', 'pg', 'download', 'launch', 'deps']) {
+      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', setup], {
+        env: { NODE_ENV: 'test', failure, PATH: `${dir}:${process.env.PATH}` },
+        encoding: 'utf8'
+      })
+
+      expect(result.status).toBe(failure === 'none' || failure === 'launch' ? 0 : 1)
+      expect(result.stdout.includes('install-deps')).toBe(
+        failure === 'launch' || failure === 'deps'
+      )
     }
   })
 
@@ -212,7 +264,7 @@ if [[ $2 == list ]]; then echo 10; else mkdir -p "\${!#}"; touch "\${!#}/history
     }
   })
 
-  it('finishes the source-writing lint corpus before Box readers, then runs DB and Workflow', () => {
+  it('finishes the source-writing lint corpus before all Box lanes, including DB and Workflow', () => {
     const dir = scratch()
     writeFileSync(
       join(dir, 'pnpm'),
@@ -235,15 +287,16 @@ esac
       .split('\n')
 
     expect(output.slice(0, 3)).toEqual(['install', 'test:anti-slop', 'docs:check'])
-    expect(output.slice(3, -2).sort()).toEqual([
+    expect(output.slice(3).sort()).toEqual([
+      '--filter',
       'check:packages',
       'check:root',
       'check:source',
       'models:check',
+      'test:db',
       'test:scripts',
       'test:unit'
     ])
-    expect(output.slice(-2)).toEqual(['test:db', '--filter'])
   })
 
   it('collects parallel failures and never treats a failed push lane as success', () => {
@@ -321,12 +374,21 @@ describe('test history', () => {
   it('a real Vitest retry fails until two main observations, then still runs the test', () => {
     const dir = scratch()
     const file = join(dir, 'sample.test.js')
-    const previous = join(dir, 'previous')
+    const previous = join(dir, 'previous', 'vitest-2-a1')
 
-    mkdirSync(previous)
-    writeFileSync(file, `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`)
+    mkdirSync(previous, { recursive: true })
+    const flaky = `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`
 
-    for (const status of [1, 1, 0]) {
+    for (const { status, sibling, ambiguous } of [
+      { status: 1 },
+      { status: 1 },
+      { status: 0 },
+      { status: 1, sibling: 'it.skip', ambiguous: 1 },
+      { status: 1 }, // A unique case with competing reports must start strict.
+      { status: 1, sibling: 'it', ambiguous: 2 }
+    ]) {
+      writeFileSync(file, sibling ? `${flaky}; ${sibling}('recovers', () => {})` : flaky)
+
       const result = spawnSync(
         process.execPath,
         [
@@ -345,7 +407,45 @@ describe('test history', () => {
 
       expect(result.stderr).toContain('Retry passed')
       expect(result.status).toBe(status)
+
+      if (sibling === 'it.skip') {
+        const duplicate = join(dir, 'previous', 'vitest-3-a1')
+        mkdirSync(duplicate)
+        writeFileSync(join(duplicate, 'history.json'), readFileSync(join(previous, 'history.json')))
+      }
+
       writeFileSync(join(previous, 'history.json'), readFileSync(join(dir, 'history.json')))
+
+      if (ambiguous !== undefined) {
+        const rows = readHistory(join(dir, 'previous')).filter(row => row.history.length === 0)
+        expect(rows).toHaveLength(ambiguous)
+      }
     }
+  })
+
+  it('reports entries and expiry against prior observations only', () => {
+    expect(record(['flake'], 'flake')).toMatchObject({
+      quarantined: false,
+      next: true,
+      blocks: true
+    })
+    expect(
+      record(
+        ['flake', 'flake', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'],
+        'pass'
+      )
+    ).toMatchObject({ quarantined: true, next: false })
+  })
+
+  it('balances long files and partitions every file exactly once across independent runners', () => {
+    const files = ['new', 'b', 'c', 'a', 'unknown']
+
+    const plan = (paths: string[]) =>
+      partition(paths, 2, path => path, { a: 3000, b: 1300, c: 1300 })
+
+    const shards = plan(files)
+    expect(plan([...files].reverse())).toEqual(shards)
+    expect(shards.flatMap(shard => shard.files).sort()).toEqual([...files].sort())
+    expect(shards.map(shard => shard.ms)).toEqual([3800, 3800])
   })
 })

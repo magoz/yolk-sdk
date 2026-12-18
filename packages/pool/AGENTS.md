@@ -42,7 +42,8 @@ windows (`windowDurationMinutes`, `models`) come from `@yolk-sdk/agent`.
   merge into the later end and its kind, with the newest failure's `startedAtMs` (never let an ended
   or absorbed auth failure make a quota cooldown auth). An absorbed auth failure's end is the quota
   cooldown's `authUntilMs`: readings never vouch for a rejected credential, so none clears it before
-  then. Only the observed quota cooldown is cleared.
+  then. Only the observed quota cooldown is cleared. `test/cooldown.property.test.ts` models
+  overlapping failures and stale clears. Both property suites use `test/property-options.ts`.
 - Logs and spans name pools, routes, account ids, and store operations only; never tokens, emails,
   or host store error messages (they may carry connection details).
 - `poolStoreContract` cases are the store semantics; change them only together with the ADR and

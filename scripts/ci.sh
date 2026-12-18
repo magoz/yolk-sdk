@@ -21,7 +21,7 @@ case ${1:-} in
     # The lint corpus briefly writes invalid files under real source roots. Finish it
     # before any compiler, package boundary check or other source scan starts.
     pnpm test:anti-slop
-    lanes=(check:root check:packages check:source test:scripts models:check test:unit)
+    lanes=(check:root check:packages check:source test:scripts models:check test:unit test:db workflow)
     ;;
   *) exit 2 ;;
 esac
@@ -31,7 +31,9 @@ pnpm docs:check
 
 run() {
   case $1 in
-    test:unit) pnpm test:unit --maxWorkers=4 --fsModuleCachePath="$cache/unit" ;;
+    test:unit) pnpm test:unit --maxWorkers=6 --fsModuleCachePath="$cache/unit" ;;
+    test:db) pnpm test:db --maxWorkers=3 --fsModuleCachePath="$cache/db" ;;
+    workflow) pnpm --filter @yolk-sdk/vercel-workflows test:workflow ;;
     test:unit:since) pnpm test:unit:since --maxWorkers=4 ;;
     *) pnpm "$1" ;;
   esac
@@ -50,7 +52,3 @@ for i in "${!pids[@]}"; do
   fi
 done
 if ((failed)); then exit 1; fi
-if [[ $1 == box ]]; then
-  pnpm test:db --maxWorkers=3 --fsModuleCachePath="$cache/db"
-  pnpm --filter @yolk-sdk/vercel-workflows test:workflow
-fi

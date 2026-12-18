@@ -4,6 +4,9 @@ inputs:
   node:
     description: Node major
     required: true
+  root-only:
+    description: Install just the root project for the standalone lint harness
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -12,6 +15,12 @@ runs:
         node-version: ${{ inputs.node }}
         package-manager-cache: false
     - shell: bash
+      env:
+        ROOT_ONLY: ${{ inputs.root-only }}
       run: |
         corepack enable
-        pnpm install --frozen-lockfile
+        if [[ "$ROOT_ONLY" == true ]]; then
+          pnpm --filter yolk --fail-if-no-match install --frozen-lockfile
+        else
+          pnpm install --frozen-lockfile
+        fi

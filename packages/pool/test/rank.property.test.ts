@@ -9,18 +9,9 @@ import {
   type PoolReading,
   type PoolWindow
 } from '@yolk-sdk/pool'
+import { poolPropertyOptions } from './property-options'
 
-// `PROPERTY_RUNS` is a floor: the larger of it and this suite's 200.
-const runs = Number(process.env.PROPERTY_RUNS)
-
-const propertyRuns = Number.isInteger(runs) && runs > 0 ? Math.max(200, runs) : 200
-
-// The timeout grows with the runs: 40 ms a run, at least Vitest's default 5 s, as the shared
-// property options set it (`packages/agent/test/property/property-options.ts`, #483).
-const propertyOptions = {
-  arbitrary: { runs: propertyRuns },
-  timeout: Math.max(5_000, propertyRuns * 40)
-}
+const propertyOptions = poolPropertyOptions(200)
 
 const nowMs = Date.parse('2026-10-09T12:00:00.000Z')
 

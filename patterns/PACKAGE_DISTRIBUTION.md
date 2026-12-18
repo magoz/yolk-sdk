@@ -249,7 +249,34 @@ pnpm changeset:canary:enter
 pnpm changeset:version
 ```
 
-`pnpm changeset:version` already runs `pnpm install --lockfile-only` in this repo.
+`pnpm changeset:version` runs `pnpm changeset:check` before versioning and
+`pnpm install --lockfile-only` afterwards. Pending notes must cover every public package in the
+fixed group. Use a shared lockstep note for packages with no direct changes. During prerelease,
+consumed changesets and `none` bumps do not count. Exiting prerelease includes the earlier notes.
+
+`pnpm packages:api [base]` compares changed packages with `origin/main` by default. Hosted checks
+use the first parent of the tested commit. Add `--all` to include unchanged packages. The TypeScript
+checker flags lost entry points, removed symbols, incompatible values and changes that break
+assignability of public types in either direction. Both revisions use current installed
+dependencies. Identical declarations and printed types suppress duplicate nominal identity errors;
+review indirect changes, generics and runtime behavior separately. Maintain a compatible entry point
+when evolving an existing API.
+
+For an owner-approved break, explain the migration in a new changeset, bump the affected package by
+a major (minor also accepted before 1.0), and copy each exact diagnostic in the following form:
+
+```md
+Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ExampleEvent`
+```
+
+Stage the file before running the comparison locally. Only added changesets relative to the selected
+base count. Stale and duplicate diagnostics fail. Reviewers verify approval, the migration and notes
+for compatible additions. The check cannot establish approval or judge note quality.
+
+`pnpm packages:report` builds the packages and reports uncompressed `dist` size and median import
+cost for one consumer entry per package. Hosted checks keep the report for 30 days. Compare timing
+against the Effect baseline on the same runner. Times include measurement overhead and have no fixed
+threshold. Use `pnpm packages:import-cost` after building to inspect every subpath.
 
 Verify every public package got the same canary version. Then run full validation before publishing:
 
