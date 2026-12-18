@@ -340,9 +340,13 @@ describe('test history', () => {
     const previous = join(dir, 'previous', 'vitest-2-a1')
 
     mkdirSync(previous, { recursive: true })
-    writeFileSync(file, `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`)
+    const flaky = `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`
 
-    for (const status of [1, 1, 0]) {
+    for (const [index, status] of [1, 1, 0, 1, 1].entries()) {
+      // Run four has a second case with the same name. Run five has competing history
+      // for a unique case. Even the previously eligible report must not authorize it.
+      writeFileSync(file, index === 3 ? `${flaky}; it('recovers', () => {})` : flaky)
+
       const result = spawnSync(
         process.execPath,
         [
@@ -361,6 +365,13 @@ describe('test history', () => {
 
       expect(result.stderr).toContain('Retry passed')
       expect(result.status).toBe(status)
+
+      if (index === 3) {
+        const duplicate = join(dir, 'previous', 'vitest-3-a1')
+        mkdirSync(duplicate)
+        writeFileSync(join(duplicate, 'history.json'), readFileSync(join(previous, 'history.json')))
+      }
+
       writeFileSync(join(previous, 'history.json'), readFileSync(join(dir, 'history.json')))
     }
   })

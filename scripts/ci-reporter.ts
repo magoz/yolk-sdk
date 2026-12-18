@@ -53,7 +53,11 @@ export default class HistoryReporter implements Reporter {
 
     const prior = readHistory(join(root, 'previous'))
 
-    const history = new Map(prior.map(row => [row.name, row.history]))
+    // Parameterized tests can share a full name. Never borrow another case's quarantine,
+    // even when a formerly unique name becomes ambiguous (or the reverse).
+    const history = new Map<string, readonly Outcome[]>()
+
+    for (const row of prior) history.set(row.name, history.has(row.name) ? [] : row.history)
     const rows: Array<typeof Observation.Type> = []
     let blocked = 0
     let flakes = 0
@@ -63,7 +67,12 @@ export default class HistoryReporter implements Reporter {
     let leaving = 0
 
     for (const file of modules) {
-      for (const test of file.children.allTests()) {
+      const tests = [...file.children.allTests()]
+      const names = new Map<string, number>()
+
+      for (const test of tests) names.set(test.fullName, (names.get(test.fullName) ?? 0) + 1)
+
+      for (const test of tests) {
         const state = test.result().state
 
         if (state !== 'passed' && state !== 'failed') continue
@@ -77,7 +86,7 @@ export default class HistoryReporter implements Reporter {
         ])
 
         const outcome = state === 'failed' ? 'fail' : diagnostic?.flaky ? 'flake' : 'pass'
-        const previous = history.get(name) ?? []
+        const previous = names.get(test.fullName) === 1 ? (history.get(name) ?? []) : []
         const row = record(previous, outcome)
 
         if (previous.at(-1) === 'flake') previousFlakes++

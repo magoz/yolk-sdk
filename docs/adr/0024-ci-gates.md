@@ -17,6 +17,9 @@ Require a pull request up to date with `main`, with three successful Actions che
 - `test`: four unit shards, the local PostgreSQL suites and Workflow directive integration tests.
 - `e2e`: the Next example on its own disposable database with dummy configuration.
 
+Only the standalone lint fixture job filters the frozen install to the root `yolk` project. Its
+plugins, vendor tests and Vitest runner use root dependencies. All other jobs install the workspace.
+
 Ready PRs and pushes to `main` run every part. The two aggregates run even on failure and require
 success from their whole matrix. Retargeting a PR to `main` triggers verification. Other edits use a
 separate concurrency group and skip all jobs. Skipped jobs on drafts and ignored edits have distinct
@@ -27,7 +30,8 @@ and shares no dependency cache.
 history.json in each unit and DB job's artifact. Each shard reads all shards' first attempts on the
 most recent completed earlier `main` push. PR reports never inform the next run. Only the suite jobs
 get `actions: read` to restore history. History follows a test between shards. A failed lookup or
-download, a missing artifact or a renamed test leaves affected tests with empty history. The job
+download, a missing artifact or a renamed test leaves affected tests with empty history. Duplicate
+names within a project and file also start strict; keep parameterized case names unique. The job
 summary compares flakes with previous observations and shows quarantine entries and exits if this
 run were recorded on main. Vitest retries once for diagnosis. A recovered failure blocks unless the
 same test already flaked twice in that window. Each new flake on main can extend quarantine, which

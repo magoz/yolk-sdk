@@ -66,6 +66,7 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
+          root-only: ${{ matrix.suite == 'test:anti-slop' }}
       - if: matrix.suite == 'packages:api'
         run: pnpm packages:api HEAD^1
       - if: matrix.suite == 'packages:report'
