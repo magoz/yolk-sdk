@@ -86,7 +86,8 @@ export default class HistoryReporter implements Reporter {
         ])
 
         const outcome = state === 'failed' ? 'fail' : diagnostic?.flaky ? 'flake' : 'pass'
-        const previous = names.get(test.fullName) === 1 ? (history.get(name) ?? []) : []
+        const unique = names.get(test.fullName) === 1
+        const previous = unique ? (history.get(name) ?? []) : []
         const row = record(previous, outcome)
 
         if (previous.at(-1) === 'flake') previousFlakes++
@@ -99,7 +100,8 @@ export default class HistoryReporter implements Reporter {
           console.log(`Quarantine ${row.next ? 'entry' : 'exit'} if recorded on main: ${name}`)
         }
 
-        rows.push({ name, ms: diagnostic?.duration ?? 0, history: row.history })
+        // A skipped sibling leaves no row. Keep timing but never export ambiguous evidence.
+        rows.push({ name, ms: diagnostic?.duration ?? 0, history: unique ? row.history : [] })
 
         if (outcome === 'flake') {
           flakes++

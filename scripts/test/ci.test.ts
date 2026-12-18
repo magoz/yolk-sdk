@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { Predicate } from 'effect'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { parse, parseDocument } from 'yaml'
-import { record } from '../ci-reporter.ts'
+import { readHistory, record } from '../ci-reporter.ts'
 import { partition } from '../ci-shards.ts'
 
 const scratch = () => {
@@ -342,10 +342,15 @@ describe('test history', () => {
     mkdirSync(previous, { recursive: true })
     const flaky = `let runs = 0; it('recovers', () => expect(++runs).toBe(2))`
 
-    for (const [index, status] of [1, 1, 0, 1, 1].entries()) {
-      // Run four has a second case with the same name. Run five has competing history
-      // for a unique case. Even the previously eligible report must not authorize it.
-      writeFileSync(file, index === 3 ? `${flaky}; it('recovers', () => {})` : flaky)
+    for (const { status, sibling, ambiguous } of [
+      { status: 1 },
+      { status: 1 },
+      { status: 0 },
+      { status: 1, sibling: 'it.skip', ambiguous: 1 },
+      { status: 1 }, // A unique case with competing reports must start strict.
+      { status: 1, sibling: 'it', ambiguous: 2 }
+    ]) {
+      writeFileSync(file, sibling ? `${flaky}; ${sibling}('recovers', () => {})` : flaky)
 
       const result = spawnSync(
         process.execPath,
@@ -366,13 +371,18 @@ describe('test history', () => {
       expect(result.stderr).toContain('Retry passed')
       expect(result.status).toBe(status)
 
-      if (index === 3) {
+      if (sibling === 'it.skip') {
         const duplicate = join(dir, 'previous', 'vitest-3-a1')
         mkdirSync(duplicate)
         writeFileSync(join(duplicate, 'history.json'), readFileSync(join(previous, 'history.json')))
       }
 
       writeFileSync(join(previous, 'history.json'), readFileSync(join(dir, 'history.json')))
+
+      if (ambiguous !== undefined) {
+        const rows = readHistory(join(dir, 'previous')).filter(row => row.history.length === 0)
+        expect(rows).toHaveLength(ambiguous)
+      }
     }
   })
 
