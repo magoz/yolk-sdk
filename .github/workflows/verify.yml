@@ -50,9 +50,11 @@ jobs:
             check:types,
             check:packages,
             test:anti-slop,
-            test:scripts,
+            'test:scripts --shard=1/2',
+            'test:scripts --shard=2/2',
             models:check,
-            check:source,
+            lint,
+            check:metadata,
             packages:api,
             packages:report
           ]
@@ -172,7 +174,18 @@ jobs:
       - uses: ./.github/actions/install
         with:
           node: 24
-      - run: pnpm --filter @yolk-example/next exec playwright install --with-deps --only-shell chromium
+      - name: Prepare PostgreSQL and Chromium
+        shell: bash
+        run: |
+          pnpm test:pg up &
+          pg=$!
+          pnpm --filter @yolk-example/next exec playwright install --only-shell chromium
+          # Hosted runners normally have the shared libraries. Avoid apt unless launch fails.
+          if ! pnpm --filter @yolk-example/next exec node --input-type=module -e \
+            "import { chromium } from '@playwright/test'; await (await chromium.launch()).close()"; then
+            pnpm --filter @yolk-example/next exec playwright install-deps chromium
+          fi
+          wait "$pg"
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()

@@ -20,6 +20,11 @@ Require a pull request up to date with `main`, with three successful Actions che
 Only the standalone lint fixture job filters the frozen install to the root `yolk` project. Its
 plugins, vendor tests and Vitest runner use root dependencies. All other jobs install the workspace.
 
+The tooling tests run in two Vitest shards. Typed lint runs alongside the findings, documentation
+and formatting checks. The browser job starts the checkout's database while installing the Chromium
+headless shell. It tries a launch before installing system packages: the runner's default fonts are
+sufficient for the current tests. `pnpm test:e2e` reuses that database and runs the full suite.
+
 Ready PRs and pushes to `main` run every part. The two aggregates run even on failure and require
 success from their whole matrix. Retargeting a PR to `main` triggers verification. Other edits use a
 separate concurrency group and skip all jobs. Skipped jobs on drafts and ignored edits have distinct

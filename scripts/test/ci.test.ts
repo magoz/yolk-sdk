@@ -145,9 +145,11 @@ describe('CI gates', () => {
                 'check:types',
                 'check:packages',
                 'test:anti-slop',
-                'test:scripts',
+                'test:scripts --shard=1/2',
+                'test:scripts --shard=2/2',
                 'models:check',
-                'check:source',
+                'lint',
+                'check:metadata',
                 'packages:api',
                 'packages:report'
               ]
@@ -191,6 +193,41 @@ describe('CI gates', () => {
           }
         }
       })
+    }
+  })
+
+  it('installs browser libraries only after a failed launch and requires both setup steps', () => {
+    const workflow = parseDocument(readFileSync('.github/workflows/verify.yml', 'utf8'))
+    const setup = workflow.getIn(['jobs', 'e2e', 'steps', 2, 'run'])
+
+    if (!Predicate.isString(setup)) throw new Error('Missing browser setup')
+    expect(workflow.getIn(['jobs', 'e2e', 'steps', 3, 'run'])).toBe('pnpm test:e2e')
+
+    const dir = scratch()
+    writeFileSync(
+      join(dir, 'pnpm'),
+      `#!/bin/bash
+echo "$*"
+case "$*" in
+  'test:pg up') [[ $failure != pg ]] ;;
+  *'playwright install --only-shell chromium') [[ $failure != download ]] ;;
+  *'exec node '*) [[ $failure != launch && $failure != deps ]] ;;
+  *'playwright install-deps chromium') [[ $failure != deps ]] ;;
+  *) exit 2 ;;
+esac`,
+      { mode: 0o755 }
+    )
+
+    for (const failure of ['none', 'pg', 'download', 'launch', 'deps']) {
+      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', setup], {
+        env: { NODE_ENV: 'test', failure, PATH: `${dir}:${process.env.PATH}` },
+        encoding: 'utf8'
+      })
+
+      expect(result.status).toBe(failure === 'none' || failure === 'launch' ? 0 : 1)
+      expect(result.stdout.includes('install-deps')).toBe(
+        failure === 'launch' || failure === 'deps'
+      )
     }
   })
 
