@@ -14,10 +14,8 @@ import { Data, Result } from 'effect'
 export type EverystateEnvironment = Readonly<Record<string, string | undefined>>
 
 /**
- * Which everystate program runs a configuration. everystate's launcher
- * (`node_modules/everystate/bin/everystate.mjs`) starts its native checker with `spawnSync` and
- * forwards no signal to it, so killing the launcher at the time limit or on interruption would
- * leave the checker running. The native checker therefore always runs directly; the launcher runs
+ * Run the native checker directly so a timeout reaches the process doing the work without
+ * relying on the launcher to forward the signal. The launcher runs
  * only when there is no native checker, and then runs everystate's WebAssembly build in its own
  * process, so killing it stops the check.
  */

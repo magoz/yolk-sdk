@@ -34,6 +34,12 @@ redirect, and gotcha guidance.
 | `e2e/ui/*`               | Browser specs                                                     |
 | `e2e/assets/*`           | Checked-in audio fixtures                                         |
 
+## Exploration
+
+`pnpm test:e2e:explore` opts into `ui/agent-exploration.spec.ts`. Keep `bombadil/agent.ts` limited
+to the local composer. The `explorationReplay` fixture reads `BOMBADIL_REPLAY` (an absolute trace
+path). Replay and artifact handling: `patterns/MODEL_BASED_TESTING.md`.
+
 ## Voice E2E
 
 - `e2e/ui/agent-voice.spec.ts` mocks Realtime SDP/WebRTC; keep assertions below live provider

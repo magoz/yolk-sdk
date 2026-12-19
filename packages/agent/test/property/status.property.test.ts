@@ -1,5 +1,6 @@
-import { Arbitrary, Match, Schema } from 'effect'
+import { Arbitrary, Effect, Match, Option, Predicate, Schema } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
+import { checkExhaustive } from '@yolk-sdk/model-testing/run'
 import {
   AgentAwaitingInput,
   AgentEnd,
@@ -28,7 +29,7 @@ import {
   nextAgentStatus,
   zeroAgentUsage,
   type AgentEvent,
-  type AgentStatus
+  AgentStatus
 } from '@yolk-sdk/agent/protocol'
 import { propertyOptions } from './property-options'
 
@@ -143,6 +144,73 @@ const terminalTag = (kind: EventKind): AgentStatus['_tag'] | undefined =>
   )
 
 describe('agent status property tests', () => {
+  it.effect(
+    'checks every status edge, including duplicate starts and out-of-order sibling completions',
+    () =>
+      Effect.gen(function* () {
+        const codec = Schema.fromJsonString(AgentStatus)
+
+        const encode = (status: AgentStatus) =>
+          Option.getOrThrow(Schema.encodeOption(codec)(status))
+
+        const decode = (state: string) => Option.getOrThrow(Schema.decodeOption(codec)(state))
+
+        const calls = (status: AgentStatus) =>
+          Predicate.isTagged(status, 'Working') && Predicate.isTagged(status.activity, 'Tools')
+            ? status.activity.calls.map(tool => tool.toolCallId)
+            : []
+
+        // Only tool events depend on the slot. Keep the whole status, including all sibling orders.
+        const choices = EventKind.literals.flatMap(kind =>
+          EventCase.fields.slot.literals
+            .slice(0, kind === 'tool_start' || kind === 'tool_end' ? 3 : 1)
+            .map(slot => ({ kind, slot }))
+        )
+
+        const report = yield* checkExhaustive({
+          initial: encode(idleAgentStatus),
+          choices: () => choices,
+          step: (state, command) => encode(nextAgentStatus(decode(state), toEvent(command))),
+          invariant: (state, edge) => {
+            if (!edge) return undefined
+
+            const before = decode(edge.before)
+            const after = decode(state)
+            const { kind, slot } = edge.command
+            const expected = terminalTag(kind) ?? (workKinds.has(kind) ? 'Working' : before._tag)
+
+            if (after._tag !== expected) return `expected ${expected}`
+
+            if (
+              !Predicate.isTagged(before, 'Working') &&
+              !workKinds.has(kind) &&
+              !terminalKinds.has(kind) &&
+              state !== edge.before
+            )
+              return 'neutral event changed a settled status'
+
+            const running = calls(before)
+            const id = `call_${slot}`
+
+            const remaining =
+              kind === 'tool_start'
+                ? [...new Set([...running, id])]
+                : kind === 'tool_end'
+                  ? running.filter(other => other !== id)
+                  : workKinds.has(kind) || terminalKinds.has(kind)
+                    ? []
+                    : running
+
+            return calls(after).join(',') === remaining.join(',')
+              ? undefined
+              : 'wrong running tools or order'
+          }
+        })
+
+        expect(report).toEqual({ states: 23, transitions: 483 })
+      })
+  )
+
   it.prop(
     'a terminal status holds until the next work event',
     [eventsArbitrary],

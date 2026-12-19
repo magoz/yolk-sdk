@@ -23,6 +23,7 @@ import {
   checkSimulation,
   fixtureCommands,
   modelTrace,
+  propertySeeds,
   runModel
 } from '@yolk-sdk/model-testing/run'
 import {
@@ -1228,12 +1229,15 @@ describe('the agent loop’s approvals and re-execution (model-based testing)', 
       Effect.gen(function* () {
         const coverage = makeCoverage()
 
-        yield* checkSimulation(loopModel, commands, {
-          runs: loopRuns,
-          seed: 450,
-          size: sessionSize,
-          coverage
-        })
+        for (const seed of propertySeeds(450)) {
+          yield* checkSimulation(loopModel, commands, {
+            runs: loopRuns,
+            seed,
+            size: sessionSize,
+            coverage
+          })
+        }
+
         yield* assertCoverage(coverage, coverageGate)
       }),
     propertyTimeout(loopRuns)
@@ -1245,13 +1249,15 @@ describe('the agent loop’s approvals and re-execution (model-based testing)', 
       Effect.gen(function* () {
         const coverage = makeCoverage()
 
-        yield* checkModel(loopModel, loopDriver({ ledgered: true }), commands, {
-          runs: loopRuns,
-          seed: 450,
-          size: sessionSize,
-          regressions: yield* regressions,
-          coverage
-        })
+        for (const seed of propertySeeds(450)) {
+          yield* checkModel(loopModel, loopDriver({ ledgered: true }), commands, {
+            runs: loopRuns,
+            seed,
+            size: sessionSize,
+            regressions: yield* regressions,
+            coverage
+          })
+        }
 
         yield* assertCoverage(coverage, coverageGate)
       }),

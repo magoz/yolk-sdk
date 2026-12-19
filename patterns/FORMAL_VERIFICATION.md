@@ -77,9 +77,8 @@ The manifest (`tool-ledger.model.json` in the illustration):
 - `checks`: each configuration beside the manifest, with `violates` naming the invariant (or the
   temporal property, `PROPERTY`, which everystate reports as `liveness`) it must break. At least one
   configuration must pass and at least one must break: a check never seen failing proves nothing.
-  everystate 0.3.1 names a broken property only when the configuration lists one `PROPERTY`, and
-  never a quantified leads-to: write `\A x : P ~> Q` as `[](\A x : P => <>Q)`. Re-check these limits
-  when the pinned everystate moves.
+  The pinned everystate 0.4.13 names the broken property in local probes with multiple properties
+  and with a quantified leads-to. Confirm the reported name on each failing configuration.
 
 Give every invariant the model states a configuration that breaks it, with the guard it rests on
 removed. When removing one guard breaks nothing, keep that as a passing configuration: it records
@@ -187,17 +186,23 @@ platform adapter (for example the harness's Durable Object driver,
 
 ## Commands
 
-| Command                               | Does                                                         |
-| ------------------------------------- | ------------------------------------------------------------ |
-| `pnpm models:check`                   | Runs every manifest's configurations; checks coverage hashes |
-| `pnpm models:check --sync <manifest>` | Records the covered files as confirmed, if the model holds   |
-| `pnpm models:chart`                   | Before and after charts of the models a branch changed       |
-| `pnpm exec everystate -json Spec.tla` | Runs one spec ad hoc (`-config X.cfg`)                       |
+| Command                               | Does                                                           |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `pnpm models:check`                   | Runs every manifest's configurations; checks coverage hashes   |
+| `pnpm --silent models:catalog`        | Runs the same checks and emits the validated manifests as JSON |
+| `pnpm models:check --sync <manifest>` | Records the covered files as confirmed, if the model holds     |
+| `pnpm models:chart`                   | Before and after charts of the models a branch changed         |
+| `pnpm exec everystate -json Spec.tla` | Runs one spec ad hoc (`-config X.cfg`)                         |
 
 `pnpm models:check` (`scripts/check-formal-models.ts`) runs in `pnpm check` and in the publish
 workflow's read-only `checks` job, which the `publish` job needs (it never runs beside the npm OIDC
 token). It skips hidden directories (`.git`, `.repos`, `.next`, ...), `node_modules`, `dist` and
 test output. With no manifest it passes and says so.
+
+`--catalog` runs alone. It emits an array in manifest path order, with `manifest` added to each
+definition (`spec`, `promise`, `covers`, `checks`). Missing models, drift, malformed manifests and
+unexpected verdicts fail with diagnostics on stderr and no catalogue. Compare every configuration's
+verdict and state count before and after a checker upgrade, including the guard removals.
 
 ## Models
 

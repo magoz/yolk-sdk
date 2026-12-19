@@ -20,6 +20,7 @@ import {
   ModelsCheckAt,
   ModelsCheckCommand,
   ModelsCheckOutcome,
+  modelCatalog,
   modelsCheckSucceeded,
   parseModelsCheckArgs,
   renderModelsCheckOutcome,
@@ -38,6 +39,10 @@ describe('parseModelsCheckArgs', () => {
   it.effect('reads a check, a sync, and help, ignoring the `--` pnpm forwards', () =>
     Effect.gen(function* () {
       expect(yield* parseModelsCheckArgs([])).toEqual(ModelsCheckCommand.Check())
+      expect(yield* parseModelsCheckArgs(['--catalog'])).toEqual(ModelsCheckCommand.Catalog())
+      expect(yield* Effect.flip(parseModelsCheckArgs(['--catalog', '--sync', 'x']))).toMatchObject({
+        message: 'Pass --catalog alone.'
+      })
       expect(yield* parseModelsCheckArgs(['--', '--sync', 'a/formal/b.model.json'])).toEqual(
         ModelsCheckCommand.Sync({ manifest: 'a/formal/b.model.json' })
       )
@@ -130,6 +135,15 @@ describe('runModelsCheck', () => {
       const outcome = yield* runModelsCheck.pipe(Effect.provide(layer))
 
       expect(modelsCheckSucceeded(outcome)).toBe(true)
+      expect(modelCatalog(outcome)).toEqual([
+        {
+          manifest: manifestPath,
+          spec: 'Claim.tla',
+          promise: 'A claim is taken at most once.',
+          covers: [{ path: 'packages/claims/src/claims.ts', sha256: sha256('claim code') }],
+          checks: [{ config: 'Claim.cfg' }, { config: 'ClaimUnfenced.cfg', violates: 'AtMostOnce' }]
+        }
+      ])
       expect(renderModelsCheckOutcome(outcome)).toContain(
         'ClaimUnfenced.cfg: violates AtMostOnce, as it must (7 states)'
       )
@@ -142,6 +156,7 @@ describe('runModelsCheck', () => {
       const outcome = yield* runModelsCheck.pipe(Effect.provide(layer))
 
       expect(modelsCheckSucceeded(outcome)).toBe(false)
+      expect(modelCatalog(outcome)).toBeUndefined()
       expect(renderModelsCheckOutcome(outcome)).toContain(
         'covered code changed: packages/claims/src/claims.ts'
       )
@@ -194,6 +209,7 @@ describe('runModelsCheck', () => {
       const outcome = yield* runModelsCheck.pipe(Effect.provide(layer))
 
       expect(outcome).toEqual(ModelsCheckOutcome.NoModels())
+      expect(modelCatalog(outcome)).toBeUndefined()
       expect(modelsCheckSucceeded(outcome)).toBe(true)
       expect(renderModelsCheckOutcome(outcome)).toContain('no model manifests found')
     })
@@ -648,8 +664,7 @@ describe.skipIf(process.platform === 'win32' || Option.isNone(nativeChecker))(
     it.live(
       'kills the checker on interruption when the native binary lacks the executable bit',
       () =>
-        // The binary installed without its executable bit, as some installs leave it: the
-        // launcher would repair it and start it behind `spawnSync`, out of reach of a kill.
+        // Repair the executable bit and keep signalling the native process directly.
         withEverystateCopy({ from: native, mode: 0o644 }, copy =>
           withSpinningModel((root, marker) =>
             Effect.gen(function* () {

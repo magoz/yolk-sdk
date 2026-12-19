@@ -5,7 +5,13 @@ import { ToolCall, ToolResult } from '@yolk-sdk/agent/protocol'
 import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
 import type { DriverFactory, Model } from '@yolk-sdk/model-testing/model'
 import { never } from '@yolk-sdk/model-testing/properties'
-import { checkModel, fixtureCommands, modelTrace, runModel } from '@yolk-sdk/model-testing/run'
+import {
+  checkModel,
+  fixtureCommands,
+  modelTrace,
+  propertySeeds,
+  runModel
+} from '@yolk-sdk/model-testing/run'
 import {
   ToolLedgerError,
   executeLedgered,
@@ -523,13 +529,15 @@ describe('the tool ledger lease (model-based testing)', () => {
         Effect.gen(function* () {
           const coverage = makeCoverage()
 
-          yield* checkModel(leaseModel(config), leaseDriver(config), commands, {
-            runs: leaseRuns,
-            seed: 311 + index,
-            properties: [noAbandonedWithinBound],
-            regressions: yield* fixtures,
-            coverage
-          })
+          for (const seed of propertySeeds(311 + index)) {
+            yield* checkModel(leaseModel(config), leaseDriver(config), commands, {
+              runs: leaseRuns,
+              seed,
+              properties: [noAbandonedWithinBound],
+              regressions: yield* fixtures,
+              coverage
+            })
+          }
 
           yield* assertCoverage(coverage, {
             commands: ['Advance', 'Fault', 'Duplicate', 'Finish'],

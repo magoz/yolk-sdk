@@ -355,6 +355,80 @@ describe('WorkflowRun and the workflow/api module', () => {
     expect(runs.alarmOf(run.runId)).toBeTypeOf('number')
   })
 
+  it.each([1, 2])('keeps one holder through %i lost grants and cold restarts', async losses => {
+    const token = `runtime-lost-grant-${losses}`
+    const index = `hook:${token}`
+    const cuts = Array.from({ length: losses }, () => makeGate())
+    const replay = makeGate()
+    let grants = 0
+
+    runs.installWith((name, stub) =>
+      name !== index
+        ? stub
+        : {
+            ...stub,
+            hookClaim: async (key, runId) => {
+              const answer = await stub.hookClaim(key, runId)
+
+              if (answer.claimed) {
+                // Discard the old instance: never let it resume against shared SQLite.
+                const gate = cuts[grants++] ?? replay
+                await gate.wait()
+              }
+
+              return answer
+            }
+          }
+    )
+
+    async function waiting() {
+      using hook = createHook({ token })
+
+      try {
+        return await hook
+      } catch (error) {
+        return refusalOf(error)
+      }
+    }
+
+    workflowEntry(waiting, `runtime#lost-grant-${losses}`)
+    const owner = await start(waiting)
+
+    for (const cut of cuts) {
+      await waitFor(() => cut.reached)
+      await runs.settleBackground()
+      expect(runs.alarmOf(owner.runId)).toBeTypeOf('number')
+      runs.evict(owner.runId)
+      runs.evict(index)
+      expect(await runs.namespace.getByName(index).hookRun()).toBe(owner.runId)
+      await runs.fireAlarm(owner.runId)
+    }
+
+    await waitFor(() => replay.reached)
+    // The restarted run is claiming, but has no hook row yet. Neither steal nor deliver early.
+    await expect(resumeHook(token, 'early')).rejects.toBeInstanceOf(HookNotFoundError)
+    const contender = await start(waiting)
+    expect(await contender.returnValue).toEqual({
+      name: 'HookConflictError',
+      conflictingRunId: owner.runId
+    })
+    expect(grants).toBe(losses + 1)
+    replay.open()
+    // Opening the gate only releases the RPC; the run still has to write its hook row.
+    await waitFor(async () => {
+      try {
+        await resumeHook(token, 'recovered')
+
+        return true
+      } catch (error) {
+        if (HookNotFoundError.is(error)) return false
+        throw error
+      }
+    })
+    expect(await owner.returnValue).toBe('recovered')
+    await expect(resumeHook(token, 'duplicate')).rejects.toBeInstanceOf(HookNotFoundError)
+  })
+
   it('retries a hook claim the index failed', async () => {
     let failures = 1
 

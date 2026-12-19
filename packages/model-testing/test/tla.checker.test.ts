@@ -29,8 +29,7 @@ const counterView: ChartView<typeof Counter.Type, string> = {
 }
 
 describe('dumpStateGraph', () => {
-  // The launcher runs everystate's WebAssembly build, which writes no dump, and a kill would not
-  // reach a native checker it started: only a native checker is run.
+  // The launcher's WebAssembly fallback writes no dump.
   it('refuses to run without a native checker', () => {
     expect(() =>
       dumpStateGraph(fixture, 'Counter.tla', 'Counter.cfg', {

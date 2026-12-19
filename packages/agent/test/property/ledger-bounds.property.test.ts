@@ -13,7 +13,7 @@ import {
   type ToolInputRequiredRef
 } from '@yolk-sdk/agent/protocol'
 import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
-import { checkResult } from '@yolk-sdk/model-testing/run'
+import { checkResult, propertySeeds } from '@yolk-sdk/model-testing/run'
 import { inputRequiredInstruction } from '../../src/protocol/input-required.ts'
 import {
   executeLedgered,
@@ -336,13 +336,16 @@ describe('the tool ledger keeps what a result leaves to review (property)', () =
         // Regressions run first and never count toward coverage.
         yield* Effect.forEach(regressions, input => checkCase(input), { discard: true })
 
-        const result = yield* Arbitrary.checkEffect(
-          Arbitrary.schema(Case),
-          input => checkCase(input, coverage),
-          { runs, seed: 3_014 }
-        )
+        for (const seed of propertySeeds(3_014)) {
+          const result = yield* Arbitrary.checkEffect(
+            Arbitrary.schema(Case),
+            input => checkCase(input, coverage),
+            { runs, seed }
+          )
 
-        yield* checkResult(result)
+          yield* checkResult(result)
+        }
+
         yield* assertCoverage(coverage, {
           responses: Kind.literals.flatMap(kind => outcomes.map(outcome => `${kind}->${outcome}`))
         })

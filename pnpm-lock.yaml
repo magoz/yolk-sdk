@@ -94,8 +94,8 @@ importers:
         specifier: 7.0.1
         version: 7.0.1(eslint@9.39.2(jiti@2.7.0))
       everystate:
-        specifier: 0.3.1
-        version: 0.3.1
+        specifier: 0.4.13
+        version: 0.4.13
       jsdom:
         specifier: ^27.4.0
         version: 27.4.0
@@ -357,6 +357,9 @@ importers:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
     devDependencies:
+      '@antithesishq/bombadil':
+        specifier: 0.9.0
+        version: 0.9.0
       '@playwright/test':
         specifier: ^1.65.0
         version: 1.65.0
@@ -733,6 +736,10 @@ packages:
 
   '@antfu/ni@25.0.0':
     resolution: {integrity: sha512-9q/yCljni37pkMr4sPrI3G4jqdIk074+iukc5aFJl7kmDCCsiJrbZ6zKxnES1Gwg+i9RcDZwvktl23puGslmvA==}
+    hasBin: true
+
+  '@antithesishq/bombadil@0.9.0':
+    resolution: {integrity: sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w==}
     hasBin: true
 
   '@asamuzakjp/css-color@4.1.1':
@@ -6348,8 +6355,8 @@ packages:
     resolution: {integrity: sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==}
     engines: {node: '>=18.0.0'}
 
-  everystate@0.3.1:
-    resolution: {integrity: sha512-QDKtxCgyIV6TqM9InEOdIJD+t6Mk6c84jQHId3Z6RRDVqd9P4Y/YspGXkY7XSQqGTn8IO1jRM5Y5ubU7ybw9UA==}
+  everystate@0.4.13:
+    resolution: {integrity: sha512-yiQPcuIoo/0uVSvGiDmjPpFXn484dM75xV+LqkUbIXKPAzjrlALsVSIY2zlgB/C1zd5rPBBveocSyaWt20SfhQ==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -10244,6 +10251,8 @@ snapshots:
       fzf: 0.5.2
       package-manager-detector: 1.6.0
       tinyexec: 1.1.2
+
+  '@antithesishq/bombadil@0.9.0': {}
 
   '@asamuzakjp/css-color@4.1.1':
     dependencies:
@@ -15671,7 +15680,7 @@ snapshots:
     dependencies:
       eventsource-parser: 3.0.8
 
-  everystate@0.3.1: {}
+  everystate@0.4.13: {}
 
   execa@5.1.1:
     dependencies:

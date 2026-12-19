@@ -1,0 +1,70 @@
+name: explore
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      PROPERTY_RUNS: '500'
+      PROPERTY_SEED_OFFSET: ${{ github.run_number }}000
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+        with:
+          node: 24
+      - name: Record replay inputs
+        id: ready
+        run: |
+          mkdir exploration
+          echo "SHA=$GITHUB_SHA PROPERTY_RUNS=$PROPERTY_RUNS PROPERTY_SEED_OFFSET=$PROPERTY_SEED_OFFSET" \
+            | tee exploration/replay.txt
+      - name: Check formal promises
+        run: pnpm --silent models:catalog > exploration/catalog.json
+      - name: Exercise chat, approvals, retries, leases, cooldowns and hook recovery
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          pnpm test:explore --reporter=json --outputFile.json="$RUNNER_TEMP/explored.json" \
+            2>&1 | tee exploration/models.log
+          # Vitest's filters still succeed when one of the seven files disappears.
+          jq -e '.testResults | length == 7 and all(.[]; .assertionResults |
+            length > 0 and all(.[]; .status == "passed"))' \
+            "$RUNNER_TEMP/explored.json"
+      - name: Explore three fresh playgrounds
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          BETTER_AUTH_SECRET: ci-e2e-better-auth-secret-0123456789
+          NEXT_PUBLIC_POSTHOG_KEY: phc_ci_e2e_dummy
+          APP_NAME: Yolk
+          EMAIL_SENDER: e2e@example.test
+          RESEND_API_KEY: re_ci_e2e_dummy
+          YOLK_CLOUDFLARE_BRIDGE_SECRET: ci-e2e-bridge-secret-0123456789
+        run: |
+          pnpm --filter @yolk-example/next exec bombadil --version
+          pnpm --filter @yolk-example/next exec playwright install --only-shell chromium
+          if ! pnpm --filter @yolk-example/next exec node --input-type=module -e \
+            "import { chromium } from '@playwright/test'; await (await chromium.launch()).close()"; then
+            pnpm --filter @yolk-example/next exec playwright install-deps chromium
+          fi
+          pnpm test:e2e:explore --repeat-each=3 2>&1 | tee exploration/browser.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && steps.ready.outcome == 'success' }}
+        with:
+          name: exploration-${{ github.run_attempt }}
+          path: |
+            exploration/
+            examples/next/test-results/**/agent.bin
+            examples/next/test-results/**/observations.json
+          retention-days: 14
