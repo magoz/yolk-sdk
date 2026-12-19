@@ -36,7 +36,12 @@ import {
 import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
 import type { Model } from '@yolk-sdk/model-testing/model'
 import { always } from '@yolk-sdk/model-testing/properties'
-import { checkSimulation, fixtureCommands, simulate } from '@yolk-sdk/model-testing/run'
+import {
+  checkSimulation,
+  fixtureCommands,
+  propertySeeds,
+  simulate
+} from '@yolk-sdk/model-testing/run'
 import { AgentChatAction } from '../../src/chat/chat-actions.ts'
 import {
   initialAgentChatState,
@@ -1379,13 +1384,15 @@ describe('the chat fold, simulated (model-based testing)', () => {
         Effect.gen(function* () {
           const coverage = makeCoverage()
 
-          yield* checkSimulation(chatFold(exchanges), commands, {
-            runs: sessionRuns,
-            seed: 448 + exchanges,
-            properties,
-            regressions: yield* regressions,
-            coverage
-          })
+          for (const seed of propertySeeds(448 + exchanges)) {
+            yield* checkSimulation(chatFold(exchanges), commands, {
+              runs: sessionRuns,
+              seed,
+              properties,
+              regressions: yield* regressions,
+              coverage
+            })
+          }
 
           yield* assertCoverage(coverage, {
             commands: [

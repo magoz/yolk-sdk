@@ -1,8 +1,14 @@
 import { Arbitrary, Effect, Predicate, Schema } from 'effect'
-import { it } from '@effect/vitest'
+import { expect, it } from '@effect/vitest'
 import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
 import type { DriverFactory, Model } from '@yolk-sdk/model-testing/model'
-import { checkModel, fixtureCommands } from '@yolk-sdk/model-testing/run'
+import {
+  checkModel,
+  edgePaths,
+  fixtureCommands,
+  propertySeeds,
+  runModel
+} from '@yolk-sdk/model-testing/run'
 import { PoolAuthCooldown, PoolQuotaCooldown, type PoolStoreError } from '@yolk-sdk/pool'
 import { makeMemoryPoolStore } from '@yolk-sdk/pool/store'
 import { poolPropertyOptions } from './property-options'
@@ -152,29 +158,48 @@ const driver: DriverFactory<Command, Response, Observation, PoolStoreError, neve
 
 const options = poolPropertyOptions(500)
 
+it.effect('checks every stale-clear edge across two starts, durations and failure kinds', () =>
+  Effect.gen(function* () {
+    const choices: Command[] = [{ _tag: 'Read' }, { _tag: 'Clear' }]
+
+    for (const start of [0, 1] as const)
+      for (const length of [2, 3] as const)
+        for (const auth of [true, false]) choices.push({ _tag: 'Fail', auth, start, length })
+
+    const paths = edgePaths(model, { choices: () => choices })
+
+    for (const path of paths) yield* runModel(model, driver, path)
+    expect(paths.length).toBe(2_470)
+  })
+)
+
 it.effect(
   'merges failures and refuses stale quota clears',
   () =>
     Effect.gen(function* () {
       const coverage = makeCoverage()
-      yield* checkModel(
-        model,
-        driver,
-        Arbitrary.array(Arbitrary.schema(Command), { minLength: 1, maxLength: 30 }),
-        {
-          seed: 541,
-          // Removing the auth guard let a stale clear erase a newly absorbed failure.
-          regressions: [
-            yield* fixtureCommands(
-              Command,
-              '[{"_tag":"Fail","auth":false,"start":2,"length":3},{"_tag":"Read"},{"_tag":"Fail","auth":true,"start":1,"length":3},{"_tag":"Clear"}]'
-            )
-          ],
-          size: 50,
-          runs: options.arbitrary.runs,
-          coverage
-        }
-      )
+
+      for (const seed of propertySeeds(541)) {
+        yield* checkModel(
+          model,
+          driver,
+          Arbitrary.array(Arbitrary.schema(Command), { minLength: 1, maxLength: 30 }),
+          {
+            seed,
+            // Removing the auth guard let a stale clear erase a newly absorbed failure.
+            regressions: [
+              yield* fixtureCommands(
+                Command,
+                '[{"_tag":"Fail","auth":false,"start":2,"length":3},{"_tag":"Read"},{"_tag":"Fail","auth":true,"start":1,"length":3},{"_tag":"Clear"}]'
+              )
+            ],
+            size: 50,
+            runs: options.arbitrary.runs,
+            coverage
+          }
+        )
+      }
+
       yield* assertCoverage(coverage, {
         commands: ['Fail', 'Read', 'Clear'],
         responses: ['Clear->Cleared', 'Clear->Refused'],

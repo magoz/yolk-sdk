@@ -43,10 +43,10 @@ Model-based tests are optional. They pay off when a change touches:
 
 - Derive the model and the invariants from the promise (`patterns/AGENT_HITL.md`, an ADR, the
   CHANGELOG, a TLA+ model), not from the code: a model read off the code copies its bugs.
-- Every suite has a coverage gate (`assertCoverage`) naming the commands, responses and states its
-  promise depends on: a generator that stops reaching them must fail, not pass silently. Regressions
-  never count toward it (`checkModel` and `checkSimulation` replay them without `coverage`), so the
-  generated runs alone must reach everything it names.
+- Every generated suite has a coverage gate (`assertCoverage`) naming the commands, responses and
+  states its promise depends on: a generator that stops reaching them must fail, not pass silently.
+  Regressions never count toward it (`checkModel` and `checkSimulation` replay them without
+  `coverage`), so the generated runs alone must reach everything it names.
 - Take run counts from the package's `property-options.ts`: the larger of the suite's default (50
   unless the suite sets more) and `PROPERTY_RUNS`, a floor. The publish workflow's Validate step
   sets `PROPERTY_RUNS=500`, so a release runs every suite at least 500 times. A suite that needs
@@ -58,6 +58,38 @@ Model-based tests are optional. They pay off when a change touches:
 - Use the utils rather than a hand-rolled loop: if a case needs something they lack, add it to the
   package with a test, not to the test that needs it.
 - Name files `*.property.test.ts` (generated), beside the package's other property tests.
+
+## Bounded checks
+
+Use `checkExhaustive` for a deterministic reducer with a small, finite JSON state. For a stateful
+driver, use `edgePaths` and replay each path on a fresh instance with `runModel`. Pin the counts:
+review changes to the bounds or reachable states. These checks cover one shortest prefix per state
+and every choice there. Generated histories still test longer paths through that state. Use
+[formal models](./FORMAL_VERIFICATION.md) for interleavings and liveness.
+
+## Nightly exploration
+
+[ADR 0025](../docs/adr/0025-nightly-exploration.md) describes the scope. The `explore` workflow runs
+at 02:37 UTC or by manual dispatch. The artifact lasts 14 days. Use its recorded revision,
+`PROPERTY_RUNS` and `PROPERTY_SEED_OFFSET` to replay the generated batches, for example:
+
+```sh
+PROPERTY_RUNS=500 PROPERTY_SEED_OFFSET=1000 pnpm test:explore
+```
+
+For browser exploration, use the dummy app environment in `.github/workflows/explore.yml` and the
+checkout's disposable database. Install Chromium as in that workflow. Extract a trace outside
+Playwright's output directory before replaying: the next run cleans that directory.
+
+```sh
+pnpm test:e2e:explore --repeat-each=3
+BOMBADIL_REPLAY=/absolute/path/to/agent.bin pnpm test:e2e:explore
+```
+
+Check the observed requests and outcomes against the submitted turns. Browser replay repeats
+actions; rendering and transport timing may change. Classify a failure as missing coverage, a bad
+model or a code defect. Shrink confirmed failures into ordinary deterministic tests and keep the
+fixture independent of the rotating offset.
 
 ## State charts in the PR
 

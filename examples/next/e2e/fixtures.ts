@@ -9,6 +9,8 @@ import {
 import { authSessionCookieName } from './utils/auth-cookie'
 
 type TestFixtures = {
+  /** Absolute path to a previously recorded exploration trace, outside Playwright's output. */
+  explorationReplay: string | undefined
   /** Playwright BrowserContext with better-auth session cookie injected */
   authedContext: BrowserContext
   /** Page from authedContext — ready to navigate to any authenticated route */
@@ -25,6 +27,7 @@ type TestFixtures = {
  * Fixtures are test-scoped so each test gets an isolated browser context.
  */
 export const test = base.extend<TestFixtures>({
+  explorationReplay: process.env.BOMBADIL_REPLAY,
   authedContext: async ({ browser, baseURL }, use) => {
     const token = process.env.TEST_SESSION_TOKEN
 

@@ -49,6 +49,7 @@ import {
 
 export type ModelsCheckCommand =
   | { readonly _tag: 'Help' }
+  | { readonly _tag: 'Catalog' }
   | { readonly _tag: 'Check' }
   /** Records the covered files' current hashes in one manifest, once its checks still hold. */
   | { readonly _tag: 'Sync'; readonly manifest: string }
@@ -61,6 +62,7 @@ export class ModelsCheckUsageError extends Data.TaggedError('ModelsCheckUsageErr
 
 export const modelsCheckUsage = [
   'Usage: pnpm models:check [--sync <path to *.model.json>]',
+  '       pnpm models:check --catalog  (check all models and print their promises as JSON)',
   '',
   'Runs every formal model (`**/formal/*.model.json`) with everystate and fails when a',
   'configuration does not pass or break as its manifest declares, when a manifest lacks a',
@@ -70,6 +72,7 @@ export const modelsCheckUsage = [
 ].join('\n')
 
 const ParsedValues = Schema.Struct({
+  catalog: Schema.optional(Schema.Boolean),
   help: Schema.optional(Schema.Boolean),
   sync: Schema.optional(Schema.String)
 })
@@ -91,7 +94,7 @@ const parseArgsErrorMessage = (error: unknown) => {
   }
 }
 
-/** Parses CLI arguments (after `node <script>`): `--help`, or `--sync <manifest>`. */
+/** Parses CLI arguments (after `node <script>`). */
 export const parseModelsCheckArgs = (argv: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     // pnpm forwards a literal `--` when invoked as `pnpm models:check -- ...`.
@@ -103,7 +106,11 @@ export const parseModelsCheckArgs = (argv: ReadonlyArray<string>) =>
           args,
           strict: true,
           allowPositionals: false,
-          options: { help: { type: 'boolean', short: 'h' }, sync: { type: 'string' } }
+          options: {
+            catalog: { type: 'boolean' },
+            help: { type: 'boolean', short: 'h' },
+            sync: { type: 'string' }
+          }
         }).values,
       catch: error =>
         new ModelsCheckUsageError({
@@ -114,6 +121,13 @@ export const parseModelsCheckArgs = (argv: ReadonlyArray<string>) =>
     const values = yield* Schema.decodeUnknownEffect(ParsedValues)(parsed).pipe(
       Effect.mapError(() => new ModelsCheckUsageError({ message: modelsCheckUsage }))
     )
+
+    if (values.catalog === true) {
+      if (args.length !== 1)
+        return yield* new ModelsCheckUsageError({ message: 'Pass --catalog alone.' })
+
+      return ModelsCheckCommand.Catalog() satisfies ModelsCheckCommand
+    }
 
     if (values.help === true) return ModelsCheckCommand.Help() satisfies ModelsCheckCommand
 
@@ -171,6 +185,7 @@ export type ModelReport = Data.TaggedEnum<{
   Unchecked: { readonly manifest: string; readonly problems: ReadonlyArray<string> }
   Checked: {
     readonly manifest: string
+    readonly definition: ModelManifest
     readonly verdicts: ReadonlyArray<CheckVerdict>
     readonly drift: ReadonlyArray<CoverageDrift>
   }
@@ -268,6 +283,7 @@ export const checkModel = (manifestPath: string) =>
 
     return ModelReport.Checked({
       manifest: manifestPath,
+      definition: manifest,
       verdicts,
       drift: coverageDrift(manifest, yield* currentCovers(manifest))
     })
@@ -297,6 +313,17 @@ export const modelsCheckSucceeded = (outcome: ModelsCheckOutcome) =>
     NoModels: () => true,
     Checked: ({ reports }) => reports.every(modelReportPassed)
   })
+
+/** Use the checked snapshot; never publish an empty or partial catalogue. */
+export const modelCatalog = (outcome: ModelsCheckOutcome) => {
+  if (!ModelsCheckOutcome.$is('Checked')(outcome) || !modelsCheckSucceeded(outcome))
+    return undefined
+
+  return outcome.reports.filter(ModelReport.$is('Checked')).map(({ manifest, definition }) => ({
+    manifest,
+    ...definition
+  }))
+}
 
 export type SyncOutcome = Data.TaggedEnum<{
   Synced: { readonly manifest: string; readonly paths: ReadonlyArray<string> }
@@ -629,6 +656,16 @@ export const modelsCheckCli = (argv: ReadonlyArray<string>): Effect.Effect<void>
     Effect.flatMap(command =>
       ModelsCheckCommand.$match(command, {
         Help: () => Console.log(modelsCheckUsage),
+        Catalog: () =>
+          runModelsCheck.pipe(
+            Effect.flatMap(outcome => {
+              const catalog = modelCatalog(outcome)
+
+              return catalog === undefined
+                ? exitWithError(renderModelsCheckOutcome(outcome))
+                : Console.log(JSON.stringify(catalog, null, 2))
+            })
+          ),
         Check: () => check,
         Sync: ({ manifest }) => sync(manifest)
       })

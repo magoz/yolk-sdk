@@ -55,11 +55,13 @@ in `apps/*`; private runnable examples live in `examples/*` and `cloudflare/*`.
 - Provider-facing tool schema compatibility: `patterns/AI_TOOL_SCHEMAS.md`.
 - Formal models of concurrency protocols (optional; `pnpm models:check`, part of `pnpm check`):
   `patterns/FORMAL_VERIFICATION.md`.
-- Simulation and model-based tests (generated command sequences; every suite has an `assertCoverage`
-  gate, which committed regressions never satisfy; suites over the agent's own state, the chat
-  projection and the loop, use a fixed `seed` and replay every counterexample they found as a
-  regression): `patterns/MODEL_BASED_TESTING.md`, utils in the private `@yolk-sdk/model-testing`
-  (`packages/model-testing/README.md`).
+- Simulation and model-based tests (generated command sequences; each generated suite has an
+  `assertCoverage` gate, which committed regressions never satisfy; suites over the agent's own
+  state, the chat projection and the loop, use a fixed `seed` and replay every counterexample they
+  found as a regression): `patterns/MODEL_BASED_TESTING.md`, utils in the private
+  `@yolk-sdk/model-testing` (`packages/model-testing/README.md`). Bounded checks pin counts; the
+  separate nightly `explore` workflow adds a seed offset and browser campaigns
+  (`docs/adr/0025-nightly-exploration.md`).
 - State charts: every PR description carries what `pnpm models:chart` prints under "State charts",
   unless it prints "No state chart changed.", rerun on the head the PR shows after every push; a
   stacked PR passes `--base origin/<its base branch>`

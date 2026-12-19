@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { Arbitrary, Effect, Match, Predicate, Schema } from 'effect'
+import { canonicalJson } from './canonical-json.ts'
 import type { Coverage } from './coverage.ts'
-import { ModelCheckFailure, ModelDivergence } from './errors.ts'
+import { ModelCheckFailure, ModelCoverageError, ModelDivergence } from './errors.ts'
 import {
   formatSteps,
   outcomesOf,
@@ -24,6 +25,16 @@ import { brokenProperty, type Property } from './properties.ts'
  * own model and checks its invariant and properties. Guide:
  * `packages/model-testing/README.md`.
  */
+
+/** Preserve generated coverage at the fixed seed. Exploration adds a second, shifted sweep. */
+export const propertySeeds = (base: number, offset = process.env.PROPERTY_SEED_OFFSET ?? '0') => {
+  const seed = base + Number(offset)
+
+  if (!/^\d+$/u.test(offset) || !Number.isSafeInteger(seed) || seed < 0)
+    throw new Error('PROPERTY_SEED_OFFSET must give a non-negative safe integer seed')
+
+  return seed === base ? [base] : [base, seed]
+}
 
 export type RunOptions<State, Command, Response> = {
   /** Counts commands, responses and state labels across runs (`makeCoverage`). */
@@ -414,6 +425,135 @@ export const checkSimulation = <
 export const fixtureCommands = <A, I>(command: Schema.Codec<A, I>, json: string) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(command)))(json)
 
+// Store a predecessor per discovered state. Only the planner and a failing check need arrays.
+type Path<Command> = { readonly previous: Path<Command>; readonly command: Command } | undefined
+
+const commandsOf = <Command>(path: Path<Command>) => {
+  const commands: Array<Command> = []
+
+  for (let p = path; p !== undefined; p = p.previous) commands.push(p.command)
+
+  return commands.reverse()
+}
+
+/** Breadth first: each state's first incoming path is a shortest one. Visit even self-loops. */
+const walk = <State, Command>(
+  initial: State,
+  key: (state: State) => string,
+  choices: (state: State, path: Path<Command>) => ReadonlyArray<Command>,
+  visit: (state: State, command: Command, path: Path<Command>) => ReadonlyArray<{ state: State }>
+) => {
+  const seen = new Set([key(initial)])
+  const queue: Array<{ state: State; path: Path<Command> }> = [{ state: initial, path: undefined }]
+  let transitions = 0
+
+  for (const { state, path } of queue) {
+    for (const command of choices(state, path)) {
+      const extended = { previous: path, command }
+      transitions++
+
+      for (const next of visit(state, command, extended)) {
+        const id = key(next.state)
+
+        if (seen.has(id)) continue
+        seen.add(id)
+        queue.push({ state: next.state, path: extended })
+      }
+    }
+  }
+
+  return { states: seen.size, transitions }
+}
+
+// Non-finite numbers type-check as JSON, but would silently merge with null in keys and fixtures.
+const isJson = Schema.is(Schema.Json)
+
+type Edge<State, Command> = { readonly before: State; readonly command: Command }
+
+/**
+ * Check a pure, deterministic step over immutable JSON. The invariant names a broken rule, or
+ * returns undefined. Check the initial state and every edge, including returns to known states.
+ * Regressions run first, outside the search counts. Paste a failing `Fixture:` into regressions.
+ */
+export const checkExhaustive = <State extends Schema.Json, Command extends Schema.Json>(options: {
+  readonly initial: State
+  readonly choices: (state: State) => ReadonlyArray<Command>
+  readonly step: (state: State, command: Command) => State
+  readonly invariant: (state: State, edge: Edge<State, Command> | undefined) => string | undefined
+  readonly regressions?: ReadonlyArray<ReadonlyArray<Command>>
+  readonly limit?: number
+}) =>
+  Effect.suspend(() => {
+    const limit = options.limit ?? 10_000
+
+    if (!Number.isSafeInteger(limit) || limit < 1)
+      return Effect.fail(new ModelCoverageError({ message: `Invalid transition limit: ${limit}` }))
+
+    let current: Path<Command>
+    let remaining = limit
+
+    const check = (state: State, edge?: Edge<State, Command>) => {
+      if (!isJson(state)) throw new Error('State must be JSON')
+
+      const broken = options.invariant(state, edge)
+
+      if (broken !== undefined) {
+        throw new Error(`Invariant failed: ${broken}\nState: ${show(state)}`)
+      }
+
+      return state
+    }
+
+    const advance = (before: State, command: Command, path: Path<Command>) => {
+      if (!isJson(command)) throw new ModelCoverageError({ message: 'Command must be JSON' })
+
+      current = path
+
+      return check(options.step(before, command), { before, command })
+    }
+
+    return Effect.try({
+      try: () => {
+        check(options.initial)
+
+        for (const commands of options.regressions ?? []) {
+          let state = options.initial
+          current = undefined
+
+          for (const command of commands)
+            state = advance(state, command, { previous: current, command })
+        }
+
+        const report = walk<State, Command>(
+          options.initial,
+          canonicalJson,
+          (state, path) => {
+            current = path
+
+            return options.choices(state)
+          },
+          (state, command, path) => {
+            if (remaining-- === 0)
+              throw new ModelCoverageError({ message: `More than ${limit} transitions` })
+
+            return [{ state: advance(state, command, path) }]
+          }
+        )
+
+        if (report.transitions === 0)
+          throw new ModelCoverageError({ message: 'No transitions explored' })
+
+        return report
+      },
+      catch: error =>
+        error instanceof ModelCoverageError
+          ? error
+          : new ModelCheckFailure({
+              message: `${String(error)}\nFixture: ${show(commandsOf(current))}`
+            })
+    })
+  })
+
 /**
  * Plans one run per (reachable state, choice): the shortest path to the state, then the choice.
  * Every outcome of a step counts as reachable. `choices` lists the exact commands to try in a
@@ -430,35 +570,19 @@ export const edgePaths = <State, Command extends Tagged, Response extends Tagged
     readonly limit?: number
   }
 ): ReadonlyArray<ReadonlyArray<Command>> => {
-  const key = options.key ?? stableKey
   const limit = options.limit ?? 10_000
-  const seen = new Set([key(model.initial)])
-
-  const prefixes: Array<{ readonly state: State; readonly path: ReadonlyArray<Command> }> = [
-    { state: model.initial, path: [] }
-  ]
-
   const paths: Array<ReadonlyArray<Command>> = []
+  walk(
+    model.initial,
+    options.key ?? stableKey,
+    state => (options.stopWhen?.(state) === true ? [] : options.choices(state)),
+    (state, command, path) => {
+      if (paths.length >= limit) throw new Error(`More than ${limit} planned paths`)
+      paths.push(commandsOf(path))
 
-  for (const { state, path } of prefixes) {
-    if (options.stopWhen?.(state) === true) continue
-
-    for (const command of options.choices(state)) {
-      const extended = [...path, command]
-      paths.push(extended)
-
-      if (paths.length > limit) throw new Error(`More than ${limit} planned paths`)
-
-      for (const next of outcomesOf(model.step(state, command))) {
-        const nextKey = key(next.state)
-
-        if (!seen.has(nextKey)) {
-          seen.add(nextKey)
-          prefixes.push({ state: next.state, path: extended })
-        }
-      }
+      return outcomesOf(model.step(state, command))
     }
-  }
+  )
 
   return paths
 }

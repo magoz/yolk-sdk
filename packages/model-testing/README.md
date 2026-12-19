@@ -29,6 +29,8 @@ What the copy changed, so a port in either direction knows what differs:
 - Doc comments name this package and its README instead of o-o's paths.
 - Later changes here (each in this README's history): `simulate` and `checkSimulation` take a
   `coverage`, and regressions are replayed without it.
+- `checkExhaustive` and its shared breadth-first walk come from o-o #948–949, at
+  `fc004d4304c864a611e7638bcfd4dc72b189e758`. Yolk adapts #951's seed offset to add a second sweep.
 
 ## The idea
 
@@ -169,6 +171,7 @@ it.effect('the register follows its model', () =>
 | Look at one run of the model                             | `modelTrace`                                        |
 | Test code that is its own model (a pure transform)       | `checkSimulation`, its `step` calling the code      |
 | Compare the code with the model on random sequences      | `checkModel`                                        |
+| Check every edge of a finite, deterministic reducer      | `checkExhaustive`                                   |
 | Plan every command from every reachable state            | `edgePaths`, each path through `runModel`           |
 | Run one fixed sequence (a regression, a printed fixture) | `runModel`                                          |
 | Check concurrent callers on real locks                   | `checkConcurrent`, `runConcurrent`                  |
@@ -190,6 +193,19 @@ checkModel(model, driver, Arbitrary.array(Arbitrary.schema(Command), { maxLength
 
 `seed` makes the run repeatable. Use `Arbitrary.filter` to leave commands out (only time can run
 `Wait`), and keep `maxLength` small: short sequences shrink faster and still reach deep states.
+
+### A bounded reducer
+
+`checkExhaustive` from `@yolk-sdk/model-testing/run` takes `initial`, `choices(state)`,
+`step(state, command)` and `invariant(state, edge)`. Use immutable JSON with finite numbers and a
+pure step. Include every fact that can affect the future in the state. Object key order is ignored;
+array order matters. Return the broken rule's name or `undefined`. The initial check has no edge;
+each later one gets `{ before, command }`, even on self-loops and returns to a known state.
+
+Assert the returned `states` and `transitions` counts. Empty searches fail, as does exceeding
+`limit` (default 10,000 transitions). The first failing edge in breadth-first order prints a
+shortest `Fixture:`. Paste its command array into `regressions` to replay it before the search,
+outside the counts. See `packages/agent/test/property/status.property.test.ts`.
 
 ### Every state and command
 
@@ -506,6 +522,11 @@ the suite sets more) and `PROPERTY_RUNS`, which is a floor, never a ceiling. The
 Validate step sets `PROPERTY_RUNS=500`; stress one suite locally with a larger value. A suite whose
 coverage gate needs more runs sets its default as `Math.max(1_000, propertyRuns)`, never as a
 multiple of `propertyRuns`, which a release would multiply by 500.
+
+`propertySeeds(base)` returns just the fixed seed by default or at offset zero. A positive decimal
+`PROPERTY_SEED_OFFSET` adds a second seed, `base + offset`. Both batches use the same run floor and
+share generated coverage. See
+[nightly exploration](../../patterns/MODEL_BASED_TESTING.md#nightly-exploration).
 
 ## Reading a failure
 

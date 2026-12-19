@@ -1,8 +1,16 @@
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import { Arbitrary, Clock, Deferred, Effect, Match, Schema } from 'effect'
 import * as TestClock from 'effect/testing/TestClock'
 import { oneOf, pickFrom, type Driver, type DriverFactory, type Model } from '../src/model.ts'
-import { checkModel, checkSimulation, edgePaths, fixtureCommands, runModel } from '../src/run.ts'
+import {
+  checkExhaustive,
+  checkModel,
+  checkSimulation,
+  edgePaths,
+  fixtureCommands,
+  propertySeeds,
+  runModel
+} from '../src/run.ts'
 import { always } from '../src/properties.ts'
 import {
   Delivered,
@@ -162,6 +170,125 @@ describe('model-based testing: sequential runners', () => {
       'More than 5 planned paths'
     )
   })
+})
+
+it('shifts a sweep without changing its spacing and refuses invalid replay offsets', () => {
+  expect(propertySeeds(311, '0')).toEqual([311])
+  expect([311, 312].map(seed => propertySeeds(seed, '1000'))).toEqual([
+    [311, 1311],
+    [312, 1312]
+  ])
+
+  for (const offset of ['', '-1', '0.5', '1e3', ' ', String(Number.MAX_SAFE_INTEGER)])
+    expect(() => propertySeeds(1, offset)).toThrow('PROPERTY_SEED_OFFSET')
+})
+
+describe('checkExhaustive', () => {
+  const counter = {
+    initial: 0,
+    choices: () => [1, 2],
+    step: (state: number, by: number) => state + by,
+    invariant: (state: number) => (state > 3 ? 'overflow' : undefined)
+  }
+
+  it.effect('checks the initial state before any command', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(checkExhaustive({ ...counter, initial: 4 }))
+
+      expect(error._tag).toBe('ModelCheckFailure')
+      expect(error.message).toContain('overflow\nState: 4\nFixture: []')
+    })
+  )
+
+  it.effect('finds a shortest failure and replays its fixture outside the search bounds', () =>
+    Effect.gen(function* () {
+      const search = checkExhaustive(counter)
+      const error = yield* Effect.flip(search)
+
+      expect(error.message).toContain('overflow\nState: 4\nFixture: [2,2]')
+      expect((yield* Effect.flip(search)).message).toBe(error.message)
+
+      const fixture = error.message.split('Fixture: ')[1] ?? ''
+      const commands = yield* fixtureCommands(Schema.Number, fixture)
+
+      const replay = yield* Effect.flip(
+        checkExhaustive({ ...counter, choices: () => [], regressions: [[1], commands] })
+      )
+
+      expect(replay.message).toBe(error.message)
+    })
+  )
+
+  it.effect('expands equal states once and checks even self-loops and returns', () =>
+    Effect.gen(function* () {
+      const flip = {
+        initial: { a: 0, b: 1 },
+        choices: () => [false, true],
+        step: ({ a, b }: { a: number; b: number }, swap: boolean) =>
+          swap ? { b: a, a: b } : { b, a },
+        limit: 4
+      }
+
+      const report = yield* checkExhaustive({
+        ...flip,
+        regressions: [[true, true]],
+        invariant: () => undefined
+      })
+
+      expect(report).toEqual({ states: 2, transitions: 4 })
+
+      for (const swap of [true, false]) {
+        const error = yield* Effect.flip(
+          checkExhaustive({
+            ...flip,
+            invariant: (_, edge) =>
+              edge?.before.a === 1 && edge.command === swap ? 'bad edge' : undefined
+          })
+        )
+
+        expect(error.message).toContain(`Fixture: [true,${swap}]`)
+      }
+    })
+  )
+
+  it.effect('refuses empty, truncated or invalid searches even when regressions pass', () =>
+    Effect.gen(function* () {
+      for (const options of [{ choices: () => [] }, { limit: 1 }, { limit: NaN }, { limit: 0 }]) {
+        const error = yield* Effect.flip(
+          checkExhaustive({ ...counter, regressions: [[1]], ...options })
+        )
+
+        expect(error._tag).toBe('ModelCoverageError')
+      }
+    })
+  )
+
+  it.effect('reports the path being expanded when a callback throws', () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        checkExhaustive({
+          ...counter,
+          choices: state => {
+            assert(state !== 1, 'no inputs')
+
+            return [1, 2]
+          }
+        })
+      )
+
+      expect(error.message).toContain('no inputs\nFixture: [1]')
+    })
+  )
+
+  it.effect('rejects numbers that would serialize as null', () =>
+    Effect.gen(function* () {
+      const state = yield* Effect.flip(checkExhaustive({ ...counter, step: () => NaN }))
+      const command = yield* Effect.flip(checkExhaustive({ ...counter, choices: () => [Infinity] }))
+
+      expect(state.message).toContain('State must be JSON\nFixture: [1]')
+      expect(command.message).toContain('Command must be JSON')
+    })
+  )
 })
 
 describe('outcomes the code chooses', () => {

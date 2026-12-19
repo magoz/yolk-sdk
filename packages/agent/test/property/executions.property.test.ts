@@ -1,8 +1,14 @@
 import { Arbitrary, Effect, Predicate, Schema } from 'effect'
-import { it } from '@effect/vitest'
+import { expect, it } from '@effect/vitest'
 import { assertCoverage, makeCoverage } from '@yolk-sdk/model-testing/coverage'
 import type { DriverFactory, Model } from '@yolk-sdk/model-testing/model'
-import { checkModel, fixtureCommands } from '@yolk-sdk/model-testing/run'
+import {
+  checkModel,
+  edgePaths,
+  fixtureCommands,
+  propertySeeds,
+  runModel
+} from '@yolk-sdk/model-testing/run'
 import { AgentEnd, LLMStreamStart, LLMTextDelta, zeroAgentUsage } from '@yolk-sdk/agent/protocol'
 import { initialAgentClientState, reduceAgentEvents } from '../../src/client'
 import { propertyRuns, propertyTimeout } from './property-options'
@@ -121,26 +127,48 @@ const driver: DriverFactory<Command, Response, State, never, never> = Effect.syn
 
 const runs = Math.max(200, propertyRuns)
 
+it.effect('checks every execution routing edge for two turns with two attempts each', () =>
+  Effect.gen(function* () {
+    const choices: Command[] = [{ _tag: 'End' }]
+
+    for (const turn of [1, 2] as const)
+      for (const slot of ['a', 'b'] as const)
+        choices.push({ _tag: 'Start', turn, slot }, { _tag: 'Delta', turn, slot })
+
+    const paths = edgePaths(model, { choices: () => choices })
+
+    for (const path of paths) yield* runModel(model, driver, path)
+    expect(paths.length).toBe(1_602)
+  })
+)
+
 it.effect(
   'routes redelivered starts and late deltas across retries and termination',
   () =>
     Effect.gen(function* () {
       const coverage = makeCoverage()
-      yield* checkModel(
-        model,
-        driver,
-        Arbitrary.array(Arbitrary.schema(Command), { minLength: 1, maxLength: 20 }),
-        {
-          seed: 540,
-          // Removing the ended-run guard let a resumed delta reopen a finished stream.
-          regressions: [
-            yield* fixtureCommands(Command, '[{"_tag":"End"},{"_tag":"Delta","turn":2,"slot":"a"}]')
-          ],
-          size: 40,
-          runs,
-          coverage
-        }
-      )
+
+      for (const seed of propertySeeds(540)) {
+        yield* checkModel(
+          model,
+          driver,
+          Arbitrary.array(Arbitrary.schema(Command), { minLength: 1, maxLength: 20 }),
+          {
+            seed,
+            // Removing the ended-run guard let a resumed delta reopen a finished stream.
+            regressions: [
+              yield* fixtureCommands(
+                Command,
+                '[{"_tag":"End"},{"_tag":"Delta","turn":2,"slot":"a"}]'
+              )
+            ],
+            size: 40,
+            runs,
+            coverage
+          }
+        )
+      }
+
       yield* assertCoverage(coverage, {
         commands: ['Start', 'Delta', 'End'],
         responses: ['Delta->Appended', 'Delta->Ignored'],
