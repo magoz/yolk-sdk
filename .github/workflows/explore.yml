@@ -37,7 +37,8 @@ jobs:
           pnpm test:explore --reporter=json --outputFile.json="$RUNNER_TEMP/explored.json" \
             2>&1 | tee exploration/models.log
           # Vitest's filters still succeed when one of the seven files disappears.
-          jq -e '.testResults | length == 7 and all(.[]; any(.assertionResults[]; .status == "passed"))' \
+          jq -e '.testResults | length == 7 and all(.[]; .assertionResults |
+            length > 0 and all(.[]; .status == "passed"))' \
             "$RUNNER_TEMP/explored.json"
       - name: Explore three fresh playgrounds
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}

@@ -200,15 +200,13 @@ test('generated sends, Stops and transport failures preserve the transcript', as
             expected.push({ role: 'assistant', text: `Exploration answer ${i + 1}` })
         }
 
-        // A campaign can end on an edit. Read rendered text, excluding textarea values.
-        await expect
-          .poll(
-            async () =>
-              (await page.getByRole('main').innerText()).match(
-                /Exploration (?:turn|answer) \d+\b/gu
-              ) ?? []
-          )
-          .toEqual(expected.map(item => item.text))
+        // Each scripted message renders as one Markdown paragraph. Exclude unsent drafts.
+        const transcript = page
+          .getByRole('main')
+          .getByRole('paragraph')
+          .filter({ hasText: 'Exploration' })
+
+        await expect(transcript).toHaveText(expected.map(item => item.text))
       } finally {
         const submitted = await observer.evaluate(read => read()).catch(() => null)
         await writeFile(
