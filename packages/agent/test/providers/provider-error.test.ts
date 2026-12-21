@@ -191,6 +191,8 @@ describe('providerFailureKind precedence', () => {
       'At least one of the image dimensions exceed max allowed size: 8000 pixels',
       'messages.0.content.1.image.source.base64: image exceeds 5 MB maximum',
       'image size 5.2 MB exceeds maximum',
+      'Image size must be less than 5 MB',
+      'image dimensions must be at most 8000 pixels',
       'A maximum of 100 PDF pages may be provided.'
     ])
       expect([limitOf(400, body), limitOf(413, body)], body).toEqual(['media_limit', 'media_limit'])
@@ -205,6 +207,7 @@ describe('providerFailureKind precedence', () => {
     ).toBe('media_limit')
     expect(limitOf(413, 'request too large')).toBe('payload_too_large')
     expect(limitOf(400, 'invalid image dimensions')).toBeUndefined()
+    expect(limitOf(400, 'image url must be a string')).toBeUndefined()
     expect(kindOf({ status: 400, body: 'invalid image dimensions' })).toBe('unknown')
 
     // Counts image tokens, but shrinking the text helps.

@@ -427,7 +427,7 @@ const mediaLimits = [
   /number of (?:images|audio files|videos) exceeds/,
   /maximum of \d+ (?:images|audio files|videos|pdf pages)/,
   // A sentence about tokens is a context overflow, even when it counts image tokens.
-  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)(?:[^.;]|\.\d)){0,60}(?:too large|too long|exceed)/
+  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)(?:[^.;]|\.\d)){0,60}(?:too large|too long|exceed|must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer)))/
 ]
 
 /** Which request limit a code or the text names. Shrinking the text cannot fix a media limit. */
