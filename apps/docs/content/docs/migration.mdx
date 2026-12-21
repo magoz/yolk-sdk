@@ -30,13 +30,25 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
-### Next canary: Fastmail address books stop accepting sharing fields
+### Canary.193: Fastmail address books stop accepting sharing fields
 
 Each address book in `fastmail.set_address_books` accepts only `name`, `description`, `sortOrder` and
-`isSubscribed`. If you
-share address books, call `fastmailJmapRequest` from the host instead. To send only what a person
+`isSubscribed`. If you share address books, call `fastmailJmapRequest` from the host instead. To send only what a person
 reviewed, move from `fastmail.send_message` to
 [`fastmail.send_verified_message`](./connectors/fastmail#send-a-reviewed-draft).
+
+### Canary.193: compaction checkpoints and 429 classification
+
+`isCompactionCheckpointText` accepts only text that is a whole checkpoint. A message that quotes one is
+no longer mistaken for it. If you wrap checkpoints in your own text, match the wrapper yourself.
+`<summary>`, `<recent-context>` and `<conversation-checkpoint>` tags inside a summary are escaped.
+
+HTTP 429 is `rate_limit`, including "too many tokens" text that used to classify as
+`context_overflow`. Google AI plan keeps its own rules for used-up allowances. Rejected images are now
+`context_overflow` with `limit: 'media_limit'`, and neither the retry wrapper nor the harness compacts
+them. If your event store rejects unknown fields, allow the optional `limit` on
+`ProviderErrorInfo`. Token estimates now count tool arguments and inline text documents, so
+[compaction](./guides/durable-compaction) can start earlier.
 
 ### Canary.192: chat projections and provider stop reasons
 

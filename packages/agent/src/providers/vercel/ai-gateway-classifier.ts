@@ -439,17 +439,20 @@ const classifyWith = (config: VercelAiGatewayClassifierConfig, client: HttpClien
             )
           )
 
+        if (response.status < 200 || response.status >= 300) {
+          // Transport failures reading the body must not discard the status or Retry-After.
+          const body = yield* response.text.pipe(Effect.catch(() => Effect.succeed('')))
+
+          return yield* Effect.fail(
+            yield* statusError(response.status, response.headers, body, model)
+          )
+        }
+
         const text = yield* response.text.pipe(
           Effect.mapError(() =>
             transportError('network', `Could not read ${providerName} classification response`)
           )
         )
-
-        if (response.status < 200 || response.status >= 300) {
-          return yield* Effect.fail(
-            yield* statusError(response.status, response.headers, text, model)
-          )
-        }
 
         return yield* decodeEvaluateResponse(text, response.headers, request, model)
       })

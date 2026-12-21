@@ -179,8 +179,8 @@ const planCompaction = (messages: ReadonlyArray<AgentMessage>) => {
 
 The planner does not call a model. It only chooses which messages to summarize and which messages to
 keep as recent context. Without `countTextTokens`, Yolk uses a provider-neutral character heuristic
-plus fixed message and media overhead. A synchronous host tokenizer improves selected message text,
-reasoning, and host tool-call estimates only. Exact provider-request accounting must also include the
+plus fixed message and media overhead. A synchronous host tokenizer improves message text, reasoning,
+inline text documents, and host tool calls including arguments. Exact provider-request accounting must also include the
 system prompt, tool definitions, vendor framing, and a safety margin. Reuse the same
 `estimateTokens` function for warnings, planning, transformers, and before/after checks.
 
@@ -190,8 +190,9 @@ Generate the summary with your app's provider configuration, then persist it as 
 
 Use `formatAgentMessagesForCompaction` to serialize messages into summary input. It includes user
 text, assistant text/reasoning, host and provider tool calls/results, and truncated tool parameters
-and results. This format is intentionally lossy: it omits message envelope metadata, structured tool
-result content, and error flags. Supply a host formatter when those fields matter to the summary.
+and results. Failed tool results are labelled `[Tool error …]`. Pass
+`includeInlineDocuments: true` to include inline text documents in full. This format is intentionally lossy: it omits message envelope metadata and structured tool
+result content. Supply a host formatter when those fields matter to the summary.
 
 This fragment shows the summary boundary:
 
@@ -251,6 +252,43 @@ the active run id and expected sequence so a stale run cannot compact or append 
 When a previous compaction exists, the summarizer must fold both its `summary` and `recent` text into
 the new summary before the leading synthetic checkpoint is dropped.
 
+### Bound the tail and the summary prompt
+
+Pass `tailTokens` to `planWindowCompaction` to keep the newest messages that fit a token budget.
+Tool calls stay with their results. If the newest group alone is too large, `recentMessages` is empty
+and the summary covers everything.
+
+The summary request can overflow too. `makeCompactionTranscript` renders the history at a budget: it
+clips old tool output first, then removes it, keeps only the tasks, and finally omits the oldest
+exchanges. Retry a rejected summary with the next value from `compactionTargets`:
+
+```ts
+import { compactionTargets, makeCompactionTranscript } from '@yolk-sdk/agent/compaction'
+
+const render = makeCompactionTranscript({
+  messages: messagesForSummary,
+  previousRecent: input.previousCompaction?.recent,
+  estimate: hostCountTextTokens
+})
+
+for (const target of compactionTargets(rejectedTokens)) {
+  const transcript = render(target)
+
+  if (transcript === undefined) break // the newest exchange cannot fit
+  // Summarize transcript.previousRecent and transcript.history; stop at the first accepted request.
+}
+```
+
+`makeCompactionTranscript` includes the full text of inline documents while they fit. To keep them out
+of the summary request, pass a `format` that overrides the option:
+
+```ts
+const format: typeof formatAgentMessagesForCompaction = (messages, options) =>
+  formatAgentMessagesForCompaction(messages, { ...options, includeInlineDocuments: false })
+```
+
+Reserve room for the previous summary and your prompt separately, and measure the final prompt.
+
 ## Retry provider context overflow once
 
 Providers can still reject a request when their exact token accounting differs from your estimate.
@@ -294,6 +332,18 @@ updates it after successful compaction but does not persist or replace runtime t
 
 Use this wrapper only when the provider reports context overflow before emitting deltas. It does not
 retract already-emitted text/usage or emit compaction lifecycle events before starting the retry.
+
+Optional inputs cover long-running turns:
+
+- `retainForTurn: true` reuses the compacted messages if the same messages are sent again after a
+  transient failure. Create one wrapper per turn and run one stream at a time.
+- `onRejectedUsage` reports usage the provider streamed for the rejected request, so you can keep it
+  out of the context reading. Run totals already include it, so do not add it again.
+- `onRetry` runs before the retry. Supply it only if you can clear provisional tool input: the wrapper
+  then also recovers after a tool call has started streaming.
+
+A rejected image or other media (`error.provider.limit === 'media_limit'`) is never retried, since a
+text checkpoint would drop it. The harness follows the same rule.
 
 For private media, put host authorization/signing **inside** this retry wrapper. The compactor then
 works on refs, and each provider attempt resolves fresh URLs from its effective context. See

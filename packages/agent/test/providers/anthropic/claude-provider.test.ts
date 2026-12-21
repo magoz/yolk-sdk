@@ -1697,6 +1697,33 @@ describe('Anthropic Claude provider', () => {
     })
   )
 
+  it.effect('keeps the status and Retry-After when the error body cannot be read', () =>
+    Effect.gen(function* () {
+      for (const [status, cause] of [
+        [429, 'rate_limit'],
+        [503, 'provider_error']
+      ] as const) {
+        const response = new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error('PRIVATE connection reset'))
+            }
+          }),
+          { status, headers: { 'retry-after': '3' } }
+        )
+
+        const error = yield* collectProviderEvents(response, []).pipe(Effect.flip)
+
+        expect(error).toMatchObject({
+          cause,
+          retryable: true,
+          provider: { status, retryAfterMs: 3_000 }
+        })
+        expect(JSON.stringify(error)).not.toContain('PRIVATE')
+      }
+    })
+  )
+
   it.effect('omits the quota reset on transient Claude rate limits', () =>
     Effect.gen(function* () {
       const requests: Array<CapturedRequest> = []

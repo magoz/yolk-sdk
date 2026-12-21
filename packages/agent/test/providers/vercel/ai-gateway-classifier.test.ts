@@ -63,7 +63,7 @@ type Captured = { readonly request: HttpClientRequest.HttpClientRequest }
 
 type Answer = {
   readonly status?: number
-  readonly body: string
+  readonly body: string | ReadableStream
   readonly headers?: Readonly<Record<string, string>>
 }
 
@@ -476,6 +476,26 @@ describe('Vercel AI Gateway classifier errors', () => {
       })
       expect(textOf(error)).not.toContain(secret)
       expect(error.message).not.toContain('synthetic detail')
+    })
+  )
+
+  it.effect('keeps the status and Retry-After when the error body cannot be read', () =>
+    Effect.gen(function* () {
+      const error = yield* statusFailure({
+        status: 429,
+        headers: { 'retry-after': '2' },
+        body: new ReadableStream({
+          start(controller) {
+            controller.error(new Error(secret))
+          }
+        })
+      })
+
+      expect(error).toMatchObject({
+        retryable: true,
+        provider: { kind: 'rate_limit', status: 429, retryAfterMs: 2000 }
+      })
+      expect(textOf(error)).not.toContain(secret)
     })
   )
 
