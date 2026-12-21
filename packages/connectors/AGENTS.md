@@ -92,7 +92,8 @@
   action checks message membership and length before delivering files. A submission can succeed
   while its implicit email update fails; never automatically resend. `send_verified_message`
   (`sending.ts`) must report every failure before submission as unsent and every later one as
-  uncertain. A mismatch names fields, never saved values. Give a new read or setup failure a
+  uncertain. A mismatch names fields, never saved values. Compare parsed properties and the full
+  header list: a parsed property hides repeated fields. Give a new read or setup failure a
   `FastmailErrorCode`. `FastmailDavClient` carries DAV verbs outside the standard HTTP port.
   Preserve separate slots, fixed origins, no redirects and strong ETag checks. DAV XML parsing is
   namespace-aware and refuses DTDs. Keep fixtures synthetic.

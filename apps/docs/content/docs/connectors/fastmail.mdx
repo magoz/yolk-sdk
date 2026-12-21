@@ -68,10 +68,11 @@ const send = FastmailConnector.invoke({
 })
 ```
 
-- Pass every field the reviewer saw. An omitted `fromName`, `attachments`, `inReplyTo` or `references` means the draft has none. For a reply, copy `inReplyTo` and `references` from `get_emails`.
+- Pass every field the reviewer saw. An omitted `fromName`, `attachments`, `inReplyTo` or `references` means the draft has none. For a reply, copy `inReplyTo` and `references` from `get_emails`. Copy each attachment's `blobId`, `name`, `type` and `size` from `list_attachments` on the saved draft, not from the upload.
 - `fastmailFindSendingIdentity(integration, { from })` returns the `id` and `name` for an exact address. It fails with `fastmail_identity_mismatch` for a wildcard or duplicate address. Use the name as `fromName` when you save the draft and when you send. An unnamed identity has an empty `name`: omit `fromName`.
-- The draft must have one plain text or HTML body, optionally followed by regular attachments. Inline files and alternative bodies do not match.
-- `fastmail_draft_mismatch`, `fastmail_draft_unverified` and `fastmail_send_unavailable` mean nothing was sent. For a mismatch, `error.underlying.mismatched` names the fields. After any other failure, check submissions and Sent before you retry.
+- The draft must have one plain text or HTML body, optionally followed by regular attachments. Inline files and alternative bodies do not match. Neither do recipient display names or repeated address, subject and reply headers.
+- Sending uses the primary submission account, which can differ from the primary mail account. If the token reaches several accounts, pass the same `accountId` when you save, check and send.
+- `fastmail_draft_mismatch`, `fastmail_draft_unverified` and `fastmail_send_unavailable` mean nothing was sent. For a mismatch, `error.underlying.mismatched` names the fields. A credential error from this action also starts with `Nothing was sent`. After any other failure, check submissions and Sent before you retry.
 
 To check a draft before asking for approval, call `fastmailVerifyDraft(integration, input)` with the same input. It sends nothing. Folders and identities can change afterwards, so still send with `send_verified_message`. `fastmailAccountCanSend(session, accountId)` checks a discovered session for writable mail and submission on that account.
 
@@ -105,7 +106,7 @@ Discovery uses `api.fastmail.com`. Fastmail can return global or regional URLs d
 
 ## Native JMAP actions
 
-`fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim. To read a result as typed data, decode the action's value with `fastmailJmapOutputs[actionId]`. It keeps documented fields only, so read bodies from the native result. `FastmailEmailProperty` lists the `get_emails` properties it returns, including headers such as `header:List-Unsubscribe`.
+`fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim. To read a result as typed data, decode the action's value with `fastmailJmapOutputs[actionId]`. It covers every action below except `get_session`, which is already typed. It keeps documented fields only, so read bodies from the native result. `FastmailEmailProperty` lists the `get_emails` properties it returns, including headers such as `header:List-Unsubscribe`.
 
 All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620), [Mail](https://www.rfc-editor.org/rfc/rfc8621), [Contacts](https://www.rfc-editor.org/rfc/rfc9610) and [Masked Email](https://www.fastmail.com/dev/). Filter objects, projected record fields and patch objects use native JSON. A `create` map uses client-selected keys; an `update` map uses server IDs. Use `ifInState` to guard changes. Destruction actions take `destroy`, an array of IDs.
 
@@ -119,7 +120,7 @@ All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Co
 | Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                                          |
 | Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                                                  |
 
-`set_address_books` accepts `name`, `description`, `sortOrder` and `isSubscribed`. It rejects sharing fields. Change sharing from the host with `fastmailJmapRequest`.
+`set_address_books` accepts `name`, `description`, `sortOrder` and `isSubscribed`, plus `onSuccessSetIsDefault` to change the default book. It rejects sharing fields. Change sharing from the host with `fastmailJmapRequest`.
 
 `get_vacation_response` and `get_masked_emails` preserve `state: ''`. An empty string cannot guard a write: `ifInState` requires a nonempty token.
 

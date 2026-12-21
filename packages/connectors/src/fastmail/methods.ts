@@ -104,7 +104,7 @@ const setAddressBooks = closedInput({
     )
   ),
   onSuccessSetIsDefault: Schema.optionalKey(Schema.NonEmptyString)
-})
+}).check(Schema.makeFilter(value => hasEdits(value) || value.onSuccessSetIsDefault !== undefined))
 
 const removal = { accountId, ifInState, destroy: Schema.NonEmptyArray(Id) }
 
@@ -253,7 +253,7 @@ export const buildDraft = (
     subject: input.subject,
     [html ? 'htmlBody' : 'textBody']: [{ partId: 'text', type: html ? 'text/html' : 'text/plain' }],
     bodyValues: { text: { value: input.text } },
-    attachments: input.attachments ?? []
+    attachments: (input.attachments ?? []).map(file => ({ ...file, disposition: 'attachment' }))
   }
 }
 

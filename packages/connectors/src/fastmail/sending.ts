@@ -4,6 +4,7 @@ import { Effect, Equal, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { closedInput } from '../closed-input.ts'
+import { ConnectorError } from '../error.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import { ActionResult, ProviderFailure } from '../result.ts'
 import {
@@ -16,7 +17,7 @@ import {
 } from './jmap.ts'
 import { flags, mailboxIds, mailFailure, optionalAddresses } from './mail.ts'
 import { address, senderName, savedResponse, submissionArgs } from './methods.ts'
-import { fastmailScopes, Id, invalidResponse } from './shared.ts'
+import { fastmailConnectorId, fastmailScopes, Id, invalid, invalidResponse } from './shared.ts'
 
 /** Whether live discovery shows writable mail and submission on this one account. Token scopes span
  * every account, so they cannot prove it. */
@@ -42,10 +43,30 @@ export const FastmailSendingIdentity = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/^[^\p{Cc}]*$/u))
 })
 
+const wireIdentity = Schema.Struct({
+  id: Id,
+  email: Schema.NonEmptyString,
+  name: Schema.optionalKey(Schema.NullOr(FastmailSendingIdentity.fields.name))
+})
+
 const getFields = {
   accountId: Id,
+  state: Schema.NonEmptyString,
   notFound: Schema.optionalKey(Schema.NullOr(Schema.Array(Id)))
 }
+
+const decodeInput = <A>(
+  integration: ConnectorIntegration,
+  schema: Schema.Schema<A> & { readonly DecodingServices: never },
+  input: unknown
+) =>
+  integration.connectorId === fastmailConnectorId
+    ? Schema.decodeUnknownEffect(schema)(input).pipe(
+        Effect.mapError(() => invalid('Invalid Fastmail sending input'))
+      )
+    : Effect.fail(invalid('Expected Fastmail integration'))
+
+const Sender = closedInput({ accountId: Schema.optionalKey(Id), from: Schema.NonEmptyString })
 
 const decodeResponses = <A>(
   schema: Schema.Schema<A> & { readonly DecodingServices: never },
@@ -59,10 +80,11 @@ const decodeResponses = <A>(
  */
 export const fastmailFindSendingIdentity = (
   integration: ConnectorIntegration,
-  input: { readonly accountId?: string; readonly from: string }
+  input: typeof Sender.Type
 ) =>
   Effect.gen(function* () {
-    const connection = yield* connectAccount(integration, 'submission', input.accountId)
+    const { accountId: requested, from } = yield* decodeInput(integration, Sender, input)
+    const connection = yield* connectAccount(integration, 'submission', requested)
 
     if (Predicate.isTagged(connection, 'Failure')) return connection
     const { accountId } = connection.value
@@ -73,30 +95,22 @@ export const fastmailFindSendingIdentity = (
 
     if (Predicate.isTagged(response, 'Failure')) return response
 
-    const [[, { accountId: answered, list }]] = yield* decodeResponses(
+    const [[, { accountId: answered, list, notFound }]] = yield* decodeResponses(
       Schema.Tuple([
         Schema.Tuple([
           Schema.Literal('Identity/get'),
-          Schema.Struct({
-            ...getFields,
-            list: Schema.Array(
-              Schema.Struct({
-                id: Id,
-                email: Schema.NonEmptyString,
-                name: Schema.optionalKey(Schema.NullOr(Schema.String))
-              })
-            )
-          }),
+          Schema.Struct({ ...getFields, list: Schema.Array(wireIdentity) }),
           Schema.Literal('i')
         ])
       ]),
       response.value.methodResponses
     )
 
-    if (answered !== accountId) return yield* Effect.fail(invalidResponse())
-    const [match, ...others] = list.filter(item => item.email === input.from)
+    // All identities were requested, so a missing one means an incomplete list.
+    if (answered !== accountId || notFound?.length) return yield* Effect.fail(invalidResponse())
+    const [match, ...others] = list.filter(item => item.email === from)
 
-    if (!match || others.length || input.from.includes('*'))
+    if (!match || others.length || from.includes('*'))
       return ActionResult.failure(
         mailFailure(
           'identity_mismatch',
@@ -163,6 +177,7 @@ const childPart = Schema.Struct({
 
 const savedDraft = Schema.Struct({
   id: Id,
+  headers: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
   keywords: flags,
   mailboxIds,
   from: optionalAddresses,
@@ -206,7 +221,7 @@ const draftResponses = Schema.Tuple([
   ]),
   Schema.Tuple([
     Schema.Literal('Identity/get'),
-    Schema.Struct({ ...getFields, list: Schema.Array(FastmailSendingIdentity) }),
+    Schema.Struct({ ...getFields, list: Schema.Array(wireIdentity) }),
     Schema.Literal('sender')
   ])
 ])
@@ -241,12 +256,29 @@ const sameAddresses = (
     expected ?? []
   )
 
+// The reviewed input holds bare recipient addresses, so a display name was never seen.
+const sameRecipients = (
+  actual: typeof savedDraft.Type.to,
+  expected: ReadonlyArray<string> | undefined
+) => sameAddresses(actual, expected) && !actual?.some(item => item.name)
+
+// RFC 8621 §4.1.3: a parsed property shows only the last of repeated fields, and may show nothing
+// for one it cannot parse. The full header list proves that no other value is hidden.
+const unambiguous = (item: typeof savedDraft.Type, header: string, parsed: boolean) => {
+  const found = item.headers.filter(({ name }) => name.trim().toLowerCase() === header)
+
+  return found.length < 2 && (parsed || !found.some(({ value }) => value.trim()))
+}
+
 type BodyStructure = typeof savedDraft.Type.bodyStructure
 
 // One body, optionally followed by the reviewed files in order. Alternatives, inline resources and
 // nested MIME would send content the reviewer never saw.
 const bodyAndFiles = (root: BodyStructure) => {
   const children = root.subParts ?? []
+
+  // An attachment or named wrapper would change how the reviewed parts are shown.
+  if (root.name || (root.disposition && root.disposition !== 'inline')) return undefined
 
   if (root.type !== 'multipart/mixed')
     return children.length ? undefined : { body: root, files: [] }
@@ -265,7 +297,7 @@ const sameBody = (item: typeof savedDraft.Type, expected: Reviewed) => {
     !Object.hasOwn(item.bodyValues, partId) ||
     body.type !== (expected.contentType === 'html' ? 'text/html' : 'text/plain') ||
     body.name ||
-    body.disposition === 'attachment'
+    (body.disposition && body.disposition !== 'inline')
   )
     return false
 
@@ -302,7 +334,7 @@ const sameFiles = (item: typeof savedDraft.Type, expected: Reviewed) => {
 
 const mismatches = (
   item: typeof savedDraft.Type,
-  identity: typeof FastmailSendingIdentity.Type,
+  identity: typeof wireIdentity.Type,
   folders: ReadonlyArray<{ readonly id: string; readonly role?: string | null }>,
   expected: Reviewed
 ) => {
@@ -319,16 +351,27 @@ const mismatches = (
     ['draftsMailboxId', role(expected.draftsMailboxId) === 'drafts'],
     ['sentMailboxId', role(expected.sentMailboxId) === 'sent'],
     ['identityId', identity.email === expected.from && !identity.email.includes('*')],
-    ['from', sameAddresses(item.from, [expected.from])],
-    ['fromName', identity.name === name && (item.from?.[0]?.name ?? '') === name],
-    ['to', sameAddresses(item.to, expected.to)],
-    ['cc', sameAddresses(item.cc, expected.cc)],
-    ['bcc', sameAddresses(item.bcc, expected.bcc)],
-    ['replyTo', !item.replyTo?.length],
-    ['sender', !item.sender?.length],
-    ['subject', (item.subject ?? '') === expected.subject],
-    ['inReplyTo', Equal.equals(item.inReplyTo ?? [], expected.inReplyTo ?? [])],
-    ['references', Equal.equals(item.references ?? [], expected.references ?? [])],
+    ['from', sameAddresses(item.from, [expected.from]) && unambiguous(item, 'from', true)],
+    ['fromName', (identity.name ?? '') === name && (item.from?.[0]?.name ?? '') === name],
+    ['to', sameRecipients(item.to, expected.to) && unambiguous(item, 'to', !!item.to?.length)],
+    ['cc', sameRecipients(item.cc, expected.cc) && unambiguous(item, 'cc', !!item.cc?.length)],
+    ['bcc', sameRecipients(item.bcc, expected.bcc) && unambiguous(item, 'bcc', !!item.bcc?.length)],
+    ['replyTo', !item.replyTo?.length && unambiguous(item, 'reply-to', false)],
+    ['sender', !item.sender?.length && unambiguous(item, 'sender', false)],
+    [
+      'subject',
+      (item.subject ?? '') === expected.subject && unambiguous(item, 'subject', !!item.subject)
+    ],
+    [
+      'inReplyTo',
+      Equal.equals(item.inReplyTo ?? [], expected.inReplyTo ?? []) &&
+        unambiguous(item, 'in-reply-to', !!item.inReplyTo?.length)
+    ],
+    [
+      'references',
+      Equal.equals(item.references ?? [], expected.references ?? []) &&
+        unambiguous(item, 'references', !!item.references?.length)
+    ],
     ['text', sameBody(item, expected)],
     ['attachments', sameFiles(item, expected)]
   ]
@@ -355,17 +398,39 @@ const unverified = (cause?: ProviderFailure) =>
     })
   )
 
+const sendUnavailable = () =>
+  ActionResult.failure(
+    mailFailure(
+      'send_unavailable',
+      'Nothing was sent. This account needs writable mail and submission access.'
+    )
+  )
+
+// A host may react to a credential cause, so keep it as an error and say that nothing was sent.
+const beforeSubmission = <A, R>(effect: Effect.Effect<A, ConnectorError, R>) =>
+  effect.pipe(
+    Effect.catch(error =>
+      error.cause === 'transport_failed' || error.cause === 'validation_failed'
+        ? Effect.succeed(unverified())
+        : Effect.fail(
+            new ConnectorError({
+              cause: error.cause,
+              message: `Nothing was sent. ${error.message}`,
+              connectorId: error.connectorId,
+              actionId: error.actionId,
+              slotId: error.slotId,
+              code: error.code,
+              underlying: error.underlying
+            })
+          )
+    )
+  )
+
 const verify = (connection: AccountConnection, expected: Reviewed) =>
   Effect.gen(function* () {
     const { accountId, session } = connection
 
-    if (!fastmailAccountCanSend(session, accountId))
-      return ActionResult.failure(
-        mailFailure(
-          'send_unavailable',
-          'Nothing was sent. This account needs writable mail and submission access.'
-        )
-      )
+    if (!fastmailAccountCanSend(session, accountId)) return sendUnavailable()
 
     const { emailId, identityId, draftsMailboxId, sentMailboxId } = expected
     const folderIds = [draftsMailboxId, sentMailboxId]
@@ -425,27 +490,19 @@ const verify = (connection: AccountConnection, expected: Reviewed) =>
     return fields.length
       ? ActionResult.failure(draftMismatch(fields))
       : ActionResult.success(undefined)
-  }).pipe(
-    Effect.catchTag('ConnectorError', error =>
-      error.cause === 'transport_failed' || error.cause === 'validation_failed'
-        ? Effect.succeed(unverified())
-        : Effect.fail(error)
-    )
-  )
+  }).pipe(beforeSubmission)
 
-// An HTTP failure's own message asks to check write outcomes, but discovery writes nothing.
+// Discovery failures carry write advice for other callers. Nothing has been written here.
 const connectSender = (integration: ConnectorIntegration, accountId: string | undefined) =>
   connectAccount(integration, 'submission', accountId, true).pipe(
-    Effect.map(connection =>
-      Predicate.isTagged(connection, 'Failure') && connection.error.status !== undefined
-        ? unverified(connection.error)
-        : connection
-    ),
-    Effect.catchTag('ConnectorError', error =>
-      error.cause === 'transport_failed' || error.cause === 'validation_failed'
-        ? Effect.succeed(unverified())
-        : Effect.fail(error)
-    )
+    Effect.map(connection => {
+      if (Predicate.isTagged(connection, 'Success')) return connection
+
+      return connection.error.status === undefined
+        ? sendUnavailable()
+        : unverified(connection.error)
+    }),
+    beforeSubmission
   )
 
 /**
@@ -455,10 +512,11 @@ const connectSender = (integration: ConnectorIntegration, accountId: string | un
  */
 export const fastmailVerifyDraft = (integration: ConnectorIntegration, input: Reviewed) =>
   Effect.gen(function* () {
-    const connection = yield* connectSender(integration, input.accountId)
+    const reviewed = yield* decodeInput(integration, FastmailReviewedDraft, input)
+    const connection = yield* connectSender(integration, reviewed.accountId)
 
     if (Predicate.isTagged(connection, 'Failure')) return connection
-    const verified = yield* verify(connection.value, input)
+    const verified = yield* verify(connection.value, reviewed)
 
     return Predicate.isTagged(verified, 'Failure')
       ? verified

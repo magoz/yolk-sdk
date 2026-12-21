@@ -59,6 +59,14 @@ const mutation = envelope({
   destroyed: maybeIds
 })
 
+// The generated address is only in this acknowledgement.
+const maskedMutation = envelope({
+  ...mutation.fields.result.fields,
+  created: Schema.optionalKey(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, email: text })))
+  )
+})
+
 const directory = list({
   name: text,
   parentId: text,
@@ -103,7 +111,36 @@ const emailFields = {
 }
 
 /** The `fastmail.get_emails` properties that `fastmailJmapOutputs` returns. */
-export const FastmailEmailProperty = Schema.Literals(['id', ...Object.keys(emailFields)])
+export const FastmailEmailProperty = Schema.Literals([
+  'id',
+  'threadId',
+  'subject',
+  'receivedAt',
+  'sentAt',
+  'preview',
+  'from',
+  'to',
+  'cc',
+  'bcc',
+  'replyTo',
+  'sender',
+  'messageId',
+  'inReplyTo',
+  'references',
+  'mailboxIds',
+  'keywords',
+  'hasAttachment',
+  'size',
+  'headers',
+  'header:List-Unsubscribe',
+  'header:List-Unsubscribe-Post',
+  'header:List-Id',
+  'header:Auto-Submitted',
+  'header:Delivered-To',
+  'header:X-Original-To',
+  'header:Precedence',
+  'header:X-Auto-Response-Suppress'
+])
 
 /** Documented output fields by action id. Bodies and other native fields are dropped; read those
  * from the action's own `JmapResult`. */
@@ -128,6 +165,17 @@ export const fastmailJmapOutputs = {
   'fastmail.delete_emails': mutation,
   'fastmail.copy_emails': mutation,
   'fastmail.import_emails': mutation,
+  'fastmail.parse_emails': envelope({
+    parsed: Schema.optionalKey(
+      Schema.NullOr(Schema.Record(Schema.String, Schema.Struct(emailFields)))
+    ),
+    notParsable: maybeIds,
+    notFound: maybeIds
+  }),
+  'fastmail.copy_blobs': envelope({
+    fromAccountId: Schema.String,
+    copied: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.String)))
+  }),
   'fastmail.get_identities': list({ name: text, email: text, replyTo: addresses, bcc: addresses }),
   'fastmail.identity_changes': changes,
   'fastmail.set_identities': mutation,
@@ -165,7 +213,7 @@ export const fastmailJmapOutputs = {
     description: text,
     forDomain: text
   }),
-  'fastmail.set_masked_emails': mutation,
+  'fastmail.set_masked_emails': maskedMutation,
   'fastmail.get_address_books': directory,
   'fastmail.address_book_changes': changes,
   'fastmail.set_address_books': mutation,

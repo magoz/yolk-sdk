@@ -1,7 +1,8 @@
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import type { ConnectorErrorCause } from '../error.ts'
 import { ConnectorFileTransferError, type ConnectorFileTransferBudget } from '../file-transfer.ts'
+import { ConnectorHttpClient } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import type { ProviderFailure } from '../result.ts'
 import {
@@ -14,7 +15,7 @@ import {
 } from '../transfer-internal.ts'
 import { message, withMail } from './mail.ts'
 import { listedAttachment } from './messages.ts'
-import { Id } from './shared.ts'
+import { Id, transportError } from './shared.ts'
 import { blobDownloadUrl } from './transfers.ts'
 
 const Source = Schema.Struct({ ...message, blobId: Id })
@@ -57,11 +58,39 @@ const resolveAttachment = (
   Effect.gen(function* () {
     const budget = yield* validateTransfer(integration, 'fastmail', limits)
     const source = yield* decodeInput(Source, input)
+    const http = yield* ConnectorHttpClient
+    const tooLarge = yield* Ref.make(false)
+
+    // The string port has no byte limit. Bound metadata before it is decoded. Error bodies are
+    // never read, so their statuses survive.
+    const bounded: typeof http = {
+      request: request =>
+        http
+          .request(request)
+          .pipe(
+            Effect.tap(({ status, body }) =>
+              status === 200 && new TextEncoder().encode(body).byteLength > budget.maxMetadataBytes
+                ? Ref.set(tooLarge, true).pipe(Effect.andThen(Effect.fail(transportError())))
+                : Effect.void
+            )
+          )
+    }
 
     const resolved = yield* withMail(integration, source.accountId, connection =>
       listedAttachment(connection, source).pipe(Effect.map(file => ({ connection, file })))
     ).pipe(
-      Effect.mapError(({ cause }) => new ConnectorFileTransferError({ code: errorCode(cause) }))
+      Effect.provideService(ConnectorHttpClient, bounded),
+      Effect.catch(({ cause }) =>
+        Ref.get(tooLarge).pipe(
+          Effect.flatMap(exceeded =>
+            Effect.fail(
+              new ConnectorFileTransferError({
+                code: exceeded ? 'response_too_large' : errorCode(cause)
+              })
+            )
+          )
+        )
+      )
     )
 
     if (Predicate.isTagged(resolved, 'Failure')) return yield* lookupFailure(resolved.error)

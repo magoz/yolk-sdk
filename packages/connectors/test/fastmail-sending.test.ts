@@ -93,6 +93,28 @@ const saved = {
 
 const identity = { id: 'i', email: from, name: 'Sender' }
 
+const emails = (value: Schema.Json | undefined) =>
+  Schema.is(Schema.Array(Schema.Struct({ email: Schema.String })))(value)
+    ? value.map(item => item.email).join(', ')
+    : ''
+
+const strings = (value: Schema.Json | undefined) =>
+  Schema.is(Schema.Array(Schema.String))(value) ? value.map(id => `<${id}>`).join(' ') : ''
+
+// The full header list a server returns for the same draft. Absent fields have no header.
+const headersOf = (draft: Schema.JsonObject) =>
+  [
+    { name: 'From', value: emails(draft.from) },
+    { name: 'To', value: emails(draft.to) },
+    { name: 'Cc', value: emails(draft.cc) },
+    { name: 'Bcc', value: emails(draft.bcc) },
+    { name: 'Reply-To', value: emails(draft.replyTo) },
+    { name: 'Sender', value: emails(draft.sender) },
+    { name: 'Subject', value: Predicate.isString(draft.subject) ? draft.subject : '' },
+    { name: 'In-Reply-To', value: strings(draft.inReplyTo) },
+    { name: 'References', value: strings(draft.references) }
+  ].filter(header => header.value)
+
 const folders = [
   { id: 'D', role: 'drafts' },
   { id: 'S', role: 'sent' }
@@ -103,6 +125,10 @@ type Reads = {
   readonly identity?: Schema.JsonObject
   readonly folders?: ReadonlyArray<Schema.JsonObject>
   readonly notFound?: ReadonlyArray<string>
+  /** Headers beside the ones the draft's own properties imply. */
+  readonly extraHeaders?: ReadonlyArray<{ readonly name: string; readonly value: string }>
+  readonly state?: string
+  readonly accountId?: string
 }
 
 const isJson = Schema.is(Schema.Json)
@@ -119,20 +145,25 @@ const discovery = (accounts: typeof session.accounts = session.accounts) =>
 const methods = (...methodResponses: ReadonlyArray<unknown>) =>
   respond(200, { sessionState: '1', methodResponses })
 
-const reads = (input: Reads = {}) =>
-  methods(
+const reads = (input: Reads = {}) => {
+  const draft = { ...saved, ...input.draft }
+  const headers = [...headersOf(draft), ...(input.extraHeaders ?? [])]
+  const common = { accountId: input.accountId ?? 'user', state: input.state ?? '1' }
+
+  return methods(
     [
       'Email/get',
       {
-        accountId: 'user',
-        list: input.notFound?.includes('m') ? [] : [{ ...saved, ...input.draft }],
+        ...common,
+        list: input.notFound?.includes('m') ? [] : [{ headers, ...draft }],
         notFound: input.notFound ?? []
       },
       'draft'
     ],
-    ['Mailbox/get', { accountId: 'user', list: input.folders ?? folders }, 'folders'],
-    ['Identity/get', { accountId: 'user', list: [{ ...identity, ...input.identity }] }, 'sender']
+    ['Mailbox/get', { ...common, list: input.folders ?? folders }, 'folders'],
+    ['Identity/get', { ...common, list: [{ ...identity, ...input.identity }] }, 'sender']
   )
+}
 
 const accepted = methods(
   [
@@ -152,7 +183,8 @@ const Request = Schema.fromJsonString(
 
 const host = (
   answers: ReadonlyArray<ConnectorHttpResponse | ConnectorError>,
-  bytes = new Uint8Array([1, 2, 3])
+  bytes = new Uint8Array([1, 2, 3]),
+  mode: 'stream' | 'request' = 'stream'
 ) => {
   const requests: Array<typeof Request.Type> = []
   const downloads: Array<string> = []
@@ -179,18 +211,20 @@ const host = (
 
         return Effect.succeed({ status: 200, headers: {}, bytes, bodyComplete: true })
       },
-      stream: request => {
-        downloads.push(request.url)
+      ...(mode === 'stream' && {
+        stream: request => {
+          downloads.push(request.url)
 
-        return Effect.succeed(
-          ConnectorBinaryHttpStreamResponse.Stream({
-            status: 200,
-            headers: {},
-            contentLength: undefined,
-            body: Stream.succeed(bytes)
-          })
-        )
-      }
+          return Effect.succeed(
+            ConnectorBinaryHttpStreamResponse.Stream({
+              status: 200,
+              headers: {},
+              contentLength: undefined,
+              body: Stream.succeed(bytes)
+            })
+          )
+        }
+      })
     }),
     Layer.succeed(CredentialResolver, {
       resolve: () => Effect.succeed(BearerTokenCredential.make({ token: 'synthetic' }))
@@ -260,6 +294,9 @@ describe('fastmail.send_verified_message', () => {
     })
   )
 
+  // Unique to the saved draft, so any appearance in a result is a leak.
+  const secret = 'saved-secret@example.test'
+
   const alternative = { type: 'multipart/alternative', subParts: [body, body] }
 
   const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>, Reads]> = [
@@ -273,14 +310,18 @@ describe('fastmail.send_verified_message', () => {
       { draft: { from: [{ email: 'x@example.test', name: 'Sender' }] } }
     ],
     ['a second sender', ['from'], { draft: { from: [...saved.from, ...saved.from] } }],
-    ['a renamed draft sender', ['fromName'], { draft: { from: [{ email: from, name: 'Other' }] } }],
-    ['a renamed identity', ['fromName'], { identity: { name: 'Other' } }],
+    [
+      'a renamed draft sender',
+      ['fromName'],
+      { draft: { from: [{ email: from, name: 'saved-secret' }] } }
+    ],
+    ['a renamed identity', ['fromName'], { identity: { name: 'saved-secret' } }],
     ['another identity address', ['identityId'], { identity: { email: 'x@example.test' } }],
     ['a redirected reply', ['replyTo'], { draft: { replyTo: list(['x@example.test']) } }],
     ['a Sender header', ['sender'], { draft: { sender: list(['x@example.test']) } }],
-    ['a changed subject', ['subject'], { draft: { subject: 'Other' } }],
+    ['a changed subject', ['subject'], { draft: { subject: secret } }],
     ['another thread', ['inReplyTo', 'references'], { draft: { inReplyTo: null, references: [] } }],
-    ['a changed body', ['text'], { draft: { bodyValues: { t: { ...value, value: 'Other' } } } }],
+    ['a changed body', ['text'], { draft: { bodyValues: { t: { ...value, value: secret } } } }],
     [
       'a truncated body',
       ['text'],
@@ -331,7 +372,100 @@ describe('fastmail.send_verified_message', () => {
         ]
       }
     ],
-    ['a missing draft', ['emailId'], { notFound: ['m'] }]
+    [
+      'the wrong Drafts folder',
+      ['draftsMailboxId'],
+      {
+        folders: [
+          { id: 'D', role: 'archive' },
+          { id: 'S', role: 'sent' }
+        ]
+      }
+    ],
+    ['a missing draft', ['emailId'], { notFound: ['m'] }],
+    [
+      'an unseen recipient name',
+      ['to'],
+      { draft: { to: reviewed.to.map(email => ({ email, name: 'Someone else' })) } }
+    ],
+    ...(
+      [
+        ['From', 'from'],
+        ['To', 'to'],
+        ['CC', 'cc'],
+        ['bcc', 'bcc'],
+        ['Subject', 'subject'],
+        ['In-Reply-To', 'inReplyTo'],
+        ['References', 'references']
+      ] as const
+    ).map(
+      ([header, field]) =>
+        [
+          `a repeated ${header} header`,
+          [field],
+          { extraHeaders: [{ name: header, value: secret }] }
+        ] as const
+    ),
+    [
+      'a Reply-To header the parser dropped',
+      ['replyTo'],
+      { extraHeaders: [{ name: 'reply-to', value: secret }] }
+    ],
+    [
+      'a Sender header the parser dropped',
+      ['sender'],
+      { extraHeaders: [{ name: 'Sender', value: secret }] }
+    ],
+    [
+      'an attachment wrapper',
+      ['text', 'attachments'],
+      {
+        draft: {
+          bodyStructure: {
+            type: 'multipart/mixed',
+            disposition: 'attachment',
+            subParts: [body, file]
+          }
+        }
+      }
+    ],
+    [
+      'an unknown body disposition',
+      ['text'],
+      {
+        draft: {
+          bodyStructure: {
+            type: 'multipart/mixed',
+            subParts: [{ ...body, disposition: 'form-data' }, file]
+          }
+        }
+      }
+    ],
+    ...(['multipart/alternative', 'multipart/related'] as const).map(
+      type =>
+        [
+          `a ${type} root`,
+          ['text', 'attachments'],
+          { draft: { bodyStructure: { type, subParts: [body, file] } } }
+        ] as const
+    ),
+    [
+      'an added file',
+      ['attachments'],
+      { draft: { bodyStructure: { type: 'multipart/mixed', subParts: [body, file, file] } } }
+    ],
+    ...([{ name: 'other.pdf' }, { type: 'text/html' }, { size: 4 }] as const).map(
+      change =>
+        [
+          `a file with another ${Object.keys(change).join()}`,
+          ['attachments'],
+          {
+            draft: {
+              bodyStructure: { type: 'multipart/mixed', subParts: [body, { ...file, ...change }] }
+            }
+          }
+        ] as const
+    )
   ]
 
   for (const [name, mismatched, answer] of cases) {
@@ -345,7 +479,7 @@ describe('fastmail.send_verified_message', () => {
           error: { code: 'fastmail_draft_mismatch', underlying: { mismatched, retryable: false } }
         })
         // Names the fields, never their saved values.
-        expect(JSON.stringify(result)).not.toContain('example.test')
+        expect(JSON.stringify(result)).not.toMatch(/example\.test|saved-secret/u)
         expect(sentMethods(h)).not.toContain('EmailSubmission/set')
       })
     )
@@ -362,7 +496,11 @@ describe('fastmail.send_verified_message', () => {
         [discovery(), respond(500, {})],
         [discovery(), partial],
         [discovery(), reads({ notFound: ['m', 'other'] })],
-        [discovery(), reads({ draft: { id: 'other' } })]
+        [discovery(), reads({ draft: { id: 'other' } })],
+        [discovery(), reads({ state: '' })],
+        [discovery(), reads({ accountId: 'other' })],
+        [discovery(), reads({ draft: { headers: null } })],
+        [discovery(), reads({ identity: { name: 'A\r\nBcc: x' } })]
       ]) {
         const h = host(answers)
         const result = yield* h.invoke('send_verified_message', reviewed)
@@ -383,15 +521,28 @@ describe('fastmail.send_verified_message', () => {
     Effect.gen(function* () {
       for (const changed of [
         { ...account, isReadOnly: true },
-        { ...account, accountCapabilities: { [submission]: {} } }
+        { ...account, accountCapabilities: { [submission]: {} } },
+        { ...account, accountCapabilities: { [mail]: {} } }
       ]) {
         const h = host([discovery({ user: changed, other: account })])
 
         expect(yield* h.invoke('send_verified_message', reviewed)).toMatchObject({
-          error: { code: 'fastmail_send_unavailable' }
+          error: {
+            code: 'fastmail_send_unavailable',
+            message: expect.stringContaining('Nothing was sent')
+          }
         })
         expect(h.requests).toEqual([])
       }
+
+      // A token without the submission scope gets no such capability in the session.
+      const unscoped = host([
+        respond(200, { ...session, capabilities: { [core]: {}, [mail]: {} } })
+      ])
+
+      expect(yield* unscoped.invoke('send_verified_message', reviewed)).toMatchObject({
+        error: { code: 'fastmail_send_unavailable' }
+      })
 
       expect(fastmailAccountCanSend(session, 'user')).toBe(true)
       expect(fastmailAccountCanSend(session, 'missing')).toBe(false)
@@ -399,8 +550,48 @@ describe('fastmail.send_verified_message', () => {
     })
   )
 
+  it.effect('keeps a credential error, and says that nothing was sent', () =>
+    Effect.gen(function* () {
+      const denied = Layer.succeed(CredentialResolver, {
+        resolve: () =>
+          Effect.fail(new ConnectorError({ cause: 'credential_missing', message: 'No token.' }))
+      })
+
+      const h = host([])
+
+      const error = yield* FastmailConnector.invoke({
+        integration,
+        action: 'fastmail.send_verified_message',
+        input: reviewed
+      }).pipe(Effect.provide(Layer.merge(h.layer, denied)), Effect.flip)
+
+      expect(error).toMatchObject({
+        cause: 'credential_missing',
+        message: 'Nothing was sent. No token.'
+      })
+    })
+  )
+
   it.effect('never reports a failed submission as unsent', () =>
     Effect.gen(function* () {
+      for (const answer of [
+        respond(503, {}),
+        respond(200, {}),
+        methods(['error', { type: 'serverFail' }, '0']),
+        methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0'])
+      ]) {
+        const h = host([discovery(), reads(), answer])
+
+        const outcome = yield* h
+          .invoke('send_verified_message', reviewed)
+          .pipe(Effect.matchEager({ onFailure: error => error, onSuccess: result => result }))
+
+        const reported = JSON.stringify(outcome)
+        expect(reported).not.toContain('Nothing was sent')
+        expect(reported).not.toMatch(/draft_mismatch|draft_unverified|send_unavailable/u)
+        expect(sentMethods(h)).toContain('EmailSubmission/set')
+      }
+
       const lost = host([discovery(), reads(), transportFailed])
 
       expect(yield* Effect.flip(lost.invoke('send_verified_message', reviewed))).toMatchObject({
@@ -436,12 +627,22 @@ describe('fastmail.send_verified_message', () => {
       expect(yield* check).toEqual({ _tag: 'Success', value: { accountId: 'user' } })
       expect(yield* check).toMatchObject({ error: { code: 'fastmail_draft_mismatch' } })
       expect(sentMethods(h)).not.toContain('EmailSubmission/set')
+
+      // The same input rules as the action, before any request.
+      const invalid = { ...reviewed, fromName: '' }
+
+      const refused = fastmailVerifyDraft(integration, invalid).pipe(
+        Effect.provide(host([]).layer),
+        Effect.flip
+      )
+
+      expect((yield* refused).cause).toBe('validation_failed')
     })
   )
 })
 
 describe('Fastmail sender names', () => {
-  it.effect('writes fromName to the saved From and rejects header text', () =>
+  it.effect('writes fromName and file dispositions, and rejects header text', () =>
     Effect.gen(function* () {
       const h = host([
         discovery(),
@@ -458,12 +659,18 @@ describe('Fastmail sender names', () => {
         fromName: 'Sender, Åsa',
         to: ['a@example.test'],
         subject: 'Hi',
-        text: 'Hi'
+        text: 'Hi',
+        attachments: [{ blobId: 'B', name: 'a.pdf', type: 'application/pdf' }]
       }
 
       yield* h.invoke('create_draft', input)
       expect(h.requests[0]?.methodCalls[0]?.[1]).toMatchObject({
-        create: { draft: { from: [{ email: from, name: 'Sender, Åsa' }] } }
+        create: {
+          draft: {
+            from: [{ email: from, name: 'Sender, Åsa' }],
+            attachments: [{ blobId: 'B', disposition: 'attachment' }]
+          }
+        }
       })
 
       for (const fromName of ['', 'A\r\nBcc: x@example.test']) {
@@ -476,12 +683,20 @@ describe('Fastmail sender names', () => {
 
   it.effect('finds one exact identity and refuses duplicates, wildcards and partial lists', () =>
     Effect.gen(function* () {
-      const find = (identities: ReadonlyArray<unknown>, sender = from) =>
+      const find = (
+        identities: ReadonlyArray<unknown>,
+        sender: string = from,
+        notFound: ReadonlyArray<string> = []
+      ) =>
         fastmailFindSendingIdentity(integration, { from: sender }).pipe(
           Effect.provide(
             host([
               discovery(),
-              methods(['Identity/get', { accountId: 'user', list: identities }, 'i'])
+              methods([
+                'Identity/get',
+                { accountId: 'user', state: '1', list: identities, notFound },
+                'i'
+              ])
             ]).layer
           )
         )
@@ -500,9 +715,12 @@ describe('Fastmail sender names', () => {
         })
       }
 
-      expect(yield* Effect.flip(find([identity, { id: 'j', name: 'No address' }]))).toMatchObject({
-        code: 'fastmail_response_invalid'
-      })
+      for (const partial of [
+        find([identity, { id: 'j', name: 'No address' }]),
+        find([identity], from, ['j'])
+      ]) {
+        expect(yield* Effect.flip(partial)).toMatchObject({ code: 'fastmail_response_invalid' })
+      }
     })
   )
 })
@@ -517,7 +735,7 @@ describe('Fastmail attachments', () => {
       '0'
     ])
 
-  const budget = { maxBytes: 10, maxMetadataBytes: 1024, maxErrorBodyBytes: 1024 }
+  const budget = { maxBytes: 10, maxMetadataBytes: 2048, maxErrorBodyBytes: 1024 }
 
   const source = { messageId: 'm', blobId: 'B' }
 
@@ -540,10 +758,14 @@ describe('Fastmail attachments', () => {
       )
   }
 
-  for (const mode of ['buffered', 'streamed'] as const) {
-    it.effect(`reads a listed file and binds its size (${mode})`, () =>
+  for (const [mode, port] of [
+    ['buffered', 'stream'],
+    ['streamed', 'stream'],
+    ['streamed', 'request']
+  ] as const) {
+    it.effect(`reads a listed file and binds its size (${mode}, ${port} host)`, () =>
       Effect.gen(function* () {
-        const h = host([discovery(), message([listed])])
+        const h = host([discovery(), message([listed])], undefined, port)
 
         expect(yield* read[mode]().pipe(Effect.provide(h.layer))).toEqual({
           source: {
@@ -564,13 +786,20 @@ describe('Fastmail attachments', () => {
           [[listed], [1, 2], 'partial_content', 1],
           [[listed], [1, 2, 3, 4], 'partial_content', 1]
         ] as const) {
-          const refused = host([discovery(), message(attachments)], new Uint8Array(bytes))
+          const refused = host([discovery(), message(attachments)], new Uint8Array(bytes), port)
 
           expect(
             yield* read[mode]().pipe(Effect.provide(refused.layer), Effect.flip)
           ).toMatchObject({ code })
           expect(refused.downloads).toHaveLength(contacted)
         }
+
+        const huge = host([discovery(), message([{ ...listed, name: 'n'.repeat(4096) }])])
+
+        expect(yield* read[mode]().pipe(Effect.provide(huge.layer), Effect.flip)).toMatchObject({
+          code: 'response_too_large'
+        })
+        expect(huge.downloads).toEqual([])
 
         const denied = host([respond(403, {})])
         expect(yield* read[mode]().pipe(Effect.provide(denied.layer), Effect.flip)).toMatchObject({
@@ -583,7 +812,7 @@ describe('Fastmail attachments', () => {
 })
 
 describe('Fastmail typed results', () => {
-  it('covers every native action except session discovery, parsing and blob copies', () => {
+  it('covers every native action except session discovery, which is typed already', () => {
     const native = FastmailConnector.actions.flatMap(action =>
       action.description?.includes(' JMAP ') || /\.(create_draft|send_)/u.test(action.id)
         ? [action.id]
@@ -591,11 +820,7 @@ describe('Fastmail typed results', () => {
     )
 
     const omitted = native.filter(id => !Object.hasOwn(fastmailJmapOutputs, id)).sort()
-    expect(omitted).toEqual([
-      'fastmail.copy_blobs',
-      'fastmail.get_session',
-      'fastmail.parse_emails'
-    ])
+    expect(omitted).toEqual(['fastmail.get_session'])
 
     const ids = new Set(FastmailConnector.actions.map(action => action.id))
     expect(Object.keys(fastmailJmapOutputs).filter(id => !ids.has(id))).toEqual([])
@@ -620,7 +845,30 @@ describe('Fastmail typed results', () => {
           additionalResults: []
         })
       ).toEqual({ result: { accountId: 'user', state: '1', list: [email] } })
-      expect(Schema.is(FastmailEmailProperty)('header:List-Id')).toBe(true)
+
+      // The property list and the output fields must name the same things.
+      for (const property of FastmailEmailProperty.literals) {
+        if (property === 'id') continue
+
+        const probe = { id: 'm', [property]: Symbol('never valid') }
+
+        expect(
+          Schema.is(fastmailJmapOutputs['fastmail.get_emails'])({
+            result: { accountId: 'user', state: '1', list: [probe] }
+          }),
+          property
+        ).toBe(false)
+      }
+
+      expect(
+        yield* Schema.decodeUnknownEffect(fastmailJmapOutputs['fastmail.set_masked_emails'])({
+          result: {
+            accountId: 'user',
+            newState: '2',
+            created: { mask: { id: 'k', email: 'mask@example.test', vendor: 1 } }
+          }
+        })
+      ).toMatchObject({ result: { created: { mask: { id: 'k', email: 'mask@example.test' } } } })
       expect(Schema.is(FastmailEmailProperty)('bodyValues')).toBe(false)
     })
   )
@@ -635,7 +883,8 @@ describe('Fastmail address books and error codes', () => {
       for (const input of [
         { create: { book: { name: 'Work', shareWith } } },
         { update: { B: { shareWith } } },
-        { update: { B: { 'shareWith/other/mayRead': true } } }
+        { update: { B: { 'shareWith/other/mayRead': true } } },
+        {}
       ]) {
         const error = yield* Effect.flip(refused.invoke('set_address_books', input))
         expect(error.cause).toBe('validation_failed')

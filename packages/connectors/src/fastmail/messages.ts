@@ -375,7 +375,10 @@ export const fastmailGetAttachmentAction = defineAction({
             blobId: file.blobId
           })
 
-          if (!url) return yield* Effect.fail(invalid('Invalid Fastmail download URL'))
+          if (!url)
+            return yield* Effect.fail(
+              invalid('Invalid Fastmail download URL', 'fastmail_endpoint_unsupported')
+            )
 
           const { bytes } = yield* readBytes(
             url,
