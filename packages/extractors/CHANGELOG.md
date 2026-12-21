@@ -1,5 +1,14 @@
 # @yolk-sdk/extractors
 
+## 0.1.0-canary.192
+
+### Patch Changes
+
+- 9b7835b: Advance in lockstep with the agent chat replay and provider stop reason updates, the code mode
+  stack formatting fix and the optional Vercel Sandbox peer. No direct changes.
+- Updated dependencies [9b7835b]
+  - @yolk-sdk/knowledge@0.1.0-canary.192
+
 ## 0.1.0-canary.191
 
 ### Patch Changes
