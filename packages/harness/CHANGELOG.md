@@ -1,5 +1,15 @@
 # @yolk-sdk/harness
 
+## 0.1.0-canary.193
+
+### Patch Changes
+
+- 7102326: `attemptModelTurn` no longer compacts a turn whose image or other media the provider rejected
+  (`provider.limit` is `media_limit`). A text checkpoint would silently drop the media, so the error is
+  returned instead.
+- Updated dependencies [7102326]
+  - @yolk-sdk/agent@0.1.0-canary.193
+
 ## 0.1.0-canary.192
 
 ### Patch Changes

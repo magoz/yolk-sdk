@@ -1,5 +1,16 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.193
+
+### Patch Changes
+
+- 7102326: Advance in lockstep with the agent compaction budgets and the reviewed Fastmail sending. No direct
+  changes.
+- Updated dependencies [7102326]
+- Updated dependencies [7102326]
+  - @yolk-sdk/agent@0.1.0-canary.193
+  - @yolk-sdk/conformance@0.1.0-canary.193
+
 ## 0.1.0-canary.192
 
 ### Patch Changes
