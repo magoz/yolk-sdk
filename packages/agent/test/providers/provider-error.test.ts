@@ -207,13 +207,31 @@ describe('providerFailureKind precedence', () => {
     ).toBe('media_limit')
     expect(limitOf(413, 'request too large')).toBe('payload_too_large')
     expect(limitOf(400, 'invalid image dimensions')).toBeUndefined()
-    expect(limitOf(400, 'image url must be a string')).toBeUndefined()
+
+    for (const body of [
+      'image url must be a string',
+      'image url must be under an approved domain',
+      'image url must be shorter than 2048 characters',
+      'for image input, temperature must be at most 1'
+    ])
+      expect([limitOf(400, body), kindOf({ status: 400, body })], body).toEqual([
+        undefined,
+        'unknown'
+      ])
     expect(kindOf({ status: 400, body: 'invalid image dimensions' })).toBe('unknown')
 
     // Counts image tokens, but shrinking the text helps.
     const tokens = 'input is too long: image and text tokens exceed the context window'
     expect(kindOf({ status: 400, body: tokens })).toBe('context_overflow')
     expect(limitOf(400, tokens)).toBeUndefined()
+
+    for (const body of [
+      'context length for image and text must be at most 8192 tokens',
+      'prompt is too long: images and text must be less than 200000 tokens',
+      'images and text exceed 200000 tokens',
+      'image length must be less than 1000 tokens'
+    ])
+      expect(limitOf(413, body), body).toBe('payload_too_large')
   })
 
   it('ignores empty retry headers', () => {
