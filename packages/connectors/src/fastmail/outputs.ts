@@ -14,7 +14,9 @@ const addresses = Schema.optionalKey(
   Schema.NullOr(Schema.Array(Schema.Struct({ email: Schema.String, name: text })))
 )
 
-const flags = Schema.optionalKey(Schema.Record(Schema.String, Schema.Literal(true)))
+const flagSet = Schema.Record(Schema.String, Schema.Literal(true))
+
+const flags = Schema.optionalKey(flagSet)
 
 const envelope = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.Struct({ result: Schema.Struct({ accountId: Schema.String, ...fields }) })
@@ -167,7 +169,17 @@ export const fastmailJmapOutputs = {
   'fastmail.import_emails': mutation,
   'fastmail.parse_emails': envelope({
     parsed: Schema.optionalKey(
-      Schema.NullOr(Schema.Record(Schema.String, Schema.Struct(emailFields)))
+      Schema.NullOr(
+        Schema.Record(
+          Schema.String,
+          // RFC 8621 §4.9: a parsed blob is not stored, so it has no mailboxes or keywords.
+          Schema.Struct({
+            ...emailFields,
+            mailboxIds: Schema.optionalKey(Schema.NullOr(flagSet)),
+            keywords: Schema.optionalKey(Schema.NullOr(flagSet))
+          })
+        )
+      )
     ),
     notParsable: maybeIds,
     notFound: maybeIds

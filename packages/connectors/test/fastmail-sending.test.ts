@@ -98,13 +98,22 @@ const emails = (value: Schema.Json | undefined) =>
     ? value.map(item => item.email).join(', ')
     : ''
 
+const Senders = Schema.Array(
+  Schema.Struct({ email: Schema.String, name: Schema.optionalKey(Schema.String) })
+)
+
+const senders = (value: Schema.Json | undefined) =>
+  Schema.is(Senders)(value)
+    ? value.map(({ email, name }) => (name ? `"${name}" <${email}>` : email)).join(', ')
+    : ''
+
 const strings = (value: Schema.Json | undefined) =>
   Schema.is(Schema.Array(Schema.String))(value) ? value.map(id => `<${id}>`).join(' ') : ''
 
 // The full header list a server returns for the same draft. Absent fields have no header.
 const headersOf = (draft: Schema.JsonObject) =>
   [
-    { name: 'From', value: emails(draft.from) },
+    { name: 'From', value: ` ${senders(draft.from)}` },
     { name: 'To', value: emails(draft.to) },
     { name: 'Cc', value: emails(draft.cc) },
     { name: 'Bcc', value: emails(draft.bcc) },
@@ -129,6 +138,8 @@ type Reads = {
   readonly extraHeaders?: ReadonlyArray<{ readonly name: string; readonly value: string }>
   readonly state?: string
   readonly accountId?: string
+  /** Leave `name` out of the identity instead of sending it empty. */
+  readonly unnamedKey?: boolean
 }
 
 const isJson = Schema.is(Schema.Json)
@@ -148,6 +159,8 @@ const methods = (...methodResponses: ReadonlyArray<unknown>) =>
 const reads = (input: Reads = {}) => {
   const draft = { ...saved, ...input.draft }
   const headers = [...headersOf(draft), ...(input.extraHeaders ?? [])]
+  const { name, ...unnamed } = identity
+  const sender = { ...unnamed, ...(!input.unnamedKey && { name }), ...input.identity }
   const common = { accountId: input.accountId ?? 'user', state: input.state ?? '1' }
 
   return methods(
@@ -161,7 +174,7 @@ const reads = (input: Reads = {}) => {
       'draft'
     ],
     ['Mailbox/get', { ...common, list: input.folders ?? folders }, 'folders'],
-    ['Identity/get', { ...common, list: [{ ...identity, ...input.identity }] }, 'sender']
+    ['Identity/get', { ...common, list: [sender] }, 'sender']
   )
 }
 
@@ -299,6 +312,23 @@ describe('fastmail.send_verified_message', () => {
 
   const alternative = { type: 'multipart/alternative', subParts: [body, body] }
 
+  const headerFields = ['from', 'to', 'cc', 'bcc', 'subject', 'inReplyTo', 'references']
+
+  const replaced = (name: string, value: string) =>
+    headersOf(saved).map(header => (header.name === name ? { name, value } : header))
+
+  it.effect('accepts folded headers, bracketed addresses and an encoded sender name', () =>
+    Effect.gen(function* () {
+      const headers = replaced('To', '<a@example.test>,\r\n <b@example.test>').map(header =>
+        header.name === 'From' ? { name: 'From', value: `=?utf-8?q?Sender?= <${from}>` } : header
+      )
+
+      const h = host([discovery(), reads({ draft: { headers } }), accepted])
+
+      expect(yield* h.invoke('send_verified_message', reviewed)).toMatchObject({ _tag: 'Success' })
+    })
+  )
+
   const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>, Reads]> = [
     ['an added recipient', ['to'], { draft: { to: list([...reviewed.to, 'x@example.test']) } }],
     ['reordered recipients', ['to'], { draft: { to: list([...reviewed.to].reverse()) } }],
@@ -416,6 +446,36 @@ describe('fastmail.send_verified_message', () => {
       ['sender'],
       { extraHeaders: [{ name: 'Sender', value: secret }] }
     ],
+    ['no header list to back it', headerFields, { draft: { headers: [] } }],
+    [
+      'a missing Bcc header',
+      ['bcc'],
+      { draft: { headers: headersOf(saved).filter(header => header.name !== 'Bcc') } }
+    ],
+    ...(
+      [
+        ['a recipient group', `Hidden: ${reviewed.to.join(', ')};`],
+        ['a dropped recipient', `${reviewed.to.join(', ')}, saved-secret`],
+        ['a recipient comment', `${reviewed.to.join(', ')} (saved-secret)`]
+      ] as const
+    ).map(
+      ([name, value]) => [name, ['to'], { draft: { headers: replaced('To', value) } }] as const
+    ),
+    ...(
+      [
+        ['a second sender the parser dropped', `Sender <${from}>, saved-secret`],
+        ['a sender group', `Team: Sender <${from}>;`],
+        ['another address in the raw sender', '"Sender" <saved-secret@example.test>']
+      ] as const
+    ).map(
+      ([name, value]) => [name, ['from'], { draft: { headers: replaced('From', value) } }] as const
+    ),
+    [
+      'an unparsed reference',
+      ['references'],
+      { draft: { headers: replaced('References', `${strings(saved.references)} saved-secret`) } }
+    ],
+    ['an identity name with header text', ['fromName'], { identity: { name: 'A\r\nBcc: x' } }],
     [
       'an attachment wrapper',
       ['text', 'attachments'],
@@ -500,7 +560,7 @@ describe('fastmail.send_verified_message', () => {
         [discovery(), reads({ state: '' })],
         [discovery(), reads({ accountId: 'other' })],
         [discovery(), reads({ draft: { headers: null } })],
-        [discovery(), reads({ identity: { name: 'A\r\nBcc: x' } })]
+        [discovery(), reads({ unnamedKey: true })]
       ]) {
         const h = host(answers)
         const result = yield* h.invoke('send_verified_message', reviewed)
@@ -574,21 +634,26 @@ describe('fastmail.send_verified_message', () => {
 
   it.effect('never reports a failed submission as unsent', () =>
     Effect.gen(function* () {
-      for (const answer of [
-        respond(503, {}),
-        respond(200, {}),
-        methods(['error', { type: 'serverFail' }, '0']),
-        methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0'])
-      ]) {
+      for (const [answer, code] of [
+        [respond(503, {}), 'fastmail_request_failed'],
+        [respond(200, {}), 'fastmail_response_invalid'],
+        [methods(['error', { type: 'serverFail' }, '0']), 'fastmail_serverFail'],
+        [
+          methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0']),
+          'fastmail_operation_failed'
+        ]
+      ] as const) {
         const h = host([discovery(), reads(), answer])
 
-        const outcome = yield* h
-          .invoke('send_verified_message', reviewed)
-          .pipe(Effect.matchEager({ onFailure: error => error, onSuccess: result => result }))
+        const outcome = yield* h.invoke('send_verified_message', reviewed).pipe(
+          Effect.matchEager({
+            onFailure: error => error,
+            onSuccess: result => (Predicate.isTagged(result, 'Failure') ? result.error : undefined)
+          })
+        )
 
-        const reported = JSON.stringify(outcome)
-        expect(reported).not.toContain('Nothing was sent')
-        expect(reported).not.toMatch(/draft_mismatch|draft_unverified|send_unavailable/u)
+        expect(outcome).toMatchObject({ code })
+        expect(JSON.stringify(outcome)).not.toContain('Nothing was sent')
         expect(sentMethods(h)).toContain('EmailSubmission/set')
       }
 
@@ -846,19 +911,19 @@ describe('Fastmail typed results', () => {
         })
       ).toEqual({ result: { accountId: 'user', state: '1', list: [email] } })
 
+      const item = fastmailJmapOutputs['fastmail.get_emails'].fields.result.fields.list.value
+
       // The property list and the output fields must name the same things.
-      for (const property of FastmailEmailProperty.literals) {
-        if (property === 'id') continue
+      expect([...FastmailEmailProperty.literals].sort()).toEqual(Object.keys(item.fields).sort())
 
-        const probe = { id: 'm', [property]: Symbol('never valid') }
-
-        expect(
-          Schema.is(fastmailJmapOutputs['fastmail.get_emails'])({
-            result: { accountId: 'user', state: '1', list: [probe] }
-          }),
-          property
-        ).toBe(false)
-      }
+      expect(
+        Schema.is(fastmailJmapOutputs['fastmail.parse_emails'])({
+          result: {
+            accountId: 'user',
+            parsed: { B: { subject: 'News', mailboxIds: null, keywords: null, receivedAt: null } }
+          }
+        })
+      ).toBe(true)
 
       expect(
         yield* Schema.decodeUnknownEffect(fastmailJmapOutputs['fastmail.set_masked_emails'])({

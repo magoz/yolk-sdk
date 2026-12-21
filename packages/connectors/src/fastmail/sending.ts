@@ -46,7 +46,8 @@ export const FastmailSendingIdentity = Schema.Struct({
 const wireIdentity = Schema.Struct({
   id: Id,
   email: Schema.NonEmptyString,
-  name: Schema.optionalKey(Schema.NullOr(FastmailSendingIdentity.fields.name))
+  // Required even when empty, so an incomplete read cannot pass for an unnamed identity.
+  name: Schema.NullOr(Schema.String)
 })
 
 const getFields = {
@@ -262,12 +263,39 @@ const sameRecipients = (
   expected: ReadonlyArray<string> | undefined
 ) => sameAddresses(actual, expected) && !actual?.some(item => item.name)
 
-// RFC 8621 §4.1.3: a parsed property shows only the last of repeated fields, and may show nothing
-// for one it cannot parse. The full header list proves that no other value is hidden.
-const unambiguous = (item: typeof savedDraft.Type, header: string, parsed: boolean) => {
-  const found = item.headers.filter(({ name }) => name.trim().toLowerCase() === header)
+// RFC 8621 §4.1.2: parsed properties show only the last of repeated fields, flatten groups and may
+// drop what they cannot parse. Compare the raw field as well: exactly one when a value is expected,
+// none otherwise.
+const sameHeader = (
+  item: typeof savedDraft.Type,
+  header: string,
+  expected: boolean,
+  matches: (raw: string) => boolean = () => true
+) => {
+  const values = item.headers
+    .filter(({ name }) => name.trim().toLowerCase() === header)
+    .map(({ value }) => value.replace(/\r?\n(?=[ \t])/gu, '').trim())
 
-  return found.length < 2 && (parsed || !found.some(({ value }) => value.trim()))
+  const [raw, ...repeated] = values
+
+  return expected
+    ? raw !== undefined && raw !== '' && !repeated.length && matches(raw)
+    : values.every(value => !value)
+}
+
+const bare = (value: string) => value.trim().replace(/^<(.*)>$/u, '$1')
+
+const listed = (expected: ReadonlyArray<string>) => (raw: string) =>
+  Equal.equals(raw.split(',').map(bare), expected)
+
+const threaded = (expected: ReadonlyArray<string>) => (raw: string) =>
+  Equal.equals(raw.split(/\s+/u).map(bare), expected)
+
+// One mailbox, `address` or `Name <address>`. A quoted name can hold any character.
+const soleSender = (from: string) => (raw: string) => {
+  const unquoted = raw.replace(/"(?:[^"\\]|\\.)*"/gu, '')
+
+  return unquoted === from || (/^[^<>,;:@]*<[^<>]*>$/u.test(unquoted) && raw.endsWith(`<${from}>`))
 }
 
 type BodyStructure = typeof savedDraft.Type.bodyStructure
@@ -341,6 +369,19 @@ const mismatches = (
   const role = (id: string) => folders.find(box => box.id === id)?.role
   const name = expected.fromName ?? ''
 
+  const recipients = (field: 'to' | 'cc' | 'bcc') =>
+    sameRecipients(item[field], expected[field]) &&
+    sameHeader(item, field, expected[field].length > 0, listed(expected[field]))
+
+  const thread = (field: 'inReplyTo' | 'references', header: string) => {
+    const ids = expected[field] ?? []
+
+    return (
+      Equal.equals(item[field] ?? [], ids) &&
+      sameHeader(item, header, ids.length > 0, threaded(ids))
+    )
+  }
+
   const checks: ReadonlyArray<readonly [string, boolean]> = [
     [
       'emailId',
@@ -351,27 +392,24 @@ const mismatches = (
     ['draftsMailboxId', role(expected.draftsMailboxId) === 'drafts'],
     ['sentMailboxId', role(expected.sentMailboxId) === 'sent'],
     ['identityId', identity.email === expected.from && !identity.email.includes('*')],
-    ['from', sameAddresses(item.from, [expected.from]) && unambiguous(item, 'from', true)],
+    [
+      'from',
+      sameAddresses(item.from, [expected.from]) &&
+        sameHeader(item, 'from', true, soleSender(expected.from))
+    ],
     ['fromName', (identity.name ?? '') === name && (item.from?.[0]?.name ?? '') === name],
-    ['to', sameRecipients(item.to, expected.to) && unambiguous(item, 'to', !!item.to?.length)],
-    ['cc', sameRecipients(item.cc, expected.cc) && unambiguous(item, 'cc', !!item.cc?.length)],
-    ['bcc', sameRecipients(item.bcc, expected.bcc) && unambiguous(item, 'bcc', !!item.bcc?.length)],
-    ['replyTo', !item.replyTo?.length && unambiguous(item, 'reply-to', false)],
-    ['sender', !item.sender?.length && unambiguous(item, 'sender', false)],
+    ['to', recipients('to')],
+    ['cc', recipients('cc')],
+    ['bcc', recipients('bcc')],
+    ['replyTo', !item.replyTo?.length && sameHeader(item, 'reply-to', false)],
+    ['sender', !item.sender?.length && sameHeader(item, 'sender', false)],
     [
       'subject',
-      (item.subject ?? '') === expected.subject && unambiguous(item, 'subject', !!item.subject)
+      (item.subject ?? '') === expected.subject &&
+        sameHeader(item, 'subject', expected.subject.trim() !== '')
     ],
-    [
-      'inReplyTo',
-      Equal.equals(item.inReplyTo ?? [], expected.inReplyTo ?? []) &&
-        unambiguous(item, 'in-reply-to', !!item.inReplyTo?.length)
-    ],
-    [
-      'references',
-      Equal.equals(item.references ?? [], expected.references ?? []) &&
-        unambiguous(item, 'references', !!item.references?.length)
-    ],
+    ['inReplyTo', thread('inReplyTo', 'in-reply-to')],
+    ['references', thread('references', 'references')],
     ['text', sameBody(item, expected)],
     ['attachments', sameFiles(item, expected)]
   ]
