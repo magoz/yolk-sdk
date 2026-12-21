@@ -70,6 +70,9 @@ export function AgentChat() {
 Use `item.id` as a React key. Treat generated message and part ids as opaque. If you compare cached
 ids with new ones, [rebuild the projection](../agent/client-react#rebuild-from-a-snapshot) on upgrade.
 
+`buildAgentChatItems` keeps only the last `ToolRun` per call id across the transcript. To show every
+poll when a provider reuses a call id across turns, render the projected message parts directly.
+
 ### Render host-authored messages
 
 `UserMessage` and `AssistantMessage` items carry their message's envelope (`createdAtMs`,

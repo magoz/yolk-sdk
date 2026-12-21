@@ -114,8 +114,9 @@ const projection = events.reduce(
 
 Use append-only projection for durable logs. Use simpler message reducers only for ephemeral local streams.
 
-Treat generated row and part ids as opaque. Live and rebuilt chat use the same numbering for an
-in-order transcript. Rebuilding after edits or out-of-order insertions can change ids.
+Treat generated row and part ids as opaque. Numbering aligns when live and rebuilt chat project the
+same rows in order. An empty assistant answer omitted live can count on rebuild, shifting later ids.
+Rebuilding after edits or out-of-order insertions can also change ids.
 `stepAgentChatProjectionAll` reports `messageIdsChanged` when a batch changes the row ids.
 
 A retried or redelivered model step streams a second answer for the same turn. Events from a
