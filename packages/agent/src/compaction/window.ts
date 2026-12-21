@@ -15,6 +15,10 @@ export const defaultCompactionTailMessageCount = 16
 
 export const defaultMinimumCompactionMessages = 2
 
+/** Successive ceilings relative to the original rejection, never the previous retry. */
+export const compactionTargets = (tokens: number) =>
+  [0.85, 0.7, 0.5, 0.35].map(share => Math.floor(tokens * share))
+
 export type CompactionSkipReason =
   | 'too_few_messages'
   | 'below_threshold'
@@ -24,6 +28,10 @@ export type CompactionSkipReason =
 export type WindowCompactionPlanOptions = {
   readonly thresholdTokens: number
   readonly tailMessageCount?: number
+  /** Bound a contiguous suffix by tokens. An oversized newest group leaves an empty suffix. */
+  readonly tailTokens?: number
+  /** Excludes the fixed cost of the system prompt and tool definitions. */
+  readonly estimateTailTokens?: TranscriptTokenEstimator
   readonly minMessages?: number
   readonly estimateTokens?: TranscriptTokenEstimator
 }
@@ -134,7 +142,11 @@ export const windowTailStartIndex = (
   messages: ReadonlyArray<AgentMessage>,
   tailMessageCount: number
 ) => {
-  const tailCount = Math.min(Math.max(0, tailMessageCount), Math.max(0, messages.length - 1))
+  const count = Number.isSafeInteger(tailMessageCount)
+    ? tailMessageCount
+    : defaultCompactionTailMessageCount
+
+  const tailCount = Math.min(Math.max(0, count), Math.max(0, messages.length - 1))
   const initialIndex = Math.max(1, messages.length - tailCount)
   let index = initialIndex
 
@@ -172,15 +184,39 @@ export const planWindowCompaction = (
     })
   }
 
-  const tailStart = windowTailStartIndex(
+  let tailStart = windowTailStartIndex(
     messages,
-    options.tailMessageCount ?? defaultCompactionTailMessageCount
+    options.tailMessageCount ??
+      (options.tailTokens === undefined ? defaultCompactionTailMessageCount : messages.length)
   )
+
+  if (options.tailTokens !== undefined) {
+    // Measure complete groups, newest first. Never leave just a result or an intervening note.
+    const floor = Math.max(1, tailStart)
+    tailStart = messages.length
+    let remaining = options.tailTokens
+
+    while (tailStart > floor && remaining > 0) {
+      let start = tailStart - 1
+
+      while (start > 0 && isInToolResultWindowAt(messages, start)) start--
+
+      if (start < floor) break
+      const cost = (options.estimateTailTokens ?? estimateTokens)(messages.slice(start, tailStart))
+
+      if (cost > remaining) break
+      remaining -= cost
+      tailStart = start
+    }
+  }
 
   const compactedMessages = messages.slice(0, tailStart)
   const recentMessages = messages.slice(tailStart)
 
-  if (compactedMessages.length === 0 || recentMessages.length === 0) {
+  if (
+    compactedMessages.length === 0 ||
+    (recentMessages.length === 0 && options.tailTokens === undefined)
+  ) {
     return WindowCompactionPlan.Skip({
       reason: 'empty_window',
       messages,

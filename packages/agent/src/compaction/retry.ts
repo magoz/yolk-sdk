@@ -1,5 +1,5 @@
-import { Data, Effect, Match, Ref, Stream } from 'effect'
-import type { AgentMessage } from '@yolk-sdk/agent/protocol'
+import { Data, Effect, Match, Predicate, Ref, Stream } from 'effect'
+import { addAgentUsage, type AgentMessage, type AgentUsage } from '@yolk-sdk/agent/protocol'
 import {
   LLMProvider,
   type LLMEvent,
@@ -39,6 +39,12 @@ export type ContextOverflowRetryProviderInput = {
     readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMProviderError>
   }
   readonly messagesRef?: Ref.Ref<ReadonlyArray<AgentMessage>>
+  /** One wrapper per turn. Its outer loop may retry the same input after a transient failure. */
+  readonly retainForTurn?: boolean
+  /** Usage already streamed for a rejected request. Move it out of the context reading. */
+  readonly onRejectedUsage?: (usage: AgentUsage) => Effect.Effect<void>
+  /** Hosts able to retire provisional tool input may recover before a complete call arrives. */
+  readonly onRetry?: () => Effect.Effect<void>
   readonly compact: ContextOverflowRetryCompactor
 }
 
@@ -105,13 +111,32 @@ const contextOverflowRetryStream = (
   input: ContextOverflowRetryProviderInput,
   attempts: Ref.Ref<number>,
   outputStarted: Ref.Ref<boolean>,
-  request: LLMRequest
-) =>
-  input.provider.stream(request).pipe(
-    Stream.tap(event => (llmEventStartsOutput(event) ? Ref.set(outputStarted, true) : Effect.void)),
+  request: LLMRequest,
+  remember: (messages: ReadonlyArray<AgentMessage>) => void
+) => {
+  let reported: AgentUsage | undefined
+
+  return input.provider.stream(request).pipe(
+    Stream.tap(event => {
+      if (Predicate.isTagged(event, 'Usage')) {
+        reported = reported ? addAgentUsage(reported, event.usage) : event.usage
+      }
+
+      if (
+        input.onRetry &&
+        (Predicate.isTagged(event, 'ToolInputStart') || Predicate.isTagged(event, 'ToolInputDelta'))
+      )
+        return Effect.void
+
+      return llmEventStartsOutput(event) ? Ref.set(outputStarted, true) : Effect.void
+    }),
     Stream.catchTags({
       LLMError: error => {
-        if (error.cause !== 'context_overflow') return Stream.fail(error)
+        const fail = () => Stream.fail(error)
+
+        // A text checkpoint cannot fix a rejected image without silently discarding it.
+        if (error.cause !== 'context_overflow' || error.provider?.limit === 'media_limit')
+          return fail()
 
         return Stream.unwrap(
           Effect.gen(function* () {
@@ -128,9 +153,15 @@ const contextOverflowRetryStream = (
             yield* Ref.set(attempts, attempt + 1)
 
             return yield* Match.value(decision).pipe(
-              Match.tag('Skipped', () => Effect.succeed(Stream.fail(error))),
+              Match.tag('Skipped', () => Effect.succeed(fail())),
               Match.tag('Compacted', current =>
                 Effect.gen(function* () {
+                  remember(current.messages)
+
+                  if (reported && input.onRejectedUsage) yield* input.onRejectedUsage(reported)
+
+                  if (input.onRetry) yield* input.onRetry()
+
                   if (input.messagesRef !== undefined) {
                     yield* Ref.set(input.messagesRef, current.messages)
                   }
@@ -151,18 +182,27 @@ const contextOverflowRetryStream = (
       }
     })
   )
+}
 
 export const makeContextOverflowRetryProvider = (input: ContextOverflowRetryProviderInput) =>
-  Effect.succeed(
-    LLMProvider.of({
+  Effect.sync(() => {
+    let replacement: ReadonlyArray<AgentMessage> | undefined
+
+    return LLMProvider.of({
       stream: request =>
         Stream.unwrap(
           Effect.gen(function* () {
+            if (replacement !== undefined) {
+              return input.provider.stream({ ...request, messages: replacement })
+            }
+
             const attempts = yield* Ref.make(0)
             const outputStarted = yield* Ref.make(false)
 
-            return contextOverflowRetryStream(input, attempts, outputStarted, request)
+            return contextOverflowRetryStream(input, attempts, outputStarted, request, messages => {
+              if (input.retainForTurn) replacement = messages
+            })
           })
         )
     })
-  )
+  })

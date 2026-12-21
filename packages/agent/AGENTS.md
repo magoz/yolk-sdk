@@ -61,8 +61,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   shows a call being written) and never parsed. They do not count as the model's output having
   started: the loop retries a stream cut mid input (`withProviderRetries`), OpenCode Go reroutes one
   (`streamWithReroute`), and the harness redoes such a turn rather than continuing an empty partial
-  (`eventStartsOutput`, `loop/collect.ts`); only the first-event deadline and the context-overflow
-  compaction retry count them. A response read whole (JSON, not a stream) streams none.
+  (`eventStartsOutput`, `loop/collect.ts`). The first-event deadline counts them. The
+  context-overflow retry counts them unless its host supplies `onRetry` to clear provisional inputs.
+  A response read whole (JSON, not a stream) streams none.
 - Streaming providers emit one `LLMHeartbeat` (tag `Heartbeat`, no fields) for a body read that
   produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame, part of
   one), never more than one per read and none for a read with events (`bodyChunkEvents`,
@@ -720,13 +721,15 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   use `compactionSummarySourceMessages` to exclude the previous leading checkpoint when summarizing
   again.
 - `@yolk-sdk/agent/compaction` provides pure planning/estimation, checkpoint formatting, ordered
-  rich transcript formatting, and per-stream one-shot context-overflow retry helpers; hosts own
-  thresholds, summary wording, LLM summarization, durable storage, and active-run guards.
+  rich transcript formatting, budgeted summary transcripts (`makeCompactionTranscript`), and
+  one-shot context-overflow retry helpers (per stream, or per turn with `retainForTurn`). A
+  `media_limit` rejection is never retried: a text checkpoint would silently drop the media. Hosts
+  own thresholds, summary wording, LLM summarization, durable storage, and active-run guards.
 - Built-in token estimates are provider-neutral heuristics. `countTextTokens` improves selected
-  message text/reasoning/host-call estimates only; exact provider-request accounting must also
-  include non-message input and vendor framing. Hosts may inject a whole-transcript
-  `estimateTokens`, reuse one estimator across warnings/planning/before-after checks, and keep
-  tokenizer dependencies outside the package.
+  message text/reasoning/inline text document/host-call (arguments included) estimates only; exact
+  provider-request accounting must also include non-message input and vendor framing. Hosts may
+  inject a whole-transcript `estimateTokens`, reuse one estimator across
+  warnings/planning/before-after checks, and keep tokenizer dependencies outside the package.
 - Only preserve provider-supplied reasoning summaries (`LLMReasoningDelta` / assistant reasoning
   parts); never fabricate reasoning.
 - `AssistantReasoningPart.replay` is opaque provider state (`Signed` signature or `Redacted` data)

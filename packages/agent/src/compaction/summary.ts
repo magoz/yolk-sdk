@@ -1,8 +1,13 @@
-import { Match, Result } from 'effect'
+import { Match, Predicate, Result } from 'effect'
 import {
   UserMessage,
   assistantContent,
   contentPreview,
+  contentParts,
+  contentPartPreview,
+  filePartText,
+  isTextDocumentMimeType,
+  base64ToBytes,
   contentText,
   noteSourceLabel,
   type AgentMessage,
@@ -19,6 +24,8 @@ export type PreviewSummaryMessageOptions = {
 
 export type CompactionMessageFormatOptions = {
   readonly maxToolOutputCharacters?: number
+  /** Omit result bodies but retain the call id and success/error label. */
+  readonly omitToolResults?: boolean
   readonly includeAssistantReasoning?: boolean
   readonly includeAssistantToolCalls?: boolean
 }
@@ -43,9 +50,30 @@ export const truncateCompactionToolOutput = (
 }
 
 export const compactionContentText = (content: Content) => {
-  const text = contentText(content).trim()
+  return contentParts(content)
+    .map(part => {
+      if (Predicate.isTagged(part, 'File')) return filePartText(part)
+      const label = contentPartPreview(part)
 
-  return text.length === 0 ? contentPreview(content) : text
+      if (
+        !Predicate.isTagged(part, 'Document') ||
+        !Predicate.isTagged(part.source, 'InlineBase64') ||
+        !isTextDocumentMimeType(part.mimeType)
+      )
+        return label
+      const { data } = part.source
+
+      return Result.getOrElse(
+        Result.try(() => {
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(data))
+
+          return `${label}\n${text}`
+        }),
+        () => `${label} [unreadable]`
+      )
+    })
+    .join('\n')
+    .trim()
 }
 
 const jsonPreview = (value: unknown, options: CompactionMessageFormatOptions) =>
@@ -70,11 +98,13 @@ const formatToolResultForCompaction = (
   toolCallId: string,
   content: Content,
   options: CompactionMessageFormatOptions
-) =>
-  `${label} ${toolCallId}]: ${truncateCompactionToolOutput(
-    compactionContentText(content),
-    options
-  )}`
+) => {
+  const body = options.omitToolResults
+    ? '[omitted]'
+    : truncateCompactionToolOutput(compactionContentText(content), options)
+
+  return `${label} ${toolCallId}]: ${body}`
+}
 
 const formatAssistantPartForCompaction = (
   part: AssistantPart,
@@ -105,7 +135,9 @@ const formatAssistantPartForCompaction = (
     Match.tag('ProviderToolResult', current =>
       includeToolCalls
         ? formatToolResultForCompaction(
-            '[Assistant provider tool result',
+            current.result.isError
+              ? '[Assistant provider tool error'
+              : '[Assistant provider tool result',
             current.toolCallId,
             current.result.content,
             options
@@ -133,13 +165,13 @@ export const formatAgentMessageForCompaction = (
         .filter(isNonEmptyString)
         .join('\n')
     ),
-    Match.tag(
-      'ToolResult',
-      current =>
-        `[Tool result ${current.toolCallId}]: ${truncateCompactionToolOutput(
-          compactionContentText(current.content),
-          options
-        )}`
+    Match.tag('ToolResult', current =>
+      formatToolResultForCompaction(
+        current.isError ? '[Tool error' : '[Tool result',
+        current.toolCallId,
+        current.content,
+        options
+      )
     ),
     Match.exhaustive
   )
@@ -156,6 +188,113 @@ export const formatAgentMessagesForCompaction = (
       return isNonEmptyString(formatted) ? [formatted] : []
     })
     .join('\n\n')
+
+/** Preserve both ends of a long task, without cutting a UTF-16 surrogate pair. */
+const clippedTask = (text: string, limit: number) => {
+  if (text.length <= limit) return text
+
+  const half = Math.floor(limit / 2)
+  const head = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
+  const tail = text.slice(-half).replace(/^[\uDC00-\uDFFF]/, '')
+
+  return `${head}\n[… omitted …]\n${tail}`
+}
+
+/**
+ * Prepare a reusable, progressively shorter transcript for standalone summary retries. Boundaries
+ * come from roles, never from labels inside untrusted text. The host supplies its safe formatter
+ * and measures the final wrapped prompt separately. Keep the prior summary outside this budget.
+ */
+export const makeCompactionTranscript = (input: {
+  readonly messages: ReadonlyArray<AgentMessage>
+  readonly previousRecent?: string
+  readonly estimate: (text: string) => number
+  readonly format?: typeof formatAgentMessagesForCompaction
+}) => {
+  const format = input.format ?? formatAgentMessagesForCompaction
+  const groups: AgentMessage[][] = []
+
+  for (const message of input.messages) {
+    const last = groups.at(-1)
+
+    if (!last || Predicate.isTagged(message, 'User')) groups.push([message])
+    else last.push(message)
+  }
+
+  const size = (text: string) => (text ? input.estimate(text) + 1 : 0)
+
+  const exchanges = groups.flatMap(group => {
+    const first = group[0]
+    const task = first && Predicate.isTagged(first, 'User') ? format([first]) : ''
+    const full = format(group)
+
+    if (!full) return []
+
+    return [
+      [
+        full,
+        format(group, { maxToolOutputCharacters: 256 }),
+        format(group, { maxToolOutputCharacters: 128, omitToolResults: true }),
+        task || clippedTask(full, 512)
+      ]
+    ]
+  })
+
+  // The checkpoint's recent text has no trustworthy internal boundaries. Keep it as one unit.
+  if (input.previousRecent) exchanges.unshift(Array<string>(4).fill(input.previousRecent))
+
+  const sizes = exchanges.map(levels =>
+    levels.map((text, index) => {
+      const first = levels.indexOf(text)
+
+      return first === index ? size(text) : undefined
+    })
+  )
+
+  return (target: number) => {
+    const kept = exchanges.map(levels => levels[0] ?? '')
+    const costs = sizes.map(levels => levels[0] ?? 0)
+    let total = costs.reduce((sum, cost) => sum + cost, 0)
+    let omitted = 0
+    const note = () => (omitted ? `[${omitted} older exchanges omitted]` : '')
+
+    // Clip tools, remove their bodies, keep task text, then drop whole exchanges. Exhaust each
+    // level oldest first. Never omit the newest exchange, even when it alone exceeds the budget.
+    for (const level of [1, 2, 3, 4]) {
+      for (let index = 0; index < exchanges.length && total > target; index++) {
+        const cost = costs[index] ?? 0
+        let next = exchanges[index]?.[level] ?? ''
+        let nextCost = sizes[index]?.[level] ?? cost
+
+        if (!next) nextCost = 0
+
+        if (level === 3 && nextCost > 256 && !(index === 0 && input.previousRecent)) {
+          const ratio = Math.max(0, (target - total + cost) / nextCost) * 0.96
+          next = clippedTask(next, Math.max(256, Math.floor(next.length * ratio)))
+          nextCost = size(next)
+        }
+
+        if (nextCost >= cost || (!next && index === exchanges.length - 1)) continue
+
+        if (!next) {
+          total -= size(note())
+          omitted++
+          total += size(note())
+        }
+
+        kept[index] = next
+        costs[index] = nextCost
+        total += nextCost - cost
+      }
+    }
+
+    if (total > target || kept.length === 0) return undefined
+
+    const previousRecent = input.previousRecent ? kept.shift() : undefined
+
+    return { previousRecent, history: [note(), ...kept].filter(Boolean).join('\n\n') }
+  }
+}
 
 export const truncateSummaryPreview = (value: string, maxCharacters: number) => {
   const normalized = value.replaceAll(/\s+/g, ' ').trim()

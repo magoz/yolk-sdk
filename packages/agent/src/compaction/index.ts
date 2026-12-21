@@ -42,6 +42,7 @@ export {
   defaultSummaryPreviewMaxCharacters,
   formatAgentMessageForCompaction,
   formatAgentMessagesForCompaction,
+  makeCompactionTranscript,
   makePreviewSummaryContent,
   makePreviewSummaryMessage,
   previewAgentMessage,
@@ -69,6 +70,7 @@ export type {
 
 export {
   applyCompactionPlan,
+  compactionTargets,
   defaultCompactionTailMessageCount,
   defaultMinimumCompactionMessages,
   planWindowCompaction,

@@ -172,6 +172,12 @@ describe('providerFailureKind precedence', () => {
     )
     expect(kindOf({ status: 401, body: 'rate limit' })).toBe('auth')
     expect(kindOf({ status: 413, body: 'overloaded' })).toBe('context_overflow')
+    expect(classifyProviderFailure({ provider: 'openai', status: 413 }).limit).toBe(
+      'payload_too_large'
+    )
+    expect(
+      classifyProviderFailure({ provider: 'openai', status: 400, body: 'too many images' }).limit
+    ).toBe('media_limit')
   })
 
   it('lets text name a non-retryable kind, or a retryable one for a retryable status', () => {
@@ -185,7 +191,10 @@ describe('providerFailureKind precedence', () => {
     expect(kindOf({ status: 503, body: 'Service Unavailable' })).toBe('overloaded')
     expect(kindOf({ status: 500, message: 'rate limit reached' })).toBe('rate_limit')
     expect(kindOf({ status: 500, message: 'context length exceeded' })).toBe('context_overflow')
-    expect(kindOf({ status: 429, message: 'too many tokens' })).toBe('context_overflow')
+    expect(kindOf({ status: 429, message: 'too many tokens' })).toBe('rate_limit')
+    expect(kindOf({ status: 400, message: 'Input tokens exceed the model context limit' })).toBe(
+      'context_overflow'
+    )
   })
 
   it('falls back to the text when there is no status (stream error events)', () => {

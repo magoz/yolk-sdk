@@ -183,6 +183,7 @@ export class ProviderStreamDiagnostics extends Schema.Class<ProviderStreamDiagno
 export class ProviderErrorInfo extends Schema.Class<ProviderErrorInfo>('ProviderErrorInfo')({
   provider: NonEmptyTrimmedString,
   kind: ProviderFailureKind,
+  limit: Schema.optional(Schema.Literals(['media_limit', 'payload_too_large'])),
   status: Schema.optional(Schema.Number),
   providerCode: Schema.optional(Schema.String),
   retryAfterMs: Schema.optional(Schema.Number),

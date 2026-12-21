@@ -3,11 +3,13 @@ import {
   assistantHostToolCalls,
   assistantReasoningText,
   filePartText,
+  base64ToBytes,
+  isTextDocumentMimeType,
   noteContent,
   type AgentMessage,
   type Content
 } from '@yolk-sdk/agent/protocol'
-import { Match, Predicate } from 'effect'
+import { Inspectable, Match, Predicate, Result } from 'effect'
 
 export type TokenEstimateOptions = {
   readonly charactersPerToken?: number
@@ -51,7 +53,28 @@ export const estimateContentTokens = (content: Content, options: TokenEstimateOp
       total +
       Match.value(part).pipe(
         Match.tag('Text', current => estimateTextTokens(current.text, options)),
-        Match.tag('Image', 'Document', 'Audio', () => mediaPartTokens(options)),
+        Match.tag('Image', 'Audio', () => mediaPartTokens(options)),
+        Match.tag('Document', document => {
+          if (
+            !Predicate.isTagged(document.source, 'InlineBase64') ||
+            !isTextDocumentMimeType(document.mimeType)
+          ) {
+            return mediaPartTokens(options)
+          }
+
+          const { data } = document.source
+
+          const decoded = Result.try(() =>
+            new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(data))
+          )
+
+          return Result.isSuccess(decoded)
+            ? estimateTextTokens(
+                `Document: ${document.title ?? document.filename}\n\n${decoded.success}`,
+                options
+              )
+            : Math.max(document.source.data.length, mediaPartTokens(options))
+        }),
         Match.tag('File', current => estimateTextTokens(filePartText(current), options)),
         Match.exhaustive
       ),
@@ -85,6 +108,7 @@ export const estimateAgentMessageTokens = (
             total +
             estimateTextTokens(call.id, options) +
             estimateTextTokens(call.name, options) +
+            estimateTextTokens(Inspectable.toStringUnknown(call.params), options) +
             messageOverheadTokens(options),
           0
         ) +

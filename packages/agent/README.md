@@ -703,10 +703,23 @@ const ContextLayer = makeWindowCompactionTransformer({
 
 The default estimator uses provider-neutral character and media heuristics. Pass
 `TokenEstimateOptions.countTextTokens` to improve estimates for selected message text, reasoning,
-and host tool-call identifiers, or pass a whole-transcript `estimateTokens` to planners and
-transformers. Exact provider-request accounting must also include system prompts, tool definitions,
-vendor framing, and a safety margin. Reuse one estimator for warnings, planning, and before/after
-checks; tokenizer dependencies remain host-owned.
+inline text documents, and host tool calls including arguments, or pass a whole-transcript
+`estimateTokens` to planners and transformers. Exact provider-request accounting must also include
+system prompts, tool definitions, vendor framing, and a safety margin. Reuse one estimator for
+warnings, planning, and before/after checks; tokenizer dependencies remain host-owned.
+
+`planWindowCompaction` accepts `tailTokens` and an optional `estimateTailTokens` that counts only
+messages. The tail keeps whole call/result groups. If the newest group alone exceeds the budget, the
+summary covers the entire window. `compactionTargets` gives successively smaller budgets for a host
+retrying an oversized summary prompt. `makeCompactionTranscript` renders a history at those budgets:
+clip tool detail, remove result bodies, shorten to tasks, then omit older exchanges. Supply a safe
+formatter and a text token counter. Reserve space for the prior summary and template separately and
+check the final prompt. An undefined result means the newest exchange cannot fit.
+
+With `retainForTurn`, create one `makeContextOverflowRetryProvider` per turn: transient retries
+reuse the replacement. `onRejectedUsage` reports usage already streamed for a rejected request so
+the host can separate it from the replacement's context size. Supply `onRetry` only if the host can
+clear provisional tool input before retrying. A media limit never triggers a text retry.
 
 ## Skillsets
 

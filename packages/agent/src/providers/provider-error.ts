@@ -39,6 +39,7 @@ type ProviderFailureInput = {
 type ProviderErrorInfoInput = {
   readonly provider: string
   readonly kind: ProviderFailureKind
+  readonly limit?: ProviderErrorInfo['limit']
   readonly status?: number
   readonly providerCode?: string
   readonly retryAfterMs?: number
@@ -67,7 +68,7 @@ const headerValue = (headers: HeaderMap, name: string) => {
 }
 
 export const parseRetryAfterMs = (value: string | undefined) => {
-  if (value === undefined) {
+  if (value === undefined || value.trim() === '') {
     return undefined
   }
 
@@ -81,6 +82,8 @@ export const parseRetryAfter = (value: string | undefined, nowMs?: number) => {
   }
 
   const trimmed = value.trim()
+
+  if (!trimmed) return undefined
   const seconds = Number(trimmed)
   const secondsDelay = numericDelayMs(seconds * 1000)
 
@@ -281,7 +284,12 @@ const kindFromSignal = (signal: string): ProviderFailureKind | undefined => {
     signal.includes('prompt is too long') ||
     signal.includes('input is too long') ||
     signal.includes('too many tokens') ||
-    signal.includes('input_length_error')
+    signal.includes('input_length_error') ||
+    /input (?:token count|length).{0,80}exceeds (?:the )?maximum/.test(signal) ||
+    /input tokens exceeds? the model(?:'s)? context limit/.test(signal) ||
+    /too large for the model['’]s configured input limit/.test(signal) ||
+    signal.includes('exceeded this model context window limit') ||
+    signal.includes('number of input tokens exceeds maximum length')
   ) {
     return 'context_overflow'
   }
@@ -306,15 +314,18 @@ export const providerFailureRetryable = (kind: ProviderFailureKind) => {
 }
 
 /**
- * Classify from structured fields first: the vendor's `providerCode` (`error.type`/`code`), then
- * its `kindCodes`, when one names a kind, then the HTTP status. Free text (`message`, `body`,
- * echoed request values removed) is the fallback when no status exists (stream error events), and
- * otherwise only refines the status: it may name a non-retryable kind (an Anthropic 400 "prompt
- * is too long" is `context_overflow`) or a more specific retryable one for a retryable status (a
- * 503 "service unavailable" is `overloaded`), but never makes a failure retryable that its status
- * (a 404 model error, a 401) leaves non-retryable.
+ * HTTP 429 is always `rate_limit`: a token quota's text ("too many tokens") is no context
+ * overflow, and compacting cannot fix it. Otherwise classify from structured fields first: the
+ * vendor's `providerCode` (`error.type`/`code`), then its `kindCodes`, when one names a kind, then
+ * the HTTP status. Free text (`message`, `body`, echoed request values removed) is the fallback
+ * when no status exists (stream error events), and otherwise only refines the status: it may name
+ * a non-retryable kind (an Anthropic 400 "prompt is too long" is `context_overflow`) or a more
+ * specific retryable one for a retryable status (a 503 "service unavailable" is `overloaded`), but
+ * never makes a failure retryable that its status (a 404 model error, a 401) leaves non-retryable.
  */
 export const providerFailureKind = (input: ProviderFailureInput): ProviderFailureKind => {
+  if (input.status === 429) return 'rate_limit'
+
   for (const code of [input.providerCode, ...(input.kindCodes ?? [])]) {
     const fromCode = code === undefined ? undefined : kindFromSignal(code.toLowerCase())
 
@@ -324,7 +335,17 @@ export const providerFailureKind = (input: ProviderFailureInput): ProviderFailur
   }
 
   const fromStatus = kindFromStatus(input.status)
-  const fromText = kindFromSignal(scannedText(input))
+  const signal = scannedText(input)
+  const fromText = kindFromSignal(signal)
+
+  if (
+    input.status === 400 ||
+    input.status === 413 ||
+    input.status === 422 ||
+    input.status === undefined
+  ) {
+    if (requestLimit(signal) !== undefined) return 'context_overflow'
+  }
 
   if (
     fromText !== undefined &&
@@ -360,6 +381,7 @@ export const providerFailureCause = (kind: ProviderFailureKind): ProviderLlmErro
 type ProviderErrorInfoFields = {
   provider: ProviderErrorInfoInput['provider']
   kind: ProviderErrorInfoInput['kind']
+  limit?: ProviderErrorInfo['limit']
   status?: ProviderErrorInfoInput['status']
   providerCode?: ProviderErrorInfoInput['providerCode']
   retryAfterMs?: ProviderErrorInfoInput['retryAfterMs']
@@ -374,6 +396,8 @@ export const providerErrorInfo = (input: ProviderErrorInfoInput) =>
         provider: input.provider,
         kind: input.kind
       }
+
+      if (input.limit !== undefined) fields.limit = input.limit
 
       if (input.status !== undefined) {
         fields.status = input.status
@@ -399,6 +423,24 @@ export const providerErrorInfo = (input: ProviderErrorInfoInput) =>
     })()
   )
 
+const requestLimit = (text: string) => {
+  if (
+    /too many images|number of images exceeds|image (?:size|dimensions|exceeds)|images, exceeding the maximum/.test(
+      text
+    )
+  )
+    return 'media_limit'
+
+  if (
+    /request body too large|payload too large|request exceeds the maximum size|request_too_large|request too large/.test(
+      text
+    )
+  )
+    return 'payload_too_large'
+
+  return undefined
+}
+
 export const classifyProviderFailure = (input: ProviderFailureInput) => {
   const kind = providerFailureKind(input)
 
@@ -415,6 +457,14 @@ export const classifyProviderFailure = (input: ProviderFailureInput) => {
 
       if (input.providerCode !== undefined) {
         fields.providerCode = input.providerCode
+      }
+
+      if (kind === 'context_overflow') {
+        const limit =
+          requestLimit(scannedText(input)) ??
+          (input.status === 413 ? 'payload_too_large' : undefined)
+
+        if (limit !== undefined) fields.limit = limit
       }
 
       if (input.headers !== undefined) {

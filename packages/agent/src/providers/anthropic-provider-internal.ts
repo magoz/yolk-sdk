@@ -2933,16 +2933,8 @@ const sendAnthropicClaudeRequest = (
       .pipe(Effect.mapError(toHttpClientLlmError('Anthropic Claude request failed', true)))
 
     if (response.status < 200 || response.status >= 300) {
-      const errorText = yield* response.text.pipe(
-        Effect.mapError(
-          error =>
-            new LLMError({
-              cause: 'provider_error',
-              message: `Could not read Anthropic Claude error body: ${error.message}`,
-              retryable: false
-            })
-        )
-      )
+      // Transport failures reading the body must not discard the HTTP status or Retry-After.
+      const errorText = yield* response.text.pipe(Effect.catch(() => Effect.succeed('')))
 
       const errorInfo = yield* decodeAnthropicHttpErrorInfo(errorText)
 

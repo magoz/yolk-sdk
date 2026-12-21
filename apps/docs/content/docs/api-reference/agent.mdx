@@ -581,24 +581,26 @@ input ceilings below a model's total context window. `usableInputTokens` is the 
 and `contextWindowTokens - reservedOutputTokens`; omit it when the endpoint has no separate input
 ceiling.
 
-| Export                                                                                                       | Purpose                                  |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
-| `makeContextBudget`, `contextBudgetStatus`, `contextBudgetUsageRatio`                                        | budget helpers                           |
-| `estimateAgentMessageTokens`, `estimateAgentMessagesTokens`, `estimateContentTokens`, `estimateTextTokens`   | token estimation helpers                 |
-| `TokenEstimateOptions`, `MessageTokenEstimator`, `TranscriptTokenEstimator`                                  | host tokenizer and estimator contracts   |
-| `planWindowCompaction`, `applyCompactionPlan`, `compactWindowMessages`                                       | window compaction helpers                |
-| `makeWindowCompactionTransformer`                                                                            | `ContextTransformer` layer helper        |
-| `makeCompactionCheckpointText`, `makeCompactionCheckpointMessage`                                            | synthetic checkpoint helpers             |
-| `isCompactionCheckpointText`, `isCompactionCheckpointMessage`                                                | host-controlled marker predicates        |
-| `formatAgentMessageForCompaction`, `formatAgentMessagesForCompaction`                                        | rich transcript summary-source formatter |
-| `CompactionMessageFormatOptions`                                                                             | reasoning/tool formatting controls       |
-| `compactionSummarySourceMessages`, `dropLeadingCompactionCheckpointMessage`                                  | repeated-summary helper                  |
-| `makeContextOverflowRetryProvider`                                                                           | one-shot provider overflow retry wrapper |
-| `applyOverflowCompaction`                                                                                    | shared compact-or-skip decision          |
-| `overflowCompactionMayRun`                                                                                   | compact only before published output     |
-| `overflowCompactionAttemptAllowed`, `overflowCompactionMaxAttempts`, `isOverflowCompactionAttemptCount`      | durable compact-once budget helpers      |
-| `OverflowCompactionDecision`                                                                                 | `Compacted` / `Skipped`                  |
-| `ContextOverflowRetryCompactionResult`, `ContextOverflowRetryCompactor`, `ContextOverflowRetryProviderInput` | retry wrapper contracts                  |
+| Export                                                                                                       | Purpose                                           |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `makeContextBudget`, `contextBudgetStatus`, `contextBudgetUsageRatio`                                        | budget helpers                                    |
+| `estimateAgentMessageTokens`, `estimateAgentMessagesTokens`, `estimateContentTokens`, `estimateTextTokens`   | token estimation helpers                          |
+| `TokenEstimateOptions`, `MessageTokenEstimator`, `TranscriptTokenEstimator`                                  | host tokenizer and estimator contracts            |
+| `planWindowCompaction`, `applyCompactionPlan`, `compactWindowMessages`                                       | window compaction helpers                         |
+| `compactionTargets`                                                                                          | successively smaller retry budgets                |
+| `makeCompactionTranscript`                                                                                   | summary transcript that shrinks to a token budget |
+| `makeWindowCompactionTransformer`                                                                            | `ContextTransformer` layer helper                 |
+| `makeCompactionCheckpointText`, `makeCompactionCheckpointMessage`                                            | synthetic checkpoint helpers                      |
+| `isCompactionCheckpointText`, `isCompactionCheckpointMessage`                                                | host-controlled marker predicates                 |
+| `formatAgentMessageForCompaction`, `formatAgentMessagesForCompaction`                                        | rich transcript summary-source formatter          |
+| `CompactionMessageFormatOptions`                                                                             | reasoning/tool formatting controls                |
+| `compactionSummarySourceMessages`, `dropLeadingCompactionCheckpointMessage`                                  | repeated-summary helper                           |
+| `makeContextOverflowRetryProvider`                                                                           | one-shot provider overflow retry wrapper          |
+| `applyOverflowCompaction`                                                                                    | shared compact-or-skip decision                   |
+| `overflowCompactionMayRun`                                                                                   | compact only before published output              |
+| `overflowCompactionAttemptAllowed`, `overflowCompactionMaxAttempts`, `isOverflowCompactionAttemptCount`      | durable compact-once budget helpers               |
+| `OverflowCompactionDecision`                                                                                 | `Compacted` / `Skipped`                           |
+| `ContextOverflowRetryCompactionResult`, `ContextOverflowRetryCompactor`, `ContextOverflowRetryProviderInput` | retry wrapper contracts                           |
 
 `TokenEstimateOptions.countTextTokens` accepts a synchronous host tokenizer for message text,
 reasoning, and host tool-call ids/names. Media, message overhead, non-message request input, and

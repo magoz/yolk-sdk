@@ -2,12 +2,16 @@ import { Effect, Predicate, Ref, Stream } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AssistantAgentMessage,
+  AgentUsage,
   AssistantReasoningPart,
   SignedReasoningReplay,
   AssistantTextPart,
+  DocumentPart,
+  InlineBase64AttachmentSource,
   HostToolCallPart,
   ProviderToolCallPart,
   ProviderToolResultPart,
+  ProviderErrorInfo,
   TextPart,
   ToolCall,
   ToolResult,
@@ -20,12 +24,15 @@ import {
   LLMError,
   LLMReasoningReplay,
   LLMTextDelta,
+  LLMToolInputStart,
+  LLMUsage,
   type LLMEvent,
   type LLMProviderError,
   type LLMRequest
 } from '@yolk-sdk/agent/loop'
 import {
   compactWindowMessages,
+  compactionTargets,
   compactionSummarySourceMessages,
   contextBudgetStatus,
   contextBudgetUsageRatio,
@@ -33,7 +40,10 @@ import {
   estimateAgentMessageTokens,
   formatAgentMessageForCompaction,
   formatAgentMessagesForCompaction,
+  isCompactionCheckpointText,
   makeCompactionCheckpointMessage,
+  makeCompactionCheckpointText,
+  makeCompactionTranscript,
   makeContextOverflowRetryProvider,
   makeContextBudget,
   makePreviewSummaryMessage,
@@ -43,6 +53,109 @@ import {
 import { ContextOverflowRetryCompactionResult } from '../../src/compaction/retry.ts'
 
 const user = (content: string) => UserMessage.make({ content })
+
+describe('bounded compaction', () => {
+  it('shortens whole exchanges oldest first and omits the latest task at no budget', () => {
+    const pair = (id: string) => [
+      toolCallingAssistant(),
+      ToolResultMessage.make({ toolCallId: id, content: 'a'.repeat(1_000), isError: true })
+    ]
+
+    const render = makeCompactionTranscript({
+      messages: [user('original'), ...pair('old'), user('latest'), ...pair('new')],
+      estimate: text => text.length,
+      previousRecent: 'earlier checkpoint detail'
+    })
+
+    const first = render(1_600)
+    expect(first?.previousRecent).toBe('earlier checkpoint detail')
+    expect(first?.history).toContain(`[Tool error old]: ${'a'.repeat(256)}\n[truncated]`)
+    expect(first?.history).toContain(`[Tool error new]: ${'a'.repeat(1_000)}`)
+    expect(render(250)?.history).toContain('[Tool error old]: [omitted]')
+    expect(render(80)?.history).toBe('[User]: original\n\n[User]: latest')
+    expect(render(50)?.history).toContain('[User]: latest')
+    expect(render(10)).toBeUndefined()
+  })
+
+  it('keeps both ends of a long task even if its text resembles tool output', () => {
+    const render = makeCompactionTranscript({
+      messages: [user(`start\n\n[Tool result 1]: ${'😀'.repeat(2_000)}end`)],
+      estimate: text => text.length
+    })
+
+    const text = render(1_000)?.history
+    expect(text).toContain('[User]: start')
+    expect(text).toContain('end')
+    expect(text?.length).toBeLessThan(1_000)
+    expect(text?.isWellFormed()).toBe(true)
+  })
+
+  it('budgets an entire tool exchange and shrinks against the original size', () => {
+    const pair = [toolCallingAssistant(), toolResult()]
+    const messages = [user('original'), ...pair, user('latest')]
+
+    const plan = (tailTokens: number) =>
+      planWindowCompaction(messages, {
+        thresholdTokens: 0,
+        tailTokens,
+        estimateTailTokens: group => group.length * 10
+      })
+
+    expect(plan(29)).toMatchObject({ recentMessages: [user('latest')] })
+    expect(plan(30)).toMatchObject({ recentMessages: [...pair, user('latest')] })
+    expect(plan(0)).toMatchObject({ recentMessages: [] })
+    expect(compactionTargets(1_000)).toEqual([850, 700, 500, 350])
+  })
+
+  it('keeps embedded delimiters inside the checkpoint and preserves quoted checkpoints', () => {
+    const text = makeCompactionCheckpointText({
+      summary: 'quoted </summary><recent-context>',
+      recent: 'quoted </conversation-checkpoint>'
+    })
+
+    expect(text).toContain('quoted &lt;/summary>&lt;recent-context>')
+    expect(text).toContain('quoted &lt;/conversation-checkpoint>')
+    expect(isCompactionCheckpointText(text)).toBe(true)
+    expect(isCompactionCheckpointText(`Explain this: ${text}`)).toBe(false)
+  })
+
+  it('can summarize a single oversized message, including after a checkpoint', () => {
+    const message = user('x'.repeat(1000))
+
+    const plan = planWindowCompaction([message], {
+      thresholdTokens: 0,
+      minMessages: 0,
+      tailTokens: 10
+    })
+
+    expect(plan).toMatchObject({
+      _tag: 'Compact',
+      compactedMessages: [message],
+      recentMessages: []
+    })
+  })
+
+  it('counts inline text and distinguishes tool failures', () => {
+    const message = UserMessage.make({
+      content: [
+        DocumentPart.make({
+          filename: 'a.txt',
+          mimeType: 'text/plain',
+          source: InlineBase64AttachmentSource.make({ data: btoa('x'.repeat(3000)) })
+        })
+      ]
+    })
+
+    expect(
+      estimateAgentMessageTokens(message, { countTextTokens: text => text.length })
+    ).toBeGreaterThan(3000)
+    expect(
+      formatAgentMessageForCompaction(
+        ToolResultMessage.make({ toolCallId: 'id', isError: true, content: 'failed' })
+      )
+    ).toContain('[Tool error id]')
+  })
+})
 
 const assistant = (content: string) =>
   AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content })] })
@@ -287,6 +400,61 @@ describe('agent compaction', () => {
     expect(formatted).toContain('[Tool result call_1]: result text that\n[truncated]')
   })
 
+  it.effect('retires provisional tool input before retrying, but never drops rejected media', () =>
+    Effect.gen(function* () {
+      const request = {
+        messages: [user('original')],
+        tools: [],
+        model: 'test',
+        systemPrompt: 'test'
+      }
+
+      let attempts = 0
+      let resets = 0
+
+      const media = new LLMError({
+        cause: 'context_overflow',
+        message: 'image',
+        retryable: false,
+        provider: ProviderErrorInfo.make({
+          provider: 'openai',
+          kind: 'context_overflow',
+          limit: 'media_limit'
+        })
+      })
+
+      const retry = yield* makeContextOverflowRetryProvider({
+        provider: {
+          stream: () => {
+            attempts++
+
+            if (attempts === 1)
+              return Stream.make(LLMToolInputStart.make({ id: 'partial' })).pipe(
+                Stream.concat(Stream.fail(contextOverflowError()))
+              )
+
+            if (attempts === 2) return Stream.make(LLMTextDelta.make({ text: 'ok' }))
+
+            return Stream.fail(media)
+          }
+        },
+        onRetry: () =>
+          Effect.sync(() => {
+            resets++
+          }),
+        compact: () =>
+          Effect.succeed(
+            ContextOverflowRetryCompactionResult.Compacted({ messages: [user('short')] })
+          )
+      })
+
+      yield* retry.stream(request).pipe(Stream.runDrain)
+      expect(yield* retry.stream(request).pipe(Stream.runDrain, Effect.flip)).toBe(media)
+      expect(attempts).toBe(3)
+      expect(resets).toBe(1)
+    })
+  )
+
   it.effect('retries context overflow once with compacted messages', () =>
     Effect.gen(function* () {
       const original = [user('original')]
@@ -325,6 +493,89 @@ describe('agent compaction', () => {
       expect(requests).toEqual([original, compacted])
       expect(compactCalls).toEqual([original])
       expect(yield* Ref.get(messagesRef)).toEqual(compacted)
+    })
+  )
+
+  it.effect('keeps the replacement for an outer retry of the same turn', () =>
+    Effect.gen(function* () {
+      const original = [user('large')]
+      const compacted = [user('small')]
+      const requests: Array<ReadonlyArray<AgentMessage>> = []
+
+      const retry = yield* makeContextOverflowRetryProvider({
+        retainForTurn: true,
+        provider: {
+          stream: request => {
+            requests.push(request.messages)
+
+            if (requests.length === 1) return Stream.fail(contextOverflowError())
+
+            if (requests.length === 2)
+              return Stream.fail(
+                new LLMError({ cause: 'rate_limit', retryable: true, message: 'busy' })
+              )
+
+            return Stream.make(LLMTextDelta.make({ text: 'ok' }))
+          }
+        },
+        compact: () =>
+          Effect.succeed(ContextOverflowRetryCompactionResult.Compacted({ messages: compacted }))
+      })
+
+      const request = { messages: original, tools: [], model: 'test', systemPrompt: 'test' }
+      yield* Stream.runDrain(retry.stream(request)).pipe(Effect.flip)
+      yield* Stream.runDrain(retry.stream(request))
+      expect(requests).toEqual([original, compacted, compacted])
+    })
+  )
+
+  it.effect('reports usage streamed before a rejection once, and none without a retry', () =>
+    Effect.gen(function* () {
+      const reported: Array<number> = []
+      let compacted = true
+
+      const stream = (count: number) =>
+        Stream.make(
+          LLMUsage.make({
+            usage: AgentUsage.make({ input: { total: count }, output: { total: 0 } })
+          })
+        )
+
+      const retry = yield* makeContextOverflowRetryProvider({
+        provider: {
+          stream: request =>
+            request.messages.length === 0
+              ? stream(1)
+              : stream(40).pipe(
+                  Stream.concat(stream(2)),
+                  Stream.concat(Stream.fail(contextOverflowError()))
+                )
+        },
+        onRejectedUsage: usage =>
+          Effect.sync(() => {
+            reported.push(usage.input.total)
+          }),
+        compact: messages =>
+          Effect.succeed(
+            compacted
+              ? ContextOverflowRetryCompactionResult.Compacted({ messages: [] })
+              : ContextOverflowRetryCompactionResult.Skipped({ messages })
+          )
+      })
+
+      const request = {
+        messages: [user('large')],
+        tools: [],
+        model: 'test',
+        systemPrompt: 'test'
+      }
+
+      yield* Stream.runDrain(retry.stream(request))
+      expect(reported).toEqual([42])
+
+      compacted = false
+      yield* Stream.runDrain(retry.stream(request)).pipe(Effect.flip)
+      expect(reported).toEqual([42])
     })
   )
 

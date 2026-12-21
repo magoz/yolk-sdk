@@ -20,16 +20,19 @@ export type CompactionSummarySourceMessageOptions = {
   readonly messages: ReadonlyArray<AgentMessage>
 }
 
+const escapeBoundary = (text: string) =>
+  text.replace(/<(?=\/?(?:conversation-checkpoint|recent-context|summary)\b)/gi, '&lt;')
+
 export const makeCompactionCheckpointText = (input: CompactionCheckpointInput) =>
   `${compactionCheckpointOpenTag}
 ${input.header ?? defaultCompactionCheckpointHeader}
 
 <summary>
-${input.summary}
+${escapeBoundary(input.summary)}
 </summary>
 
 <recent-context>
-${input.recent}
+${escapeBoundary(input.recent)}
 </recent-context>
 ${compactionCheckpointCloseTag}`
 
@@ -54,7 +57,8 @@ export const makeCompactionCheckpointMessage = (input: CompactionCheckpointInput
   )
 
 export const isCompactionCheckpointText = (value: string) =>
-  value.includes(compactionCheckpointOpenTag) && value.includes(compactionCheckpointCloseTag)
+  value.startsWith(`${compactionCheckpointOpenTag}\n`) &&
+  value.endsWith(`\n${compactionCheckpointCloseTag}`)
 
 export const isCompactionCheckpointMessage = (message: AgentMessage) =>
   Predicate.isTagged(message, 'User') && isCompactionCheckpointText(contentText(message.content))

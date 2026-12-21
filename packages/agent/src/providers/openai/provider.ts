@@ -2095,16 +2095,8 @@ const postOpenAiRequest = (
       .pipe(Effect.mapError(toHttpClientLlmError(providerIdentity, true)))
 
     if (response.status < 200 || response.status >= 300) {
-      const errorText = yield* response.text.pipe(
-        Effect.mapError(
-          error =>
-            new LLMError({
-              cause: 'provider_error',
-              message: `Could not read ${providerIdentity.name} error body: ${error.message}`,
-              retryable: false
-            })
-        )
-      )
+      // Transport failures reading the body must not discard the HTTP status or Retry-After.
+      const errorText = yield* response.text.pipe(Effect.catch(() => Effect.succeed('')))
 
       const error = yield* decodeOpenAiHttpError(errorText)
 
