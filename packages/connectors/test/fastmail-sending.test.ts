@@ -603,6 +603,7 @@ describe('fastmail.send_verified_message', () => {
         [discovery(), reads({ state: '' })],
         [discovery(), reads({ accountId: 'other' })],
         [discovery(), reads({ draft: { headers: null } })],
+        [discovery(), reads({ draft: { mailboxIds: { D: true, 'not.an.id': true } } })],
         [discovery(), reads({ unnamedKey: true })]
       ]) {
         const h = host(answers)
