@@ -64,16 +64,15 @@ export const estimateContentTokens = (content: Content, options: TokenEstimateOp
 
           const { data } = document.source
 
-          const decoded = Result.try(() =>
-            new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(data))
-          )
+          // Another encoding still costs about its text. Only broken base64 falls back to media.
+          const decoded = Result.try(() => new TextDecoder().decode(base64ToBytes(data)))
 
           return Result.isSuccess(decoded)
             ? estimateTextTokens(
                 `Document: ${document.title ?? document.filename}\n\n${decoded.success}`,
                 options
               )
-            : Math.max(document.source.data.length, mediaPartTokens(options))
+            : mediaPartTokens(options)
         }),
         Match.tag('File', current => estimateTextTokens(filePartText(current), options)),
         Match.exhaustive

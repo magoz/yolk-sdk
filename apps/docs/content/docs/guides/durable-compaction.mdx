@@ -190,8 +190,8 @@ Generate the summary with your app's provider configuration, then persist it as 
 
 Use `formatAgentMessagesForCompaction` to serialize messages into summary input. It includes user
 text, assistant text/reasoning, host and provider tool calls/results, and truncated tool parameters
-and results. Failed tool results are labelled `[Tool error …]`. Inline text documents are included in
-full. This format is intentionally lossy: it omits message envelope metadata and structured tool
+and results. Failed tool results are labelled `[Tool error …]`. Pass
+`includeInlineDocuments: true` to include inline text documents in full. This format is intentionally lossy: it omits message envelope metadata and structured tool
 result content. Supply a host formatter when those fields matter to the summary.
 
 This fragment shows the summary boundary:
@@ -275,7 +275,7 @@ for (const target of compactionTargets(rejectedTokens)) {
   const transcript = render(target)
 
   if (transcript === undefined) break // the newest exchange cannot fit
-  // Summarize transcript.history; stop at the first accepted request.
+  // Summarize transcript.previousRecent and transcript.history; stop at the first accepted request.
 }
 ```
 
@@ -327,15 +327,15 @@ retract already-emitted text/usage or emit compaction lifecycle events before st
 
 Optional inputs cover long-running turns:
 
-- `retainForTurn: true` keeps the compacted messages if the turn is retried after a transient
-  failure. Create one wrapper per turn.
-- `onRejectedUsage` reports usage the provider streamed for the rejected request, so you can bill it
-  without counting it as context.
+- `retainForTurn: true` reuses the compacted messages if the same messages are sent again after a
+  transient failure. Create one wrapper per turn and run one stream at a time.
+- `onRejectedUsage` reports usage the provider streamed for the rejected request, so you can keep it
+  out of the context reading. Run totals already include it, so do not add it again.
 - `onRetry` runs before the retry. Supply it only if you can clear provisional tool input: the wrapper
   then also recovers after a tool call has started streaming.
 
 A rejected image or other media (`error.provider.limit === 'media_limit'`) is never retried, since a
-text checkpoint would drop it. HTTP 429 is always `rate_limit`, whatever its text says.
+text checkpoint would drop it. The harness follows the same rule.
 
 For private media, put host authorization/signing **inside** this retry wrapper. The compactor then
 works on refs, and each provider attempt resolves fresh URLs from its effective context. See

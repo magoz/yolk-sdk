@@ -603,7 +603,7 @@ ceiling.
 | `ContextOverflowRetryCompactionResult`, `ContextOverflowRetryCompactor`, `ContextOverflowRetryProviderInput` | retry wrapper contracts                           |
 
 `TokenEstimateOptions.countTextTokens` accepts a synchronous host tokenizer for message text,
-reasoning, and host tool-call ids/names. Media, message overhead, non-message request input, and
+reasoning, inline text documents, and host tool calls including arguments. Other media, message overhead, non-message request input, and
 vendor framing remain outside that callback. Window planners and transformers also accept a
 whole-transcript `estimateTokens`; use one estimator consistently and keep a safety margin.
 

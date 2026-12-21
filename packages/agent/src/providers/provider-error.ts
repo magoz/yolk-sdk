@@ -423,13 +423,17 @@ export const providerErrorInfo = (input: ProviderErrorInfoInput) =>
     })()
   )
 
+const mediaLimits = [
+  /too many (?:images|audio files|videos|pdf pages|media)/,
+  /number of (?:images|audio files|videos) exceeds/,
+  /maximum of \d+ (?:images|audio files|videos|pdf pages)/,
+  // A sentence about tokens is a context overflow, even when it counts image tokens.
+  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)[^.;]){0,60}(?:too large|too long|exceed)/
+]
+
+/** Which request limit the text names. Shrinking the text cannot fix a media limit. */
 const requestLimit = (text: string) => {
-  if (
-    /too many images|number of images exceeds|image (?:size|dimensions|exceeds)|images, exceeding the maximum/.test(
-      text
-    )
-  )
-    return 'media_limit'
+  if (mediaLimits.some(pattern => pattern.test(text))) return 'media_limit'
 
   if (
     /request body too large|payload too large|request exceeds the maximum size|request_too_large|request too large/.test(

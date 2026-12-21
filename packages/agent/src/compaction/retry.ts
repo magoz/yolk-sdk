@@ -1,4 +1,4 @@
-import { Data, Effect, Match, Predicate, Ref, Stream } from 'effect'
+import { Data, Effect, Equal, Match, Predicate, Ref, Stream } from 'effect'
 import { addAgentUsage, type AgentMessage, type AgentUsage } from '@yolk-sdk/agent/protocol'
 import {
   LLMProvider,
@@ -39,7 +39,8 @@ export type ContextOverflowRetryProviderInput = {
     readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMProviderError>
   }
   readonly messagesRef?: Ref.Ref<ReadonlyArray<AgentMessage>>
-  /** One wrapper per turn. Its outer loop may retry the same input after a transient failure. */
+  /** Reuse the compacted messages when the same messages are sent again, as an outer loop does
+   * after a transient failure. Other messages stream normally. Run one stream at a time. */
   readonly retainForTurn?: boolean
   /** Usage already streamed for a rejected request. Move it out of the context reading. */
   readonly onRejectedUsage?: (usage: AgentUsage) => Effect.Effect<void>
@@ -186,21 +187,26 @@ const contextOverflowRetryStream = (
 
 export const makeContextOverflowRetryProvider = (input: ContextOverflowRetryProviderInput) =>
   Effect.sync(() => {
-    let replacement: ReadonlyArray<AgentMessage> | undefined
+    let retained:
+      | {
+          readonly original: ReadonlyArray<AgentMessage>
+          readonly messages: ReadonlyArray<AgentMessage>
+        }
+      | undefined
 
     return LLMProvider.of({
       stream: request =>
         Stream.unwrap(
           Effect.gen(function* () {
-            if (replacement !== undefined) {
-              return input.provider.stream({ ...request, messages: replacement })
+            if (retained !== undefined && Equal.equals(retained.original, request.messages)) {
+              return input.provider.stream({ ...request, messages: retained.messages })
             }
 
             const attempts = yield* Ref.make(0)
             const outputStarted = yield* Ref.make(false)
 
             return contextOverflowRetryStream(input, attempts, outputStarted, request, messages => {
-              if (input.retainForTurn) replacement = messages
+              if (input.retainForTurn) retained = { original: request.messages, messages }
             })
           })
         )

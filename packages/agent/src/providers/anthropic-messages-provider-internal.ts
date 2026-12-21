@@ -138,16 +138,8 @@ export const makeAnthropicMessagesProviderLayer = (config: AnthropicMessagesProv
                 )
 
               if (response.status < 200 || response.status >= 300) {
-                const body = yield* response.text.pipe(
-                  Effect.mapError(
-                    () =>
-                      new LLMError({
-                        cause: 'provider_error',
-                        message: `${config.providerName} error body could not be read`,
-                        retryable: false
-                      })
-                  )
-                )
+                // Transport failures reading the body must not discard the status or Retry-After.
+                const body = yield* response.text.pipe(Effect.catch(() => Effect.succeed('')))
 
                 // The envelope's `error.type` (for example `not_found_error`) becomes
                 // `providerCode`; its message only feeds classification, never the LLMError.

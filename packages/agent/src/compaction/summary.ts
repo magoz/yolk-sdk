@@ -6,6 +6,7 @@ import {
   contentParts,
   contentPartPreview,
   filePartText,
+  isInstructionMessage,
   isTextDocumentMimeType,
   base64ToBytes,
   contentText,
@@ -26,6 +27,9 @@ export type CompactionMessageFormatOptions = {
   readonly maxToolOutputCharacters?: number
   /** Omit result bodies but retain the call id and success/error label. */
   readonly omitToolResults?: boolean
+  /** Name every attachment beside the text, one part per line, and include inline text documents
+   * in full. By default attachments show only when a message has no text. */
+  readonly includeInlineDocuments?: boolean
   readonly includeAssistantReasoning?: boolean
   readonly includeAssistantToolCalls?: boolean
 }
@@ -49,8 +53,8 @@ export const truncateCompactionToolOutput = (
   return value.length <= maxCharacters ? value : `${value.slice(0, maxCharacters)}\n[truncated]`
 }
 
-export const compactionContentText = (content: Content) => {
-  return contentParts(content)
+const inlineContentText = (content: Content) =>
+  contentParts(content)
     .map(part => {
       if (Predicate.isTagged(part, 'File')) return filePartText(part)
       const label = contentPartPreview(part)
@@ -74,6 +78,15 @@ export const compactionContentText = (content: Content) => {
     })
     .join('\n')
     .trim()
+
+export const compactionContentText = (
+  content: Content,
+  options: CompactionMessageFormatOptions = {}
+) => {
+  if (options.includeInlineDocuments) return inlineContentText(content)
+  const text = contentText(content).trim()
+
+  return text.length === 0 ? contentPreview(content) : text
 }
 
 const jsonPreview = (value: unknown, options: CompactionMessageFormatOptions) =>
@@ -101,7 +114,7 @@ const formatToolResultForCompaction = (
 ) => {
   const body = options.omitToolResults
     ? '[omitted]'
-    : truncateCompactionToolOutput(compactionContentText(content), options)
+    : truncateCompactionToolOutput(compactionContentText(content, options), options)
 
   return `${label} ${toolCallId}]: ${body}`
 }
@@ -115,7 +128,7 @@ const formatAssistantPartForCompaction = (
 
   return Match.value(part).pipe(
     Match.tag('Text', current => {
-      const text = compactionContentText(current.content)
+      const text = compactionContentText(current.content, options)
 
       return text.length === 0 ? '' : `[Assistant]: ${text}`
     }),
@@ -153,11 +166,11 @@ export const formatAgentMessageForCompaction = (
   options: CompactionMessageFormatOptions = {}
 ) => {
   return Match.value(message).pipe(
-    Match.tag('User', current => `[User]: ${compactionContentText(current.content)}`),
+    Match.tag('User', current => `[User]: ${compactionContentText(current.content, options)}`),
     // Attributed to its sender, never to the user (ADR 0023).
     Match.tag(
       'Note',
-      current => `[${noteSourceLabel(current)}]: ${compactionContentText(current.content)}`
+      current => `[${noteSourceLabel(current)}]: ${compactionContentText(current.content, options)}`
     ),
     Match.tag('Assistant', current =>
       current.parts
@@ -204,6 +217,7 @@ const clippedTask = (text: string, limit: number) => {
  * Prepare a reusable, progressively shorter transcript for standalone summary retries. Boundaries
  * come from roles, never from labels inside untrusted text. The host supplies its safe formatter
  * and measures the final wrapped prompt separately. Keep the prior summary outside this budget.
+ * Every format call asks for `includeInlineDocuments`; a host formatter can ignore it.
  */
 export const makeCompactionTranscript = (input: {
   readonly messages: ReadonlyArray<AgentMessage>
@@ -211,17 +225,28 @@ export const makeCompactionTranscript = (input: {
   readonly estimate: (text: string) => number
   readonly format?: typeof formatAgentMessagesForCompaction
 }) => {
-  const format = input.format ?? formatAgentMessagesForCompaction
+  const formatter = input.format ?? formatAgentMessagesForCompaction
+
+  const format = (
+    messages: ReadonlyArray<AgentMessage>,
+    options: CompactionMessageFormatOptions = {}
+  ) => formatter(messages, { includeInlineDocuments: true, ...options })
+
   const groups: AgentMessage[][] = []
 
   for (const message of input.messages) {
     const last = groups.at(-1)
 
-    if (!last || Predicate.isTagged(message, 'User')) groups.push([message])
+    // The loop appends host instructions after the task, so one must not become the newest
+    // exchange.
+    const startsTask = Predicate.isTagged(message, 'User') && !isInstructionMessage(message)
+
+    if (!last || startsTask) groups.push([message])
     else last.push(message)
   }
 
-  const size = (text: string) => (text ? input.estimate(text) + 1 : 0)
+  // Count the separator each exchange is joined with.
+  const size = (text: string) => (text ? input.estimate(`${text}\n\n`) : 0)
 
   const exchanges = groups.flatMap(group => {
     const first = group[0]
@@ -268,10 +293,15 @@ export const makeCompactionTranscript = (input: {
 
         if (!next) nextCost = 0
 
-        if (level === 3 && nextCost > 256 && !(index === 0 && input.previousRecent)) {
-          const ratio = Math.max(0, (target - total + cost) / nextCost) * 0.96
-          next = clippedTask(next, Math.max(256, Math.floor(next.length * ratio)))
-          nextCost = size(next)
+        if (level === 3 && !(index === 0 && input.previousRecent)) {
+          const budget = Math.max(0, target - total + cost)
+
+          // Token density varies within a task, so one proportional clip can miss.
+          for (let pass = 0; pass < 8 && nextCost > budget && next.length > 256; pass++) {
+            const ratio = Math.min(0.9, (budget / nextCost) * 0.96)
+            next = clippedTask(next, Math.max(256, Math.floor(next.length * ratio)))
+            nextCost = size(next)
+          }
         }
 
         if (nextCost >= cost || (!next && index === exchanges.length - 1)) continue

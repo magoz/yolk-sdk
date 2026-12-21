@@ -529,8 +529,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 - Provider subscription usage is distinct from protocol `AgentUsage`: it reports consumer
   subscription allowance percentages and reset windows, not per-request token counts. Keep provider
   labels and alert eligibility in the host.
-- `classifyProviderFailure` (`providers/provider-error.ts`) decides the kind from structured fields
-  first: a `providerCode` (`error.type`/`code`) or `kindCodes` entry that names a kind
+- `classifyProviderFailure` (`providers/provider-error.ts`) reads HTTP 429 as `rate_limit` before
+  anything else (Google AI plan maps its own exhausted allowances), then decides the kind from
+  structured fields: a `providerCode` (`error.type`/`code`) or `kindCodes` entry that names a kind
   (Claude/Messages report `details.error_code`, OpenAI-compatible envelopes `code`, and both also
   classify from `error.type`), then the HTTP status (408 is `network`). Free text (`message`,
   `body`) is the fallback only without a status (stream error events); with one it may name a
@@ -723,8 +724,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 - `@yolk-sdk/agent/compaction` provides pure planning/estimation, checkpoint formatting, ordered
   rich transcript formatting, budgeted summary transcripts (`makeCompactionTranscript`), and
   one-shot context-overflow retry helpers (per stream, or per turn with `retainForTurn`). A
-  `media_limit` rejection is never retried: a text checkpoint would silently drop the media. Hosts
-  own thresholds, summary wording, LLM summarization, durable storage, and active-run guards.
+  `media_limit` rejection is never retried, here or in the harness: a text checkpoint would silently
+  drop the media. Hosts own thresholds, summary wording, LLM summarization, durable storage, and
+  active-run guards.
 - Built-in token estimates are provider-neutral heuristics. `countTextTokens` improves selected
   message text/reasoning/inline text document/host-call (arguments included) estimates only; exact
   provider-request accounting must also include non-message input and vendor framing. Hosts may

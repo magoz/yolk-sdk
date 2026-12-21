@@ -126,9 +126,14 @@ const isAgentLoopError = (error: unknown): error is AgentLoopError => {
   )
 }
 
+// A text checkpoint cannot fix a rejected image without silently discarding it.
 const isOverflow = (error: AgentLoopError) =>
   Match.value(error).pipe(
-    Match.tag('LLMError', 'ContextTransformError', current => current.cause === 'context_overflow'),
+    Match.tag(
+      'LLMError',
+      current => current.cause === 'context_overflow' && current.provider?.limit !== 'media_limit'
+    ),
+    Match.tag('ContextTransformError', current => current.cause === 'context_overflow'),
     Match.orElse(() => false)
   )
 

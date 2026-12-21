@@ -104,47 +104,40 @@ const skippedCompactionResult = (
   })
 
 /**
- * Whether the message at `index` needs the messages before it: a tool result, or a note that
- * arrived while an assistant turn's calls still waited for their results (providers move it after
- * them, `providerTranscriptMessages`).
+ * For each message, whether it needs the messages before it: a tool result, or a note that arrived
+ * while an assistant turn's calls still waited for their results (providers move it after them,
+ * `providerTranscriptMessages`). One pass: a transcript can hold long runs of either.
  */
-const isInToolResultWindowAt = (messages: ReadonlyArray<AgentMessage>, index: number) => {
-  const message = messages[index]
+const toolResultWindows = (messages: ReadonlyArray<AgentMessage>): ReadonlyArray<boolean> => {
+  let waiting = new Set<string>()
 
-  if (message === undefined || !staysInToolResultWindow(message)) return false
+  return messages.map(message => {
+    if (!staysInToolResultWindow(message)) {
+      waiting = new Set(
+        Predicate.isTagged(message, 'Assistant')
+          ? assistantHostToolCalls(message).map(call => call.id)
+          : []
+      )
 
-  if (Predicate.isTagged(message, 'ToolResult')) return true
+      return false
+    }
 
-  let start = index - 1
+    if (!Predicate.isTagged(message, 'ToolResult')) return waiting.size > 0
+    waiting.delete(message.toolCallId)
 
-  while (start >= 0) {
-    const earlier = messages[start]
-
-    if (earlier === undefined || !staysInToolResultWindow(earlier)) break
-
-    start -= 1
-  }
-
-  const turn = messages[start]
-
-  if (turn === undefined || !Predicate.isTagged(turn, 'Assistant')) return false
-
-  const answered = new Set(
-    messages
-      .slice(start + 1, index)
-      .flatMap(earlier => (Predicate.isTagged(earlier, 'ToolResult') ? [earlier.toolCallId] : []))
-  )
-
-  return assistantHostToolCalls(turn).some(call => !answered.has(call.id))
+    return true
+  })
 }
 
 export const windowTailStartIndex = (
   messages: ReadonlyArray<AgentMessage>,
   tailMessageCount: number
 ) => {
-  const count = Number.isSafeInteger(tailMessageCount)
-    ? tailMessageCount
-    : defaultCompactionTailMessageCount
+  const windows = toolResultWindows(messages)
+
+  const count = Number.isNaN(tailMessageCount)
+    ? defaultCompactionTailMessageCount
+    : Math.floor(tailMessageCount)
 
   const tailCount = Math.min(Math.max(0, count), Math.max(0, messages.length - 1))
   const initialIndex = Math.max(1, messages.length - tailCount)
@@ -153,7 +146,7 @@ export const windowTailStartIndex = (
   // Never start the tail inside an assistant turn's tool-result window: its results (and notes
   // among them) need the turn's calls. Back to the first message if need be: an empty compacted
   // window is skipped (`empty_window`), never a summary that drops the calls.
-  while (index > 0 && isInToolResultWindowAt(messages, index)) {
+  while (index > 0 && windows[index]) {
     index -= 1
   }
 
@@ -192,6 +185,7 @@ export const planWindowCompaction = (
 
   if (options.tailTokens !== undefined) {
     // Measure complete groups, newest first. Never leave just a result or an intervening note.
+    const windows = toolResultWindows(messages)
     const floor = Math.max(1, tailStart)
     tailStart = messages.length
     let remaining = options.tailTokens
@@ -199,7 +193,7 @@ export const planWindowCompaction = (
     while (tailStart > floor && remaining > 0) {
       let start = tailStart - 1
 
-      while (start > 0 && isInToolResultWindowAt(messages, start)) start--
+      while (start > 0 && windows[start]) start--
 
       if (start < floor) break
       const cost = (options.estimateTailTokens ?? estimateTokens)(messages.slice(start, tailStart))

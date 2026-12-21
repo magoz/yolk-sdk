@@ -355,6 +355,44 @@ describe('attemptModelTurn', () => {
     )
   )
 
+  it.effect('never compacts a rejected image into text', () =>
+    Effect.gen(function* () {
+      const attempt = (limit: 'media_limit' | 'payload_too_large') =>
+        attemptModelTurn(turnConfig, {
+          compact: () =>
+            Effect.succeed(
+              OverflowCompactionResult.Compacted({
+                messages: [UserMessage.make({ content: 'short' })]
+              })
+            )
+        }).pipe(
+          Effect.provideService(
+            LLMProvider,
+            LLMProvider.of({
+              stream: () =>
+                Stream.fail(
+                  new LLMError({
+                    cause: 'context_overflow',
+                    message: 'rejected',
+                    retryable: false,
+                    provider: ProviderErrorInfo.make({
+                      provider: 'test',
+                      kind: 'context_overflow',
+                      limit
+                    })
+                  })
+                )
+            })
+          )
+        )
+
+      expect(yield* Effect.flip(attempt('media_limit'))).toMatchObject({
+        provider: { limit: 'media_limit' }
+      })
+      expect((yield* attempt('payload_too_large'))._tag).toBe('Compacted')
+    }).pipe(Effect.provide(loopLayer))
+  )
+
   it.effect('fails overflow after output even when compact is provided', () =>
     Effect.gen(function* () {
       const error = yield* attemptModelTurn(

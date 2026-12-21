@@ -188,6 +188,54 @@ const replay: LLMRequest = {
   ]
 }
 
+const unreadable = (status: number) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error('PRIVATE connection reset'))
+      }
+    }),
+    { status, headers: { 'retry-after': '3' } }
+  )
+
+describe('OpenCode Go unreadable error bodies', () => {
+  for (const protocol of ['chat-completions', 'messages', 'responses'] as const) {
+    it.effect(`keeps the status and Retry-After (${protocol})`, () =>
+      Effect.gen(function* () {
+        for (const [status, cause] of [
+          [429, 'rate_limit'],
+          [503, 'provider_error']
+        ] as const) {
+          const error = yield* runQueued(
+            protocol,
+            [unreadable(status)],
+            [],
+            Effect.gen(function* () {
+              const provider = yield* LLMProvider
+
+              return yield* provider
+                .stream({
+                  model: 'model',
+                  systemPrompt: '',
+                  messages: [UserMessage.make({ content: 'Hello' })],
+                  tools: []
+                })
+                .pipe(Stream.runDrain, Effect.flip)
+            })
+          )
+
+          expect(error).toMatchObject({
+            cause,
+            retryable: true,
+            provider: { status, retryAfterMs: 3_000 }
+          })
+          expect(JSON.stringify(error)).not.toContain('PRIVATE')
+        }
+      })
+    )
+  }
+})
+
 describe('OpenCode Go', () => {
   for (const protocol of protocols) {
     it.effect(`${protocol}: uses Go endpoint, opaque model, required headers and host limit`, () =>

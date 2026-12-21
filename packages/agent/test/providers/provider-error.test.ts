@@ -5,7 +5,8 @@ import {
   echoedParamValues,
   providerErrorInfo,
   providerFailureKind,
-  providerFailureRetryable
+  providerFailureRetryable,
+  retryAfterMsFromHeaders
 } from '../../src/providers/provider-error.ts'
 
 describe('providerErrorInfo omission', () => {
@@ -178,6 +179,35 @@ describe('providerFailureKind precedence', () => {
     expect(
       classifyProviderFailure({ provider: 'openai', status: 400, body: 'too many images' }).limit
     ).toBe('media_limit')
+  })
+
+  it('separates media limits from text and payload limits', () => {
+    const limitOf = (status: number, body: string) =>
+      classifyProviderFailure({ provider: 'test', status, body }).limit
+
+    for (const body of [
+      'image too large',
+      'too many audio files',
+      'At least one of the image dimensions exceed max allowed size: 8000 pixels',
+      'messages.0.content.1.image.source.base64: image exceeds 5 MB maximum',
+      'A maximum of 100 PDF pages may be provided.'
+    ])
+      expect([limitOf(400, body), limitOf(413, body)], body).toEqual(['media_limit', 'media_limit'])
+
+    expect(limitOf(413, 'request too large')).toBe('payload_too_large')
+    expect(limitOf(400, 'invalid image dimensions')).toBeUndefined()
+    expect(kindOf({ status: 400, body: 'invalid image dimensions' })).toBe('unknown')
+
+    // Counts image tokens, but shrinking the text helps.
+    const tokens = 'input is too long: image and text tokens exceed the context window'
+    expect(kindOf({ status: 400, body: tokens })).toBe('context_overflow')
+    expect(limitOf(400, tokens)).toBeUndefined()
+  })
+
+  it('ignores empty retry headers', () => {
+    const headers = { 'retry-after-ms': ' ', 'retry-after': '' }
+    expect(retryAfterMsFromHeaders(headers)).toBeUndefined()
+    expect(retryAfterMsFromHeaders({ ...headers, 'retry-after': '2' })).toBe(2_000)
   })
 
   it('lets text name a non-retryable kind, or a retryable one for a retryable status', () => {

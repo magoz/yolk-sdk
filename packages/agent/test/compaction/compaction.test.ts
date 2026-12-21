@@ -8,6 +8,8 @@ import {
   AssistantTextPart,
   DocumentPart,
   InlineBase64AttachmentSource,
+  NoteMessage,
+  NoteFromAgent,
   HostToolCallPart,
   ProviderToolCallPart,
   ProviderToolResultPart,
@@ -48,14 +50,15 @@ import {
   makeContextBudget,
   makePreviewSummaryMessage,
   makeWindowCompactionTransformer,
-  planWindowCompaction
+  planWindowCompaction,
+  windowTailStartIndex
 } from '../../src/compaction'
 import { ContextOverflowRetryCompactionResult } from '../../src/compaction/retry.ts'
 
 const user = (content: string) => UserMessage.make({ content })
 
 describe('bounded compaction', () => {
-  it('shortens whole exchanges oldest first and omits the latest task at no budget', () => {
+  it('shortens whole exchanges oldest first and refuses a budget the newest cannot fit', () => {
     const pair = (id: string) => [
       toolCallingAssistant(),
       ToolResultMessage.make({ toolCallId: id, content: 'a'.repeat(1_000), isError: true })
@@ -88,6 +91,121 @@ describe('bounded compaction', () => {
     expect(text).toContain('end')
     expect(text?.length).toBeLessThan(1_000)
     expect(text?.isWellFormed()).toBe(true)
+  })
+
+  it('keeps the newest task when the loop appended a host instruction after it', () => {
+    const render = makeCompactionTranscript({
+      messages: [
+        user('older '.repeat(40)),
+        user('newest task'),
+        UserMessage.make({
+          content: 'catalog '.repeat(40),
+          instruction: { key: 'catalog', state: '1' }
+        })
+      ],
+      estimate: text => text.length
+    })
+
+    expect(render(120)?.history).toContain('newest task')
+  })
+
+  it('never returns more than the budget, separators included', () => {
+    const messages = Array.from({ length: 12 }, (_, index) =>
+      user(`task ${index} ${index % 2 ? 'x'.repeat(400) : '漢字'.repeat(300)}`)
+    )
+
+    // Uneven density: a CJK character costs four times an ASCII one.
+    const estimate = (text: string) =>
+      Array.from(text).reduce((sum, char) => sum + (char.charCodeAt(0) > 127 ? 4 : 1), 0)
+
+    const render = makeCompactionTranscript({ messages, estimate })
+    let rendered = 0
+
+    for (let target = 20; target <= 8000; target += 20) {
+      const result = render(target)
+
+      if (result === undefined) continue
+      rendered++
+      expect(estimate(result.history)).toBeLessThanOrEqual(target)
+      expect(result.history).toContain('task 11')
+    }
+
+    expect(rendered).toBeGreaterThan(300)
+  })
+
+  it('formats as before by default and includes inline documents only on request', () => {
+    const message = UserMessage.make({
+      content: [
+        TextPart.make({ text: 'see ' }),
+        TextPart.make({ text: 'this' }),
+        DocumentPart.make({
+          filename: 'a.txt',
+          mimeType: 'text/plain',
+          source: InlineBase64AttachmentSource.make({ data: btoa('inline body') })
+        })
+      ]
+    })
+
+    expect(formatAgentMessageForCompaction(message)).toBe('[User]: see this')
+    expect(formatAgentMessageForCompaction(message, { includeInlineDocuments: true })).toContain(
+      'inline body'
+    )
+    expect(
+      makeCompactionTranscript({ messages: [message], estimate: text => text.length })(1_000)
+        ?.history
+    ).toContain('inline body')
+  })
+
+  it('plans a tail over a long run of notes and results in linear time', () => {
+    const note = NoteMessage.make({
+      from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
+      content: 'n'
+    })
+
+    const run = Array.from({ length: 20_000 }, () => note)
+    let calls = 0
+
+    const plan = planWindowCompaction(
+      [user('task'), toolCallingAssistant(), ...run, toolResult()],
+      {
+        thresholdTokens: 0,
+        tailTokens: 1_000_000,
+        estimateTokens: () => 1,
+        estimateTailTokens: () => {
+          calls++
+
+          return 1
+        }
+      }
+    )
+
+    // One group: the calls, the notes that arrived meanwhile, and the result.
+    expect(calls).toBe(1)
+    expect(plan).toMatchObject({ _tag: 'Compact', compactedMessages: [user('task')] })
+  })
+
+  it('keeps the longest tail for an infinite message count', () => {
+    const messages = [user('a'), user('b'), user('c')]
+    expect(windowTailStartIndex(messages, Number.POSITIVE_INFINITY)).toBe(1)
+    expect(windowTailStartIndex(messages, Number.NaN)).toBe(1)
+  })
+
+  it('estimates a text document in another encoding by its size', () => {
+    const latin1 = btoa('\xe5'.repeat(4_000))
+
+    const message = UserMessage.make({
+      content: [
+        DocumentPart.make({
+          filename: 'a.csv',
+          mimeType: 'text/csv',
+          source: InlineBase64AttachmentSource.make({ data: latin1 })
+        })
+      ]
+    })
+
+    const tokens = estimateAgentMessageTokens(message)
+    expect(tokens).toBeGreaterThan(500)
+    expect(tokens).toBeLessThan(2_000)
   })
 
   it('budgets an entire tool exchange and shrinks against the original size', () => {
@@ -526,6 +644,38 @@ describe('agent compaction', () => {
       yield* Stream.runDrain(retry.stream(request)).pipe(Effect.flip)
       yield* Stream.runDrain(retry.stream(request))
       expect(requests).toEqual([original, compacted, compacted])
+    })
+  )
+
+  it.effect('retains a replacement only for the messages it replaced', () =>
+    Effect.gen(function* () {
+      const requests: Array<ReadonlyArray<AgentMessage>> = []
+
+      const retry = yield* makeContextOverflowRetryProvider({
+        retainForTurn: true,
+        provider: {
+          stream: request => {
+            requests.push(request.messages)
+
+            return requests.length === 1
+              ? Stream.fail(contextOverflowError())
+              : Stream.make(LLMTextDelta.make({ text: 'ok' }))
+          }
+        },
+        compact: () =>
+          Effect.succeed(
+            ContextOverflowRetryCompactionResult.Compacted({ messages: [user('small')] })
+          )
+      })
+
+      const run = (messages: ReadonlyArray<AgentMessage>) =>
+        Stream.runDrain(retry.stream({ messages, tools: [], model: 'test', systemPrompt: 'test' }))
+
+      const next = [user('large'), user('later result')]
+      yield* run([user('large')])
+      yield* run([user('large')])
+      yield* run(next)
+      expect(requests).toEqual([[user('large')], [user('small')], [user('small')], next])
     })
   )
 
