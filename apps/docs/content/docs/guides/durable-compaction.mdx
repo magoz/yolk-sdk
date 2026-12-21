@@ -279,6 +279,14 @@ for (const target of compactionTargets(rejectedTokens)) {
 }
 ```
 
+`makeCompactionTranscript` includes the full text of inline documents while they fit. To keep them out
+of the summary request, pass a `format` that overrides the option:
+
+```ts
+const format: typeof formatAgentMessagesForCompaction = (messages, options) =>
+  formatAgentMessagesForCompaction(messages, { ...options, includeInlineDocuments: false })
+```
+
 Reserve room for the previous summary and your prompt separately, and measure the final prompt.
 
 ## Retry provider context overflow once

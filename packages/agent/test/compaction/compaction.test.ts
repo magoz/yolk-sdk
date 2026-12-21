@@ -133,6 +133,34 @@ describe('bounded compaction', () => {
     expect(rendered).toBeGreaterThan(300)
   })
 
+  it('trusts the estimator on the joined text and never drops an empty newest exchange', () => {
+    const messages = [user('x'), user('x'), user('x')]
+
+    const trimmed = makeCompactionTranscript({
+      messages,
+      estimate: text => text.trim().length
+    })
+
+    for (let target = 1; target < 60; target++) {
+      const history = trimmed(target)?.history
+
+      if (history !== undefined) expect(history.length).toBeLessThanOrEqual(target)
+    }
+
+    expect(trimmed(31)?.history).toBe('[User]: x\n\n[User]: x\n\n[User]: x')
+
+    const silent = makeCompactionTranscript({
+      messages: [user('old'), user('secret')],
+      estimate: text => text.length,
+      format: (group, options) =>
+        group.some(message => formatAgentMessageForCompaction(message).includes('secret'))
+          ? ''
+          : formatAgentMessagesForCompaction(group, options)
+    })
+
+    expect(silent(1_000)).toBeUndefined()
+  })
+
   it('formats as before by default and includes inline documents only on request', () => {
     const message = UserMessage.make({
       content: [

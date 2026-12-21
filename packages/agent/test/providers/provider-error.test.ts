@@ -190,10 +190,19 @@ describe('providerFailureKind precedence', () => {
       'too many audio files',
       'At least one of the image dimensions exceed max allowed size: 8000 pixels',
       'messages.0.content.1.image.source.base64: image exceeds 5 MB maximum',
+      'image size 5.2 MB exceeds maximum',
       'A maximum of 100 PDF pages may be provided.'
     ])
       expect([limitOf(400, body), limitOf(413, body)], body).toEqual(['media_limit', 'media_limit'])
 
+    expect(
+      classifyProviderFailure({
+        provider: 'test',
+        status: 413,
+        providerCode: 'image_too_large',
+        body: 'rejected'
+      }).limit
+    ).toBe('media_limit')
     expect(limitOf(413, 'request too large')).toBe('payload_too_large')
     expect(limitOf(400, 'invalid image dimensions')).toBeUndefined()
     expect(kindOf({ status: 400, body: 'invalid image dimensions' })).toBe('unknown')

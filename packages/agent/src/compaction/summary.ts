@@ -224,7 +224,9 @@ export const makeCompactionTranscript = (input: {
   readonly previousRecent?: string
   readonly estimate: (text: string) => number
   readonly format?: typeof formatAgentMessagesForCompaction
-}) => {
+}): ((
+  target: number
+) => { readonly previousRecent: string | undefined; readonly history: string } | undefined) => {
   const formatter = input.format ?? formatAgentMessagesForCompaction
 
   const format = (
@@ -244,6 +246,11 @@ export const makeCompactionTranscript = (input: {
     if (!last || startsTask) groups.push([message])
     else last.push(message)
   }
+
+  // A formatter that drops the newest exchange would leave an older one as the whole summary.
+  const newest = groups.at(-1)
+
+  if (newest && !format(newest)) return () => undefined
 
   // Count the separator each exchange is joined with.
   const size = (text: string) => (text ? input.estimate(`${text}\n\n`) : 0)
@@ -321,8 +328,11 @@ export const makeCompactionTranscript = (input: {
     if (total > target || kept.length === 0) return undefined
 
     const previousRecent = input.previousRecent ? kept.shift() : undefined
+    const history = [note(), ...kept].filter(Boolean).join('\n\n')
+    const whole = [previousRecent, history].filter(Boolean).join('\n\n')
 
-    return { previousRecent, history: [note(), ...kept].filter(Boolean).join('\n\n') }
+    // An estimator need not be additive. Trust it on the joined text, not on the sum of its parts.
+    return input.estimate(whole) > target ? undefined : { previousRecent, history }
   }
 }
 

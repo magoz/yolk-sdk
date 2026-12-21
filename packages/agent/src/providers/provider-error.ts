@@ -335,8 +335,7 @@ export const providerFailureKind = (input: ProviderFailureInput): ProviderFailur
   }
 
   const fromStatus = kindFromStatus(input.status)
-  const signal = scannedText(input)
-  const fromText = kindFromSignal(signal)
+  const fromText = kindFromSignal(scannedText(input))
 
   if (
     input.status === 400 ||
@@ -344,7 +343,7 @@ export const providerFailureKind = (input: ProviderFailureInput): ProviderFailur
     input.status === 422 ||
     input.status === undefined
   ) {
-    if (requestLimit(signal) !== undefined) return 'context_overflow'
+    if (requestLimit(input) !== undefined) return 'context_overflow'
   }
 
   if (
@@ -428,11 +427,17 @@ const mediaLimits = [
   /number of (?:images|audio files|videos) exceeds/,
   /maximum of \d+ (?:images|audio files|videos|pdf pages)/,
   // A sentence about tokens is a context overflow, even when it counts image tokens.
-  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)[^.;]){0,60}(?:too large|too long|exceed)/
+  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)(?:[^.;]|\.\d)){0,60}(?:too large|too long|exceed)/
 ]
 
-/** Which request limit the text names. Shrinking the text cannot fix a media limit. */
-const requestLimit = (text: string) => {
+/** Which request limit a code or the text names. Shrinking the text cannot fix a media limit. */
+const requestLimit = (input: ProviderFailureInput) => {
+  const codes = [input.providerCode, ...(input.kindCodes ?? [])].flatMap(code =>
+    code === undefined ? [] : [code.toLowerCase().replaceAll('_', ' ')]
+  )
+
+  const text = [...codes, scannedText(input)].join('; ')
+
   if (mediaLimits.some(pattern => pattern.test(text))) return 'media_limit'
 
   if (
@@ -465,8 +470,7 @@ export const classifyProviderFailure = (input: ProviderFailureInput) => {
 
       if (kind === 'context_overflow') {
         const limit =
-          requestLimit(scannedText(input)) ??
-          (input.status === 413 ? 'payload_too_large' : undefined)
+          requestLimit(input) ?? (input.status === 413 ? 'payload_too_large' : undefined)
 
         if (limit !== undefined) fields.limit = limit
       }
