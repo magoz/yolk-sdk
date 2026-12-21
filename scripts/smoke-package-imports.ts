@@ -247,6 +247,16 @@ const checkLazyImports = (fixtureDir: string, cloudflareStub: string) => {
       '  load: (url, context, next) => { loaded.push(url); return next(url, context) }',
       '})',
       'const evaluated = name => loaded.some(url => url.includes(`/node_modules/${name}/`))',
+      // The main fixture installs the Vercel peer for ./vercel. Simulate its absence here.
+      'const peerless = registerHooks({ resolve(specifier, context, next) {',
+      '  if (specifier === "@vercel/sandbox" || specifier.startsWith("@vercel/sandbox/")) throw new Error("Unexpected import of @vercel/sandbox")',
+      '  return next(specifier, context)',
+      '} })',
+      'await import("@yolk-sdk/sandbox")',
+      'await import("@yolk-sdk/sandbox/agent")',
+      'await import("@yolk-sdk/sandbox/cloudflare")',
+      'await import("@yolk-sdk/sandbox/testing")',
+      'peerless.deregister()',
       // The framework-neutral chat projection never loads React (`@yolk-sdk/agent/react` adds it).
       'await import("@yolk-sdk/agent/chat")',
       'if (evaluated("react")) throw new Error("@yolk-sdk/agent/chat evaluated react on import")',
