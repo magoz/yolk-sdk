@@ -44,8 +44,8 @@ no longer mistaken for it. If you wrap checkpoints in your own text, match the w
 `<summary>`, `<recent-context>` and `<conversation-checkpoint>` tags inside a summary are escaped.
 
 HTTP 429 is `rate_limit`, including "too many tokens" text that used to classify as
-`context_overflow`. Google AI plan keeps its own rules for used-up allowances. Rejected images are now
-`context_overflow` with `limit: 'media_limit'`, and neither the retry wrapper nor the harness compacts
+`context_overflow`. Google AI plan keeps its own rules for allowances that are used up or not in the plan. Recognized
+media limits, such as an oversized image, are now `context_overflow` with `limit: 'media_limit'`, and neither the retry wrapper nor the harness compacts
 them. If your event store rejects unknown fields, allow the optional `limit` on
 `ProviderErrorInfo`. Token estimates now count tool arguments and inline text documents, so
 [compaction](./guides/durable-compaction) can start earlier.

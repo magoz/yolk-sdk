@@ -278,7 +278,8 @@ not carry executed sibling calls.
 
 Pass `overflowCompactionAttempt` (default `0`). A successful compact returns `attempt + 1`. Compact
 is allowed only while `attempt < 1`. Invalid/negative/nonfinite counts fail as `validation_error`.
-If the host omits or resets the count, there is no cross-invocation budget.
+If the host omits or resets the count, there is no cross-invocation budget. A rejected image or
+other media (`provider.limit` is `media_limit`) is never compacted: the error is returned.
 
 Do not persist `ContextTransformer` checkpoints. Do not wrap the provider in
 `makeContextOverflowRetryProvider` and also treat `Compacted` as durable compaction on the same

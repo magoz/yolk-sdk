@@ -177,7 +177,8 @@ switch (outcome._tag) {
 Durable `Compacted` is persist-then-retry. Store the compacted messages and the incremented count,
 then pass that count on the next attempt. Omitting or resetting the count has no cross-invocation
 budget. Compact is allowed once by default (`overflowCompactionAttempt` `0` → `1`). Overflow after
-published output, or after the budget is spent, is terminal. Do not also wrap the same path with
+published output, after the budget is spent, or from a media limit (`provider.limit` is `media_limit`)
+is terminal. Do not also wrap the same path with
 `makeContextOverflowRetryProvider` from `@yolk-sdk/agent/compaction`; that helper is in-process
 silent compact-and-retry before published output.
 
