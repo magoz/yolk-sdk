@@ -1,5 +1,22 @@
 # @yolk-sdk/agent
 
+## 0.1.0-canary.192
+
+### Minor Changes
+
+- 8dd2cae: Align chat row and part ids for matching live and stored tool turns. Preserve completed
+  runs when call ids are reused, separate keyed early polls from replays, and avoid duplicate answers
+  and stale stop notices after retries or steers. `AgentChatTurnStart` gains optional `closed` and
+  `hasRunOutput` flags. Treat generated ids as opaque. If you compare cached ids with new ones,
+  rebuild cached projections on upgrade.
+- 8dd2cae: Expose the provider's raw terminal reason on `LLMDone` and `LLMStreamEnd` as optional
+  `providerStopReason`. The normalized stop reason and retry behavior stay the same.
+
+### Patch Changes
+
+- Updated dependencies [9b7835b]
+  - @yolk-sdk/conformance@0.1.0-canary.192
+
 ## 0.1.0-canary.191
 
 ### Patch Changes

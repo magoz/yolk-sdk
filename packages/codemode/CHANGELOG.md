@@ -1,5 +1,14 @@
 # @yolk-sdk/codemode
 
+## 0.1.0-canary.192
+
+### Patch Changes
+
+- 8dd2cae: Avoid printing schema error paths twice when the stack starts with the script's error message.
+- Updated dependencies [8dd2cae]
+- Updated dependencies [8dd2cae]
+  - @yolk-sdk/agent@0.1.0-canary.192
+
 ## 0.1.0-canary.191
 
 ### Patch Changes

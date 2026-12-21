@@ -1,5 +1,19 @@
 # @yolk-sdk/sandbox
 
+## 0.1.0-canary.192
+
+### Minor Changes
+
+- 1e506c4: Make `@vercel/sandbox` an optional peer. If you import `@yolk-sdk/sandbox/vercel`, add
+  `@vercel/sandbox@^3.9.1` to your app's dependencies. Cloudflare, core, agent and testing consumers
+  can omit the Vercel SDK.
+
+### Patch Changes
+
+- Updated dependencies [8dd2cae]
+- Updated dependencies [8dd2cae]
+  - @yolk-sdk/agent@0.1.0-canary.192
+
 ## 0.1.0-canary.191
 
 ### Patch Changes
