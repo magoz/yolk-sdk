@@ -1,5 +1,5 @@
 ---
-'@yolk-sdk/agent': patch
+'@yolk-sdk/agent': minor
 ---
 
 Expose the provider's raw terminal reason on `LLMDone` and `LLMStreamEnd` as optional

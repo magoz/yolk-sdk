@@ -111,6 +111,10 @@ immutable receipt storage and host-owned rendering. `InteractionSubmitted` is no
 
 `@yolk-sdk/agent/loop`
 
+`LLMDone.providerStopReason` is an optional string. The loop forwards it to the protocol event
+`LLMStreamEnd.providerStopReason` for [diagnostics](../agent/protocol#provider-stop-reasons).
+`ModelTurnResult.stopReason` stays normalized.
+
 | Export                                                                              | Purpose                                                                                                                                                     |
 | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run`                                                                               | stateless agent loop, returns `Stream<AgentEvent>`                                                                                                          |
@@ -505,6 +509,10 @@ helpers. Hosts own auth, pending-request matching, and server validation.
 
 `@yolk-sdk/agent/react` exports `useAgentChat` and re-exports `@yolk-sdk/agent/chat`, the chat
 projection without React.
+
+Treat generated message and part ids as opaque. When saving a projection, keep `turnStart` intact.
+Its `AgentChatTurnStart` value can include `closed` (the turn ended) and `hasRunOutput` (the run
+already showed an answer or result). Both flags are optional.
 
 | Export                                                                                                                                | Purpose                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

@@ -5,6 +5,9 @@ description: Available LLM provider adapters and OAuth helper surfaces.
 
 Provider adapters implement `LLMProvider` for the agent loop. They translate Yolk messages/tools into vendor requests and normalize text, reasoning, tool calls, usage, retries, and provider errors back into Yolk events.
 
+For example, an empty Messages answer can end with `refusal`, `pause_turn` or `end_turn`. Check
+[`LLMStreamEnd.providerStopReason`](../agent/protocol#provider-stop-reasons) to tell them apart.
+
 For copy-paste provider layer setup, see [Use model providers](./provider-setup).
 
 ## Available providers

@@ -80,6 +80,9 @@ with sanitized errors.
 
 Provider layers implement `LLMProvider`. The loop calls that service with messages, tool definitions, system prompt, model id, and optional capabilities. The provider emits text deltas, tool calls, usage, and done/error events. Tool calls are decoded as protocol `ToolCall`; a malformed one (empty or padded id or name) fails the request with a typed `LLMError`, never a thrown defect.
 
+Adapters can pass the provider's [raw stop reason](./protocol#provider-stop-reasons) to the loop in
+`LLMDone.providerStopReason` alongside the normalized `stopReason`.
+
 A stream that completes without the usage report its request asked for still ends with `LLMDone`, marked `usageUnavailable: true`:
 
 | Provider                                                               | Marked when                                                                                                                                                          |

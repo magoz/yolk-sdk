@@ -114,6 +114,11 @@ const projection = events.reduce(
 
 Use append-only projection for durable logs. Use simpler message reducers only for ephemeral local streams.
 
+Treat generated row and part ids as opaque. Numbering aligns when live and rebuilt chat project the
+same rows in order. An empty assistant answer omitted live can count on rebuild, shifting later ids.
+Rebuilding after edits or out-of-order insertions can also change ids.
+`stepAgentChatProjectionAll` reports `messageIdsChanged` when a batch changes the row ids.
+
 A retried or redelivered model step streams a second answer for the same turn. Events from a
 model call can carry `executionId` and `streamId` (its run); the chat projection, the `useAgentChat`
 reducer and `reduceAgentEvents` route by them, per run and turn. When a newer execution of a turn
@@ -157,6 +162,25 @@ run, also when the id was an accepted background call's, so `toolRuns` can hold 
 for an id (the last is the latest). It follows the same request rule and status fence: a replayed
 request leaves a run already answered, cancelled, denied or finished alone (a running call is asked
 again), and a replayed pause blocks only on its pending requests.
+
+A completed or errored card keeps its result. A new start or request with different arguments gets
+its own card. `ToolInputStart` streams separately until `ToolInputEnd` identifies the call. If the
+turn already shows that call, the temporary card goes away. An `AssistantMessage` for the same call
+keeps the existing card's state. After a promoted steer, an empty answer leaves earlier output
+visible once.
+
+### Repeated polls
+
+Keep `eventId` stable on redelivery and include `streamId`. After the model turn starts, a new
+`ToolExecutionStarted`, `ToolExecutionCompleted` or `ToolExecutionError` event id on that stream can
+identify a new poll before its model call arrives. This applies when the turn lacks the call id and
+the earlier call is neither running nor accepted. A terminal event ends this window. In
+`reduceAgentEvents`, a `UserMessage` also ends it.
+
+Send `ToolExecutionStarted` before `ToolExecutionAccepted`. Only `reduceAgentEvents` treats an
+acceptance alone as an early poll. Without the ids or a known start, a poll can overwrite an older
+result. When a new stream's batch arrives before its start, the chat projection can resume a closed
+stream's card only by matching the full call or request.
 
 ## Rebuild from a snapshot
 

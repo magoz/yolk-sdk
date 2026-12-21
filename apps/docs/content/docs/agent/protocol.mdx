@@ -150,6 +150,20 @@ for (const event of events) {
 }
 ```
 
+### Provider stop reasons
+
+Read `LLMStreamEnd.providerStopReason` to see why the provider finished, even when the answer is
+empty. The loop forwards this optional string from `LLMDone.providerStopReason`. It can be absent
+on older events or when the provider supplies no reason.
+
+- Messages: `stop_reason`
+- Chat Completions: `finish_reason`
+- Responses: `incomplete_details.reason`, falling back to `status`
+- Google Interactions: `status`
+
+Use the raw value for diagnostics. The loop still uses the normalized `LLMDone.stopReason`
+(`stop` or `tool_use`). Retry rules stay the same, and rejected responses still fail without `LLMDone`.
+
 ### Response issues
 
 Use the optional `AgentError.responseIssue` to explain a failure without logging provider text.
