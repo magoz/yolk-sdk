@@ -1,5 +1,12 @@
 # @yolk-sdk/emulators
 
+## 0.1.0-canary.193
+
+### Patch Changes
+
+- 7102326: Advance in lockstep with the agent compaction budgets and the reviewed Fastmail sending. No direct
+  changes.
+
 ## 0.1.0-canary.192
 
 ### Patch Changes
