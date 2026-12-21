@@ -29,6 +29,7 @@ import { streamEmailAttachment } from '@yolk-sdk/connectors/email'
 import {
   downloadFastmailBlob,
   downloadFastmailFile,
+  streamFastmailAttachment,
   streamFastmailBlob,
   streamFastmailFile,
   fastmailScopes
@@ -561,11 +562,13 @@ describe('the streamed downloads contract suite', () => {
 
       // Gmail's twin runs in its own suite below: its answer is JSON, not the file. The email
       // helper streams through the host's `EmailClient`, not HTTP: its suite is
-      // `attachment-bytes.test.ts`.
+      // `attachment-bytes.test.ts`. The Fastmail attachment helper reads its message over the
+      // string port: its suite is `fastmail-sending.test.ts`.
       const covered = new Set([
         ...helperCases.map(helper => helper.helper),
         streamGmailAttachment,
-        streamEmailAttachment
+        streamEmailAttachment,
+        streamFastmailAttachment
       ])
 
       const uncovered: Array<string> = []

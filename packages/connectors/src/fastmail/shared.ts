@@ -46,21 +46,40 @@ export const scopesFor = (capabilities: ReadonlyArray<Capability>) =>
 
 export const FastmailTokenSlot = CredentialSlot.make({ id: 'fastmail.token', kind: 'bearer_token' })
 
-export const invalid = (message: string) =>
-  new ConnectorError({ cause: 'validation_failed', connectorId: fastmailConnectorId, message })
+/** `ConnectorError.code` values for reads and setup. Writes keep their own recovery guidance. */
+export const FastmailErrorCode = Schema.Literals([
+  'fastmail_transport_failed',
+  'fastmail_credential_invalid',
+  'fastmail_endpoint_unsupported',
+  'fastmail_response_invalid'
+])
+
+export const invalid = (message: string, code?: typeof FastmailErrorCode.Type) =>
+  new ConnectorError({
+    cause: 'validation_failed',
+    connectorId: fastmailConnectorId,
+    message,
+    code
+  })
+
+export const invalidResponse = (
+  message = 'Invalid Fastmail response. Check write outcomes before retrying.'
+) => invalid(message, 'fastmail_response_invalid')
 
 export const badCredential = () =>
   new ConnectorError({
     cause: 'credential_invalid',
     connectorId: fastmailConnectorId,
-    message: 'Invalid Fastmail credential'
+    message: 'Invalid Fastmail credential',
+    code: 'fastmail_credential_invalid'
   })
 
 export const transportError = () =>
   new ConnectorError({
     cause: 'transport_failed',
     connectorId: fastmailConnectorId,
-    message: 'Fastmail transport failed. Check write outcomes before retrying.'
+    message: 'Fastmail transport failed. Check write outcomes before retrying.',
+    code: 'fastmail_transport_failed'
   })
 
 export const authorization = (
@@ -116,7 +135,5 @@ export const json = <A>(
   body: string
 ) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body).pipe(
-    Effect.mapError(() =>
-      invalid('Invalid Fastmail response. Check write outcomes before retrying.')
-    )
+    Effect.mapError(() => invalidResponse())
   )

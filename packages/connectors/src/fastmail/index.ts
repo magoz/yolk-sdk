@@ -5,6 +5,7 @@ import { draftActions } from './drafts.ts'
 import { messageActions } from './messages.ts'
 import { mutationActions } from './mutations.ts'
 import { fastmailJmapActions } from './methods.ts'
+import { fastmailSendVerifiedMessageAction } from './sending.ts'
 import { fastmailConnectorId } from './shared.ts'
 
 export {
@@ -52,6 +53,20 @@ export { fastmailCreateDraftAction, fastmailSendMessageAction } from './methods.
 export { FastmailSession, fastmailGetSessionAction, fastmailJmapRequest } from './jmap.ts'
 
 export {
+  FastmailReviewedDraft,
+  FastmailSendingIdentity,
+  fastmailAccountCanSend,
+  fastmailFindSendingIdentity,
+  fastmailSendVerifiedMessageAction,
+  fastmailVerifyDraft
+} from './sending.ts'
+
+export { FastmailEmailProperty, fastmailJmapOutputs } from './outputs.ts'
+
+export { downloadFastmailAttachment, streamFastmailAttachment } from './attachments.ts'
+
+export {
+  FastmailErrorCode,
   FastmailTokenSlot,
   fastmailConnectorId,
   fastmailMcpServerUrl,
@@ -74,6 +89,7 @@ export const FastmailConnector = defineConnector({
   description: 'Fastmail email, contacts, masked addresses, vacation replies, calendars and files.',
   actions: [
     ...fastmailJmapActions,
+    fastmailSendVerifiedMessageAction,
     ...fastmailDavActions,
     ...messageActions,
     ...draftActions,
