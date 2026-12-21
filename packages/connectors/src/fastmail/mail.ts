@@ -145,7 +145,10 @@ export const optionalAddresses = Schema.optionalKey(Schema.NullOr(addresses))
 
 export const flags = Schema.Record(Schema.String, Schema.Literal(true))
 
-export const mailboxIds = Schema.Record(Id, Schema.Literal(true))
+// `Schema.Record(Id, …)` drops keys that are not IDs, so a draft filed twice could look filed once.
+export const mailboxIds = Schema.Record(Schema.String, Schema.Literal(true)).check(
+  Schema.makeFilter(value => Object.keys(value).every(Schema.is(Id)))
+)
 
 export const Attachment = Schema.Struct({
   blobId: Id,

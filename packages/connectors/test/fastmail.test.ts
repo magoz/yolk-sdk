@@ -640,6 +640,15 @@ describe('Fastmail', () => {
           error: { code: 'fastmail_not_draft' }
         })
 
+        const malformed = host(
+          json(session),
+          mailboxes,
+          get([{ ...draft, mailboxIds: { D: true, 'not.an.id': true } }])
+        )
+
+        yield* malformed.invoke('draft_delete', { messageId: 'm' }).pipe(Effect.flip)
+        expect(malformed.requests.some(({ body }) => body?.includes('Email/set'))).toBe(false)
+
         const failed = host(
           json(session),
           mailboxes,
