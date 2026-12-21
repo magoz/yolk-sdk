@@ -18,7 +18,8 @@ class plus its layer).
 ## Boundaries
 
 - Root/core imports Effect only; no provider SDKs, Node APIs, app code, React, Next, DB, or auth.
-- Only `src/vercel/*` may import `@vercel/sandbox`.
+- Only `src/vercel/*` may import `@vercel/sandbox`. Keep it an optional peer and a dev dependency so
+  Cloudflare and core consumers can install and run without it.
 - `@yolk-sdk/sandbox/vercel` is Node/server-only because `@vercel/sandbox` imports Node built-ins;
   browser and Worker code use core contracts through a host execution endpoint.
 - `src/vercel/client.ts` is the only live `@vercel/sandbox` SDK boundary; `src/vercel/layer.ts`

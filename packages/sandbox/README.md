@@ -14,6 +14,12 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. I
 `@yolk-sdk/sandbox/vercel` is server-only, and `@yolk-sdk/sandbox/cloudflare` runs in Cloudflare
 Workers.
 
+Only hosts importing `@yolk-sdk/sandbox/vercel` need the optional peer:
+
+```bash
+pnpm add @vercel/sandbox@^3.9.1
+```
+
 ## Subpaths
 
 | Subpath                        | Purpose                                                                |

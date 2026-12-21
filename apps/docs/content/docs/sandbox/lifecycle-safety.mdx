@@ -12,6 +12,8 @@ instead of importing the Vercel adapter. Cloudflare Workers can use the
 
 ## Vercel layer
 
+Install the optional peer with `pnpm add @vercel/sandbox@^3.9.1` before importing this layer.
+
 ```ts
 import { Layer } from 'effect'
 import { makeInMemorySandboxStateStoreLayer } from '@yolk-sdk/sandbox/testing'

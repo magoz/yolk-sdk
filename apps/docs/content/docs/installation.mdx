@@ -22,6 +22,8 @@ pnpm add @yolk-sdk/mcp@canary @yolk-sdk/knowledge@canary @yolk-sdk/connectors@ca
 pnpm add @yolk-sdk/sandbox@canary @yolk-sdk/vercel-workflows@canary workflow@^5.0.0-beta.42
 pnpm add @yolk-sdk/harness@canary @yolk-sdk/codemode@canary @yolk-sdk/extractors@canary
 pnpm add @yolk-sdk/files@canary @yolk-sdk/pool@canary
+# Only for @yolk-sdk/sandbox/vercel:
+pnpm add @vercel/sandbox@^3.9.1
 # Only for XLSX extraction with @yolk-sdk/extractors: SheetJS from its CDN, not the npm `xlsx`.
 pnpm add https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 ```
@@ -48,6 +50,7 @@ Keep every package on the same lockstep version as the other public packages.
 | Module format | ESM only                                                                                                                                                    |
 | Effect        | Peer (`effect ~4.2.0`) of every package; `@yolk-sdk/mcp` also has an optional `@effect/platform-node` peer for `./client/node`                              |
 | React         | Optional peer only for `@yolk-sdk/agent/react`                                                                                                              |
+| Vercel SDK    | Optional peer (`@vercel/sandbox ^3.9.1`, tested on `3.9.1`) only for `@yolk-sdk/sandbox/vercel`                                                             |
 | SheetJS       | Optional peer (`xlsx >=0.20.3`) only for XLSX extraction in `@yolk-sdk/extractors/node`; install the tarball from `cdn.sheetjs.com`                         |
 | Workflow      | Required only by `@yolk-sdk/vercel-workflows` hosts; `workflow@^5.0.0-beta.42` (5.x region-pins runs — 4.x streams were `iad1`-only and burst cross-region) |
 

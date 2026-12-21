@@ -16,6 +16,9 @@ pnpm add @yolk-sdk/sandbox@canary @yolk-sdk/agent@canary effect@4.2.0
 
 ## Run a command
 
+This example uses the Vercel adapter. Install its optional peer with `pnpm add @vercel/sandbox@^3.9.1`.
+Cloudflare Containers and the core package work without it.
+
 ```ts
 import { Effect, Layer } from 'effect'
 import { Sandbox } from '@yolk-sdk/sandbox'
