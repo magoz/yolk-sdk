@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import * as Schema from 'effect/Schema'
 import { SaxesParser } from 'saxes'
-import { invalid } from './shared.ts'
+import { invalidResponse } from './shared.ts'
 
 export const dav = 'DAV:'
 
@@ -173,5 +173,5 @@ export const listing = (xml: string, origin: string, validPath: (path: string) =
 
       return { syncToken, items }
     },
-    catch: () => invalid('Invalid Fastmail DAV multistatus')
+    catch: () => invalidResponse('Invalid Fastmail DAV multistatus')
   })

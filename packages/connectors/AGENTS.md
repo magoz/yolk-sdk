@@ -90,9 +90,13 @@
 - Fastmail JMAP actions each fix their method and validate the session, account, response and call
   ID. Keep `fastmailJmapRequest`, `fastmailDavRequest` and raw transfers host-only. The attachment
   action checks message membership and length before delivering files. A submission can succeed
-  while its implicit email update fails; never automatically resend. `FastmailDavClient` carries DAV
-  verbs outside the standard HTTP port. Preserve separate slots, fixed origins, no redirects and
-  strong ETag checks. DAV XML parsing is namespace-aware and refuses DTDs. Keep fixtures synthetic.
+  while its implicit email update fails; never automatically resend. `send_verified_message`
+  (`sending.ts`) must report every failure before submission as unsent and every later one as
+  uncertain. A mismatch names fields, never saved values. Compare parsed properties and the full
+  header list: a parsed property hides repeated fields. Give a new read or setup failure a
+  `FastmailErrorCode`. `FastmailDavClient` carries DAV verbs outside the standard HTTP port.
+  Preserve separate slots, fixed origins, no redirects and strong ETag checks. DAV XML parsing is
+  namespace-aware and refuses DTDs. Keep fixtures synthetic.
 - Fastmail discovery can return regional endpoints. Check the exact HTTPS host and path before
   sending a bearer token. When adding a site, cover JMAP requests, uploads and downloads together in
   `test/fastmail.test.ts`. Hosts with their own download allowlist must also admit the site's
@@ -1064,20 +1068,21 @@
   attachment actions, and R2 presigner compatible.
 - Streamed downloads (`streamDropboxFile`, `streamOneDriveItem`, `streamGoogleDriveFile`,
   `streamGoogleDriveExport`, `streamTodoistAttachment`, `streamGmailAttachment`,
-  `streamFastmailBlob`, `streamFastmailFile`, `streamOutlookAttachment`, `streamNotionFile`,
-  `streamTelegramFile`, `streamFortnoxInvoicePreview`, `streamFortnoxOfferPreview`,
-  `streamFortnoxArchiveFile`, `streamFortnoxInboxFile`, `streamEmailAttachment` over the host's
-  optional `EmailClient.streamAttachmentBytes`) share each buffered twin's validation, metadata and
-  request code (one internal resolve step per provider; change both paths there) and open content
-  only through `withOpenedBinary` in `transfer-internal.ts`: each request (every redirect hop) runs
-  in a child scope that closes at once for a `Bytes` answer or any failure before the body, so a
-  chain holds one connection; it uses `stream` when the host has it, else one `request` chunk,
-  refuses a declared length over `maxBytes` before reading and a ranged 200, and ignores a declared
-  length on an encoded body (`Content-Encoding` not `identity`: `fetch` keeps the compressed
-  `Content-Length`). The body is reachable only through `checkedStream`, which counts it once
-  against `maxBytes` and the expected length (the provider size when it is a byte length, else the
-  declared one) and fails `partial_content` otherwise; OneDrive passes no size (Graph metadata is no
-  byte snapshot, as in the buffered twin). Never let a stream complete short. Pre-authorized links
+  `streamFastmailBlob`, `streamFastmailFile`, `streamFastmailAttachment`, `streamOutlookAttachment`,
+  `streamNotionFile`, `streamTelegramFile`, `streamFortnoxInvoicePreview`,
+  `streamFortnoxOfferPreview`, `streamFortnoxArchiveFile`, `streamFortnoxInboxFile`,
+  `streamEmailAttachment` over the host's optional `EmailClient.streamAttachmentBytes`) share each
+  buffered twin's validation, metadata and request code (one internal resolve step per provider;
+  change both paths there) and open content only through `withOpenedBinary` in
+  `transfer-internal.ts`: each request (every redirect hop) runs in a child scope that closes at
+  once for a `Bytes` answer or any failure before the body, so a chain holds one connection; it uses
+  `stream` when the host has it, else one `request` chunk, refuses a declared length over `maxBytes`
+  before reading and a ranged 200, and ignores a declared length on an encoded body
+  (`Content-Encoding` not `identity`: `fetch` keeps the compressed `Content-Length`). The body is
+  reachable only through `checkedStream`, which counts it once against `maxBytes` and the expected
+  length (the provider size when it is a byte length, else the declared one) and fails
+  `partial_content` otherwise; OneDrive passes no size (Graph metadata is no byte snapshot, as in
+  the buffered twin). Never let a stream complete short. Pre-authorized links
   (`getDropboxTemporaryLink`, `getOneDriveDownloadUrl`) are secrets: return them only as `Redacted`,
   never in errors, with a conservative `expiresAt` (request time plus the documented lifetime, an
   upper bound, minus `connectorLinkExpiryMarginMs`); only a public-HTTPS syntax screen runs in the

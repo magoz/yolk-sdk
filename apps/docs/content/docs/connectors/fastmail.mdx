@@ -29,12 +29,12 @@ Run the Effect with the host layer. On success, use `value.messages` for summari
 
 ## Work with mail
 
-The connector has 103 actions. All short names below take the `fastmail.` prefix. Mail actions accept an optional `accountId` and otherwise use the primary mail account.
+The connector has 104 actions. All short names below take the `fastmail.` prefix. Mail actions accept an optional `accountId` and otherwise use the primary mail account.
 
 - `search` and `list_drafts` return metadata newest first. Combine `text`, `mailboxId`, `isRead` and `isStarred`. Page these and `get_thread` with zero-based `position` and `limit` (default 20, maximum 50).
 - `get_message` and `get_thread` return recipients, flags, mailbox IDs, a snippet and attachment metadata. The default `full` format prefers plain text, then HTML. Check `bodyMimeType`, `encodingProblem` and `truncated` (16,000 characters per message, 64,000 bytes requested per part). Use `format: 'metadata'` to omit bodies. For native headers and body projections use `get_emails`.
 - `list_attachments` takes `messageId`. Pass that ID and a listed `blobId` to `get_attachment` with a host `ConnectorBinaryHttpClient`. The action checks membership, a 25 MiB limit and exact byte length. Direct invocation returns `contentBase64`. The agent adapter returns `{ value, files }` with metadata and a file reference or `FileUnavailable`.
-- `draft_compose` needs `from`, `to`, `subject` and `text`. `draft_reply` needs `messageId`, `from` and `text`; it uses Reply-To or From and carries the original Message-ID into the reply headers. Both accept `contentType: 'html'` and uploaded `attachments` (`blobId`, `name`, `type`). Review recipients before calling `send_message` separately with the saved `messageId` as `emailId`.
+- `draft_compose` needs `from`, `to`, `subject` and `text`. `draft_reply` needs `messageId`, `from` and `text`; it uses Reply-To or From and carries the original Message-ID into the reply headers. Both accept `fromName`, `contentType: 'html'` and uploaded `attachments` (`blobId`, `name`, `type`). Review the saved draft, then [send what you reviewed](#send-a-reviewed-draft).
 - `draft_update` takes `messageId` and the complete replacement, including attachments. JMAP content is immutable. It saves a new ID, then conditionally deletes the old one. On `fastmail_draft_update_partial`, inspect both IDs in `error.underlying` before cleanup. `draft_delete` permanently removes a draft. Both require the draft to be filed only in Drafts.
 - `set_read` takes `isRead`; `set_starred` takes `isStarred`. `modify_labels` adds or removes mailbox IDs with `addLabelIds` and `removeLabelIds` (removal wins). `move` replaces all memberships with `destinationMailboxId`; `trash` replaces them with Trash. `untrash` removes Trash and adds Inbox. It cannot recover prior folders.
 - `batch_set_read`, `batch_set_starred`, `batch_modify_labels`, `batch_move`, `batch_trash` and `batch_untrash` replace `messageId` with `messageIds` (1–100 unique IDs). Check `results` in input order and `summary`. A successful call can include `failed`, `unknown` or `not_attempted` items alongside `succeeded` ones. Reconcile unknown outcomes before retrying.
@@ -42,6 +42,41 @@ The connector has 103 actions. All short names below take the `fastmail.` prefix
 Normalized messages use an empty string for a missing subject. Use `get_emails` to distinguish a missing header from an empty one.
 
 For batch writes, HTTP 4xx except 408 and JMAP method errors except `serverPartialFail` confirm rejection. Method and item rate limits both use `rate_limited`. Partial failures, transport errors, HTTP 408 or 5xx, and missing or contradictory acknowledgements leave affected writes `unknown`.
+
+## Send a reviewed draft
+
+`send_verified_message` reads the saved draft again and submits it only if it matches what you pass. Use the saved `messageId` as `emailId`.
+
+```ts title="Send after review (host fragment)"
+const send = FastmailConnector.invoke({
+  integration,
+  action: 'fastmail.send_verified_message',
+  input: {
+    emailId,
+    identityId,
+    draftsMailboxId,
+    sentMailboxId,
+    from: 'you@example.com',
+    fromName: 'Your Name',
+    to: ['recipient@example.com'],
+    cc: [],
+    bcc: [],
+    subject: 'Invoice',
+    text: 'See the attached invoice.',
+    attachments: [{ blobId, name: 'invoice.pdf', type: 'application/pdf', size: 48213 }]
+  }
+})
+```
+
+- Pass every field the reviewer saw. An omitted `fromName`, `attachments`, `inReplyTo` or `references` means the draft has none. For a reply, copy `inReplyTo` and `references` from `get_emails`. Copy each attachment's `blobId`, `name`, `type` and `size` from `list_attachments` on the saved draft, not from the upload.
+- `fastmailFindSendingIdentity(integration, { from })` returns the `id` and `name` for an exact address. It fails with `fastmail_identity_mismatch` for a wildcard or duplicate address. Use the name as `fromName` when you save the draft and when you send. An unnamed identity has an empty `name`: omit `fromName`.
+- The draft must have one plain text or HTML body, optionally followed by regular attachments. Inline files and alternative bodies do not match. Neither do recipient display names, recipient groups or repeated address, subject and reply headers. Other headers, such as a read receipt request, are not compared.
+- Sending uses the primary submission account, which can differ from the primary mail account. If the token reaches several accounts, pass the same `accountId` when you save, check and send.
+- `fastmail_draft_mismatch`, `fastmail_draft_unverified` and `fastmail_send_unavailable` mean nothing was sent. For a mismatch, `error.underlying.mismatched` names the fields. A credential error from this action also starts with `Nothing was sent`, and a `validation_failed` error without a `code` means the input was rejected before any request. After any other failure, check submissions and Sent before you retry.
+
+To check a draft before asking for approval, call `fastmailVerifyDraft(integration, input)` with the same input. It sends nothing. Folders and identities can change afterwards, so still send with `send_verified_message`. `fastmailAccountCanSend(session, accountId)` checks a discovered session for writable mail and submission on that account.
+
+`send_message` submits a draft by ID without comparing its content.
 
 ## Choose credentials
 
@@ -56,7 +91,7 @@ Bind only the slots you need. Credentials stay in the host. Fastmail Basic plans
 
 DAV accepts `UsernamePasswordCredential` with the full account username and a scoped [app password](https://www.fastmail.com/help/security/security-basics/app-passwords/), or `OAuthCredential` with the corresponding access. For OAuth calendar and address book discovery, set integration `config.username` to the Fastmail login address. Never use a normal login password.
 
-For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message` requires mail and submission. A mail scope can grant write access; enforce action permissions in the host.
+For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message` and `send_verified_message` require mail and submission. A mail scope can grant write access; enforce action permissions in the host.
 
 ## Regional endpoints
 
@@ -71,19 +106,21 @@ Discovery uses `api.fastmail.com`. Fastmail can return global or regional URLs d
 
 ## Native JMAP actions
 
-`fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim.
+`fastmail.get_session` returns the account map, primary accounts, capabilities and URL templates. Look under `capabilities['urn:ietf:params:jmap:core']` for server limits such as `maxSizeUpload`. Other JMAP actions default to the primary account for their capability. Supply `accountId` for a different accessible account. They return `{ result, additionalResults }`: the native method result and any implicit method results. Check `notFound`, `notParsable` and pagination fields. Store state tokens verbatim. To read a result as typed data, decode the action's value with `fastmailJmapOutputs[actionId]`. It covers every action below except `get_session`, which is already typed. It keeps documented fields only, so read bodies from the native result. `FastmailEmailProperty` lists the `get_emails` properties it returns, including headers such as `header:List-Unsubscribe`.
 
 All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620), [Mail](https://www.rfc-editor.org/rfc/rfc8621), [Contacts](https://www.rfc-editor.org/rfc/rfc9610) and [Masked Email](https://www.fastmail.com/dev/). Filter objects, projected record fields and patch objects use native JSON. A `create` map uses client-selected keys; an `update` map uses server IDs. Use `ifInState` to guard changes. Destruction actions take `destroy`, an array of IDs.
 
-| Resource                          | Actions                                                                                                                                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Folders and labels                | `get_mailboxes`, `query_mailboxes`, `mailbox_changes`, `mailbox_query_changes`, `set_mailboxes`, `delete_mailboxes`                                                                                                      |
-| Conversations                     | `get_threads`, `thread_changes`                                                                                                                                                                                          |
-| Messages                          | `get_emails`, `query_emails`, `email_changes`, `email_query_changes`, `get_search_snippets`, `set_emails`, `delete_emails`, `copy_emails`, `import_emails`, `parse_emails`, `copy_blobs`                                 |
-| Sending                           | `create_draft`, `send_message`, `get_identities`, `identity_changes`, `set_identities`, `delete_identities`, `get_submissions`, `query_submissions`, `submission_changes`, `submission_query_changes`, `set_submissions` |
-| Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                               |
-| Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                 |
-| Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                         |
+| Resource                          | Actions                                                                                                                                                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folders and labels                | `get_mailboxes`, `query_mailboxes`, `mailbox_changes`, `mailbox_query_changes`, `set_mailboxes`, `delete_mailboxes`                                                                                                                               |
+| Conversations                     | `get_threads`, `thread_changes`                                                                                                                                                                                                                   |
+| Messages                          | `get_emails`, `query_emails`, `email_changes`, `email_query_changes`, `get_search_snippets`, `set_emails`, `delete_emails`, `copy_emails`, `import_emails`, `parse_emails`, `copy_blobs`                                                          |
+| Sending                           | `create_draft`, `send_message`, `send_verified_message`, `get_identities`, `identity_changes`, `set_identities`, `delete_identities`, `get_submissions`, `query_submissions`, `submission_changes`, `submission_query_changes`, `set_submissions` |
+| Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                                                        |
+| Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                                          |
+| Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                                                  |
+
+`set_address_books` accepts `name`, `description`, `sortOrder` and `isSubscribed`, plus `onSuccessSetIsDefault` to change the default book. It rejects sharing fields. Change sharing from the host with `fastmailJmapRequest`.
 
 `get_vacation_response` and `get_masked_emails` preserve `state: ''`. An empty string cannot guard a write: `ifInState` requires a nonempty token.
 
@@ -96,6 +133,10 @@ For `set_masked_emails`, pass `create: { mask: { state: 'enabled', forDomain: 'h
 For a text draft, call `create_draft` with `draftsMailboxId`, `from`, `to` (an address array), `subject` and `text`. Optional attachments take `blobId`, `name` and `type`. Review the saved draft, then pass `result.created.draft.id` as `emailId` to `send_message` with `identityId`, `draftsMailboxId` and `sentMailboxId`. Use `set_emails` and `set_submissions` for native bodies, reply headers and envelopes. Acceptance does not guarantee delivery. A submission can succeed while the move to Sent fails. **Never automatically retry a write.** Inspect submissions and the mailbox first, including after transport or decoding errors.
 
 `fastmailJmapRequest(integration, { capabilities, methodCalls })` is a host-only batch helper. Use capability keys such as `['mail']`; core is automatic. Pass native `[method, arguments, callId]` tuples with explicit account IDs where required. It supports result references, `createdIds`, `Core/echo` and push subscription methods. Inspect every `methodResponses` entry, including errors inside HTTP 200. Keep arbitrary batches out of agent tools. The host owns push endpoints and event streams.
+
+### Handle errors
+
+For a `ConnectorError`, match `error.code`, never the message. Fastmail sets `fastmail_transport_failed`, `fastmail_credential_invalid`, `fastmail_endpoint_unsupported` or `fastmail_response_invalid`. Other errors leave it undefined. After a write, any of these can mean an unknown outcome.
 
 ## Calendars, vCards and files
 
@@ -144,6 +185,7 @@ On update, `when` replaces both boundaries. Include `timeZone` to keep a local t
 Pass the integration, input and a `ConnectorFileTransferBudget` to each helper. Supply `ConnectorBinaryHttpClient` for reads and `ConnectorBinaryWriteHttpClient` for uploads. `uploadFastmailBlob` needs both clients because it first discovers the JMAP session. Consume streams inside a scope.
 
 - `downloadFastmailBlob` and `streamFastmailBlob` take `accountId` and `blobId`. `uploadFastmailBlob` takes `accountId`, `bytes` and media `type` and returns blob metadata.
+- `downloadFastmailAttachment` and `streamFastmailAttachment` take `messageId` and `blobId`. The message must list the file, and the bytes must match its listed size. They also need `ConnectorHttpClient`.
 - `downloadFastmailFile` and `streamFastmailFile` take `path`. `uploadFastmailFile` takes `path`, `bytes` and `type`. Omit `etag` to create only; pass the current strong ETag to replace.
 
 Coverage follows Fastmail's [public protocols](https://www.fastmail.com/dev/). Tests use synthetic responses. Server support for individual methods, collection sync and writes varies by capability and permissions. The [generic email connector](./email) covers IMAP, POP3 and SMTP. Fastmail's [remote MCP endpoint](https://www.fastmail.com/help/setup/other/connecting-ai-tools-via-fastmails-mcp-server/) is available separately as `fastmailMcpServerUrl` and needs its own authorization.

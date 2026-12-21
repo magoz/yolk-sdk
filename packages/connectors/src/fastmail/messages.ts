@@ -21,7 +21,7 @@ import {
   optionalAddresses,
   withMail
 } from './mail.ts'
-import { Id, invalid } from './shared.ts'
+import { Id, invalid, invalidResponse } from './shared.ts'
 import { blobDownloadUrl } from './transfers.ts'
 
 const part = Schema.Struct({
@@ -197,7 +197,7 @@ export const fastmailGetMessageAction = defineAction({
           input.format !== 'metadata'
         )
 
-        if (!item) return yield* Effect.fail(invalid('Missing Fastmail message'))
+        if (!item) return yield* Effect.fail(invalidResponse('Missing Fastmail message'))
 
         return item
       })
@@ -231,7 +231,7 @@ export const fastmailGetThreadAction = defineAction({
         )
 
         if (messages.some(m => m.threadId !== item.id))
-          return yield* Effect.fail(invalid('Mismatched Fastmail thread'))
+          return yield* Effect.fail(invalidResponse('Mismatched Fastmail thread'))
 
         return { id: item.id, messages, total: item.emailIds.length }
       })
@@ -306,6 +306,21 @@ const attachmentList = (connection: AccountConnection, id: string) =>
     Effect.map(({ item }) => item.attachments)
   )
 
+// A blob ID alone reads any blob in the account. Membership ties the file to a readable message.
+export const listedAttachment = (
+  connection: AccountConnection,
+  input: { readonly messageId: string; readonly blobId: string }
+) =>
+  Effect.gen(function* () {
+    const list = yield* attachmentList(connection, input.messageId)
+    const file = list.find(entry => entry.blobId === input.blobId)
+
+    if (!file)
+      return yield* Effect.fail(mailFailure('not_found', 'Attachment not listed on this message'))
+
+    return file
+  })
+
 export const fastmailAttachmentMaxBytes = 25 * 1024 * 1024
 
 export const FastmailGetAttachmentFileOutput = Schema.Struct({
@@ -350,13 +365,7 @@ export const fastmailGetAttachmentAction = defineAction({
 
       return yield* withMail(integration, input.accountId, connection =>
         Effect.gen(function* () {
-          const list = yield* attachmentList(connection, input.messageId)
-          const file = list.find(entry => entry.blobId === input.blobId)
-
-          if (!file)
-            return yield* Effect.fail(
-              mailFailure('not_found', 'Attachment not listed on this message')
-            )
+          const file = yield* listedAttachment(connection, input)
 
           if (file.size > fastmailAttachmentMaxBytes)
             return yield* Effect.fail(mailFailure('too_large', 'Attachment exceeds 25 MiB'))
@@ -366,7 +375,10 @@ export const fastmailGetAttachmentAction = defineAction({
             blobId: file.blobId
           })
 
-          if (!url) return yield* Effect.fail(invalid('Invalid Fastmail download URL'))
+          if (!url)
+            return yield* Effect.fail(
+              invalid('Invalid Fastmail download URL', 'fastmail_endpoint_unsupported')
+            )
 
           const { bytes } = yield* readBytes(
             url,
@@ -382,7 +394,7 @@ export const fastmailGetAttachmentAction = defineAction({
           )
 
           if (bytes.byteLength !== file.size)
-            return yield* Effect.fail(invalid('Fastmail attachment length mismatch'))
+            return yield* Effect.fail(invalidResponse('Fastmail attachment length mismatch'))
 
           return {
             messageId: input.messageId,

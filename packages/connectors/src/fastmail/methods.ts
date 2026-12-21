@@ -84,6 +84,28 @@ const hasEdits = (value: { readonly create?: object; readonly update?: object })
 
 const set = closedInput(edits).check(Schema.makeFilter(hasEdits))
 
+// RFC 9610 §2: `shareWith` grants other users access, so an address book edit never carries it.
+const addressBookFields = {
+  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sortOrder: Schema.optionalKey(count),
+  isSubscribed: flag
+}
+
+const setAddressBooks = closedInput({
+  accountId,
+  ifInState,
+  create: Schema.optionalKey(
+    Schema.Record(Id, Schema.Struct({ name: Schema.NonEmptyString, ...addressBookFields }))
+  ),
+  update: Schema.optionalKey(
+    Schema.Record(
+      Id,
+      Schema.Struct({ name: Schema.optionalKey(Schema.NonEmptyString), ...addressBookFields })
+    )
+  ),
+  onSuccessSetIsDefault: Schema.optionalKey(Schema.NonEmptyString)
+}).check(Schema.makeFilter(value => hasEdits(value) || value.onSuccessSetIsDefault !== undefined))
+
 const removal = { accountId, ifInState, destroy: Schema.NonEmptyArray(Id) }
 
 const destroy = closedInput(removal)
@@ -147,7 +169,7 @@ const creation = {
   notCreated: maybeObjects
 }
 
-const saved = Schema.Struct({
+export const savedResponse = Schema.Struct({
   ...creation,
   updated: Schema.optionalKey(Schema.NullOr(Schema.Record(Id, Schema.NullOr(ObjectData)))),
   destroyed: maybeIds,
@@ -191,8 +213,11 @@ export const address = Schema.String.check(
   Schema.isPattern(/^[^\s<>,;@\p{Cc}]+@[^\s<>,;@\p{Cc}]+$/u)
 )
 
+export const senderName = Schema.String.check(Schema.isPattern(/^[^\p{Cc}]+$/u))
+
 export const draftContent = {
   from: address,
+  fromName: Schema.optionalKey(senderName),
   text: Schema.String,
   contentType: Schema.optionalKey(Schema.Literals(['text', 'html'])),
   attachments: Schema.optionalKey(
@@ -221,14 +246,14 @@ export const buildDraft = (
   return {
     mailboxIds: { [draftsMailboxId]: true },
     keywords: { $draft: true, $seen: true },
-    from: addresses([input.from]),
+    from: [{ email: input.from, name: input.fromName }],
     to: addresses(input.to),
     cc: addresses(input.cc ?? []),
     bcc: addresses(input.bcc ?? []),
     subject: input.subject,
     [html ? 'htmlBody' : 'textBody']: [{ partId: 'text', type: html ? 'text/html' : 'text/plain' }],
     bodyValues: { text: { value: input.text } },
-    attachments: input.attachments ?? []
+    attachments: (input.attachments ?? []).map(file => ({ ...file, disposition: 'attachment' }))
   }
 }
 
@@ -236,7 +261,7 @@ export const fastmailCreateDraftAction = defineAction({
   id: 'fastmail.create_draft',
   access: 'write',
   description:
-    'Save a text or HTML draft. Use the drafts mailbox ID and the sender address from get_identities. Attach previously uploaded blobs by ID.',
+    'Save a text or HTML draft. Use the drafts mailbox ID and the sender address and name from get_identities. Attach previously uploaded blobs by ID.',
   inputSchema: closedInput({ accountId, draftsMailboxId: Id, ...draftFields }),
   outputSchema: JmapResult,
   execute: ({ integration, input }) => {
@@ -244,7 +269,26 @@ export const fastmailCreateDraftAction = defineAction({
 
     const args = { accountId: input.accountId, create: { draft } }
 
-    return call(integration, 'mail', 'Email/set', args, saved)
+    return call(integration, 'mail', 'Email/set', args, savedResponse)
+  }
+})
+
+// Move to Sent only when the server accepts the submission.
+export const submissionArgs = (input: {
+  readonly accountId?: string
+  readonly emailId: string
+  readonly identityId: string
+  readonly draftsMailboxId: string
+  readonly sentMailboxId: string
+}) => ({
+  accountId: input.accountId,
+  create: { send: { emailId: input.emailId, identityId: input.identityId } },
+  onSuccessUpdateEmail: {
+    '#send': {
+      'keywords/$draft': null,
+      [`mailboxIds/${input.draftsMailboxId}`]: null,
+      [`mailboxIds/${input.sentMailboxId}`]: true
+    }
   }
 })
 
@@ -261,21 +305,8 @@ export const fastmailSendMessageAction = defineAction({
     sentMailboxId: Id
   }).check(Schema.makeFilter(value => value.draftsMailboxId !== value.sentMailboxId)),
   outputSchema: JmapResult,
-  execute: ({ integration, input }) => {
-    const args = {
-      accountId: input.accountId,
-      create: { send: { emailId: input.emailId, identityId: input.identityId } },
-      onSuccessUpdateEmail: {
-        '#send': {
-          'keywords/$draft': null,
-          [`mailboxIds/${input.draftsMailboxId}`]: null,
-          [`mailboxIds/${input.sentMailboxId}`]: true
-        }
-      }
-    }
-
-    return call(integration, 'submission', 'EmailSubmission/set', args, saved)
-  }
+  execute: ({ integration, input }) =>
+    call(integration, 'submission', 'EmailSubmission/set', submissionArgs(input), savedResponse)
 })
 
 export const fastmailJmapActions = [
@@ -312,7 +343,7 @@ export const fastmailJmapActions = [
     'Mailbox/set',
     'write',
     set,
-    saved,
+    savedResponse,
     'Create, rename or reorganize mailboxes.'
   ),
   mail(
@@ -320,7 +351,7 @@ export const fastmailJmapActions = [
     'Mailbox/set',
     'destructive',
     closedInput({ ...removal, onDestroyRemoveEmails: flag }),
-    saved,
+    savedResponse,
     'Delete mailboxes and optionally their messages.'
   ),
   mail(
@@ -362,7 +393,7 @@ export const fastmailJmapActions = [
     'Email/set',
     'write',
     set,
-    saved,
+    savedResponse,
     'Create drafts or patch keywords ($seen, $flagged) and mailboxIds. Does not submit mail.'
   ),
   mail(
@@ -370,7 +401,7 @@ export const fastmailJmapActions = [
     'Email/set',
     'destructive',
     destroy,
-    saved,
+    savedResponse,
     'Permanently destroy messages.'
   ),
   mail(
@@ -419,7 +450,7 @@ export const fastmailJmapActions = [
     'Identity/set',
     'write',
     set,
-    saved,
+    savedResponse,
     'Create or update sending identities where permitted.'
   ),
   submission(
@@ -427,7 +458,7 @@ export const fastmailJmapActions = [
     'Identity/set',
     'destructive',
     destroy,
-    saved,
+    savedResponse,
     'Delete sending identities where permitted.'
   ),
   submission(
@@ -467,7 +498,7 @@ export const fastmailJmapActions = [
     'EmailSubmission/set',
     'destructive',
     submit,
-    saved,
+    savedResponse,
     'Send an existing email via create keyed by client ID with emailId and identityId, update or destroy submissions. Never retry automatically.'
   ),
   vacation(
@@ -483,7 +514,7 @@ export const fastmailJmapActions = [
     'VacationResponse/set',
     'write',
     closedInput({ accountId, ifInState, update: Schema.Struct({ singleton: ObjectData }) }),
-    saved,
+    savedResponse,
     'Update the singleton vacation reply and schedule.'
   ),
   contacts('get_address_books', 'AddressBook/get', 'read', get, got, 'List address books.'),
@@ -499,16 +530,16 @@ export const fastmailJmapActions = [
     'set_address_books',
     'AddressBook/set',
     'write',
-    closedInput({ ...edits, onSuccessSetIsDefault: Schema.optionalKey(Schema.NonEmptyString) }),
-    saved,
-    'Create, rename or set the default address book.'
+    setAddressBooks,
+    savedResponse,
+    'Create, rename or set the default address book. Sharing is not supported.'
   ),
   contacts(
     'delete_address_books',
     'AddressBook/set',
     'destructive',
     closedInput({ ...removal, onDestroyRemoveContents: flag }),
-    saved,
+    savedResponse,
     'Delete address books, optionally removing contacts.'
   ),
   contacts(
@@ -541,7 +572,7 @@ export const fastmailJmapActions = [
     'ContactCard/set',
     'write',
     set,
-    saved,
+    savedResponse,
     'Create or patch contacts and groups.'
   ),
   contacts(
@@ -549,7 +580,7 @@ export const fastmailJmapActions = [
     'ContactCard/set',
     'destructive',
     destroy,
-    saved,
+    savedResponse,
     'Delete contacts and groups.'
   ),
   contacts(
@@ -573,7 +604,7 @@ export const fastmailJmapActions = [
     'MaskedEmail/set',
     'destructive',
     closedInput({ ...edits, destroy: Schema.optionalKey(ids) }),
-    saved,
+    savedResponse,
     'Generate or change masked addresses, including disabling and deleting them.'
   ),
   method('core')(

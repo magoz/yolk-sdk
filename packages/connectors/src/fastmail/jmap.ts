@@ -13,6 +13,7 @@ import {
   httpFailure,
   Id,
   invalid,
+  invalidResponse,
   json,
   ObjectData,
   scopesFor,
@@ -119,7 +120,9 @@ const post = (connection: Connection, request: object) =>
         session.apiUrl
       )
     ) {
-      return yield* Effect.fail(invalid('Untrusted Fastmail API URL'))
+      return yield* Effect.fail(
+        invalid('Untrusted Fastmail API URL', 'fastmail_endpoint_unsupported')
+      )
     }
 
     const http = yield* ConnectorHttpClient
@@ -141,6 +144,12 @@ const post = (connection: Connection, request: object) =>
 
     return ActionResult.success(yield* json(Response, response.body))
   })
+
+/** Fixed SDK batches over one discovered session. The caller checks every method response. */
+export const postMethods = (
+  connection: AccountConnection,
+  methodCalls: ReadonlyArray<readonly [method: string, args: object, callId: string]>
+) => post(connection, { methodCalls })
 
 /** Host-only RFC 8620 batches, including back-references, push subscriptions and implicit calls.
  * Hosts must inspect each method response, including errors inside successful HTTP responses. */
@@ -336,13 +345,13 @@ export const invokeMethod = (connection: AccountConnection, method: string, inpu
     const [first, ...rest] = response.value.methodResponses
 
     if (!first || first[2] !== '0')
-      return yield* Effect.fail(invalid('Missing JMAP method response'))
+      return yield* Effect.fail(invalidResponse('Missing JMAP method response'))
     const [name, result] = first
 
     if (name === 'error') {
       if (rest.length || !Predicate.isString(result.type) || !result.type.trim())
         return yield* Effect.fail(
-          invalid('Invalid JMAP method error. Reconcile writes before retrying.')
+          invalidResponse('Invalid JMAP method error. Reconcile writes before retrying.')
         )
 
       const code = methodErrors.has(result.type) ? result.type : 'method_error'
@@ -355,7 +364,7 @@ export const invokeMethod = (connection: AccountConnection, method: string, inpu
 
     if (name !== method || result.accountId !== connection.accountId) {
       return yield* Effect.fail(
-        invalid('Mismatched JMAP response. Reconcile writes before retrying.')
+        invalidResponse('Mismatched JMAP response. Reconcile writes before retrying.')
       )
     }
 
@@ -378,15 +387,28 @@ export const call = (
     )
 
     if (Predicate.isTagged(connection, 'Failure')) return connection
-    const { accountId } = connection.value
+
+    return yield* callConnected(connection.value, method, input, responseSchema)
+  })
+
+export const callConnected = (
+  connection: AccountConnection,
+  method: string,
+  input: object,
+  responseSchema: Schema.ConstraintDecoder<unknown, never>
+) =>
+  Effect.gen(function* () {
+    const { accountId } = connection
     const args = { ...input, accountId }
-    const response = yield* invokeMethod(connection.value, method, args)
+    const response = yield* invokeMethod(connection, method, args)
 
     if (Predicate.isTagged(response, 'Failure')) return response
     const { result, rest } = response.value
 
     if (!Schema.is(responseSchema)(result))
-      return yield* Effect.fail(invalid('Invalid JMAP response. Reconcile writes before retrying.'))
+      return yield* Effect.fail(
+        invalidResponse('Invalid JMAP response. Reconcile writes before retrying.')
+      )
 
     const implicit =
       method === 'EmailSubmission/set' ? 'Email/set' : method.replace('/copy', '/set')

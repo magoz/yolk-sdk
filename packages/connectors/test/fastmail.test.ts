@@ -924,13 +924,17 @@ describe('Fastmail', () => {
   )
   it('keeps host-only operations out of the action catalog and marks irreversible operations', () => {
     const actions = new Map(FastmailConnector.actions.map(action => [action.id, action.access]))
-    expect(actions.size).toBe(103)
+    expect(actions.size).toBe(104)
     expect(actions.size).toBe(FastmailConnector.actions.length)
 
     for (const [id, access] of actions) {
       expect(id).not.toMatch(/upload|download|jmap_request|dav_request/u)
 
-      if (/\.(delete_|send_message|set_submissions|update_event|create_event)/u.test(id))
+      if (
+        /\.(delete_|send_message|send_verified_message|set_submissions|update_event|create_event)/u.test(
+          id
+        )
+      )
         expect(access).toBe('destructive')
     }
   })

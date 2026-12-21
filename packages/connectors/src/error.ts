@@ -18,5 +18,7 @@ export class ConnectorError extends Schema.TaggedError<ConnectorError>()('Connec
   connectorId: Schema.optional(Schema.String),
   actionId: Schema.optional(Schema.String),
   slotId: Schema.optional(Schema.String),
+  /** A stable, value-free code where the connector defines one. Match this, never `message`. */
+  code: Schema.optional(Schema.String),
   underlying: Schema.optional(Schema.Unknown)
 }) {}

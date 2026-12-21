@@ -4,7 +4,7 @@ import type { ConnectorError } from '../error.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import { ActionResult, ProviderFailure } from '../result.ts'
 import { connectAccount, invokeMethod, type AccountConnection } from './jmap.ts'
-import { Id, invalid } from './shared.ts'
+import { Id, invalidResponse } from './shared.ts'
 
 export const accountId = Schema.optionalKey(Id)
 
@@ -42,10 +42,13 @@ export const mailMethod = <A>(
 
     if (Predicate.isTagged(response, 'Failure')) return yield* Effect.fail(response.error)
 
-    if (response.value.rest.length) return yield* Effect.fail(invalid('Unexpected JMAP response'))
+    if (response.value.rest.length)
+      return yield* Effect.fail(invalidResponse('Unexpected JMAP response'))
 
     return yield* Schema.decodeUnknownEffect(schema)(response.value.result).pipe(
-      Effect.mapError(() => invalid(`Invalid ${method} response. Check writes before retrying.`))
+      Effect.mapError(() =>
+        invalidResponse(`Invalid ${method} response. Check writes before retrying.`)
+      )
     )
   })
 
@@ -77,7 +80,7 @@ export const getRecords = <A extends { readonly id: string }>(
       byId.size + missing.size !== ids.length ||
       ids.some(id => byId.has(id) === missing.has(id))
     )
-      return yield* Effect.fail(invalid('Mismatched JMAP records'))
+      return yield* Effect.fail(invalidResponse('Mismatched JMAP records'))
 
     if (missing.size && missingPolicy === 'reject') {
       return yield* Effect.fail(
@@ -99,7 +102,7 @@ export const getOne = <A extends { readonly id: string }>(
     const { state, byId } = yield* getRecords(connection, [id], record, { properties }, method)
     const item = byId.get(id)
 
-    if (!item) return yield* Effect.fail(invalid('Missing JMAP record'))
+    if (!item) return yield* Effect.fail(invalidResponse('Missing JMAP record'))
 
     return { state, item }
   })
