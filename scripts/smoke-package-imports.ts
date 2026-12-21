@@ -372,7 +372,8 @@ const main = async () => {
         '@modelcontextprotocol/client': '2.0.0',
         '@modelcontextprotocol/core': '2.0.0',
         '@modelcontextprotocol/server': '2.0.0',
-        '@vercel/sandbox': '2.2.1',
+        // Optional peer of @yolk-sdk/sandbox, needed only for ./vercel.
+        '@vercel/sandbox': '3.9.1',
         // Dependency of @yolk-sdk/vercel-workflows (./cloudflare).
         devalue: '^6.0.3',
         effect: '4.2.0',
@@ -617,6 +618,9 @@ const main = async () => {
           'const cloudflareExecutor = codemodeCloudflare.makeDynamicWorkerCodeModeExecutor({ loader: () => ({ load: code => { smokeLoaded.push(code); return { getEntrypoint: () => ({ run: async () => ({ ok: true, payload: "42", writes: "[[\\"k\\",\\"1\\"]]", output: [] }) }) } } }) })',
           'const cloudflareResult = await cloudflareExecutor.execute("const n: number = 2; return n * 21", { tools: [], globals: [], timeoutMs: 10000, memoryLimitBytes: 64 * 1024 * 1024, store: {}, signal: new AbortController().signal })',
           'if (!cloudflareResult.ok || cloudflareResult.value !== 42 || cloudflareResult.storeWrites.set.k !== 1 || smokeLoaded[0]?.globalOutbound !== null || smokeLoaded[0].limits?.cpuMs !== codemodeCloudflare.defaultDynamicWorkerCpuMs || !smokeLoaded[0].modules["script.js"].includes("const n = 2")) throw new Error(`Dynamic Worker executor smoke failed: ${JSON.stringify(cloudflareResult)}`)',
+          'const { default: sandboxPackage } = await import("@yolk-sdk/sandbox/package.json", { with: { type: "json" } })',
+          'const vercelPeer = "@vercel/sandbox"',
+          'if (sandboxPackage.dependencies?.[vercelPeer] || sandboxPackage.optionalDependencies?.[vercelPeer] || !sandboxPackage.peerDependencies?.[vercelPeer] || sandboxPackage.peerDependenciesMeta?.[vercelPeer]?.optional !== true) throw new Error("Vercel Sandbox must be an optional peer")',
           'const sandboxCloudflare = await import("@yolk-sdk/sandbox/cloudflare")',
           'for (const symbol of ["CloudflareSandbox", "makeCloudflareSandboxLayer"]) { if (typeof sandboxCloudflare[symbol] !== "function") throw new Error(`Missing Cloudflare sandbox export: ${symbol}`) }',
           'const smokeStorage = { get: async () => undefined, put: async () => undefined, delete: async () => false, getAlarm: async () => null, setAlarm: async () => undefined, deleteAlarm: async () => undefined }',

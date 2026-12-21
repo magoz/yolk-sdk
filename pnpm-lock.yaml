@@ -592,13 +592,13 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@vercel/sandbox':
-        specifier: 3.9.1
-        version: 3.9.1
       '@yolk-sdk/agent':
         specifier: workspace:^
         version: link:../agent
     devDependencies:
+      '@vercel/sandbox':
+        specifier: 3.9.1
+        version: 3.9.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0

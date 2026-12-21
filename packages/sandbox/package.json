@@ -95,13 +95,19 @@
     "test:run": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@vercel/sandbox": "3.9.1",
     "@yolk-sdk/agent": "workspace:^"
   },
   "peerDependencies": {
+    "@vercel/sandbox": "^3.9.1",
     "effect": "~4.2.0"
   },
+  "peerDependenciesMeta": {
+    "@vercel/sandbox": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@vercel/sandbox": "3.9.1",
     "effect": "catalog:"
   }
 }
