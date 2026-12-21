@@ -30,7 +30,18 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
-### Next canary: Vercel Sandbox becomes an optional peer
+### Canary 192: chat projections and provider stop reasons
+
+Generated chat row and part ids changed. Treat them as opaque. If you compare saved ids with new
+ones, [rebuild cached projections](./agent/client-react#rebuild-from-a-snapshot) on upgrade.
+Keep event ids stable on redelivery so the projection can distinguish [new polls](./agent/client-react#repeated-polls)
+from replays when providers reuse tool call ids.
+
+If your event store rejects unknown fields, allow the optional string `providerStopReason` on
+`LLMDone` and `LLMStreamEnd`. [Raw stop reasons](./agent/protocol#provider-stop-reasons) leave
+loop control and retries unchanged.
+
+### Canary 192: Vercel Sandbox becomes an optional peer
 
 If you import `@yolk-sdk/sandbox/vercel`, run `pnpm add @vercel/sandbox@^3.9.1` before upgrading.
 The other sandbox entry points, including Cloudflare Containers, need no extra dependency.

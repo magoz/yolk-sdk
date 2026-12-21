@@ -974,7 +974,8 @@ slot even though it appears on its call's card. Within a row, text and reasoning
 separately from zero. Tool parts use the call id, with a suffix for collisions. A committed retry
 reuses the first row it replaces; if that row still holds another call or no row was created, the
 inserted answer takes the next free sequence. Edits and out-of-order insertions keep existing row
-ids, so rebuilding a reordered transcript can change them.
+ids, so rebuilding a reordered transcript can change them. Treat generated row and part ids as
+opaque. If you compare cached ids with newly generated ones, rebuild the projection on upgrade.
 
 Providers can reuse tool call ids across turns (some number calls per response: `call_0` in every
 turn). `applyAgentEventToChatProjection` and the `useAgentChat` reducer record where the latest

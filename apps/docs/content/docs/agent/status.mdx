@@ -61,6 +61,9 @@ The `useAgentChat` reducer and `reduceAgentEvents` also fence replays without `e
 leaves the status as it was when every request names a call (same id, name and arguments) already
 answered, cancelled, denied or finished. A replayed start of a finished call leaves it too.
 
+If the chat missed `AgentStart` after a failure, a successful `AgentEnd` or a new pause
+(`AgentAwaitingInput`) clears the previous failure notice and its transient error card.
+
 A host that keeps a chat projection and folds status itself gets the same fence from
 `stepAgentChatProjection` in `@yolk-sdk/agent/react`. It applies the event as
 `applyAgentEventToChatProjection` does and returns `statusEvent`: the event to fold, or

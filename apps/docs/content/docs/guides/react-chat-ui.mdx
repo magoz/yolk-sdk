@@ -67,6 +67,9 @@ export function AgentChat() {
 
 `renderChatItem` is app-owned. Switch on `item._tag` and render your own message, tool, retry, status, and error components.
 
+Use `item.id` as a React key. Treat generated message and part ids as opaque. If you compare cached
+ids with new ones, [rebuild the projection](../agent/client-react#rebuild-from-a-snapshot) on upgrade.
+
 ### Render host-authored messages
 
 `UserMessage` and `AssistantMessage` items carry their message's envelope (`createdAtMs`,
