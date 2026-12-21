@@ -323,9 +323,36 @@ describe('fastmail.send_verified_message', () => {
         header.name === 'From' ? { name: 'From', value: `=?utf-8?q?Sender?= <${from}>` } : header
       )
 
-      const h = host([discovery(), reads({ draft: { headers } }), accepted])
+      for (const [draft, input] of [
+        [{ headers }, reviewed],
+        [
+          { subject: 'Åsa', headers: replaced('Subject', '=?utf-8?q?=C3=85sa?=') },
+          { ...reviewed, subject: 'Åsa' }
+        ],
+        [{ headers: replaced('Subject', ' Re:\r\n\tInvoice') }, reviewed]
+      ] as const) {
+        const h = host([discovery(), reads({ draft }), accepted])
 
-      expect(yield* h.invoke('send_verified_message', reviewed)).toMatchObject({ _tag: 'Success' })
+        expect(yield* h.invoke('send_verified_message', input)).toMatchObject({ _tag: 'Success' })
+      }
+
+      const name = 'O"Brien, \\ Åsa'
+
+      const quoted = host([
+        discovery(),
+        reads({
+          identity: { name },
+          draft: {
+            from: [{ email: from, name }],
+            headers: replaced('From', `"O\\"Brien, \\\\ Åsa" <${from}>`)
+          }
+        }),
+        accepted
+      ])
+
+      expect(
+        yield* quoted.invoke('send_verified_message', { ...reviewed, fromName: name })
+      ).toMatchObject({ _tag: 'Success' })
     })
   )
 
@@ -342,7 +369,7 @@ describe('fastmail.send_verified_message', () => {
     ['a second sender', ['from'], { draft: { from: [...saved.from, ...saved.from] } }],
     [
       'a renamed draft sender',
-      ['fromName'],
+      ['from', 'fromName'],
       { draft: { from: [{ email: from, name: 'saved-secret' }] } }
     ],
     ['a renamed identity', ['fromName'], { identity: { name: 'saved-secret' } }],
@@ -464,12 +491,28 @@ describe('fastmail.send_verified_message', () => {
     ...(
       [
         ['a second sender the parser dropped', `Sender <${from}>, saved-secret`],
+        ['another name in the raw sender', `saved-secret <${from}>`],
         ['a sender group', `Team: Sender <${from}>;`],
         ['another address in the raw sender', '"Sender" <saved-secret@example.test>']
       ] as const
     ).map(
       ([name, value]) => [name, ['from'], { draft: { headers: replaced('From', value) } }] as const
     ),
+    [
+      'another subject in the raw header',
+      ['subject'],
+      { draft: { headers: replaced('Subject', 'saved-secret') } }
+    ],
+    [
+      'repeated blank Reply-To headers',
+      ['replyTo'],
+      {
+        extraHeaders: [
+          { name: 'Reply-To', value: '' },
+          { name: 'Reply-To', value: ' ' }
+        ]
+      }
+    ],
     [
       'an unparsed reference',
       ['references'],

@@ -280,7 +280,7 @@ const sameHeader = (
 
   return expected
     ? raw !== undefined && raw !== '' && !repeated.length && matches(raw)
-    : values.every(value => !value)
+    : values.length < 2 && !raw
 }
 
 const bare = (value: string) => value.trim().replace(/^<(.*)>$/u, '$1')
@@ -291,11 +291,24 @@ const listed = (expected: ReadonlyArray<string>) => (raw: string) =>
 const threaded = (expected: ReadonlyArray<string>) => (raw: string) =>
   Equal.equals(raw.split(/\s+/u).map(bare), expected)
 
-// One mailbox, `address` or `Name <address>`. A quoted name can hold any character.
-const soleSender = (from: string) => (raw: string) => {
-  const unquoted = raw.replace(/"(?:[^"\\]|\\.)*"/gu, '')
+// RFC 2047 encoded words can only be compared through the parsed value.
+const sameText = (raw: string, expected: string) => {
+  const spaced = (value: string) => value.trim().replace(/\s+/gu, ' ')
 
-  return unquoted === from || (/^[^<>,;:@]*<[^<>]*>$/u.test(unquoted) && raw.endsWith(`<${from}>`))
+  return raw.includes('=?') || spaced(raw) === spaced(expected)
+}
+
+// One mailbox, `address` or `Name <address>`. A quoted name can hold any character.
+const soleSender = (from: string, name: string) => (raw: string) => {
+  if (raw === from) return name === ''
+  const unquoted = raw.replace(/"(?:[^"\\]|\\.)*"/gu, '')
+  const suffix = `<${from}>`
+
+  if (!/^[^<>,;:@]*<[^<>]*>$/u.test(unquoted) || !raw.endsWith(suffix)) return false
+  const shown = raw.slice(0, -suffix.length).trim()
+  const quoted = /^"((?:[^"\\]|\\.)*)"$/u.exec(shown)?.[1]
+
+  return sameText(quoted === undefined ? shown : quoted.replace(/\\(.)/gu, '$1'), name)
 }
 
 type BodyStructure = typeof savedDraft.Type.bodyStructure
@@ -395,7 +408,7 @@ const mismatches = (
     [
       'from',
       sameAddresses(item.from, [expected.from]) &&
-        sameHeader(item, 'from', true, soleSender(expected.from))
+        sameHeader(item, 'from', true, soleSender(expected.from, name))
     ],
     ['fromName', (identity.name ?? '') === name && (item.from?.[0]?.name ?? '') === name],
     ['to', recipients('to')],
@@ -406,7 +419,9 @@ const mismatches = (
     [
       'subject',
       (item.subject ?? '') === expected.subject &&
-        sameHeader(item, 'subject', expected.subject.trim() !== '')
+        sameHeader(item, 'subject', expected.subject.trim() !== '', raw =>
+          sameText(raw, expected.subject)
+        )
     ],
     ['inReplyTo', thread('inReplyTo', 'in-reply-to')],
     ['references', thread('references', 'references')],
