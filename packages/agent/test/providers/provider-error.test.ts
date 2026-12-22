@@ -197,6 +197,8 @@ describe('providerFailureKind precedence', () => {
       '{"error":{"details":"900 tokens","message":"Image size must be less than 5 MB"}}',
       '{"error":{"message":"Image size must be less than 5 MB","details":"900 tokens"}}',
       'The "image" is too large',
+      '{"max_tokens":4096,"error":"image exceeds 5 MB maximum"',
+      `{"error":"image exceeds 5 MB maximum","max_tokens":4096,"pad":"${'x'.repeat(70_000)}"}`,
       'The image\nis too large',
       'Input is 900 tokens. The image is too large.'
     ])
@@ -248,9 +250,13 @@ describe('providerFailureKind precedence', () => {
       'too many media tokens',
       'too many images: 12000 tokens',
       'Images and text exceed the "token" limit',
-      'prompt is too long: images and text exceed max_input_tokens (8192)'
+      'prompt is too long: images and text exceed max_input_tokens (8192)',
+      'images and text exceed maxInputTokens (8192)',
+      'This request has 210000 tokens. The text and images exceed the context window.'
     ])
-      expect(limitOf(413, body), body).toBe('payload_too_large')
+      expect([kindOf({ status: 400, body }), limitOf(400, body), limitOf(413, body)], body).toEqual(
+        ['context_overflow', undefined, 'payload_too_large']
+      )
   })
 
   it('ignores empty retry headers', () => {

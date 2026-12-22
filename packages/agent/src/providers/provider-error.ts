@@ -229,28 +229,38 @@ const jsonStrings = (value: Schema.Json): ReadonlyArray<string> => {
  */
 const bodyStrings = (body: string): ReadonlyArray<string> => {
   const head = body.slice(0, maxScannedBodyLength)
+  // JSON that is cut off or malformed still has its fields between quotes.
+  const raw = /^\s*[[{]/.test(head) ? head.split(/(?<!\\)"/) : [head]
 
   if (head.length < body.length || !jsonNestsWithin(head, maxJsonDepth)) {
-    return [head]
+    return raw
   }
 
   return Option.match(Schema.decodeUnknownOption(JsonFromString)(head), {
-    onNone: () => [head],
+    onNone: () => raw,
     onSome: jsonStrings
   })
 }
 
-/** The free texts of a failure, one per field, lower-cased, every echoed request value removed. */
-const scannedTexts = (input: ProviderFailureInput) => {
-  const echoed = (input.echoedValues ?? [])
-    .map(value => value.trim().toLowerCase())
-    .filter(value => value.length >= minEchoedValueLength)
+const fieldSeparator = '\0'
 
-  return [
-    ...(input.message === undefined ? [] : [input.message]),
-    ...(input.body === undefined ? [] : bodyStrings(input.body))
-  ].map(value => echoed.reduce((text, echo) => text.replaceAll(echo, ' '), value.toLowerCase()))
-}
+/** The free texts of a failure, one per field, lower-cased, every echoed request value removed. */
+const scannedTexts = (input: ProviderFailureInput): ReadonlyArray<string> =>
+  (input.echoedValues ?? [])
+    .reduce(
+      (text, value) => {
+        const echoed = value.trim().toLowerCase()
+
+        return echoed.length < minEchoedValueLength ? text : text.replaceAll(echoed, ' ')
+      },
+      [
+        ...(input.message === undefined ? [] : [input.message]),
+        ...(input.body === undefined ? [] : bodyStrings(input.body))
+      ]
+        .join(fieldSeparator)
+        .toLowerCase()
+    )
+    .split(fieldSeparator)
 
 const kindFromSignal = (signal: string): ProviderFailureKind | undefined => {
   if (
@@ -430,16 +440,21 @@ const mediaLimits = [
   /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b.{0,40}must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b\D{0,20}\d/
 ]
 
-// A sentence about tokens is a context overflow, even when it counts image tokens. Read each field
-// on its own, so tokens in one cannot hide a media limit in another.
-const namesMediaLimit = (texts: ReadonlyArray<string>) =>
-  texts
+/**
+ * Whether a sentence names a media limit or, although it mentions media, the token limit. Each
+ * field is read on its own, so tokens in one cannot hide a media limit in another.
+ */
+const mediaSentence = (texts: ReadonlyArray<string>) => {
+  const sentences = texts
     .flatMap(text => text.replace(/\s+/g, ' ').split(/;|\.(?!\d)/))
-    .some(
-      sentence =>
-        !/(?<![a-z])tokens?(?![a-z])/.test(sentence) &&
-        mediaLimits.some(pattern => pattern.test(sentence))
-    )
+    .filter(sentence => mediaLimits.some(pattern => pattern.test(sentence)))
+
+  if (sentences.length === 0) return undefined
+
+  return sentences.every(sentence => /token|context (?:window|length)/.test(sentence))
+    ? 'token_limit'
+    : 'media_limit'
+}
 
 /** Which request limit a code or the text names. Shrinking the text cannot fix a media limit. */
 const requestLimit = (input: ProviderFailureInput) => {
@@ -448,8 +463,9 @@ const requestLimit = (input: ProviderFailureInput) => {
   )
 
   const texts = [...codes, ...scannedTexts(input)]
+  const media = mediaSentence(texts)
 
-  if (namesMediaLimit(texts)) return 'media_limit'
+  if (media !== undefined) return media
 
   if (
     /request body too large|payload too large|request exceeds the maximum size|request_too_large|request too large/.test(
@@ -480,10 +496,10 @@ export const classifyProviderFailure = (input: ProviderFailureInput) => {
       }
 
       if (kind === 'context_overflow') {
-        const limit =
-          requestLimit(input) ?? (input.status === 413 ? 'payload_too_large' : undefined)
+        const named = requestLimit(input)
 
-        if (limit !== undefined) fields.limit = limit
+        if (named === 'media_limit' || named === 'payload_too_large') fields.limit = named
+        else if (input.status === 413) fields.limit = 'payload_too_large'
       }
 
       if (input.headers !== undefined) {
