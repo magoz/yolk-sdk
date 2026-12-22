@@ -1,5 +1,17 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.194
+
+### Patch Changes
+
+- d19d16b: Normalized Fastmail reads, draft checks and restores from Trash reject a message whose `mailboxIds`
+  holds a key that is not a JMAP ID. The key was dropped, so a draft filed in a second folder could
+  pass the reviewed send, draft replacement and draft deletion checks.
+- Updated dependencies [d1352b5]
+- Updated dependencies [6f37c0c]
+  - @yolk-sdk/agent@0.1.0-canary.194
+  - @yolk-sdk/conformance@0.1.0-canary.194
+
 ## 0.1.0-canary.193
 
 ### Minor Changes
