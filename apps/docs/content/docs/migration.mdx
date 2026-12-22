@@ -37,6 +37,12 @@ Each address book in `fastmail.set_address_books` accepts only `name`, `descript
 reviewed, move from `fastmail.send_message` to
 [`fastmail.send_verified_message`](./connectors/fastmail#send-a-reviewed-draft).
 
+### Canary.194: more media limits recognized
+
+Messages such as "Image size must be less than 5 MB" are now `context_overflow` with
+`limit: 'media_limit'`. On an HTTP 400 they used to be `provider_error`. A sentence that mentions
+tokens is no longer read as a media limit, so that overflow can be compacted.
+
 ### Canary.193: compaction checkpoints and 429 classification
 
 `isCompactionCheckpointText` accepts only text that is a whole checkpoint. A message that quotes one is

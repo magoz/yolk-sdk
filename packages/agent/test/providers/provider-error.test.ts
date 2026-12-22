@@ -193,7 +193,9 @@ describe('providerFailureKind precedence', () => {
       'image size 5.2 MB exceeds maximum',
       'Image size must be less than 5 MB',
       'image dimensions must be at most 8000 pixels',
-      'A maximum of 100 PDF pages may be provided.'
+      'A maximum of 100 PDF pages may be provided.',
+      '{"error":{"message":"image exceeds 5 MB maximum","param":"token"}}',
+      'Input is 900 tokens. The image is too large.'
     ])
       expect([limitOf(400, body), limitOf(413, body)], body).toEqual(['media_limit', 'media_limit'])
 
@@ -229,7 +231,11 @@ describe('providerFailureKind precedence', () => {
       'context length for image and text must be at most 8192 tokens',
       'prompt is too long: images and text must be less than 200000 tokens',
       'images and text exceed 200000 tokens',
-      'image length must be less than 1000 tokens'
+      'image length must be less than 1000 tokens',
+      'Image length must be under the token limit (8192)',
+      '210000 tokens of text and images exceed the context window',
+      'too many media tokens',
+      'too many images: 12000 tokens'
     ])
       expect(limitOf(413, body), body).toBe('payload_too_large')
   })

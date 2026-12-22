@@ -426,12 +426,21 @@ const mediaLimits = [
   /too many (?:images|audio files|videos|pdf pages|media)/,
   /number of (?:images|audio files|videos) exceeds/,
   /maximum of \d+ (?:images|audio files|videos|pdf pages)/,
-  // A sentence about tokens is a context overflow, even when it counts image tokens.
-  /\b(?:images?|audio|videos?|pdf)\b(?:(?!token)(?:[^.;]|\.\d)){0,60}(?:too large|too long|exceed)(?!(?:[^.;]|\.\d){0,60}token)/,
+  /\b(?:images?|audio|videos?|pdf)\b.{0,60}(?:too large|too long|exceed)/,
   // "Image size must be less than 5 MB". Needs a measure of the media itself and a number, so a
   // rule about an image's URL or another field does not match.
-  /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b(?:(?!token)[^.;]){0,40}must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b[^.;\d]{0,20}\d(?!(?:[^.;]|\.\d){0,60}token)/
+  /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b.{0,40}must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b\D{0,20}\d/
 ]
+
+// A sentence about tokens is a context overflow, even when it counts image tokens. A quote also
+// ends a sentence, so one JSON field cannot change how another is read.
+const namesMediaLimit = (text: string) =>
+  text
+    .split(/["\n;]|\.(?!\d)/)
+    .some(
+      sentence =>
+        !/\btokens?\b/.test(sentence) && mediaLimits.some(pattern => pattern.test(sentence))
+    )
 
 /** Which request limit a code or the text names. Shrinking the text cannot fix a media limit. */
 const requestLimit = (input: ProviderFailureInput) => {
@@ -441,7 +450,7 @@ const requestLimit = (input: ProviderFailureInput) => {
 
   const text = [...codes, scannedText(input)].join('; ')
 
-  if (mediaLimits.some(pattern => pattern.test(text))) return 'media_limit'
+  if (namesMediaLimit(text)) return 'media_limit'
 
   if (
     /request body too large|payload too large|request exceeds the maximum size|request_too_large|request too large/.test(

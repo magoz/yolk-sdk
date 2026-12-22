@@ -179,6 +179,10 @@ authorized and reachable through a bounded transport that controls redirects, cr
 limits, timeouts, and logs, or provide validated inline bytes instead. The SDK does not add those
 network guarantees.
 
+A `context_overflow` whose `provider.limit` is `media_limit` means the provider refused the size or
+number of images, audio, videos or PDF pages. Compaction does not run, because shorter text cannot
+fix it. Send smaller or fewer files.
+
 ### Anthropic context is too long
 
 Anthropic prompt-too-long responses become non-retryable `context_overflow` failures. Generic loop
