@@ -1,5 +1,16 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.194
+
+### Patch Changes
+
+- 6f37c0c: Advance in lockstep with the media size wording and the stricter Fastmail folder check. No code
+  changes in these packages.
+- Updated dependencies [d1352b5]
+- Updated dependencies [6f37c0c]
+  - @yolk-sdk/agent@0.1.0-canary.194
+  - @yolk-sdk/conformance@0.1.0-canary.194
+
 ## 0.1.0-canary.193
 
 ### Patch Changes
