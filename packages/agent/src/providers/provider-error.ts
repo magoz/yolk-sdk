@@ -203,7 +203,7 @@ const isJsonArray = (value: Schema.JsonArray | Schema.JsonObject): value is Sche
 /**
  * The string values of a decoded JSON body (its keys and the `param` subtree, which holds request
  * values, left out), so echoed values compare against decoded text, never JSON escapes. Its
- * recursion is bounded by `maxJsonDepth`: `bodyText` decodes only bodies that nest within it.
+ * recursion is bounded by `maxJsonDepth`: `bodyStrings` decodes only bodies that nest within it.
  */
 const jsonStrings = (value: Schema.Json): ReadonlyArray<string> => {
   if (Predicate.isString(value)) {
@@ -227,32 +227,30 @@ const jsonStrings = (value: Schema.Json): ReadonlyArray<string> => {
  * A JSON body as its decoded strings; any other body, one longer than `maxScannedBodyLength`, or
  * one nested deeper than `maxJsonDepth`, as the raw text of its head.
  */
-const bodyText = (body: string): string => {
+const bodyStrings = (body: string): ReadonlyArray<string> => {
   const head = body.slice(0, maxScannedBodyLength)
 
   if (head.length < body.length || !jsonNestsWithin(head, maxJsonDepth)) {
-    return head
+    return [head]
   }
 
   return Option.match(Schema.decodeUnknownOption(JsonFromString)(head), {
-    onNone: () => head,
-    onSome: json => jsonStrings(json).join(' ')
+    onNone: () => [head],
+    onSome: jsonStrings
   })
 }
 
-/** The free text of a failure, lower-cased, with every echoed request value removed. */
-const scannedText = (input: ProviderFailureInput) =>
-  (input.echoedValues ?? []).reduce(
-    (text, value) => {
-      const echoed = value.trim().toLowerCase()
+/** The free texts of a failure, one per field, lower-cased, every echoed request value removed. */
+const scannedTexts = (input: ProviderFailureInput) => {
+  const echoed = (input.echoedValues ?? [])
+    .map(value => value.trim().toLowerCase())
+    .filter(value => value.length >= minEchoedValueLength)
 
-      return echoed.length < minEchoedValueLength ? text : text.replaceAll(echoed, ' ')
-    },
-    [input.message, input.body === undefined ? undefined : bodyText(input.body)]
-      .filter(value => value !== undefined)
-      .join(' ')
-      .toLowerCase()
-  )
+  return [
+    ...(input.message === undefined ? [] : [input.message]),
+    ...(input.body === undefined ? [] : bodyStrings(input.body))
+  ].map(value => echoed.reduce((text, echo) => text.replaceAll(echo, ' '), value.toLowerCase()))
+}
 
 const kindFromSignal = (signal: string): ProviderFailureKind | undefined => {
   if (
@@ -335,7 +333,7 @@ export const providerFailureKind = (input: ProviderFailureInput): ProviderFailur
   }
 
   const fromStatus = kindFromStatus(input.status)
-  const fromText = kindFromSignal(scannedText(input))
+  const fromText = kindFromSignal(scannedTexts(input).join(' '))
 
   if (
     input.status === 400 ||
@@ -432,14 +430,15 @@ const mediaLimits = [
   /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b.{0,40}must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b\D{0,20}\d/
 ]
 
-// A sentence about tokens is a context overflow, even when it counts image tokens. A quote also
-// ends a sentence, so one JSON field cannot change how another is read.
-const namesMediaLimit = (text: string) =>
-  text
-    .split(/["\n;]|\.(?!\d)/)
+// A sentence about tokens is a context overflow, even when it counts image tokens. Read each field
+// on its own, so tokens in one cannot hide a media limit in another.
+const namesMediaLimit = (texts: ReadonlyArray<string>) =>
+  texts
+    .flatMap(text => text.replace(/\s+/g, ' ').split(/;|\.(?!\d)/))
     .some(
       sentence =>
-        !/\btokens?\b/.test(sentence) && mediaLimits.some(pattern => pattern.test(sentence))
+        !/(?<![a-z])tokens?(?![a-z])/.test(sentence) &&
+        mediaLimits.some(pattern => pattern.test(sentence))
     )
 
 /** Which request limit a code or the text names. Shrinking the text cannot fix a media limit. */
@@ -448,13 +447,13 @@ const requestLimit = (input: ProviderFailureInput) => {
     code === undefined ? [] : [code.toLowerCase().replaceAll('_', ' ')]
   )
 
-  const text = [...codes, scannedText(input)].join('; ')
+  const texts = [...codes, ...scannedTexts(input)]
 
-  if (namesMediaLimit(text)) return 'media_limit'
+  if (namesMediaLimit(texts)) return 'media_limit'
 
   if (
     /request body too large|payload too large|request exceeds the maximum size|request_too_large|request too large/.test(
-      text
+      texts.join('; ')
     )
   )
     return 'payload_too_large'
