@@ -296,7 +296,7 @@ export const fastmailSendMessageAction = defineAction({
   id: 'fastmail.send_message',
   access: 'destructive',
   description:
-    'Submit a saved draft once and move it to Sent on acceptance. Never retry without checking submission status.',
+    'Submit a saved draft once and move it to Sent on acceptance. After an unclear result look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
   inputSchema: closedInput({
     accountId,
     emailId: Id,
@@ -467,7 +467,7 @@ export const fastmailJmapActions = [
     'read',
     get,
     got,
-    'Read submission and delivery status.'
+    'Read submission and delivery status. The server can drop a record soon after sending, so a missing one does not mean the email was not sent.'
   ),
   submission(
     'submission_changes',
@@ -475,7 +475,7 @@ export const fastmailJmapActions = [
     'read',
     changes,
     changed,
-    'Sync submissions.'
+    'Sync submissions. A destroyed record does not mean the send was cancelled.'
   ),
   submission(
     'query_submissions',
@@ -483,7 +483,7 @@ export const fastmailJmapActions = [
     'read',
     query,
     queried,
-    'Find submissions.'
+    'Find submissions. The server can drop a record soon after sending, so no match does not mean the email was not sent.'
   ),
   submission(
     'submission_query_changes',
@@ -499,7 +499,7 @@ export const fastmailJmapActions = [
     'destructive',
     submit,
     savedResponse,
-    'Send an existing email via create keyed by client ID with emailId and identityId, update or destroy submissions. Never retry automatically.'
+    'Send an existing email via create keyed by client ID with emailId and identityId, update or destroy submissions. Never retry automatically: a missing record or Sent copy does not mean an email was not sent.'
   ),
   vacation(
     'get_vacation_response',

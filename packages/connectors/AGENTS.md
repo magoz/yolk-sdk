@@ -90,13 +90,15 @@
 - Fastmail JMAP actions each fix their method and validate the session, account, response and call
   ID. Keep `fastmailJmapRequest`, `fastmailDavRequest` and raw transfers host-only. The attachment
   action checks message membership and length before delivering files. A submission can succeed
-  while its implicit email update fails; never automatically resend. `send_verified_message`
+  while its implicit email update fails, and Fastmail can drop its record within moments (RFC 8621
+  §7): never automatically resend, or read a missing record as unsent. `send_verified_message`
   (`sending.ts`) must report every failure before submission as unsent and every later one as
-  uncertain. A mismatch names fields, never saved values. Compare parsed properties and the full
-  header list: a parsed property hides repeated fields. Give a new read or setup failure a
-  `FastmailErrorCode`. `FastmailDavClient` carries DAV verbs outside the standard HTTP port.
-  Preserve separate slots, fixed origins, no redirects and strong ETag checks. DAV XML parsing is
-  namespace-aware and refuses DTDs. Keep fixtures synthetic.
+  uncertain, unless the response proves a rejection (`adviseSend` in `jmap.ts`). A mismatch names
+  fields, never saved values. Compare parsed properties and the full header list: a parsed property
+  hides repeated fields. Give a new read or setup failure a `FastmailErrorCode`. `FastmailDavClient`
+  carries DAV verbs outside the standard HTTP port. Preserve separate slots, fixed origins, no
+  redirects and strong ETag checks. DAV XML parsing is namespace-aware and refuses DTDs. Keep
+  fixtures synthetic.
 - Fastmail discovery can return regional endpoints. Check the exact HTTPS host and path before
   sending a bearer token. When adding a site, cover JMAP requests, uploads and downloads together in
   `test/fastmail.test.ts`. Hosts with their own download allowlist must also admit the site's

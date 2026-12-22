@@ -678,13 +678,30 @@ describe('fastmail.send_verified_message', () => {
 
   it.effect('never reports a failed submission as unsent', () =>
     Effect.gen(function* () {
-      for (const [answer, code] of [
-        [respond(503, {}), 'fastmail_request_failed'],
-        [respond(200, {}), 'fastmail_response_invalid'],
-        [methods(['error', { type: 'serverFail' }, '0']), 'fastmail_serverFail'],
+      const unclear = expect.stringMatching(/^Do not resend automatically.*missing Sent copy/u)
+
+      for (const [answer, code, message] of [
+        [respond(503, {}), 'fastmail_request_failed', unclear],
+        [respond(403, {}), 'fastmail_forbidden', expect.stringContaining('HTTP 403')],
+        [respond(200, {}), 'fastmail_response_invalid', unclear],
+        [
+          methods(['error', { type: 'serverFail' }, '0']),
+          'fastmail_serverFail',
+          expect.stringContaining('failed: serverFail')
+        ],
+        [
+          methods(['error', { type: 'serverPartialFail' }, '0']),
+          'fastmail_serverPartialFail',
+          unclear
+        ],
+        [methods(['error', { type: 'vendorError' }, '0']), 'fastmail_method_error', unclear],
+        [respond(408, {}), 'fastmail_request_failed', unclear],
+        [respond(302, {}), 'fastmail_request_failed', unclear],
+        [respond(202, {}), 'fastmail_request_failed', unclear],
         [
           methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0']),
-          'fastmail_operation_failed'
+          'fastmail_operation_failed',
+          unclear
         ]
       ] as const) {
         const h = host([discovery(), reads(), answer])
@@ -696,7 +713,7 @@ describe('fastmail.send_verified_message', () => {
           })
         )
 
-        expect(outcome).toMatchObject({ code })
+        expect(outcome).toMatchObject({ code, message })
         expect(JSON.stringify(outcome)).not.toContain('Nothing was sent')
         expect(sentMethods(h)).toContain('EmailSubmission/set')
       }
@@ -705,7 +722,8 @@ describe('fastmail.send_verified_message', () => {
 
       expect(yield* Effect.flip(lost.invoke('send_verified_message', reviewed))).toMatchObject({
         cause: 'transport_failed',
-        code: 'fastmail_transport_failed'
+        code: 'fastmail_transport_failed',
+        message: unclear
       })
 
       const unfiled = host([
@@ -722,8 +740,44 @@ describe('fastmail.send_verified_message', () => {
       ])
 
       expect(yield* unfiled.invoke('send_verified_message', reviewed)).toMatchObject({
-        error: { code: 'fastmail_operation_failed', underlying: { createdIds: ['s'] } }
+        error: {
+          code: 'fastmail_operation_failed',
+          message: unclear,
+          underlying: { createdIds: ['s'], retryable: false }
+        }
       })
+    })
+  )
+
+  it.effect('warns against resending only when a request that sends was made', () =>
+    Effect.gen(function* () {
+      const ids = {
+        emailId: 'm',
+        identityId: 'i',
+        draftsMailboxId: 'D',
+        sentMailboxId: 'S'
+      }
+
+      const untrusted = host([respond(200, { ...session, apiUrl: 'https://example.test/api/' })])
+      const refused = yield* Effect.flip(untrusted.invoke('send_message', ids))
+
+      expect(refused).toMatchObject({
+        code: 'fastmail_endpoint_unsupported',
+        message: 'Untrusted Fastmail API URL'
+      })
+      expect(untrusted.requests).toEqual([])
+
+      for (const [action, input, warned] of [
+        ['send_message', ids, true],
+        ['set_submissions', { create: { send: { emailId: 'm', identityId: 'i' } } }, true],
+        ['set_submissions', { create: {}, update: { s: { undoStatus: 'canceled' } } }, false],
+        ['set_submissions', { destroy: ['s'] }, false]
+      ] as const) {
+        const result = yield* host([discovery(), respond(503, {})]).invoke(action, input)
+
+        expect(JSON.stringify(result).includes('Do not resend automatically'), action).toBe(warned)
+        expect(result).toMatchObject({ error: { code: 'fastmail_request_failed', status: 503 } })
+      }
     })
   )
 

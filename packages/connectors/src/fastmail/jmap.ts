@@ -3,9 +3,10 @@ import { Effect, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { closedInput } from '../closed-input.ts'
+import { ConnectorError } from '../error.ts'
 import { ConnectorHttpClient, ConnectorHttpRequest } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
-import { ActionResult } from '../result.ts'
+import { ActionResult, ProviderFailure } from '../result.ts'
 import {
   authorization,
   fastmailScopes,
@@ -391,7 +392,7 @@ export const call = (
     return yield* callConnected(connection.value, method, input, responseSchema)
   })
 
-export const callConnected = (
+const callMethod = (
   connection: AccountConnection,
   method: string,
   input: object,
@@ -452,3 +453,67 @@ export const callConnected = (
 
     return ActionResult.success({ result, additionalResults: rest.map(([, data]) => data) })
   })
+
+const sendUnclear = [
+  'Do not resend automatically: the email may have been sent. Look for it in Sent.',
+  'A missing Sent copy or submission record, or a remaining draft, does not rule out sending.'
+].join(' ')
+
+// A partial failure can commit the send. An unknown error type proves nothing.
+const unclearSendCodes = [
+  'fastmail_operation_failed',
+  'fastmail_serverPartialFail',
+  'fastmail_method_error'
+]
+
+// "Check, then retry" is wrong advice for a send: RFC 8621 §7 lets the server drop the submission
+// record, and the move to Sent can fail on its own. Other method errors and HTTP 4xx except 408
+// reject the send, so they keep their message.
+const adviseSend = <A, R>(send: Effect.Effect<ActionResult<A>, ConnectorError, R>) =>
+  send.pipe(
+    Effect.mapBoth({
+      // The API URL is checked before the request leaves.
+      onFailure: error =>
+        error.code === 'fastmail_endpoint_unsupported'
+          ? error
+          : new ConnectorError({
+              cause: error.cause,
+              message: sendUnclear,
+              connectorId: error.connectorId,
+              actionId: error.actionId,
+              slotId: error.slotId,
+              code: error.code,
+              underlying: error.underlying
+            }),
+      onSuccess: (result): ActionResult<A> => {
+        if (Predicate.isTagged(result, 'Success')) return result
+        const { code, status } = result.error
+
+        const unclear =
+          status === undefined
+            ? unclearSendCodes.includes(code)
+            : status === 408 || status < 400 || status >= 500
+
+        return unclear
+          ? ActionResult.failure(new ProviderFailure({ ...result.error, message: sendUnclear }))
+          : result
+      }
+    })
+  )
+
+export const callConnected = (
+  connection: AccountConnection,
+  method: string,
+  input: object,
+  responseSchema: Schema.ConstraintDecoder<unknown, never>
+) => {
+  const run = callMethod(connection, method, input, responseSchema)
+
+  const sends =
+    method === 'EmailSubmission/set' &&
+    'create' in input &&
+    Predicate.isObject(input.create) &&
+    Object.keys(input.create).length > 0
+
+  return sends ? adviseSend(run) : run
+}

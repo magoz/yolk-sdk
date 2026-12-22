@@ -580,7 +580,7 @@ export const fastmailSendVerifiedMessageAction = defineAction({
   id: 'fastmail.send_verified_message',
   access: 'destructive',
   description:
-    'Send a saved draft only if it still matches the reviewed sender, recipients, subject, body, reply headers and attachments. fastmail_draft_mismatch, fastmail_draft_unverified and fastmail_send_unavailable mean nothing was sent. After any other failure check submission status before retrying.',
+    'Send a saved draft only if it still matches the reviewed sender, recipients, subject, body, reply headers and attachments. fastmail_draft_mismatch, fastmail_draft_unverified and fastmail_send_unavailable mean nothing was sent. After any other failure look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
   inputSchema: FastmailReviewedDraft,
   outputSchema: JmapResult,
   execute: ({ integration, input }) =>
