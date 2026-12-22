@@ -499,7 +499,7 @@ export const fastmailJmapActions = [
     'destructive',
     submit,
     savedResponse,
-    'Send an existing email via create keyed by client ID with emailId and identityId, update or destroy submissions. Never retry automatically.'
+    'Send an existing email via create keyed by client ID with emailId and identityId, update or destroy submissions. Never retry automatically: a missing record or Sent copy does not mean an email was not sent.'
   ),
   vacation(
     'get_vacation_response',

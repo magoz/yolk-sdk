@@ -678,13 +678,28 @@ describe('fastmail.send_verified_message', () => {
 
   it.effect('never reports a failed submission as unsent', () =>
     Effect.gen(function* () {
-      for (const [answer, code] of [
-        [respond(503, {}), 'fastmail_request_failed'],
-        [respond(200, {}), 'fastmail_response_invalid'],
-        [methods(['error', { type: 'serverFail' }, '0']), 'fastmail_serverFail'],
+      const unclear = expect.stringMatching(/^Do not resend automatically.*missing Sent copy/u)
+
+      for (const [answer, code, message] of [
+        [respond(503, {}), 'fastmail_request_failed', unclear],
+        [respond(403, {}), 'fastmail_forbidden', expect.stringContaining('HTTP 403')],
+        [respond(200, {}), 'fastmail_response_invalid', unclear],
+        [
+          methods(['error', { type: 'serverFail' }, '0']),
+          'fastmail_serverFail',
+          expect.stringContaining('failed: serverFail')
+        ],
+        [
+          methods(['error', { type: 'serverPartialFail' }, '0']),
+          'fastmail_serverPartialFail',
+          unclear
+        ],
+        [methods(['error', { type: 'vendorError' }, '0']), 'fastmail_method_error', unclear],
+        [respond(408, {}), 'fastmail_request_failed', unclear],
         [
           methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0']),
-          'fastmail_operation_failed'
+          'fastmail_operation_failed',
+          unclear
         ]
       ] as const) {
         const h = host([discovery(), reads(), answer])
@@ -696,7 +711,7 @@ describe('fastmail.send_verified_message', () => {
           })
         )
 
-        expect(outcome).toMatchObject({ code })
+        expect(outcome).toMatchObject({ code, message })
         expect(JSON.stringify(outcome)).not.toContain('Nothing was sent')
         expect(sentMethods(h)).toContain('EmailSubmission/set')
       }
@@ -705,7 +720,8 @@ describe('fastmail.send_verified_message', () => {
 
       expect(yield* Effect.flip(lost.invoke('send_verified_message', reviewed))).toMatchObject({
         cause: 'transport_failed',
-        code: 'fastmail_transport_failed'
+        code: 'fastmail_transport_failed',
+        message: unclear
       })
 
       const unfiled = host([
@@ -722,7 +738,11 @@ describe('fastmail.send_verified_message', () => {
       ])
 
       expect(yield* unfiled.invoke('send_verified_message', reviewed)).toMatchObject({
-        error: { code: 'fastmail_operation_failed', underlying: { createdIds: ['s'] } }
+        error: {
+          code: 'fastmail_operation_failed',
+          message: unclear,
+          underlying: { createdIds: ['s'], retryable: false }
+        }
       })
     })
   )
