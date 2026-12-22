@@ -507,7 +507,8 @@ and emits protocol-visible retry/error state:
 - `ProviderErrorInfo` carries safe provider id, failure kind, HTTP status, provider code, optional
   `retryAfterMs`, optional `quotaResetsAtMs` (epoch milliseconds when a spent account-wide
   subscription quota resets; on `rate_limit` only, when Claude or a Responses provider such as
-  ChatGPT Codex reports a trusted reset), and optional `stream` diagnostics
+  ChatGPT Codex reports a trusted reset), optional `limit` on `context_overflow` (`media_limit` is
+  never compacted; `payload_too_large` can be), and optional `stream` diagnostics
   (`ProviderStreamDiagnostics`) on chat `unexpected_content_type` / `incomplete_stream` failures and
   streamed parser rejections. Diagnostics contain counters and milestones, never transcript content,
   raw headers, or body fragments; `invalid_stream_chunk` adds `invalidField` (the first rejected

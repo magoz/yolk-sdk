@@ -60,9 +60,6 @@ Omitting `drain` uses a no-op (`Effect.void`): `driver.run` only claims and rele
 Attach host work with a custom drain. `Inbox.takePromotable` requires that drain's live
 `drainToken`.
 
-`@yolk-sdk/harness` is introduced after `0.1.0-canary.76`. It is unavailable in `0.1.0-canary.76`
-and earlier. Choose a newer matching canary once available.
-
 Setup:
 
 ```bash

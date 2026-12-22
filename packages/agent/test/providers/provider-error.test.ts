@@ -193,7 +193,14 @@ describe('providerFailureKind precedence', () => {
       'image size 5.2 MB exceeds maximum',
       'Image size must be less than 5 MB',
       'image dimensions must be at most 8000 pixels',
-      'A maximum of 100 PDF pages may be provided.'
+      'A maximum of 100 PDF pages may be provided.',
+      '{"error":{"details":"900 tokens","message":"Image size must be less than 5 MB"}}',
+      '{"error":{"message":"Image size must be less than 5 MB","details":"900 tokens"}}',
+      'The "image" is too large',
+      '{"max_tokens":4096,"error":"image exceeds 5 MB maximum"',
+      `{"error":"image exceeds 5 MB maximum","max_tokens":4096,"pad":"${'x'.repeat(70_000)}"}`,
+      'The image\nis too large',
+      'Input is 900 tokens. The image is too large.'
     ])
       expect([limitOf(400, body), limitOf(413, body)], body).toEqual(['media_limit', 'media_limit'])
 
@@ -203,6 +210,14 @@ describe('providerFailureKind precedence', () => {
         status: 413,
         providerCode: 'image_too_large',
         body: 'rejected'
+      }).limit
+    ).toBe('media_limit')
+    expect(
+      classifyProviderFailure({
+        provider: 'test',
+        status: 413,
+        message: '900 tokens',
+        body: 'image too large'
       }).limit
     ).toBe('media_limit')
     expect(limitOf(413, 'request too large')).toBe('payload_too_large')
@@ -229,9 +244,19 @@ describe('providerFailureKind precedence', () => {
       'context length for image and text must be at most 8192 tokens',
       'prompt is too long: images and text must be less than 200000 tokens',
       'images and text exceed 200000 tokens',
-      'image length must be less than 1000 tokens'
+      'image length must be less than 1000 tokens',
+      'Image length must be under the token limit (8192)',
+      '210000 tokens of text and images exceed the context window',
+      'too many media tokens',
+      'too many images: 12000 tokens',
+      'Images and text exceed the "token" limit',
+      'prompt is too long: images and text exceed max_input_tokens (8192)',
+      'images and text exceed maxInputTokens (8192)',
+      'This request has 210000 tokens. The text and images exceed the context window.'
     ])
-      expect(limitOf(413, body), body).toBe('payload_too_large')
+      expect([kindOf({ status: 400, body }), limitOf(400, body), limitOf(413, body)], body).toEqual(
+        ['context_overflow', undefined, 'payload_too_large']
+      )
   })
 
   it('ignores empty retry headers', () => {
