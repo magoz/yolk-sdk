@@ -696,6 +696,8 @@ describe('fastmail.send_verified_message', () => {
         ],
         [methods(['error', { type: 'vendorError' }, '0']), 'fastmail_method_error', unclear],
         [respond(408, {}), 'fastmail_request_failed', unclear],
+        [respond(302, {}), 'fastmail_request_failed', unclear],
+        [respond(202, {}), 'fastmail_request_failed', unclear],
         [
           methods(['EmailSubmission/set', { accountId: 'user', newState: '2', created: {} }, '0']),
           'fastmail_operation_failed',
@@ -744,6 +746,38 @@ describe('fastmail.send_verified_message', () => {
           underlying: { createdIds: ['s'], retryable: false }
         }
       })
+    })
+  )
+
+  it.effect('warns against resending only when a request that sends was made', () =>
+    Effect.gen(function* () {
+      const ids = {
+        emailId: 'm',
+        identityId: 'i',
+        draftsMailboxId: 'D',
+        sentMailboxId: 'S'
+      }
+
+      const untrusted = host([respond(200, { ...session, apiUrl: 'https://example.test/api/' })])
+      const refused = yield* Effect.flip(untrusted.invoke('send_message', ids))
+
+      expect(refused).toMatchObject({
+        code: 'fastmail_endpoint_unsupported',
+        message: 'Untrusted Fastmail API URL'
+      })
+      expect(untrusted.requests).toEqual([])
+
+      for (const [action, input, warned] of [
+        ['send_message', ids, true],
+        ['set_submissions', { create: { send: { emailId: 'm', identityId: 'i' } } }, true],
+        ['set_submissions', { create: {}, update: { s: { undoStatus: 'canceled' } } }, false],
+        ['set_submissions', { destroy: ['s'] }, false]
+      ] as const) {
+        const result = yield* host([discovery(), respond(503, {})]).invoke(action, input)
+
+        expect(JSON.stringify(result).includes('Do not resend automatically'), action).toBe(warned)
+        expect(result).toMatchObject({ error: { code: 'fastmail_request_failed', status: 503 } })
+      }
     })
   )
 

@@ -472,16 +472,19 @@ const unclearSendCodes = [
 const adviseSend = <A, R>(send: Effect.Effect<ActionResult<A>, ConnectorError, R>) =>
   send.pipe(
     Effect.mapBoth({
+      // The API URL is checked before the request leaves.
       onFailure: error =>
-        new ConnectorError({
-          cause: error.cause,
-          message: sendUnclear,
-          connectorId: error.connectorId,
-          actionId: error.actionId,
-          slotId: error.slotId,
-          code: error.code,
-          underlying: error.underlying
-        }),
+        error.code === 'fastmail_endpoint_unsupported'
+          ? error
+          : new ConnectorError({
+              cause: error.cause,
+              message: sendUnclear,
+              connectorId: error.connectorId,
+              actionId: error.actionId,
+              slotId: error.slotId,
+              code: error.code,
+              underlying: error.underlying
+            }),
       onSuccess: (result): ActionResult<A> => {
         if (Predicate.isTagged(result, 'Success')) return result
         const { code, status } = result.error
@@ -506,5 +509,11 @@ export const callConnected = (
 ) => {
   const run = callMethod(connection, method, input, responseSchema)
 
-  return method === 'EmailSubmission/set' && 'create' in input ? adviseSend(run) : run
+  const sends =
+    method === 'EmailSubmission/set' &&
+    'create' in input &&
+    Predicate.isObject(input.create) &&
+    Object.keys(input.create).length > 0
+
+  return sends ? adviseSend(run) : run
 }
