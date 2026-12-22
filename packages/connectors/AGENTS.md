@@ -90,7 +90,8 @@
 - Fastmail JMAP actions each fix their method and validate the session, account, response and call
   ID. Keep `fastmailJmapRequest`, `fastmailDavRequest` and raw transfers host-only. The attachment
   action checks message membership and length before delivering files. A submission can succeed
-  while its implicit email update fails; never automatically resend. `send_verified_message`
+  while its implicit email update fails, and Fastmail can drop its record within moments (RFC 8621
+  §7): never automatically resend, or read a missing record as unsent. `send_verified_message`
   (`sending.ts`) must report every failure before submission as unsent and every later one as
   uncertain. A mismatch names fields, never saved values. Compare parsed properties and the full
   header list: a parsed property hides repeated fields. Give a new read or setup failure a

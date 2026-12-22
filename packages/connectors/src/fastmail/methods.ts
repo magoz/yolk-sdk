@@ -296,7 +296,7 @@ export const fastmailSendMessageAction = defineAction({
   id: 'fastmail.send_message',
   access: 'destructive',
   description:
-    'Submit a saved draft once and move it to Sent on acceptance. Never retry without checking submission status.',
+    'Submit a saved draft once and move it to Sent on acceptance. After an unclear result look in Sent and never resend automatically: a missing submission record does not prove it was not sent.',
   inputSchema: closedInput({
     accountId,
     emailId: Id,
@@ -467,7 +467,7 @@ export const fastmailJmapActions = [
     'read',
     get,
     got,
-    'Read submission and delivery status.'
+    'Read submission and delivery status. The server can drop a record soon after sending, so a missing one does not mean the email was not sent.'
   ),
   submission(
     'submission_changes',
@@ -483,7 +483,7 @@ export const fastmailJmapActions = [
     'read',
     query,
     queried,
-    'Find submissions.'
+    'Find submissions. The server can drop a record soon after sending, so no match does not mean the email was not sent.'
   ),
   submission(
     'submission_query_changes',
