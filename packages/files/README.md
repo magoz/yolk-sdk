@@ -33,11 +33,11 @@ streaming host writes to a temporary key while hashing, then copies the object t
 ## Install
 
 ```bash
-pnpm add @yolk-sdk/files@canary @yolk-sdk/agent@canary effect@4.2.0
+pnpm add @yolk-sdk/files@canary @yolk-sdk/agent@canary effect@4.2.2
 ```
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
-`effect` `~4.2.0` (tested on 4.2.0) in host code. Published package metadata requires Node.js 22+.
+`effect` `~4.2.0` (tested on 4.2.2) in host code. Published package metadata requires Node.js 22+.
 The package is runtime-neutral (Web Crypto, no Node builtins).
 
 ## Subpaths

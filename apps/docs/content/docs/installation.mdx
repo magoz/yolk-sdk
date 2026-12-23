@@ -6,10 +6,10 @@ description: Install canary Yolk packages with matching lockstep versions.
 Yolk packages release in lockstep. Until the first stable release, npm's `latest` tag tracks the newest `canary`. Keep every `@yolk-sdk/*` dependency on the same version.
 
 ```bash
-pnpm add @yolk-sdk/agent@canary effect@4.2.0
+pnpm add @yolk-sdk/agent@canary effect@4.2.2
 ```
 
-`effect` is a peer dependency of every package (`~4.2.0`, tested on `4.2.0`), so the host installs
+`effect` is a peer dependency of every package (`~4.2.0`, tested on `4.2.2`), so the host installs
 it and every package shares that one copy. Effect patch releases satisfy the range; a new Effect
 minor needs a new Yolk canary, because Yolk calls Effect's unstable `http`, `process`, and `socket`
 modules. Install `@effect/platform-node` at the same version as `effect` when you use
