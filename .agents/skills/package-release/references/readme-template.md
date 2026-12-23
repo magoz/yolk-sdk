@@ -17,8 +17,8 @@ pnpm add @yolk-sdk/<name>@canary [related @yolk-sdk deps] effect@4.2.2  # peer `
 ````
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
-`effect` (`~4.2.0`, tested on 4.2.2) in host code; update install snippets and the peer range when
-the workspace Effect catalog changes.
+`effect` (`~4.2.0`, tested on 4.2.2) in host code; update install snippets and the tested version
+when the workspace Effect catalog changes, and the peer range when its minor does.
 
 ## Subpaths
 

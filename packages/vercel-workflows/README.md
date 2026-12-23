@@ -11,7 +11,7 @@ pnpm add @yolk-sdk/vercel-workflows@canary effect@4.2.2 workflow@^5.0.0-beta.42
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
 `effect` `~4.2.0` (tested on 4.2.2) in host code. Requires Node.js 22+ and a server runtime
-supported by Vercel Workflow. Keep one `ws` version installed (`@effect/platform-node` 4.2.0 needs
+supported by Vercel Workflow. Keep one `ws` version installed (`@effect/platform-node` 4.2 needs
 ^8.23.1): two copies install `@workflow/core` twice and the Workflow build fails with duplicate step
 ids.
 
