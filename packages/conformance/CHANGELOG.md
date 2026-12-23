@@ -1,5 +1,12 @@
 # @yolk-sdk/conformance
 
+## 0.1.0-canary.195
+
+### Patch Changes
+
+- 09de63b: Test against Effect 4.2.2, a patch release of Effect 4.2. The peer range stays `~4.2.0`, so hosts can
+  move `effect` and the coordinated `@effect/*` packages to 4.2.2 on their own. Yolk APIs are unchanged.
+
 ## 0.1.0-canary.194
 
 ### Patch Changes
