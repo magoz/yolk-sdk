@@ -1,5 +1,20 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.195
+
+### Patch Changes
+
+- 09de63b: Test against Effect 4.2.2, a patch release of Effect 4.2. The peer range stays `~4.2.0`, so hosts can
+  move `effect` and the coordinated `@effect/*` packages to 4.2.2 on their own. Yolk APIs are unchanged.
+- cb4e009: After an unclear Fastmail send, the action descriptions and docs now say to look in Sent instead of
+  checking submissions, and never to resend automatically. Fastmail can drop a submission record
+  within moments of sending and the move to Sent can fail, so a missing record or Sent copy does not
+  prove the email was not sent. The error messages of an unclear send say the same. Their codes are
+  unchanged.
+- Updated dependencies [09de63b]
+  - @yolk-sdk/agent@0.1.0-canary.195
+  - @yolk-sdk/conformance@0.1.0-canary.195
+
 ## 0.1.0-canary.194
 
 ### Patch Changes
