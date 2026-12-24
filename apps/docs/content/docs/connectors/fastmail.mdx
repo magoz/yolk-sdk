@@ -136,7 +136,7 @@ For a text draft, call `create_draft` with `draftsMailboxId`, `from`, `to` (an a
 
 ### Handle errors
 
-For a `ConnectorError`, match `error.code`, never the message. Fastmail sets `fastmail_transport_failed`, `fastmail_credential_invalid`, `fastmail_endpoint_unsupported` or `fastmail_response_invalid`. Other errors leave it undefined. After a write, any of these can mean an unknown outcome.
+For a `ConnectorError`, match `error.code`, never the message. Fastmail sets `fastmail_transport_failed`, `fastmail_credential_invalid`, `fastmail_endpoint_unsupported` or `fastmail_response_invalid`. Other errors leave it undefined. After a write, any of these can mean an unknown outcome, with one exception: if a `send_message` or `set_submissions` call fails with `fastmail_endpoint_unsupported`, nothing was sent. Fastmail returned an API URL outside the [regional endpoints](#regional-endpoints), and the connector stopped before sending the request.
 
 ## Calendars, vCards and files
 
