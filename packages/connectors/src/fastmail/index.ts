@@ -5,7 +5,7 @@ import { draftActions } from './drafts.ts'
 import { messageActions } from './messages.ts'
 import { mutationActions } from './mutations.ts'
 import { fastmailJmapActions } from './methods.ts'
-import { fastmailSendVerifiedMessageAction } from './sending.ts'
+import { fastmailCancelScheduledSendAction, fastmailSendVerifiedMessageAction } from './sending.ts'
 import { fastmailConnectorId } from './shared.ts'
 
 export {
@@ -56,6 +56,7 @@ export {
   FastmailReviewedDraft,
   FastmailSendingIdentity,
   fastmailAccountCanSend,
+  fastmailCancelScheduledSendAction,
   fastmailFindSendingIdentity,
   fastmailSendVerifiedMessageAction,
   fastmailVerifyDraft
@@ -90,6 +91,7 @@ export const FastmailConnector = defineConnector({
   actions: [
     ...fastmailJmapActions,
     fastmailSendVerifiedMessageAction,
+    fastmailCancelScheduledSendAction,
     ...fastmailDavActions,
     ...messageActions,
     ...draftActions,

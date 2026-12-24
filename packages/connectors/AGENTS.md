@@ -95,10 +95,14 @@
   (`sending.ts`) must report every failure before submission as unsent and every later one as
   uncertain, unless the response proves a rejection (`adviseSend` in `jmap.ts`). A mismatch names
   fields, never saved values. Compare parsed properties and the full header list: a parsed property
-  hides repeated fields. Give a new read or setup failure a `FastmailErrorCode`. `FastmailDavClient`
-  carries DAV verbs outside the standard HTTP port. Preserve separate slots, fixed origins, no
-  redirects and strong ETag checks. DAV XML parsing is namespace-aware and refuses DTDs. Keep
-  fixtures synthetic.
+  hides repeated fields. A scheduled send holds the draft with HOLDUNTIL. Fastmail advertises
+  `maxDelayedSend` but no FUTURERELEASE extension, moves the email to Sent itself, and drops the
+  record on both sending and cancelling, but leaves a cancelled email in Scheduled (live test,
+  2026-12-24). The Date header is fixed when the draft is saved, so the draft carries
+  `scheduledSendAt` and sending refuses a different one. Give a new read or setup failure a
+  `FastmailErrorCode`. `FastmailDavClient` carries DAV verbs outside the standard HTTP port.
+  Preserve separate slots, fixed origins, no redirects and strong ETag checks. DAV XML parsing is
+  namespace-aware and refuses DTDs. Keep fixtures synthetic.
 - Fastmail discovery can return regional endpoints. Check the exact HTTPS host and path before
   sending a bearer token. When adding a site, cover JMAP requests, uploads and downloads together in
   `test/fastmail.test.ts`. Hosts with their own download allowlist must also admit the site's

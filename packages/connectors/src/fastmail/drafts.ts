@@ -107,7 +107,7 @@ export const fastmailDraftReplyAction = defineAction({
   id: 'fastmail.draft_reply',
   access: 'write',
   description:
-    'Save an unsent reply to Reply-To or From using the original Message-ID and references. Review recipients before sending.',
+    'Save an unsent reply to Reply-To or From using the original Message-ID and references. Review recipients before sending. Does not send, even with scheduledSendAt.',
   inputSchema: closedInput({ ...message, ...draftContent }),
   outputSchema: saved,
   execute: ({ integration, input }) =>
@@ -144,7 +144,7 @@ export const fastmailDraftUpdateAction = defineAction({
   id: 'fastmail.draft_update',
   access: 'destructive',
   description:
-    'Replace a draft with a new message ID. Supply all recipients, body and attachments again. Preserves reply references. Does not send.',
+    'Replace a draft with a new message ID. Supply all recipients, body and attachments again. Preserves reply references, not the scheduled time. Does not send, even with scheduledSendAt.',
   inputSchema: closedInput({ ...message, ...draftFields }),
   outputSchema: saved,
   execute: ({ integration, input }) =>
@@ -210,7 +210,8 @@ export const draftActions = [
   defineAction({
     id: 'fastmail.draft_compose',
     access: 'write',
-    description: 'Save a text or HTML draft in the account’s Drafts mailbox. Does not send.',
+    description:
+      'Save a text or HTML draft in the account’s Drafts mailbox. Does not send, even with scheduledSendAt.',
     inputSchema: closedInput({ accountId, ...draftFields }),
     outputSchema: saved,
     execute: ({ integration, input }) =>

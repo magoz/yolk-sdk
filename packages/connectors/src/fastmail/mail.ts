@@ -13,6 +13,18 @@ export const message = { accountId, messageId: Id }
 export const mailFailure = (code: string, message: string) =>
   new ProviderFailure({ code: `fastmail_${code}`, message })
 
+/** Turns a provider failure into a failed result. Connector errors stay errors. */
+export const settled = <A, R>(run: Effect.Effect<A, ConnectorError | ProviderFailure, R>) =>
+  Effect.gen(function* () {
+    const result = yield* run.pipe(Effect.result)
+
+    if (Result.isSuccess(result)) return ActionResult.success(result.success)
+
+    if (result.failure instanceof ProviderFailure) return ActionResult.failure(result.failure)
+
+    return yield* Effect.fail(result.failure)
+  })
+
 export const withMail = <A, R>(
   integration: ConnectorIntegration,
   requested: string | undefined,
@@ -22,13 +34,8 @@ export const withMail = <A, R>(
     const connection = yield* connectAccount(integration, 'mail', requested)
 
     if (Predicate.isTagged(connection, 'Failure')) return connection
-    const result = yield* run(connection.value).pipe(Effect.result)
 
-    if (Result.isSuccess(result)) return ActionResult.success(result.success)
-
-    if (result.failure instanceof ProviderFailure) return ActionResult.failure(result.failure)
-
-    return yield* Effect.fail(result.failure)
+    return yield* settled(run(connection.value))
   })
 
 export const mailMethod = <A>(
@@ -120,7 +127,7 @@ export const mailboxRoles = (connection: AccountConnection) =>
       })
     )
 
-    return (role: 'trash' | 'inbox' | 'drafts') => {
+    return (role: 'trash' | 'inbox' | 'drafts' | 'scheduled') => {
       const matches = list.filter(box => box.role === role)
       const box = matches[0]
 

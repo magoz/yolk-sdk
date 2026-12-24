@@ -61,6 +61,19 @@ const mutation = envelope({
   destroyed: maybeIds
 })
 
+// `sendAt` is the time Fastmail confirms for a scheduled email.
+const submitted = envelope({
+  ...mutation.fields.result.fields,
+  created: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({ id: Schema.String, sendAt: text, undoStatus: text })
+      )
+    )
+  )
+})
+
 // The generated address is only in this acknowledgement.
 const maskedMutation = envelope({
   ...mutation.fields.result.fields,
@@ -207,9 +220,9 @@ export const fastmailJmapOutputs = {
   'fastmail.query_submissions': query,
   'fastmail.submission_changes': changes,
   'fastmail.submission_query_changes': queryChanges,
-  'fastmail.set_submissions': mutation,
-  'fastmail.send_message': mutation,
-  'fastmail.send_verified_message': mutation,
+  'fastmail.set_submissions': submitted,
+  'fastmail.send_message': submitted,
+  'fastmail.send_verified_message': submitted,
   'fastmail.get_vacation_response': list({
     isEnabled: Schema.optionalKey(Schema.Boolean),
     fromDate: text,

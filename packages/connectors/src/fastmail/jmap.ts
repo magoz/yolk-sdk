@@ -3,7 +3,7 @@ import { Effect, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { defineAction } from '../action.ts'
 import { closedInput } from '../closed-input.ts'
-import { ConnectorError } from '../error.ts'
+import type { ConnectorError } from '../error.ts'
 import { ConnectorHttpClient, ConnectorHttpRequest } from '../http.ts'
 import type { ConnectorIntegration } from '../integration.ts'
 import { ActionResult, ProviderFailure } from '../result.ts'
@@ -17,6 +17,7 @@ import {
   invalidResponse,
   json,
   ObjectData,
+  reworded,
   scopesFor,
   transportError,
   noInput,
@@ -455,7 +456,8 @@ const callMethod = (
   })
 
 const sendUnclear = [
-  'Do not resend automatically: the email may have been sent. Look for it in Sent.',
+  'Do not resend automatically: the email may have been sent. Look for it in Sent, or in Scheduled',
+  'if it had a scheduled time.',
   'A missing Sent copy or submission record, or a remaining draft, does not rule out sending.'
 ].join(' ')
 
@@ -474,17 +476,7 @@ const adviseSend = <A, R>(send: Effect.Effect<ActionResult<A>, ConnectorError, R
     Effect.mapBoth({
       // The API URL is checked before the request leaves.
       onFailure: error =>
-        error.code === 'fastmail_endpoint_unsupported'
-          ? error
-          : new ConnectorError({
-              cause: error.cause,
-              message: sendUnclear,
-              connectorId: error.connectorId,
-              actionId: error.actionId,
-              slotId: error.slotId,
-              code: error.code,
-              underlying: error.underlying
-            }),
+        error.code === 'fastmail_endpoint_unsupported' ? error : reworded(error, sendUnclear),
       onSuccess: (result): ActionResult<A> => {
         if (Predicate.isTagged(result, 'Success')) return result
         const { code, status } = result.error

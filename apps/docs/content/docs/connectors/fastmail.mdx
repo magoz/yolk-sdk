@@ -29,7 +29,7 @@ Run the Effect with the host layer. On success, use `value.messages` for summari
 
 ## Work with mail
 
-The connector has 104 actions. All short names below take the `fastmail.` prefix. Mail actions accept an optional `accountId` and otherwise use the primary mail account.
+The connector has 105 actions. All short names below take the `fastmail.` prefix. Mail actions accept an optional `accountId` and otherwise use the primary mail account.
 
 - `search` and `list_drafts` return metadata newest first. Combine `text`, `mailboxId`, `isRead` and `isStarred`. Page these and `get_thread` with zero-based `position` and `limit` (default 20, maximum 50).
 - `get_message` and `get_thread` return recipients, flags, mailbox IDs, a snippet and attachment metadata. The default `full` format prefers plain text, then HTML. Check `bodyMimeType`, `encodingProblem` and `truncated` (16,000 characters per message, 64,000 bytes requested per part). Use `format: 'metadata'` to omit bodies. For native headers and body projections use `get_emails`.
@@ -72,11 +72,38 @@ const send = FastmailConnector.invoke({
 - `fastmailFindSendingIdentity(integration, { from })` returns the `id` and `name` for an exact address. It fails with `fastmail_identity_mismatch` for a wildcard or duplicate address. Use the name as `fromName` when you save the draft and when you send. An unnamed identity has an empty `name`: omit `fromName`.
 - The draft must have one plain text or HTML body, optionally followed by regular attachments. Inline files and alternative bodies do not match. Neither do recipient display names, recipient groups or repeated address, subject and reply headers. Other headers, such as a read receipt request, are not compared.
 - Sending uses the primary submission account, which can differ from the primary mail account. If the token reaches several accounts, pass the same `accountId` when you save, check and send.
-- `fastmail_draft_mismatch`, `fastmail_draft_unverified` and `fastmail_send_unavailable` mean nothing was sent. For a mismatch, `error.underlying.mismatched` names the fields. A credential error from this action also starts with `Nothing was sent`, and a `validation_failed` error without a `code` means the input was rejected before any request. After any other failure, never resend automatically. Most JMAP method errors and HTTP 4xx responses except 408 mean the server rejected the send. Otherwise the email may have been sent and the message says so: look for it in Sent and let a person decide whether to send again. Do not rely on `get_submissions` or `query_submissions`: the server can drop a record any time after sending ([RFC 8621 §7](https://www.rfc-editor.org/rfc/rfc8621#section-7)), and Fastmail did so within moments in a live test. A message missing from Sent or still in Drafts proves nothing either, because the move to Sent can fail on its own.
+- `fastmail_draft_mismatch`, `fastmail_draft_unverified`, `fastmail_schedule_refused` and `fastmail_send_unavailable` mean nothing was sent. For a mismatch, `error.underlying.mismatched` names the fields. A credential error from this action also starts with `Nothing was sent`, and a `validation_failed` error without a `code` means the input was rejected before any request. After any other failure, never resend automatically. Most JMAP method errors and HTTP 4xx responses except 408 mean the server rejected the send. Otherwise the email may have been sent and the message says so: look for it in Sent and let a person decide whether to send again. Do not rely on `get_submissions` or `query_submissions`: the server can drop a record any time after sending ([RFC 8621 §7](https://www.rfc-editor.org/rfc/rfc8621#section-7)), and Fastmail did so within moments in a live test. A message missing from Sent or still in Drafts proves nothing either, because the move to Sent can fail on its own.
 
 To check a draft before asking for approval, call `fastmailVerifyDraft(integration, input)` with the same input. It sends nothing. Folders and identities can change afterwards, so still send with `send_verified_message`. `fastmailAccountCanSend(session, accountId)` checks a discovered session for writable mail and submission on that account.
 
-`send_message` submits a draft by ID without comparing its content.
+`send_message` submits a draft by ID without comparing its content or scheduling it.
+
+### Schedule a send
+
+Save the draft with `scheduledSendAt`, then pass the same time to `send_verified_message`. Fastmail holds the email in Scheduled and moves it to Sent when it goes out. Your host does not need to be running.
+
+```ts title="Schedule after review (host fragment)"
+const scheduledSendAt = '2026-12-28T09:00:00+01:00'
+
+const draft = FastmailConnector.invoke({
+  integration,
+  action: 'fastmail.draft_compose',
+  input: { from, fromName, to, subject, text, scheduledSendAt }
+})
+
+// After review, with the draft's messageId as emailId in `reviewed`:
+const schedule = FastmailConnector.invoke({
+  integration,
+  action: 'fastmail.send_verified_message',
+  input: { ...reviewed, scheduledSendAt }
+})
+```
+
+- Use an exact time with seconds and an offset, or `Z`. Omit it to send immediately.
+- The draft's `Date` header, which recipients see, is set when the draft is saved. If the draft and the send disagree about the time, `fastmail_draft_mismatch` names `scheduledSendAt` and nothing is sent. That includes sending a draft dated in the future without a schedule. To change the time, replace the draft with `draft_update`.
+- `fastmail_schedule_refused` means nothing was sent: the time has passed or is beyond the account's `maxDelayedSend`, the account cannot schedule, or it has no Scheduled folder yet. Fastmail creates the folder when you first schedule an email in its app.
+- On success, `result.created.send` has the submission `id` and the confirmed `sendAt`. If Fastmail accepts the email without confirming that time, the action fails with `fastmail_schedule_unconfirmed`. Do not resend: look in Scheduled and Sent.
+- `cancel_scheduled_send` takes the `submissionId`, stops the email and moves it back to Drafts. To list scheduled emails, call `query_submissions` with `filter: { undoStatus: 'pending' }`. `fastmail_not_scheduled` means it was already sent or cancelled: Fastmail drops the record in both cases, so look in Sent and Drafts. After any other failure the email may still be sent.
 
 ## Choose credentials
 
@@ -91,7 +118,7 @@ Bind only the slots you need. Credentials stay in the host. Fastmail Basic plans
 
 DAV accepts `UsernamePasswordCredential` with the full account username and a scoped [app password](https://www.fastmail.com/help/security/security-basics/app-passwords/), or `OAuthCredential` with the corresponding access. For OAuth calendar and address book discovery, set integration `config.username` to the Fastmail login address. Never use a normal login password.
 
-For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message` and `send_verified_message` require mail and submission. A mail scope can grant write access; enforce action permissions in the host.
+For distribution, follow [Fastmail OAuth](https://www.fastmail.com/dev/). Public redirects require registration. Use authorization code with PKCE and rotate the refresh token on every refresh. The host owns consent, refresh, revocation and storage. `fastmailOAuth` exposes endpoints and the mail, contacts, calendars and MCP scopes from Fastmail's [authorization server metadata](https://api.fastmail.com/.well-known/oauth-authorization-server). For JMAP, `fastmailScopes` lists capability URIs. Request core plus the relevant capability. `send_message`, `send_verified_message` and `cancel_scheduled_send` require mail and submission. A mail scope can grant write access; enforce action permissions in the host.
 
 ## Regional endpoints
 
@@ -110,15 +137,15 @@ Discovery uses `api.fastmail.com`. Fastmail can return global or regional URLs d
 
 All names in these tables have the `fastmail.` prefix. Arguments follow [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620), [Mail](https://www.rfc-editor.org/rfc/rfc8621), [Contacts](https://www.rfc-editor.org/rfc/rfc9610) and [Masked Email](https://www.fastmail.com/dev/). Filter objects, projected record fields and patch objects use native JSON. A `create` map uses client-selected keys; an `update` map uses server IDs. Use `ifInState` to guard changes. Destruction actions take `destroy`, an array of IDs.
 
-| Resource                          | Actions                                                                                                                                                                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Folders and labels                | `get_mailboxes`, `query_mailboxes`, `mailbox_changes`, `mailbox_query_changes`, `set_mailboxes`, `delete_mailboxes`                                                                                                                               |
-| Conversations                     | `get_threads`, `thread_changes`                                                                                                                                                                                                                   |
-| Messages                          | `get_emails`, `query_emails`, `email_changes`, `email_query_changes`, `get_search_snippets`, `set_emails`, `delete_emails`, `copy_emails`, `import_emails`, `parse_emails`, `copy_blobs`                                                          |
-| Sending                           | `create_draft`, `send_message`, `send_verified_message`, `get_identities`, `identity_changes`, `set_identities`, `delete_identities`, `get_submissions`, `query_submissions`, `submission_changes`, `submission_query_changes`, `set_submissions` |
-| Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                                                        |
-| Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                                          |
-| Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                                                  |
+| Resource                          | Actions                                                                                                                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folders and labels                | `get_mailboxes`, `query_mailboxes`, `mailbox_changes`, `mailbox_query_changes`, `set_mailboxes`, `delete_mailboxes`                                                                                                                                                        |
+| Conversations                     | `get_threads`, `thread_changes`                                                                                                                                                                                                                                            |
+| Messages                          | `get_emails`, `query_emails`, `email_changes`, `email_query_changes`, `get_search_snippets`, `set_emails`, `delete_emails`, `copy_emails`, `import_emails`, `parse_emails`, `copy_blobs`                                                                                   |
+| Sending                           | `create_draft`, `send_message`, `send_verified_message`, `cancel_scheduled_send`, `get_identities`, `identity_changes`, `set_identities`, `delete_identities`, `get_submissions`, `query_submissions`, `submission_changes`, `submission_query_changes`, `set_submissions` |
+| Auto-replies and masked addresses | `get_vacation_response`, `set_vacation_response`, `get_masked_emails`, `set_masked_emails`                                                                                                                                                                                 |
+| Address books                     | `get_address_books`, `address_book_changes`, `set_address_books`, `delete_address_books`                                                                                                                                                                                   |
+| Contacts and groups               | `get_contacts`, `query_contacts`, `contact_changes`, `contact_query_changes`, `set_contacts`, `delete_contacts`, `copy_contacts`                                                                                                                                           |
 
 `set_address_books` accepts `name`, `description`, `sortOrder` and `isSubscribed`, plus `onSuccessSetIsDefault` to change the default book. It rejects sharing fields. Change sharing from the host with `fastmailJmapRequest`.
 

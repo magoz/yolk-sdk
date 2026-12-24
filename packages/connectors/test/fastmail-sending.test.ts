@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import {
   BearerTokenCredential,
   ConnectorBinaryHttpClient,
@@ -800,6 +801,309 @@ describe('fastmail.send_verified_message', () => {
       )
 
       expect((yield* refused).cause).toBe('validation_failed')
+    })
+  )
+})
+
+describe('Fastmail scheduled sends', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z')
+
+  const scheduledSendAt = '2026-12-28T09:00:00+01:00'
+
+  const until = '2026-12-28T08:00:00Z'
+
+  const input = { ...reviewed, cc: ['c@example.test', 'a@example.test'], scheduledSendAt }
+
+  const dated = {
+    cc: list(input.cc),
+    sentAt: scheduledSendAt
+  }
+
+  const dateHeader = { name: 'Date', value: ' Mon, 28 Dec 2026 09:00:00 +0100' }
+
+  const scheduler = (maxDelayedSend: Schema.Json) =>
+    discovery({
+      user: {
+        ...account,
+        accountCapabilities: { [mail]: {}, [submission]: { maxDelayedSend } }
+      }
+    })
+
+  const roles = (list: ReadonlyArray<Schema.JsonObject>) =>
+    methods(['Mailbox/get', { accountId: 'user', state: '1', list }, '0'])
+
+  const boxes = roles([...folders, { id: 'H', role: 'scheduled' }])
+
+  const week = scheduler(7 * 24 * 60 * 60)
+
+  const saveDated = reads({ draft: dated, extraHeaders: [dateHeader] })
+
+  const held = (sendAt: string) =>
+    methods(
+      [
+        'EmailSubmission/set',
+        {
+          accountId: 'user',
+          newState: '2',
+          created: { send: { id: 's', sendAt, undoStatus: 'pending' } }
+        },
+        '0'
+      ],
+      ['Email/set', { accountId: 'user', newState: '3', updated: { m: null } }, '0']
+    )
+
+  it.effect('holds the reviewed draft until its time and files it in Scheduled', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now)
+      const h = host([week, boxes, saveDated, held(until)])
+
+      expect(yield* h.invoke('send_verified_message', input)).toMatchObject({
+        _tag: 'Success',
+        value: { result: { created: { send: { id: 's', sendAt: until } } } }
+      })
+      expect(h.requests.at(-1)?.methodCalls[0]?.[1]).toEqual({
+        accountId: 'user',
+        create: {
+          send: {
+            emailId: 'm',
+            identityId: 'i',
+            envelope: {
+              mailFrom: { email: from, parameters: { HOLDUNTIL: until } },
+              // Every To, Cc and Bcc address once.
+              rcptTo: list([
+                'a@example.test',
+                'b@example.test',
+                'c@example.test',
+                'hidden@example.test'
+              ])
+            }
+          }
+        },
+        onSuccessUpdateEmail: {
+          '#send': { 'keywords/$draft': null, 'mailboxIds/D': null, 'mailboxIds/H': true }
+        }
+      })
+    })
+  )
+
+  it.effect('refuses a time Fastmail cannot hold, before any submission', () =>
+    Effect.gen(function* () {
+      const late = Date.parse(until)
+
+      for (const [at, answers, reason] of [
+        [late, [week], 'has passed'],
+        [now, [scheduler(60)], 'at most 60 seconds'],
+        [now, [scheduler(0)], 'cannot schedule'],
+        [now, [discovery()], 'cannot schedule'],
+        [now, [week, roles(folders)], 'No Scheduled folder']
+      ] as const) {
+        yield* TestClock.setTime(at)
+
+        for (const preview of [false, true]) {
+          const h = host(answers)
+
+          const result = yield* preview
+            ? fastmailVerifyDraft(integration, input).pipe(Effect.provide(h.layer))
+            : h.invoke('send_verified_message', input)
+
+          expect(result).toMatchObject({
+            error: {
+              code: 'fastmail_schedule_refused',
+              message: expect.stringMatching(new RegExp(`^Nothing was sent.*${reason}`, 'u'))
+            }
+          })
+          expect(sentMethods(h)).not.toContain('EmailSubmission/set')
+        }
+      }
+
+      yield* TestClock.setTime(now)
+      const unread = host([week, respond(503, {})])
+
+      expect(yield* unread.invoke('send_verified_message', input)).toMatchObject({
+        error: { code: 'fastmail_draft_unverified' }
+      })
+    })
+  )
+
+  it.effect('refuses a draft whose date is not the reviewed schedule', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now)
+      const { scheduledSendAt: _time, ...immediate } = input
+      const other = '2026-12-28T09:00:01+01:00'
+
+      for (const [value, answers] of [
+        // Sending this one now would deliver it days early.
+        [immediate, [discovery(), saveDated]],
+        [input, [week, boxes, reads({ draft: { ...dated, sentAt: '2026-12-24T12:00:00Z' } })]],
+        [{ ...input, scheduledSendAt: other }, [week, boxes, saveDated]],
+        [input, [week, boxes, reads({ draft: dated })]],
+        [input, [week, boxes, reads({ draft: dated, extraHeaders: [dateHeader, dateHeader] })]]
+      ] as const) {
+        const h = host(answers)
+
+        expect(yield* h.invoke('send_verified_message', value)).toMatchObject({
+          error: {
+            code: 'fastmail_draft_mismatch',
+            underlying: { mismatched: ['scheduledSendAt'] }
+          }
+        })
+        expect(sentMethods(h)).not.toContain('EmailSubmission/set')
+      }
+
+      // The same instant in another offset is the same schedule, and an ordinary draft still sends.
+      const utc = host([week, boxes, saveDated, held(until)])
+
+      expect(
+        yield* utc.invoke('send_verified_message', { ...input, scheduledSendAt: until })
+      ).toMatchObject({ _tag: 'Success' })
+
+      const ordinary = host([
+        discovery(),
+        reads({ draft: { ...dated, sentAt: '2026-12-24T12:00:01Z' } }),
+        accepted
+      ])
+
+      expect(yield* ordinary.invoke('send_verified_message', immediate)).toMatchObject({
+        _tag: 'Success'
+      })
+    })
+  )
+
+  it.effect('never reports an unconfirmed time as scheduled or as unsent', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now)
+
+      for (const answer of [held('2026-12-24T12:00:00Z'), accepted]) {
+        const result = yield* host([week, boxes, saveDated, answer]).invoke(
+          'send_verified_message',
+          input
+        )
+
+        expect(result).toMatchObject({
+          error: {
+            code: 'fastmail_schedule_unconfirmed',
+            message: expect.stringContaining('Do not resend')
+          }
+        })
+      }
+    })
+  )
+
+  it.effect('dates a scheduled draft and rejects times that are not exact', () =>
+    Effect.gen(function* () {
+      const draft = {
+        draftsMailboxId: 'D',
+        from,
+        to: ['a@example.test'],
+        subject: 'Hi',
+        text: 'Hi'
+      }
+
+      const saved = methods([
+        'Email/set',
+        { accountId: 'user', newState: '2', created: { draft: { id: 'm' } } },
+        '0'
+      ])
+
+      const h = host([discovery(), saved, discovery(), saved])
+      yield* h.invoke('create_draft', { ...draft, scheduledSendAt })
+      yield* h.invoke('create_draft', draft)
+
+      const [scheduled, ordinary] = h.requests.map(request =>
+        JSON.stringify(request.methodCalls[0]?.[1])
+      )
+
+      expect(scheduled).toContain(`"sentAt":"${scheduledSendAt}"`)
+      expect(ordinary).not.toContain('sentAt')
+
+      for (const time of [
+        '2026-12-28',
+        '2026-12-28T09:00:00',
+        '2026-12-28T09:00+01:00',
+        '2026-02-30T09:00:00Z',
+        '2026-12-28T24:00:00Z',
+        '2026-12-28T09:00:00+99:00',
+        'Monday'
+      ]) {
+        const refused = h.invoke('create_draft', { ...draft, scheduledSendAt: time })
+        expect((yield* Effect.flip(refused)).cause, time).toBe('validation_failed')
+      }
+    })
+  )
+
+  const pending = (undoStatus?: string) =>
+    methods([
+      'EmailSubmission/get',
+      {
+        accountId: 'user',
+        state: '1',
+        list: undoStatus ? [{ id: 's', emailId: 'm', undoStatus }] : [],
+        notFound: undoStatus ? [] : ['s']
+      },
+      'submission'
+    ])
+
+  const cancelled = methods(
+    ['EmailSubmission/set', { accountId: 'user', newState: '2', updated: { s: { id: 's' } } }, '0'],
+    ['Email/set', { accountId: 'user', newState: '3', updated: { m: null } }, '0']
+  )
+
+  it.effect('cancels a pending send and returns the email to Drafts in one request', () =>
+    Effect.gen(function* () {
+      const h = host([discovery(), pending('pending'), boxes, cancelled])
+
+      expect(yield* h.invoke('cancel_scheduled_send', { submissionId: 's' })).toEqual({
+        _tag: 'Success',
+        value: { submissionId: 's', messageId: 'm' }
+      })
+      expect(h.requests.at(-1)?.methodCalls).toEqual([
+        [
+          'EmailSubmission/set',
+          {
+            accountId: 'user',
+            update: { s: { undoStatus: 'canceled' } },
+            onSuccessUpdateEmail: {
+              s: { 'keywords/$draft': true, 'mailboxIds/H': null, 'mailboxIds/D': true }
+            }
+          },
+          '0'
+        ]
+      ])
+    })
+  )
+
+  it.effect('never claims a cancellation it cannot confirm', () =>
+    Effect.gen(function* () {
+      for (const status of [undefined, 'final', 'canceled']) {
+        const h = host([discovery(), pending(status)])
+
+        expect(yield* h.invoke('cancel_scheduled_send', { submissionId: 's' })).toMatchObject({
+          error: { code: 'fastmail_not_scheduled' }
+        })
+        expect(sentMethods(h)).toEqual(['EmailSubmission/get'])
+      }
+
+      const unclear = expect.stringContaining('may still be sent')
+
+      const refused = methods([
+        'EmailSubmission/set',
+        { accountId: 'user', newState: '2', notUpdated: { s: { type: 'cannotUnsend' } } },
+        '0'
+      ])
+
+      for (const answer of [refused, respond(503, {})]) {
+        const h = host([discovery(), pending('pending'), boxes, answer])
+
+        expect(yield* h.invoke('cancel_scheduled_send', { submissionId: 's' })).toMatchObject({
+          error: { message: unclear }
+        })
+      }
+
+      const lost = host([discovery(), pending('pending'), boxes, transportFailed])
+
+      expect(
+        yield* Effect.flip(lost.invoke('cancel_scheduled_send', { submissionId: 's' }))
+      ).toMatchObject({ code: 'fastmail_transport_failed', message: unclear })
     })
   )
 })
