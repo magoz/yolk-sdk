@@ -396,9 +396,11 @@ const sameFiles = (item: typeof savedDraft.Type, expected: Reviewed) => {
 // Fastmail's clock, so one sent at once passes even where this clock is behind.
 const sameSchedule = (item: typeof savedDraft.Type, scheduled: string | undefined, now: number) => {
   const dated = Date.parse(item.sentAt ?? '')
-  const hasDate = item.sentAt !== undefined && item.sentAt !== null
+  const hasDate = item.headers.some(({ name }) => name.trim().toLowerCase() === 'date')
 
-  if (!sameHeader(item, 'date', hasDate, raw => Date.parse(raw) === dated)) return false
+  if (hasDate !== Predicate.isString(item.sentAt)) return false
+
+  if (hasDate && !sameHeader(item, 'date', true, raw => Date.parse(raw) === dated)) return false
 
   if (scheduled !== undefined) return dated === Date.parse(scheduled)
 

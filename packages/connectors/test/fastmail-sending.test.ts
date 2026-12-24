@@ -968,7 +968,13 @@ describe('Fastmail scheduled sends', () => {
         [immediate, [discovery(), saveDated]],
         // Less than a minute early is still early, and a header the parser dropped counts too.
         [immediate, [discovery(), reads({ draft: near, extraHeaders: [nearHeader] })]],
-        [immediate, [discovery(), reads({ draft: { cc: dated.cc }, extraHeaders: [dateHeader] })]],
+        ...[dateHeader, { name: 'Date', value: '' }].map(
+          header =>
+            [
+              immediate,
+              [discovery(), reads({ draft: { cc: dated.cc }, extraHeaders: [header] })]
+            ] as const
+        ),
         [
           immediate,
           [discovery(), reads({ draft: { ...dated, ...today }, extraHeaders: [dateHeader] })]
