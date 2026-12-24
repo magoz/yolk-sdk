@@ -9,6 +9,7 @@ import type { ConnectorIntegration } from '../integration.ts'
 import { ActionResult, ProviderFailure } from '../result.ts'
 import {
   callConnected,
+  confirmsUpdate,
   connectAccount,
   JmapResult,
   postMethods,
@@ -18,7 +19,7 @@ import {
 import { flags, mailboxIds, mailboxRoles, mailFailure, optionalAddresses, settled } from './mail.ts'
 import {
   address,
-  scheduledSendAt,
+  FastmailScheduledSendAt,
   senderName,
   savedResponse,
   submissionArgs,
@@ -167,7 +168,7 @@ const verifiedFields = {
   attachments: Schema.optionalKey(Schema.Array(attachment)),
   inReplyTo: Schema.optionalKey(headerIds),
   references: Schema.optionalKey(headerIds),
-  scheduledSendAt: Schema.optionalKey(scheduledSendAt)
+  scheduledSendAt: Schema.optionalKey(FastmailScheduledSendAt)
 }
 
 /** Everything a reviewer saw. An omitted optional field asserts that the draft has none. */
@@ -204,6 +205,7 @@ const savedDraft = Schema.Struct({
   sender: optionalAddresses,
   subject: Schema.NullOr(Schema.String),
   sentAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  receivedAt: Schema.optionalKey(Schema.String),
   inReplyTo: Schema.optionalKey(Schema.NullOr(headerIds)),
   references: Schema.optionalKey(Schema.NullOr(headerIds)),
   bodyStructure: Schema.Struct({
@@ -389,18 +391,18 @@ const sameFiles = (item: typeof savedDraft.Type, expected: Reviewed) => {
   )
 }
 
-// Allows for clocks that disagree when an ordinary draft is sent right after it was saved.
-const clockSkewMs = 60_000
-
 // The draft carries its scheduled time as its Date. Sending one dated later without its schedule
-// would deliver now what was meant for then.
+// would deliver now what was meant for then. An ordinary draft is dated when it was saved, both by
+// Fastmail's clock, so one sent at once passes even where this clock is behind.
 const sameSchedule = (item: typeof savedDraft.Type, scheduled: string | undefined, now: number) => {
   const dated = Date.parse(item.sentAt ?? '')
+  const hasDate = item.sentAt !== undefined && item.sentAt !== null
 
-  if (scheduled === undefined) return !(dated > now + clockSkewMs)
-  const at = Date.parse(scheduled)
+  if (!sameHeader(item, 'date', hasDate, raw => Date.parse(raw) === dated)) return false
 
-  return dated === at && sameHeader(item, 'date', true, raw => Date.parse(raw) === at)
+  if (scheduled !== undefined) return dated === Date.parse(scheduled)
+
+  return !(dated > now) || dated <= Date.parse(item.receivedAt ?? '')
 }
 
 const mismatches = (
@@ -504,6 +506,9 @@ const beforeSubmission = <A, R>(effect: Effect.Effect<A, ConnectorError, R>) =>
 const scheduleRefused = (reason: string) =>
   ActionResult.failure(mailFailure('schedule_refused', `Nothing was sent. ${reason}`))
 
+const schedulePassed = () =>
+  scheduleRefused('The scheduled time has passed. Save a draft with a new time.')
+
 // Fastmail advertises `maxDelayedSend` but no FUTURERELEASE extension, so only the limit counts.
 const holdFor = (connection: AccountConnection, expected: Reviewed, at: string, now: number) =>
   Effect.gen(function* () {
@@ -517,8 +522,7 @@ const holdFor = (connection: AccountConnection, expected: Reviewed, at: string, 
     if (!Predicate.isNumber(limit) || limit <= 0)
       return scheduleRefused('This account cannot schedule emails.')
 
-    if (time <= now)
-      return scheduleRefused('The scheduled time has passed. Save a draft with a new time.')
+    if (time <= now) return schedulePassed()
 
     if (time - now > limit * 1000)
       return scheduleRefused(
@@ -555,12 +559,16 @@ const verify = (connection: AccountConnection, expected: Reviewed) =>
     if (!fastmailAccountCanSend(session, accountId)) return sendUnavailable()
 
     const { emailId, identityId, draftsMailboxId, sentMailboxId } = expected
-    const now = yield* Clock.currentTimeMillis
 
     const hold =
       expected.scheduledSendAt === undefined
         ? ActionResult.success(undefined)
-        : yield* holdFor(connection, expected, expected.scheduledSendAt, now)
+        : yield* holdFor(
+            connection,
+            expected,
+            expected.scheduledSendAt,
+            yield* Clock.currentTimeMillis
+          )
 
     if (Predicate.isTagged(hold, 'Failure')) return hold
     const folderIds = [draftsMailboxId, sentMailboxId]
@@ -615,9 +623,13 @@ const verify = (connection: AccountConnection, expected: Reviewed) =>
         draftMismatch([...(item ? [] : ['emailId']), ...(identity ? [] : ['identityId'])])
       )
 
+    // The reads took time. An expired hold would send at once.
+    const now = yield* Clock.currentTimeMillis
     const fields = mismatches(item, identity, folders.list, expected, now)
 
-    return fields.length ? ActionResult.failure(draftMismatch(fields)) : hold
+    if (fields.length) return ActionResult.failure(draftMismatch(fields))
+
+    return hold.value && Date.parse(hold.value.until) <= now ? schedulePassed() : hold
   }).pipe(beforeSubmission)
 
 // Discovery failures carry write advice for other callers. Nothing has been written here.
@@ -652,7 +664,11 @@ export const fastmailVerifyDraft = (integration: ConnectorIntegration, input: Re
   })
 
 const heldUntil = Schema.Struct({
-  created: Schema.Struct({ send: Schema.Struct({ sendAt: Schema.String }) })
+  created: Schema.Struct({ send: Schema.Struct({ sendAt: FastmailScheduledSendAt }) })
+})
+
+const submissionId = Schema.Struct({
+  created: Schema.Struct({ send: Schema.Struct({ id: Id }) })
 })
 
 const confirmsHold = (result: unknown, hold: Hold) =>
@@ -689,7 +705,12 @@ export const fastmailSendVerifiedMessageAction = defineAction({
               code: 'fastmail_schedule_unconfirmed',
               message:
                 'Do not resend: Fastmail accepted the email but did not confirm its scheduled time. Look for it in Scheduled and Sent.',
-              underlying: { retryable: false }
+              underlying: {
+                createdIds: Schema.is(submissionId)(sent.value.result)
+                  ? [sent.value.result.created.send.id]
+                  : [],
+                retryable: false
+              }
             })
           )
         : sent
@@ -710,11 +731,14 @@ const pendingResponses = Schema.Tuple([
 const cancelUnclear =
   'Cancellation not confirmed: the email may still be sent. Look for it in Scheduled, Drafts and Sent.'
 
+const cancelFailure = (error: ConstructorParameters<typeof ProviderFailure>[0]) =>
+  ActionResult.failure(new ProviderFailure({ ...error, message: cancelUnclear }))
+
 export const fastmailCancelScheduledSendAction = defineAction({
   id: 'fastmail.cancel_scheduled_send',
   access: 'write',
   description:
-    'Stop a scheduled email before it goes out and move it back to Drafts. Take submissionId from the send result, or from query_submissions with undoStatus "pending". After fastmail_not_scheduled look in Sent and Drafts. After any other failure the email may still be sent.',
+    'Stop a scheduled email before it goes out and move it back to Drafts. Take submissionId from the send result, or from query_submissions with undoStatus "pending". After fastmail_not_scheduled check the ID and look in Scheduled, Sent and Drafts. After any other failure the email may still be sent.',
   inputSchema: closedInput({ accountId: Schema.optionalKey(Id), submissionId: Id }),
   outputSchema: Schema.Struct({ submissionId: Id, messageId: Id }),
   execute: ({ integration, input: { accountId: requested, submissionId } }) =>
@@ -749,7 +773,7 @@ export const fastmailCancelScheduledSendAction = defineAction({
         return ActionResult.failure(
           mailFailure(
             'not_scheduled',
-            'No scheduled email has this ID: it was already sent or cancelled. Look in Sent and Drafts.'
+            'No pending send has this ID on this account: it was sent or cancelled, or the ID is wrong. Look in Scheduled, Sent and Drafts.'
           )
         )
 
@@ -779,8 +803,17 @@ export const fastmailCancelScheduledSendAction = defineAction({
         savedResponse
       ).pipe(Effect.mapError(error => reworded(error, cancelUnclear)))
 
-      return Predicate.isTagged(cancelled, 'Failure')
-        ? ActionResult.failure(new ProviderFailure({ ...cancelled.error, message: cancelUnclear }))
-        : ActionResult.success({ submissionId, messageId: submission.emailId })
+      if (Predicate.isTagged(cancelled, 'Failure')) return cancelFailure(cancelled.error)
+      const messageId = submission.emailId
+
+      return cancelled.value.additionalResults.some(({ updated }) =>
+        confirmsUpdate(updated, messageId)
+      )
+        ? ActionResult.success({ submissionId, messageId })
+        : cancelFailure({
+            code: 'fastmail_operation_failed',
+            message: cancelUnclear,
+            underlying: { retryable: false }
+          })
     })
 })

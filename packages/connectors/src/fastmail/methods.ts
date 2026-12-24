@@ -222,12 +222,12 @@ const isRealTime = (value: string) =>
   Number.isFinite(Date.parse(value)) &&
   localTime(new Date(`${localTime(value)}Z`).toISOString()) === localTime(value)
 
-export const scheduledSendAt = Schema.String.check(
+export const FastmailScheduledSendAt = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/u),
   Schema.makeFilter(isRealTime)
 ).annotate({
   description:
-    'Only to schedule the email: the exact future time with its offset, such as 2026-12-28T09:00:00+01:00. Omit to send immediately.'
+    'Only to schedule the email: the exact future time with its offset, such as 2026-12-28T09:00:00+01:00. Give the same time to the draft and to its send. Omit it from both for an immediate send.'
 })
 
 export const draftContent = {
@@ -240,7 +240,7 @@ export const draftContent = {
       Schema.Struct({ blobId: Id, name: Schema.NonEmptyString, type: Schema.NonEmptyString })
     )
   ),
-  scheduledSendAt: Schema.optionalKey(scheduledSendAt)
+  scheduledSendAt: Schema.optionalKey(FastmailScheduledSendAt)
 }
 
 export const draftFields = {
@@ -336,7 +336,7 @@ export const fastmailSendMessageAction = defineAction({
   id: 'fastmail.send_message',
   access: 'destructive',
   description:
-    'Submit a saved draft once and move it to Sent on acceptance. After an unclear result look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
+    'Submit a saved draft once, immediately even if the draft has a scheduled time, and move it to Sent on acceptance. To schedule it use send_verified_message. After an unclear result look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
   inputSchema: closedInput({
     accountId,
     emailId: Id,

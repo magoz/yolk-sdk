@@ -37,6 +37,13 @@ Messages such as "Image size must be less than 5 MB" are now `context_overflow` 
 limit or the context window that also names images no longer sets `media_limit`, so compaction can
 run.
 
+### Next canary: Fastmail refuses a future-dated draft without its schedule
+
+`fastmail.send_verified_message` compares the draft's `Date`. If you save drafts dated in the future,
+pass that time as `scheduledSendAt` to
+[schedule them](./connectors/fastmail#schedule-a-send). To send one immediately, replace it with
+`fastmail.draft_update` without `scheduledSendAt` first.
+
 ### Canary.193: Fastmail address books stop accepting sharing fields
 
 Each address book in `fastmail.set_address_books` accepts only `name`, `description`, `sortOrder` and

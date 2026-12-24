@@ -48,7 +48,11 @@ export {
   hasCompleteBatchCoverage
 } from '../email-batch.ts'
 
-export { fastmailCreateDraftAction, fastmailSendMessageAction } from './methods.ts'
+export {
+  FastmailScheduledSendAt,
+  fastmailCreateDraftAction,
+  fastmailSendMessageAction
+} from './methods.ts'
 
 export { FastmailSession, fastmailGetSessionAction, fastmailJmapRequest } from './jmap.ts'
 

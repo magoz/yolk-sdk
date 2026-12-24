@@ -198,7 +198,9 @@ const Request = Schema.fromJsonString(
 const host = (
   answers: ReadonlyArray<ConnectorHttpResponse | ConnectorError>,
   bytes = new Uint8Array([1, 2, 3]),
-  mode: 'stream' | 'request' = 'stream'
+  mode: 'stream' | 'request' = 'stream',
+  /** Runs before each answer, such as to let time pass. */
+  before: Effect.Effect<void> = Effect.void
 ) => {
   const requests: Array<typeof Request.Type> = []
   const downloads: Array<string> = []
@@ -213,6 +215,7 @@ const host = (
               yield* Schema.decodeUnknownEffect(Request)(request.body).pipe(Effect.orDie)
             )
           const answer = answers[index++]
+          yield* before
 
           if (answer === undefined) return yield* Effect.die(new Error('Unexpected request'))
 
@@ -812,6 +815,8 @@ describe('Fastmail scheduled sends', () => {
 
   const until = '2026-12-28T08:00:00Z'
 
+  const savedAt = '2026-12-24T11:59:00Z'
+
   const input = { ...reviewed, cc: ['c@example.test', 'a@example.test'], scheduledSendAt }
 
   const dated = {
@@ -925,16 +930,53 @@ describe('Fastmail scheduled sends', () => {
     })
   )
 
+  it.effect('refuses a time that passes while the draft is checked', () =>
+    Effect.gen(function* () {
+      for (const preview of [false, true]) {
+        // Three reads of a second each: it passes during the last.
+        yield* TestClock.setTime(Date.parse(until) - 2500)
+        const h = host([week, boxes, saveDated], undefined, 'stream', TestClock.adjust('1 second'))
+
+        const result = yield* preview
+          ? fastmailVerifyDraft(integration, input).pipe(Effect.provide(h.layer))
+          : h.invoke('send_verified_message', input)
+
+        expect(result).toMatchObject({
+          error: {
+            code: 'fastmail_schedule_refused',
+            message: expect.stringContaining('has passed')
+          }
+        })
+        expect(sentMethods(h)).toContain('Email/get')
+        expect(sentMethods(h)).not.toContain('EmailSubmission/set')
+      }
+    })
+  )
+
   it.effect('refuses a draft whose date is not the reviewed schedule', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now)
       const { scheduledSendAt: _time, ...immediate } = input
       const other = '2026-12-28T09:00:01+01:00'
+      const near = { cc: dated.cc, sentAt: '2026-12-24T12:00:30Z', receivedAt: savedAt }
+      const nearHeader = { name: 'Date', value: 'Thu, 24 Dec 2026 12:00:30 +0000' }
+      const today = { sentAt: '2026-12-24T12:00:01Z', receivedAt: '2026-12-24T12:00:01Z' }
+      const todayHeader = { name: 'Date', value: 'Thu, 24 Dec 2026 12:00:01 +0000' }
 
       for (const [value, answers] of [
         // Sending this one now would deliver it days early.
         [immediate, [discovery(), saveDated]],
-        [input, [week, boxes, reads({ draft: { ...dated, sentAt: '2026-12-24T12:00:00Z' } })]],
+        // Less than a minute early is still early, and a header the parser dropped counts too.
+        [immediate, [discovery(), reads({ draft: near, extraHeaders: [nearHeader] })]],
+        [immediate, [discovery(), reads({ draft: { cc: dated.cc }, extraHeaders: [dateHeader] })]],
+        [
+          immediate,
+          [discovery(), reads({ draft: { ...dated, ...today }, extraHeaders: [dateHeader] })]
+        ],
+        [
+          input,
+          [week, boxes, reads({ draft: { ...dated, ...today }, extraHeaders: [todayHeader] })]
+        ],
         [{ ...input, scheduledSendAt: other }, [week, boxes, saveDated]],
         [input, [week, boxes, reads({ draft: dated })]],
         [input, [week, boxes, reads({ draft: dated, extraHeaders: [dateHeader, dateHeader] })]]
@@ -957,9 +999,10 @@ describe('Fastmail scheduled sends', () => {
         yield* utc.invoke('send_verified_message', { ...input, scheduledSendAt: until })
       ).toMatchObject({ _tag: 'Success' })
 
+      // This clock is a second behind Fastmail's.
       const ordinary = host([
         discovery(),
-        reads({ draft: { ...dated, sentAt: '2026-12-24T12:00:01Z' } }),
+        reads({ draft: { cc: dated.cc, ...today }, extraHeaders: [todayHeader] }),
         accepted
       ])
 
@@ -973,7 +1016,7 @@ describe('Fastmail scheduled sends', () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(now)
 
-      for (const answer of [held('2026-12-24T12:00:00Z'), accepted]) {
+      for (const answer of [held('2026-12-24T12:00:00Z'), held('2026-12-28T08:00:00'), accepted]) {
         const result = yield* host([week, boxes, saveDated, answer]).invoke(
           'send_verified_message',
           input
@@ -982,7 +1025,8 @@ describe('Fastmail scheduled sends', () => {
         expect(result).toMatchObject({
           error: {
             code: 'fastmail_schedule_unconfirmed',
-            message: expect.stringContaining('Do not resend')
+            message: expect.stringContaining('Do not resend'),
+            underlying: { createdIds: ['s'], retryable: false }
           }
         })
       }
@@ -1074,6 +1118,16 @@ describe('Fastmail scheduled sends', () => {
 
   it.effect('never claims a cancellation it cannot confirm', () =>
     Effect.gen(function* () {
+      const unread = host([
+        discovery(),
+        pending('pending'),
+        methods(['Mailbox/get', { accountId: 'user', state: '', list: folders }, '0'])
+      ])
+
+      expect(
+        yield* Effect.flip(unread.invoke('cancel_scheduled_send', { submissionId: 's' }))
+      ).toMatchObject({ code: 'fastmail_response_invalid' })
+
       for (const status of [undefined, 'final', 'canceled']) {
         const h = host([discovery(), pending(status)])
 
@@ -1091,7 +1145,25 @@ describe('Fastmail scheduled sends', () => {
         '0'
       ])
 
-      for (const answer of [refused, respond(503, {})]) {
+      const stopped = {
+        accountId: 'user',
+        newState: '2',
+        updated: { s: { id: 's' } }
+      }
+
+      const moved = (result: Schema.JsonObject) =>
+        methods(
+          ['EmailSubmission/set', stopped, '0'],
+          ['Email/set', { accountId: 'user', newState: '3', ...result }, '0']
+        )
+
+      for (const answer of [
+        refused,
+        respond(503, {}),
+        methods(['EmailSubmission/set', stopped, '0']),
+        moved({ notUpdated: { m: { type: 'forbidden' } } }),
+        moved({ updated: { other: null } })
+      ]) {
         const h = host([discovery(), pending('pending'), boxes, answer])
 
         expect(yield* h.invoke('cancel_scheduled_send', { submissionId: 's' })).toMatchObject({

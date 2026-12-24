@@ -121,6 +121,7 @@ export const mailboxRoles = (connection: AccountConnection) =>
       'Mailbox/get',
       { properties: ['id', 'role'] },
       Schema.Struct({
+        state: Schema.NonEmptyString,
         list: Schema.Array(
           Schema.Struct({ id: Id, role: Schema.optionalKey(Schema.NullOr(Schema.String)) })
         )

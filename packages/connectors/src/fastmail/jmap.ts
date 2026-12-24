@@ -210,7 +210,7 @@ const references = Schema.is(Schema.Array(Schema.String))
 
 const isId = Schema.is(Id)
 
-const confirmsUpdate = (updated: Schema.Json | undefined, id: string) =>
+export const confirmsUpdate = (updated: Schema.Json | undefined, id: string) =>
   isRecord(updated) && Object.hasOwn(updated, id) && (updated[id] === null || isRecord(updated[id]))
 
 // RFC 8620 permits omitted null maps. For a write, absence of an error alone cannot prove
