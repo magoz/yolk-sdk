@@ -18,6 +18,7 @@ import {
   makeSubagentToolResult,
   subagentResultFromEvents,
   subagentToolTurnId,
+  withToolArgumentsErrorHint,
   type SubagentToolParams,
   type ToolModule
 } from '@yolk-sdk/agent/tools'
@@ -60,6 +61,16 @@ const LookupParams = Schema.Struct({
       })
     )
   )
+})
+
+/**
+ * These calls never reach `makeTool`, which would check their arguments: the orchestration answers
+ * them. So the same rule stands here (`patterns/AI_TOOL_SCHEMAS.md`): a key the schema does not have
+ * is an error, never dropped, or a parent under another name would silently be the current one.
+ */
+const decodeLookupParams = Schema.decodeUnknownEffect(Schema.toCodecJson(LookupParams), {
+  onExcessProperty: 'error',
+  errors: 'all'
 })
 
 /** Top-level Workflow runtime modules for reading children launched earlier. */
@@ -231,15 +242,19 @@ export const planWorkflowCall = (input: {
     const call = yield* Schema.decodeUnknownEffect(ToolCall)(input.call)
 
     if (call.name === 'subagent_status' || call.name === 'subagent_wait') {
-      const params = yield* Schema.decodeUnknownEffect(LookupParams)(call.params).pipe(
-        Effect.result
-      )
+      const params = yield* decodeLookupParams(call.params).pipe(Effect.result)
 
       if (Predicate.isTagged(params, 'Failure'))
         return {
           type: 'result',
           result: yield* Schema.encodeEffect(ToolResult)(
-            failureResult(call.id, 'Invalid child handle')
+            failureResult(
+              call.id,
+              withToolArgumentsErrorHint(
+                `Invalid child handle: ${params.failure.message}`,
+                params.failure
+              )
+            )
           )
         } as const
 

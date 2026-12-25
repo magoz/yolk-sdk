@@ -499,13 +499,49 @@ describe('Next child control steps without DB', () => {
       )
 
       expect(decoded.isError).toBe(true)
-      expect(decoded.content).toBe('Invalid child handle')
+      expect(decoded.content).toContain('Invalid child handle')
     }
 
     expect(await runControl(planWorkflowCall({ context, request: null, call: otherCall }))).toEqual(
       { type: 'normal' }
     )
   })
+
+  it.each(['subagent_status', 'subagent_wait'])(
+    'refuses a %s parent under a name it does not take, and says which it does',
+    async name => {
+      metadata.workflowRunId = 'live-parent'
+
+      const context = await Effect.runPromise(
+        Schema.encodeEffect(WorkflowAgentContext)(WorkflowAgentContext.make({ userId: 'owner' }))
+      )
+
+      // What a model sends that follows an acknowledgement from before `parent_turn_id`. Dropping
+      // the key would look the call up under the current parent: another child, or none.
+      const planned = await runControl(
+        planWorkflowCall({
+          context,
+          request: null,
+          call: {
+            id: 'lookup',
+            name,
+            params: { tool_call_id: 'call', parent_run_id: 'original-parent' }
+          }
+        })
+      )
+
+      expect(planned.type).toBe('result')
+
+      const { content, isError } = await Effect.runPromise(
+        Schema.decodeUnknownEffect(ToolResult)('result' in planned ? planned.result : undefined)
+      )
+
+      expect(isError).toBe(true)
+      expect(content).toContain('Invalid child handle')
+      expect(content).toContain('parent_run_id')
+      expect(content).toContain('parent_turn_id')
+    }
+  )
 
   it('reserves a child launch through an injectable text runtime factory', async () => {
     state = emptyWorkflowRegistry()
