@@ -94,6 +94,13 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
   reads enforce the authenticated owner. Wait uses Workflow sleep plus short reads; lookup results
   nest the original result and do not emit a second launch ToolResult or usage delta. Background
   launches always return acceptance, even when the child finishes before the acknowledgement.
+- The registry row keeps each finished child's encoded `ToolResult` (`children[].result`). Rows from
+  canary.197 or before have the old names (ADR 0028), and the example ships no migration: with every
+  run ended, delete the rows, or run `convertSavedToolResult` once over each `result` that is not
+  null. Left alone, an old row still reads, and lookups hand on its result with the old names
+  inside.
+- Lookups refuse a parameter they do not have and name the ones they do (`decodeLookupParams`): they
+  bypass `makeTool`, and dropping an old `parent_run_id` would look under the current parent.
 - After parent termination, `GET /api/agent/workflow/:runId/children/:toolCallId` remains an owned
   durable status/result lookup. Each child has its own durable stream, but no owned child-stream
   endpoint is exposed: the parent run stream route does not accept physical child run ids. No forced

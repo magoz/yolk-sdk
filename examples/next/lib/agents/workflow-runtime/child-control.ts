@@ -65,8 +65,9 @@ const LookupParams = Schema.Struct({
 
 /**
  * These calls never reach `makeTool`, which would check their arguments: the orchestration answers
- * them. So the same rule stands here (`patterns/AI_TOOL_SCHEMAS.md`): a key the schema does not have
- * is an error, never dropped, or a parent under another name would silently be the current one.
+ * them. So the same rule stands here (`patterns/AI_TOOL_SCHEMAS.md`): a key the schema does not
+ * have is an error, never dropped, or a parent under another name would silently be the current
+ * one.
  */
 const decodeLookupParams = Schema.decodeUnknownEffect(Schema.toCodecJson(LookupParams), {
   onExcessProperty: 'error',
