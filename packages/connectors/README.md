@@ -470,7 +470,8 @@ submission can outlive a failed move to Sent, and its record can disappear soon 
 the
 [Fastmail guide](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/connectors/fastmail.mdx)
 for actions, host-only JMAP batches, blob and file transfers, and limitations. Tested against
-synthetic responses, plus one live check of reviewed sending (a new message and a reply).
+synthetic responses, plus live checks of reviewed sending (a new message and a reply) and of
+scheduling and cancelling a send.
 
 ## Google connector
 
