@@ -82,7 +82,7 @@ const call = (
 
   if (body !== undefined) headers.set('content-type', options.contentType ?? 'application/json')
 
-  return target.fetch(new Request(`${origin}${path}`, { method, headers, body }))
+  return target.fetch(new Request(`${origin}${path}`, { method, headers, body: body ?? null }))
 }
 
 const api = (path: string) => `/api/v1${path}`
@@ -1240,7 +1240,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${origin}/_emulate/${path}`, {
           method,
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: body === undefined ? null : JSON.stringify(body)
         })
       )
 

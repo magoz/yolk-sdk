@@ -15,7 +15,7 @@ const DEFAULT_CONTEXT_CHUNKS = 0
 
 export type SearchAppKnowledgeOptions = {
   readonly limit?: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
   readonly contextChunks?: number
 }
 

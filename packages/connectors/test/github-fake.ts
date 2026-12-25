@@ -37,7 +37,7 @@ export const githubIntegration = (
 
 export type GithubFakeResponse = {
   readonly status?: number
-  readonly headers?: Record<string, string>
+  readonly headers?: Record<string, string> | undefined
   /** JSON-serialized unless already a string. */
   readonly body?: Schema.Json
 }

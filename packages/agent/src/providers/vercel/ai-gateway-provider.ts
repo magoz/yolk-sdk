@@ -101,9 +101,9 @@ type VercelAiGatewayOpenAiLayerFields = {
   chatCompletionsUrl: string
   providerIdentity: typeof vercelAiGatewayProviderIdentity
   extraBody: OpenAiRequestExtras
-  extraHeaders?: VercelAiGatewayProviderConfig['extraHeaders']
-  streaming?: VercelAiGatewayProviderConfig['streaming']
-  reasoningContent?: VercelAiGatewayProviderConfig['reasoningContent']
+  extraHeaders?: Exclude<VercelAiGatewayProviderConfig['extraHeaders'], undefined>
+  streaming?: Exclude<VercelAiGatewayProviderConfig['streaming'], undefined>
+  reasoningContent?: Exclude<VercelAiGatewayProviderConfig['reasoningContent'], undefined>
   supportsPdfAttachments: boolean
   cacheKeyHeaders: (cacheKey: string) => Readonly<Record<string, string>>
 }

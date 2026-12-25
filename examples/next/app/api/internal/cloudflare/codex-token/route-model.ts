@@ -5,7 +5,7 @@ import { anthropicClaudeProviderId } from '@yolk-sdk/agent/providers/anthropic/c
 export type AppOAuthToken = {
   readonly access: string
   readonly expires: number
-  readonly accountId?: string
+  readonly accountId?: string | undefined
 }
 
 export const cloudflareBridgeSecretHeader = 'x-yolk-cloudflare-secret'

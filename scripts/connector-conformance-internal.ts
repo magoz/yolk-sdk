@@ -881,7 +881,7 @@ export const renderSeedsModule = <K extends string, S extends SeedRecord<K>>(
         return constructor === undefined || seeds[key] === undefined ? [] : [constructor]
       })
     )
-  ].sort()
+  ].sort((a, b) => (a < b ? -1 : 1))
 
   // The committed module's import, formatted as the formatter prints it (one line up to 100
   // columns).

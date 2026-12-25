@@ -104,7 +104,7 @@ const call = (
   if (body !== undefined) headers.set('content-type', options.contentType ?? 'application/json')
 
   return (options.handler ?? target.fetch)(
-    new Request(`${options.origin ?? origin}${path}`, { method, headers, body })
+    new Request(`${options.origin ?? origin}${path}`, { method, headers, body: body ?? null })
   )
 }
 
@@ -349,7 +349,7 @@ const replay = async (target: GithubEmulator, fixture: Fixture, rewrite = (url: 
       new Request(rewrite(exchange.request.url), {
         method: exchange.request.method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
+        body: body === undefined ? null : JSON.stringify(body)
       })
     )
 
@@ -2228,7 +2228,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${origin}/_emulate/${path}`, {
           method,
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: body === undefined ? null : JSON.stringify(body)
         })
       )
 

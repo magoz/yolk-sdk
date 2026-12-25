@@ -142,7 +142,7 @@ type Send = {
   readonly method?: string
   readonly url?: string
   readonly headers?: Readonly<Record<string, string | undefined>>
-  readonly body?: Schema.Json | string
+  readonly body?: Schema.Json | string | undefined
   /** The bearer (default `token`); `null` sends no Authorization header. */
   readonly bearer?: string | null
 }
@@ -163,7 +163,7 @@ const requestFor = (exchange: McpRecordedExchange, send: Send = {}): Request => 
   return new Request(send.url ?? exchange.request.url, {
     method: send.method ?? exchange.request.method,
     headers: merged,
-    body: body === undefined ? undefined : Predicate.isString(body) ? body : JSON.stringify(body)
+    body: body === undefined ? null : Predicate.isString(body) ? body : JSON.stringify(body)
   })
 }
 

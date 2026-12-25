@@ -38,7 +38,7 @@ export type SubscriptionUsageExpectedWindow = {
   readonly usedPercent: number
   readonly resetsAt: string | undefined
   /** Model substrings of a model-scoped window; absent for account-wide windows. */
-  readonly models?: ReadonlyArray<string>
+  readonly models?: ReadonlyArray<string> | undefined
 }
 
 export type SubscriptionUsageConformanceCase<R> = ConformanceCase<
@@ -144,8 +144,8 @@ const sameWindow = (
   actual: {
     readonly id: string
     readonly usedPercent: number
-    readonly resetsAt?: string
-    readonly models?: ReadonlyArray<string>
+    readonly resetsAt?: string | undefined
+    readonly models?: ReadonlyArray<string> | undefined
   },
   expected: SubscriptionUsageExpectedWindow
 ): boolean =>

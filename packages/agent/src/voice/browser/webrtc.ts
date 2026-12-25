@@ -80,8 +80,8 @@ export type WebRtcVoiceTransportOptions = {
   readonly dataChannelLabel: string
   /** Host hook to attach the remote audio stream to an audio element. */
   readonly onRemoteAudioStream?: (stream: WebRtcMediaStreamLike) => void
-  readonly readyTimeoutMs?: number
-  readonly runtime?: WebRtcVoiceRuntime
+  readonly readyTimeoutMs?: number | undefined
+  readonly runtime?: WebRtcVoiceRuntime | undefined
 }
 
 const defaultReadyTimeoutMs = 10_000

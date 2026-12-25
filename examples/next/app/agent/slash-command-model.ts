@@ -2,15 +2,17 @@ import { Array as Arr, Option } from 'effect'
 
 export type AgentCommandSummary = {
   readonly name: string
-  readonly description?: string
+  readonly description?: string | undefined
   readonly hints: ReadonlyArray<string>
-  readonly arguments?: ReadonlyArray<{
-    readonly name: string
-    readonly required: boolean
-    readonly description?: string
-  }>
-  readonly access?: 'read' | 'write' | 'destructive'
-  readonly fileRefs?: boolean
+  readonly arguments?:
+    | ReadonlyArray<{
+        readonly name: string
+        readonly required: boolean
+        readonly description?: string | undefined
+      }>
+    | undefined
+  readonly access?: 'read' | 'write' | 'destructive' | undefined
+  readonly fileRefs?: boolean | undefined
 }
 
 export type SlashCommandInput = {

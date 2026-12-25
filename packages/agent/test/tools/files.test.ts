@@ -32,7 +32,7 @@ import {
 
 type TestContext = Record<never, never>
 
-type CapturedNested = { nested?: NestedToolExecutor }
+type CapturedNested = { nested?: NestedToolExecutor | undefined }
 
 const context: TestContext = {}
 

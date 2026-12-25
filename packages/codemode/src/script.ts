@@ -232,7 +232,7 @@ export type RunCodeModeScriptOptions = {
    * Epoch milliseconds by which the run must end. The script timeout is clamped to it minus 5 s,
    * but never below 1 s.
    */
-  readonly deadline?: number
+  readonly deadline?: number | undefined
   /** What the script reads with `load(key)`. Default empty. */
   readonly store?: CodeModeStore
   /**
@@ -241,18 +241,20 @@ export type RunCodeModeScriptOptions = {
    * and the call is recorded as an `error` with its `refusal`, without executing. See
    * `readOnlyNestedCallGate`.
    */
-  readonly beforeNestedCall?: CodeModeBeforeNestedCall
+  readonly beforeNestedCall?: CodeModeBeforeNestedCall | undefined
   /**
    * Runs after each nested call `beforeNestedCall` admitted, with its outcome; the script sees the
    * call settle after it. A failing hook (a failure, a defect, or a synchronous throw) is logged
    * and never changes the call's result.
    */
-  readonly afterNestedCall?: (input: CodeModeNestedCallSettledInput) => Effect.Effect<void>
+  readonly afterNestedCall?:
+    | ((input: CodeModeNestedCallSettledInput) => Effect.Effect<void>)
+    | undefined
   /**
    * Staged tool plans (ADR 0005), when `nested.staging` offers them: scripts get
    * `stage(name, args)`. `false` turns it off; `maxCalls` may only lower the resolution's cap.
    */
-  readonly staging?: CodeModeStagingOptions | false
+  readonly staging?: CodeModeStagingOptions | false | undefined
 }
 
 type CodeModeExecutorToolFields = {

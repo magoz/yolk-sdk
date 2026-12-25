@@ -50,6 +50,8 @@ const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S
     return yield* Schema.decodeUnknownEffect(codec)(json)
   })
 
+const noteAtMs = 1_781_260_200_000
+
 const subagentNote = NoteMessage.make({
   from: NoteFromSubagent.make({
     toolCallId: 'toolu_1',
@@ -59,7 +61,7 @@ const subagentNote = NoteMessage.make({
   }),
   inReplyTo: { toolCallId: 'toolu_1', parentTurnId: 'run_1' },
   hop: 0,
-  createdAtMs: 1_781_260_200_000,
+  createdAtMs: noteAtMs,
   annotations: { delivery: 'd1' },
   content: 'Found three drafts.'
 })
@@ -158,7 +160,7 @@ describe('notes in the chat projection', () => {
         messageId: 'message-2-note',
         content: 'Found three drafts.',
         note: { from: subagentNote.from, inReplyTo: subagentNote.inReplyTo, hop: 0 },
-        createdAtMs: subagentNote.createdAtMs,
+        createdAtMs: noteAtMs,
         annotations: { delivery: 'd1' }
       })
     )

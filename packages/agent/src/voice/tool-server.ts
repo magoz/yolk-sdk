@@ -138,7 +138,7 @@ const approvalMatchesCall = (approval: ToolApprovalResponse, call: VoiceToolCall
 export const handleVoiceToolCall = (input: {
   readonly call: VoiceToolCall
   readonly tools: ReadonlyArray<ToolDef>
-  readonly approval?: ToolApprovalResponse
+  readonly approval?: ToolApprovalResponse | undefined
 }): Effect.Effect<VoiceToolCallOutcome, never, ToolExecutor> =>
   Effect.suspend((): Effect.Effect<VoiceToolCallOutcome, never, ToolExecutor> => {
     const decision = decideVoiceToolCall(input.tools, input.call)

@@ -56,7 +56,7 @@ type CallOptions = {
   readonly rawBody?: string
   readonly authorization?: string | null
   readonly version?: string | null
-  readonly headers?: Record<string, string>
+  readonly headers?: Record<string, string> | undefined
   /** The request URL origin (default the recorded `https://api.notion.com`). */
   readonly origin?: string
   /** The handler to call (default `target.fetch`). */
@@ -88,7 +88,7 @@ const call = (
   }
 
   return (options.handler ?? target.fetch)(
-    new Request(`${options.origin ?? origin}${path}`, { method, headers, body })
+    new Request(`${options.origin ?? origin}${path}`, { method, headers, body: body ?? null })
   )
 }
 
@@ -240,7 +240,7 @@ describe('fixture envelopes', () => {
             new Request(exchange.request.url, {
               method: exchange.request.method,
               headers,
-              body: body === undefined ? undefined : JSON.stringify(body)
+              body: body === undefined ? null : JSON.stringify(body)
             })
           )
 
@@ -1045,7 +1045,7 @@ describe('seeds and the control plane', () => {
           target.fetch(
             new Request(`${origin}/_emulate/${path}`, {
               method,
-              body: body === undefined ? undefined : JSON.stringify(body)
+              body: body === undefined ? null : JSON.stringify(body)
             })
           )
 

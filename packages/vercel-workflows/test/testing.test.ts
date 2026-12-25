@@ -529,8 +529,8 @@ describe('TestWorkflowWorld step executor', () => {
       async () => {
         attempts += 1
 
-        // a malformed abort shape is the case under test
-        // oxlint-disable-next-line no-throw-literal
+        // A malformed abort shape is the case under test.
+        // eslint-disable-next-line typescript/only-throw-error
         if (attempts === 1) throw { name: 'AbortError', message: 'retry', stack: null }
 
         return 'ok'
@@ -558,7 +558,8 @@ describe('TestWorkflowWorld step executor', () => {
         async () => {
           attempts += 1
 
-          // oxlint-disable-next-line no-throw-literal -- a thrown thenable is the case under test
+          // A thrown thenable is the case under test.
+          // eslint-disable-next-line typescript/only-throw-error
           if (attempts === 1) throw Promise.reject(new Error('transient'))
 
           return 'ok'
@@ -582,7 +583,8 @@ describe('TestWorkflowWorld step executor', () => {
 
     const step = Object.assign(
       async (): Promise<never> => {
-        // oxlint-disable-next-line no-throw-literal -- a thrown plain object is the case under test
+        // A thrown plain object is the case under test.
+        // eslint-disable-next-line typescript/only-throw-error
         throw { reason: 'failed' }
       },
       { maxRetries: 0 }

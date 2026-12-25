@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
@@ -293,6 +293,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
       ])
 
       const [started, completed] = batch(bergen, result('9C'))
+      assert(started !== undefined && completed !== undefined)
 
       const running = reduce([started], before)
 

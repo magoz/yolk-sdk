@@ -227,7 +227,12 @@ type LinkToolOptions = {
 /** Toggles a plan store outage: every operation fails while `down`; with `getsLeft`, `get`
  * starts failing once that many more reads succeeded.
  */
-type Outage = { down: boolean; getsLeft?: number; claimDown?: boolean; fenceDown?: boolean }
+type Outage = {
+  down: boolean
+  getsLeft?: number | undefined
+  claimDown?: boolean
+  fenceDown?: boolean
+}
 
 const withOutage = (store: ToolPlanStore, outage: Outage): ToolPlanStore => {
   const down = () => new ToolPlanStoreError({ cause: 'storage', message: 'database is down' })
@@ -254,15 +259,15 @@ type PlanOptionFields = {
   store: ToolPlanStore
   maxCalls?: number
   maxArgsBytes?: number
-  planId?: ToolPlanOptions['planId']
+  planId?: Exclude<ToolPlanOptions['planId'], undefined>
 }
 
 type LedgerOptionFields = {
   store: ToolLedgerOptions['store']
-  isLedgered?: ToolLedgerOptions['isLedgered']
+  isLedgered?: Exclude<ToolLedgerOptions['isLedgered'], undefined>
   maxWaitMs?: number
   maxResultBytes?: number
-  onLedgerDecision?: ToolLedgerOptions['onLedgerDecision']
+  onLedgerDecision?: Exclude<ToolLedgerOptions['onLedgerDecision'], undefined>
 }
 
 type ResolveOptionFields = {

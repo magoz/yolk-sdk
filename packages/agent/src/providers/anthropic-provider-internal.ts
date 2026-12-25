@@ -1860,8 +1860,8 @@ export const toAnthropicRequestBody = (
       system: ReadonlyArray<AnthropicSystemBlock>
       messages: ReadonlyArray<AnthropicMessage>
       max_tokens: number
-      output_config?: AnthropicRequestBody['output_config']
-      thinking?: AnthropicRequestBody['thinking']
+      output_config?: Exclude<AnthropicRequestBody['output_config'], undefined>
+      thinking?: Exclude<AnthropicRequestBody['thinking'], undefined>
     }
 
     const baseBody: AnthropicBaseRequestBodyFields = {

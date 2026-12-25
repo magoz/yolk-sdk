@@ -4,7 +4,7 @@
   "covers": [
     {
       "path": "packages/vercel-workflows/src/cloudflare/sqlite-store.ts",
-      "sha256": "5363886b25c585cab680e6682b7fcde390503d9856c2f2b4dccc13d068a2c26b"
+      "sha256": "f60477c8f93730537b84166bf664b54b6d3a22af3979557456c98158ee4c3ab1"
     },
     {
       "path": "packages/vercel-workflows/src/cloudflare/durable-object.ts",

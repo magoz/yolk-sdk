@@ -68,7 +68,7 @@ const searchStorageForAgent = (input: {
   readonly userId: string
   readonly query: string
   readonly limit: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
   readonly contextChunks: number
 }) =>
   Effect.gen(function* () {

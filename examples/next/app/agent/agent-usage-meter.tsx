@@ -57,8 +57,8 @@ export type AgentCompactionState =
   | {
       readonly _tag: 'Compacted'
       readonly strategy: string
-      readonly beforeTokens?: number
-      readonly afterTokens?: number
+      readonly beforeTokens?: number | undefined
+      readonly afterTokens?: number | undefined
     }
 
 export const AgentCompactionState = Data.taggedEnum<AgentCompactionState>()

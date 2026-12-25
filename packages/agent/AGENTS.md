@@ -972,9 +972,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   mid-step snapshot's later host events find the snapshot's calls as the same call; its later tagged
   model events start their step (`missedAgentExecutionStart`, below), untagged ones still replay
   (README limit). Tests: `test/chat/chat-messages-reused-call-ids.test.ts`,
-  `test/chat/resume-step-boundary.test.ts`; `test/chat/exact-optional-consumer.test.ts` compiles a
-  host fixture with `exactOptionalPropertyTypes` (the package doesn't set it) and requires
-  `markChatTurnStart` to take both chat states.
+  `test/chat/resume-step-boundary.test.ts`.
 - Message envelopes reach the chat: `buildAgentChatMessages` keeps
   `createdAtMs`/`author`/`annotations` on user and assistant messages (`chatMessageEnvelope`;
   `toAgentMessages` emits them back), and `buildAgentChatItems` copies them onto

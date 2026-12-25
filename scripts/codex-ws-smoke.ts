@@ -105,9 +105,7 @@ const encodeClientTextFrame = (text: string) => {
   const masked = Buffer.alloc(payload.length)
 
   for (let index = 0; index < payload.length; index++) {
-    const maskByte = mask[index % 4]
-
-    if (maskByte !== undefined) masked[index] = payload[index] ^ maskByte
+    masked[index] = payload.readUInt8(index) ^ mask.readUInt8(index % 4)
   }
 
   return Buffer.concat([lengthBytes, mask, masked])

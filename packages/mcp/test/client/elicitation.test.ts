@@ -297,7 +297,11 @@ const makeHarness = (
 
         const response = yield* Effect.promise(() =>
           handler.fetch(
-            new Request(request.url, { method: request.method, headers: request.headers, body })
+            new Request(request.url, {
+              method: request.method,
+              headers: request.headers,
+              body: body ?? null
+            })
           )
         )
 

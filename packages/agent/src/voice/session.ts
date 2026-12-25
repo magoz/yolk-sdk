@@ -50,7 +50,7 @@ export type VoiceSessionOptions<E = never, R = never> = {
    * on an external `events` pull. When omitted, no outbox is required or
    * read.
    */
-  readonly eventLog?: VoiceEventOutboxOptions
+  readonly eventLog?: VoiceEventOutboxOptions | undefined
   /** Conversation seeds replayed into the provider session on acquire. */
   readonly seeds?: ReadonlyArray<VoiceSeedText>
 }

@@ -44,7 +44,7 @@ export function OpenAiCodexAuthPanel({ initialConnected }: OpenAiCodexAuthPanelP
   const pollDeviceFlow = (flow: DeviceFlow) => {
     const intervalMs = (flow.interval + 3) * 1000
 
-    pollingRef.current = setInterval(async () => {
+    const poll = async () => {
       const result = await checkOpenAiCodexDeviceFlowAction({
         deviceAuthId: flow.deviceAuthId,
         userCode: flow.userCode
@@ -65,7 +65,9 @@ export function OpenAiCodexAuthPanel({ initialConnected }: OpenAiCodexAuthPanelP
         }),
         Match.exhaustive
       )
-    }, intervalMs)
+    }
+
+    pollingRef.current = setInterval(() => void poll(), intervalMs)
   }
 
   const handleConnect = () => {

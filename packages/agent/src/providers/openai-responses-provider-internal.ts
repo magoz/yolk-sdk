@@ -189,10 +189,12 @@ type OpenAiResponsesRequestBody = {
   readonly store: false
   readonly stream: true
   readonly max_output_tokens?: number
-  readonly reasoning?: {
-    readonly effort: AgentReasoningEffort
-    readonly summary: OpenAiResponsesReasoningSummary
-  }
+  readonly reasoning?:
+    | {
+        readonly effort: AgentReasoningEffort
+        readonly summary: OpenAiResponsesReasoningSummary
+      }
+    | undefined
   readonly tools?: ReadonlyArray<OpenAiResponsesTool>
   readonly parallel_tool_calls?: true
   readonly tool_choice?: 'none'

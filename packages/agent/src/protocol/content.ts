@@ -444,7 +444,7 @@ export const documentPartFromText = (input: {
   readonly text: string
   readonly filename: string
   readonly mimeType: string
-  readonly title?: string
+  readonly title?: string | undefined
 }) => {
   const normalized = normalizeMimeType(input.mimeType)
 

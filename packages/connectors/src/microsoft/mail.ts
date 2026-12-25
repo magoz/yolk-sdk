@@ -161,7 +161,7 @@ const OutlookMessageWire = Schema.Struct({ ...OutlookMessageWireFields, flag: Ou
 type OutlookMessageWireType = typeof OutlookMessageWire.Type
 
 const normalizeOutlookFlagStatus = (
-  flag: { readonly flagStatus?: string } | null | undefined
+  flag: { readonly flagStatus?: string | undefined } | null | undefined
 ): boolean | undefined => {
   if (flag === null || flag === undefined) return undefined
 
@@ -1973,8 +1973,8 @@ export class OutlookModifyCategoriesInput extends Schema.Class<OutlookModifyCate
 }) {}
 
 const modifyCategoriesRequiresField = Schema.makeFilter<{
-  readonly addCategories?: ReadonlyArray<string>
-  readonly removeCategories?: ReadonlyArray<string>
+  readonly addCategories?: ReadonlyArray<string> | undefined
+  readonly removeCategories?: ReadonlyArray<string> | undefined
 }>(input =>
   input.addCategories === undefined && input.removeCategories === undefined
     ? {

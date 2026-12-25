@@ -15,7 +15,7 @@ export type SerializableWorkflowState = {
   readonly createdMessages: ReadonlyArray<unknown>
   readonly usage?: unknown
   readonly turn: number
-  readonly eventSequence?: number
+  readonly eventSequence?: number | undefined
 }
 
 export type VercelAgentWorkflowModelStepInput = {
@@ -48,7 +48,7 @@ export type VercelAgentWorkflowToolBatchStepInput = {
   readonly awaitingRequests?: ReadonlyArray<unknown>
   readonly usage?: unknown
   readonly turn?: number
-  readonly eventSequence?: number
+  readonly eventSequence?: number | undefined
 }
 
 /** A resume carries the pause it resumes; the first attempt of a batch has none. */
@@ -72,8 +72,8 @@ export type VercelAgentWorkflowToolBatchStepResult = {
   readonly createdMessages: ReadonlyArray<unknown>
   /** Updated cumulative usage when tools run nested model work such as subagents. */
   readonly usage?: unknown
-  readonly awaitingInput?: VercelAgentWorkflowAwaitingInput
-  readonly eventSequence?: number
+  readonly awaitingInput?: VercelAgentWorkflowAwaitingInput | undefined
+  readonly eventSequence?: number | undefined
   /**
    * A plain wire-safe failure captured after partial progress. Returning it instead of rejecting
    * lets orchestration retain usage and event sequencing from completed sibling tools.
@@ -154,7 +154,7 @@ export type VercelAgentWorkflowLoopConfig = {
   readonly writeError: (error: unknown) => Promise<void>
   /** A successful await suspends/resumes without invoking either finalizer. */
   readonly awaitInput?: (input: VercelAgentWorkflowAwaitingInput) => Promise<unknown>
-  readonly modelStepRetry?: VercelAgentWorkflowStepRetryPolicy
+  readonly modelStepRetry?: VercelAgentWorkflowStepRetryPolicy | undefined
   readonly toolBatchStepRetry?: VercelAgentWorkflowStepRetryPolicy
   readonly awaitInputRetry?: VercelAgentWorkflowStepRetryPolicy
   /** Defaults to `defaultCloseStreamRetry`; every other step defaults to `noWorkflowStepRetry`. */

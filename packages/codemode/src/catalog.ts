@@ -565,7 +565,7 @@ export const codeModeCatalogInstructionKey = 'yolk.codemode.catalog'
 
 const CodeModeCatalogNamespace = Schema.Struct({
   name: Schema.String,
-  description: Schema.optional(Schema.String),
+  description: Schema.optionalKey(Schema.String),
   /** Every tool scripts reach in the namespace: callable and stage-only. */
   count: Schema.Number,
   /** Tools the listing shows. */

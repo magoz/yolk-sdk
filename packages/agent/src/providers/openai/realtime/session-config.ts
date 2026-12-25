@@ -75,9 +75,9 @@ export type OpenAiRealtimeSessionConfigInput = {
   readonly instructions: string
   readonly tools: ReadonlyArray<ToolDef>
   readonly model?: string
-  readonly voice?: OpenAiRealtimeVoice
+  readonly voice?: OpenAiRealtimeVoice | undefined
   readonly reasoningEffort?: OpenAiRealtimeReasoningEffort
-  readonly transcriptionModel?: OpenAiRealtimeTranscriptionModel
+  readonly transcriptionModel?: OpenAiRealtimeTranscriptionModel | undefined
 }
 
 export const openAiRealtimeModel = 'gpt-realtime-2'

@@ -303,6 +303,8 @@ describe('useAgentChat', () => {
     const messages: Array<string> = []
 
     const transport: AgentChatTransport = async function* () {
+      // Not an Error, on purpose.
+      // eslint-disable-next-line typescript/only-throw-error
       throw 'forged'
     }
 

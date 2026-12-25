@@ -1509,6 +1509,8 @@ describe('tool ledger', () => {
 
       const rejecting: ToolLedgerOptions = {
         store,
+        // A host can pass an async function where the type says void.
+        // eslint-disable-next-line typescript/no-misused-promises
         onLedgerDecision: () => Promise.reject(new Error('metrics down'))
       }
 

@@ -57,7 +57,7 @@ const decodeRootPackageManifest = Schema.decodeUnknownEffect(
 )
 
 type SpawnResult = {
-  error?: Error
+  error?: Error | undefined
   signal: NodeJS.Signals | null
   status: number | null
   stdout: string

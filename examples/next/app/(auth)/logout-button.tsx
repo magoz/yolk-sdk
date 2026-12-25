@@ -6,18 +6,18 @@ import { authClient } from '@/lib/services/auth/auth-client'
 import { cn } from '@/lib/utils'
 import type { ComponentProps } from 'react'
 
-type LogoutButtonProps = ComponentProps<typeof Button> & {
+type LogoutButtonProps = Omit<ComponentProps<typeof Button>, 'tw'> & {
   asChild?: boolean
 }
 
 export const LogoutButton = ({ className, asChild, ...props }: LogoutButtonProps) => {
   // const sendTelegram = useSendTelegram()
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     // const { data: session } = await authClient.getSession()
     // const email = session?.user.email ?? 'Unknown'
 
-    authClient.signOut({
+    void authClient.signOut({
       fetchOptions: {
         onSuccess: async () => {
           // sendTelegram(`🚪 User logged out: ${email}`)

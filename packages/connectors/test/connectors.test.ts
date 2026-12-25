@@ -354,7 +354,7 @@ type JsonRequestCase = {
   readonly slotId: string
   readonly credentialKind?: 'api_key' | 'oauth'
   readonly input: unknown
-  readonly config?: { readonly chatId: string }
+  readonly config?: { readonly chatId: string } | undefined
   readonly expected: {
     readonly method: string
     readonly url: string
@@ -741,9 +741,10 @@ describe('@yolk-sdk/connectors', () => {
 
       Object.setPrototypeOf(inherited, { leaked: 'nope' })
 
-      const sparse = { tags: ['first', 'second'] }
+      const sparse = { tags: new Array<string>(2) }
 
-      delete sparse.tags[0]
+      sparse.tags[1] = 'second'
+
       const nestedDate = { when: new Date('2020-01-01T00:00:00.000Z') }
       const nestedMap = { bag: new Map() }
       const nestedClass = { box: new Box() }

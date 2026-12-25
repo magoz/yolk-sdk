@@ -92,10 +92,10 @@ export class FigmaMcpAuthOutput extends Schema.Class<FigmaMcpAuthOutput>('FigmaM
 
 export const makeFigmaMcpAuthData = (input: {
   readonly accessToken: string
-  readonly refreshToken?: string
-  readonly expiresAt?: number
-  readonly clientId?: string
-  readonly clientSecret?: string
+  readonly refreshToken?: string | undefined
+  readonly expiresAt?: number | undefined
+  readonly clientId?: string | undefined
+  readonly clientSecret?: string | undefined
 }) =>
   FigmaMcpAuthOutput.make({
     provider: 'figma',

@@ -44,7 +44,7 @@ const codexInstallationId = 'yolk-cloudflare-agent'
 export type CodexWsConfig = {
   readonly token: TokenBrokerResponse
   readonly sessionId?: string
-  readonly fallback?: CodexResponsesProxyConfig
+  readonly fallback?: CodexResponsesProxyConfig | undefined
 }
 
 type CodexResponsesProxyConfig = {
@@ -215,7 +215,7 @@ const codexProviderInfo = (input: {
   readonly kind: ProviderFailureKind
   readonly status?: number
   readonly providerCode?: string
-  readonly retryAfterMs?: number
+  readonly retryAfterMs?: number | undefined
 }) =>
   ProviderErrorInfo.make(
     (() => {

@@ -38,7 +38,7 @@ function Badge({
       },
       props
     ),
-    render,
+    render: render ?? <span />,
     state: {
       slot: 'badge',
       variant

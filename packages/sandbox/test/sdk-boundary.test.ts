@@ -49,17 +49,7 @@ const createError = (input: VercelSandboxCreateInput) =>
     }).pipe(Effect.provide(VercelSandboxClientLive))
   )
 
-const commonKeys = [
-  'name',
-  'ports',
-  'timeout',
-  'resources',
-  'env',
-  'persistent',
-  'networkPolicy',
-  'snapshotExpiration',
-  'keepLastSnapshots'
-]
+const commonKeys = ['name', 'ports', 'timeout', 'resources', 'persistent']
 
 beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
@@ -92,7 +82,7 @@ describe('live Vercel client request construction', () => {
     expect(input.name).toBe('fixture')
   })
 
-  it('keeps common undefined keys, copied ports, and runtime ordering', async () => {
+  it('omits options that are not set, copies ports, and keeps runtime ordering', async () => {
     const sentinel = new Error('create sentinel')
     const spy = vi.spyOn(VercelSdkSandbox, 'create').mockRejectedValue(sentinel)
     const input = baseInput()
@@ -104,14 +94,6 @@ describe('live Vercel client request construction', () => {
     expect(captured.ports).toEqual(input.ports)
     expect(captured.ports).not.toBe(input.ports)
     expect(captured.resources).toEqual({ vcpus: 2 })
-    expect(Object.hasOwn(captured, 'env')).toBe(true)
-    expect(Object.hasOwn(captured, 'networkPolicy')).toBe(true)
-    expect(Object.hasOwn(captured, 'snapshotExpiration')).toBe(true)
-    expect(Object.hasOwn(captured, 'keepLastSnapshots')).toBe(true)
-    expect(captured.env).toBeUndefined()
-    expect(captured.networkPolicy).toBeUndefined()
-    expect(captured.snapshotExpiration).toBeUndefined()
-    expect(captured.keepLastSnapshots).toBeUndefined()
   })
 
   it('omits runtime for snapshots but puts runtime before a tarball source', async () => {

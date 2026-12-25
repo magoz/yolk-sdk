@@ -124,22 +124,22 @@ export type TurnConfig = {
    * user-role instruction message, never rewriting earlier messages.
    */
   readonly instructions?: ReadonlyArray<TurnInstruction>
-  readonly hitlResponses?: ReadonlyArray<HitlResponse>
+  readonly hitlResponses?: ReadonlyArray<HitlResponse> | undefined
   /** Server-side input validators by tool name (from ResolvedToolSet.inputs). */
-  readonly inputs?: Readonly<Record<string, InputToolHandler>>
+  readonly inputs?: Readonly<Record<string, InputToolHandler>> | undefined
   /** Server-side interaction preflight by tool name (from ResolvedToolSet.interactions).
    * Without them, interaction tools fail closed without prompting or dispatching.
    */
-  readonly interactions?: Readonly<Record<string, InteractionPreflight>>
-  readonly interactionHost?: InteractionHost
+  readonly interactions?: Readonly<Record<string, InteractionPreflight>> | undefined
+  readonly interactionHost?: InteractionHost | undefined
   /** Change previewers of approval-gated tools by tool name (from
    * ResolvedToolSet.approvalPreviews): pending approval requests carry their preview.
    */
-  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>>
+  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>> | undefined
   /** The requests of the pause being resumed (`AgentAwaitingInput.requests`). An unanswered
    * approval request listed here stays pending even when its tool no longer requires approval.
    */
-  readonly awaitingRequests?: ReadonlyArray<HitlRequest>
+  readonly awaitingRequests?: ReadonlyArray<HitlRequest> | undefined
   /** Whether the transcript's pending tool calls resume a pause. Default: they do when
    * `hitlResponses`, `awaitingRequests` or an `interactionHost` is given (otherwise a new model
    * step runs). `true` resumes them even without responses; `false` prepares them as a fresh
@@ -147,8 +147,8 @@ export type TurnConfig = {
    */
   readonly resume?: boolean
   readonly model: string
-  readonly reasoningEffort?: AgentReasoningEffort
-  readonly capabilities?: AgentModelCapabilities
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
+  readonly capabilities?: AgentModelCapabilities | undefined
   /** Forwarded as `LLMRequest.cacheKey` on every model request of this turn. */
   readonly cacheKey?: string
 }
@@ -168,21 +168,21 @@ export type ToolBatchConfig = {
   readonly tools?: ReadonlyArray<ToolDef>
   readonly hitlResponses?: ReadonlyArray<HitlResponse>
   /** Server-side input validators by tool name (from ResolvedToolSet.inputs). */
-  readonly inputs?: Readonly<Record<string, InputToolHandler>>
+  readonly inputs?: Readonly<Record<string, InputToolHandler>> | undefined
   /** Server-side interaction preflight by tool name (from ResolvedToolSet.interactions). */
-  readonly interactions?: Readonly<Record<string, InteractionPreflight>>
+  readonly interactions?: Readonly<Record<string, InteractionPreflight>> | undefined
   readonly interactionHost?: InteractionHost
   /** Change previewers of approval-gated tools by tool name (from
    * ResolvedToolSet.approvalPreviews).
    */
-  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>>
+  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>> | undefined
   /** The requests of the pause being resumed (`AgentAwaitingInput.requests`). An unanswered
    * approval request listed here stays pending even when its tool no longer requires approval.
    * A batch with `awaitingRequests` or any `hitlResponses` is a resume (recorded answers win
    * over the current policy); pass only the responses of the batch being resumed, or set
    * `resume`.
    */
-  readonly awaitingRequests?: ReadonlyArray<HitlRequest>
+  readonly awaitingRequests?: ReadonlyArray<HitlRequest> | undefined
   /** Whether this batch resumes a pause (default: `awaitingRequests` given, or any
    * `hitlResponses`). Set `false` for a new model step's batch even when passing responses: a
    * provider may reuse call ids, and only a resume lets recorded answers override the policy.
@@ -190,7 +190,7 @@ export type ToolBatchConfig = {
   readonly resume?: boolean
   readonly model?: string
   readonly createdMessages?: ReadonlyArray<AgentMessage>
-  readonly step?: number
+  readonly step?: number | undefined
   readonly usage?: AgentUsage
 }
 
@@ -1457,19 +1457,19 @@ export const prepareToolBatch = (input: {
   readonly tools: ReadonlyArray<ToolDef>
   readonly responses: ReadonlyArray<HitlResponse>
   readonly calls: ReadonlyArray<ToolCall>
-  readonly inputs?: Readonly<Record<string, InputToolHandler>>
-  readonly interactions?: Readonly<Record<string, InteractionPreflight>>
+  readonly inputs?: Readonly<Record<string, InputToolHandler>> | undefined
+  readonly interactions?: Readonly<Record<string, InteractionPreflight>> | undefined
   readonly interactionReceipts?: ReadonlyMap<string, InteractionReceipt>
   /** Change previewers by tool name (from ResolvedToolSet.approvalPreviews). Pending approval
    * requests of these tools carry `preview` (or `previewError`); computed only while the request
    * is pending, at most 8 at a time.
    */
-  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>>
+  readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>> | undefined
   /** The requests of the pause being resumed (`AgentAwaitingInput.requests`). An unanswered
    * approval request listed here stays pending even when its tool no longer requires approval;
    * a recorded answer always wins over the current policy.
    */
-  readonly awaitingRequests?: ReadonlyArray<HitlRequest>
+  readonly awaitingRequests?: ReadonlyArray<HitlRequest> | undefined
   /** Whether this batch resumes a pause (default: `awaitingRequests` given, or any `responses`).
    * Only a resume consults recorded approvals and the pause; a fresh batch (a new model step,
    * whose provider may reuse call ids) never settles an approval from `responses`: the current
@@ -1583,7 +1583,7 @@ const parallelToolExecutionStream = (input: {
   readonly loopConfig: LoopConfigSettings
   readonly model: string
   readonly results: Ref.Ref<ReadonlyArray<IndexedToolResultMessage>>
-  readonly interactions?: ReadonlyMap<string, InteractionRef>
+  readonly interactions?: ReadonlyMap<string, InteractionRef> | undefined
 }) =>
   Stream.mergeAll(
     input.calls.map(({ call, index }) =>

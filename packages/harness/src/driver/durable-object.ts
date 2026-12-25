@@ -16,10 +16,10 @@ export function makeDurableObjectDriverLayer(
   options: DurableObjectDriverBase & { readonly maxResumeAttempts?: undefined }
 ): Layer.Layer<Driver | RunStore | Inbox>
 export function makeDurableObjectDriverLayer(
-  options: DurableObjectDriverBase & { readonly maxResumeAttempts?: number }
+  options: DurableObjectDriverBase & { readonly maxResumeAttempts?: number | undefined }
 ): Layer.Layer<Driver | RunStore | Inbox, InvalidMaxResumeAttempts>
 export function makeDurableObjectDriverLayer(
-  options: DurableObjectDriverBase & { readonly maxResumeAttempts?: number }
+  options: DurableObjectDriverBase & { readonly maxResumeAttempts?: number | undefined }
 ) {
   return Driver.coordinatedLayer(options).pipe(
     Layer.provideMerge(RunStore.snapshotLayer(options)),

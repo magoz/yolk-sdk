@@ -121,7 +121,7 @@ export type FileToolModuleOptions<Context> = {
   /** Default lifetime of `file_url` links, clamped to one minute to seven days. Default one
    * hour. */
   readonly defaultUrlTtlSeconds?: number
-  readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
+  readonly isEnabled?: ((context: Context) => Effect.Effect<boolean, ToolRegistryError>) | undefined
 }
 
 export const defaultMaxFileTransferBytes = 50 * 1024 * 1024

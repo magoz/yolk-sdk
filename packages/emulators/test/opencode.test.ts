@@ -78,7 +78,7 @@ const control = (emulator: OpenCodeGoEmulator, method: string, path: string, bod
     new Request(`${origin}${path}`, {
       method,
       headers: { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? null : JSON.stringify(body)
     })
   )
 

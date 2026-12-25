@@ -536,7 +536,8 @@ const processesWith = (marker: string) =>
       new Promise<ReadonlyArray<RunningProcess>>((settle, refuse) => {
         execFile('ps', ['-ww', '-eo', 'pid=,args='], (error, stdout) => {
           if (error !== null) {
-            refuse(error)
+            const failure: Error = error
+            refuse(failure)
 
             return
           }

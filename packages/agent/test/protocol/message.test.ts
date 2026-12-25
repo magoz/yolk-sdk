@@ -65,7 +65,7 @@ describe('message transcript helpers', () => {
       content: 'Tool fetch did not return a result before the transcript continued.'
     }
 
-    expect(repairedResult._tag).toBe('ToolResult')
+    expect(repairedResult?._tag).toBe('ToolResult')
     expect(repairedResult).toMatchObject(expectedRepairedResultFields)
     expect(validateNoDanglingHostToolCalls(repaired)).toEqual(TranscriptInvariantValidation.Valid())
   })

@@ -1405,7 +1405,11 @@ const targetAssistantIndex = (
   messages: ReadonlyArray<AgentChatMessage>,
   foreign: ForeignMessages
 ) =>
-  Option.filter(lastAssistantIndex(messages, foreign), index => hasStreamingPart(messages[index]))
+  Option.filter(lastAssistantIndex(messages, foreign), index => {
+    const message = messages[index]
+
+    return message !== undefined && hasStreamingPart(message)
+  })
 
 const appendAssistantDraft = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -1424,7 +1428,7 @@ const appendAssistantDraft = (
 
 const appendAssistantTextDelta = (
   messages: ReadonlyArray<AgentChatMessage>,
-  input: { readonly delta: string; readonly textSoFar?: string },
+  input: { readonly delta: string; readonly textSoFar?: string | undefined },
   foreign: ForeignMessages
 ): ReadonlyArray<AgentChatMessage> => {
   const index = targetAssistantIndex(messages, foreign)
@@ -1472,7 +1476,7 @@ const appendAssistantTextDelta = (
 
 const appendAssistantReasoningDelta = (
   messages: ReadonlyArray<AgentChatMessage>,
-  input: { readonly delta: string; readonly reasoningSoFar?: string },
+  input: { readonly delta: string; readonly reasoningSoFar?: string | undefined },
   foreign: ForeignMessages
 ): ReadonlyArray<AgentChatMessage> => {
   const index = targetAssistantIndex(messages, foreign)
@@ -1602,8 +1606,9 @@ const appendToolCallPart = (
       const message = messages[assistantIndex]
 
       return (
-        hasStreamingPart(message) ||
-        (hasOpenToolCall(message) && (!isHostToolState(state) || message?.toolBatch === true))
+        message !== undefined &&
+        (hasStreamingPart(message) ||
+          (hasOpenToolCall(message) && (!isHostToolState(state) || message.toolBatch === true)))
       )
     }
   )
@@ -2075,8 +2080,9 @@ const appendOrReplaceAssistantMessage = (
           const current = messages[assistantIndex]
 
           return (
-            hasStreamingPart(current) ||
-            messageToolCallIds.some(callId => hasToolCall(current, callId))
+            current !== undefined &&
+            (hasStreamingPart(current) ||
+              messageToolCallIds.some(callId => hasToolCall(current, callId)))
           )
         })
 

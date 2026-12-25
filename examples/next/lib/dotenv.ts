@@ -65,6 +65,8 @@ export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => 
     if (testPgUrl !== undefined) {
       env.DATABASE_URL = testPgUrl
       delete env.DATABASE_URL_UNPOOLED
+
+      return undefined
     } else if (unpooledUrl !== undefined && unpooledUrl.length > 0) {
       env.DATABASE_URL = unpooledUrl
 
@@ -78,6 +80,8 @@ export const loadAppEnv = (env: AppEnv, read: EnvFileReader, appDir: string) => 
 
       if (values !== undefined) apply(env, values, false)
     }
+
+    return undefined
   }
 }
 

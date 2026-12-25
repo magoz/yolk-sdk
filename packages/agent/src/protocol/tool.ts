@@ -291,13 +291,13 @@ export type ToolLoading = typeof ToolLoading.Type
  */
 export type ToolExposure =
   | {
-      readonly callableBy?: 'all' | 'model'
-      readonly discovery?: never
+      readonly callableBy?: 'all' | 'model' | undefined
+      readonly discovery?: never | undefined
       readonly loading?: ToolLoading
     }
   | {
       readonly callableBy: 'codemode'
-      readonly discovery?: ToolDiscovery
+      readonly discovery?: ToolDiscovery | undefined
       readonly loading?: never
     }
 
@@ -637,8 +637,8 @@ export type QuestionResponseStructuredContent = {
 export const plainQuestionAnswer = (answer: QuestionAnswer): PlainQuestionAnswer => {
   type PlainQuestionAnswerFields = {
     questionId: PlainQuestionAnswer['questionId']
-    optionIds?: PlainQuestionAnswer['optionIds']
-    customAnswer?: PlainQuestionAnswer['customAnswer']
+    optionIds?: Exclude<PlainQuestionAnswer['optionIds'], undefined>
+    customAnswer?: Exclude<PlainQuestionAnswer['customAnswer'], undefined>
   }
 
   const fields: PlainQuestionAnswerFields = {
@@ -662,8 +662,8 @@ export const plainQuestionResponse = (response: QuestionResponse): PlainQuestion
     toolCallId: PlainQuestionResponse['toolCallId']
     outcome: PlainQuestionResponse['outcome']
     source: PlainQuestionResponse['source']
-    answers?: PlainQuestionResponse['answers']
-    reason?: PlainQuestionResponse['reason']
+    answers?: Exclude<PlainQuestionResponse['answers'], undefined>
+    reason?: Exclude<PlainQuestionResponse['reason'], undefined>
   }
 
   const fields: PlainQuestionResponseFields = {
@@ -692,7 +692,7 @@ export const plainToolApprovalResponse = (
     toolCallId: PlainToolApprovalResponse['toolCallId']
     decision: PlainToolApprovalResponse['decision']
     source: PlainToolApprovalResponse['source']
-    reason?: PlainToolApprovalResponse['reason']
+    reason?: Exclude<PlainToolApprovalResponse['reason'], undefined>
   }
 
   const fields: PlainToolApprovalResponseFields = {
@@ -715,8 +715,8 @@ export const plainInputResponse = (response: InputResponse): PlainInputResponse 
     toolCallId: PlainInputResponse['toolCallId']
     outcome: PlainInputResponse['outcome']
     source: PlainInputResponse['source']
-    data?: PlainInputResponse['data']
-    reason?: PlainInputResponse['reason']
+    data?: Exclude<PlainInputResponse['data'], undefined>
+    reason?: Exclude<PlainInputResponse['reason'], undefined>
   }
 
   const fields: PlainInputResponseFields = {
@@ -745,9 +745,9 @@ export const plainInteractionResponse = (
     toolCallId: PlainInteractionResponse['toolCallId']
     outcome: PlainInteractionResponse['outcome']
     source: PlainInteractionResponse['source']
-    actionId?: PlainInteractionResponse['actionId']
-    data?: PlainInteractionResponse['data']
-    reason?: PlainInteractionResponse['reason']
+    actionId?: Exclude<PlainInteractionResponse['actionId'], undefined>
+    data?: Exclude<PlainInteractionResponse['data'], undefined>
+    reason?: Exclude<PlainInteractionResponse['reason'], undefined>
   }
 
   const fields: PlainInteractionResponseFields = {
@@ -798,8 +798,8 @@ export const inputResponseStructuredContent = (
     type: 'input_response'
     name: InputResponseStructuredContent['name']
     outcome: InputResponseStructuredContent['outcome']
-    data?: InputResponseStructuredContent['data']
-    reason?: InputResponseStructuredContent['reason']
+    data?: Exclude<InputResponseStructuredContent['data'], undefined>
+    reason?: Exclude<InputResponseStructuredContent['reason'], undefined>
   }
 
   const fields: InputResponseStructuredContentFields = {
@@ -836,7 +836,7 @@ export const questionResponseStructuredContent = (
     type: 'question_response'
     outcome: QuestionResponseStructuredContent['outcome']
     answers: QuestionResponseStructuredContent['answers']
-    reason?: QuestionResponseStructuredContent['reason']
+    reason?: Exclude<QuestionResponseStructuredContent['reason'], undefined>
   }
 
   const fields: QuestionResponseStructuredContentPrefix = {
@@ -1115,9 +1115,9 @@ const canonicalInteractionJson = (value: Schema.Json): string => {
   if (Array.isArray(value)) return `[${value.map(canonicalInteractionJson).join(',')}]`
 
   if (isInteractionJsonObject(value)) {
-    const encoded = Object.keys(value)
-      .sort()
-      .map(key => `${JSON.stringify(key)}:${canonicalInteractionJson(value[key])}`)
+    const encoded = Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalInteractionJson(item)}`)
 
     return `{${encoded.join(',')}}`
   }
@@ -1339,9 +1339,9 @@ export const interactionResponseStructuredContent = (
     type: 'interaction_response'
     name: InteractionResponseStructuredContent['name']
     outcome: InteractionResponseStructuredContent['outcome']
-    actionId?: InteractionResponseStructuredContent['actionId']
-    data?: InteractionResponseStructuredContent['data']
-    reason?: InteractionResponseStructuredContent['reason']
+    actionId?: Exclude<InteractionResponseStructuredContent['actionId'], undefined>
+    data?: Exclude<InteractionResponseStructuredContent['data'], undefined>
+    reason?: Exclude<InteractionResponseStructuredContent['reason'], undefined>
   }
 
   const fields: InteractionResponseStructuredContentFields = {

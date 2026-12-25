@@ -15,4 +15,4 @@ const server = makeMcpToolServer({
   ]
 })
 
-Effect.runPromise(runStdioMcpServer(server).pipe(Effect.provide(NodeStdio.layer)))
+void Effect.runPromise(runStdioMcpServer(server).pipe(Effect.provide(NodeStdio.layer)))

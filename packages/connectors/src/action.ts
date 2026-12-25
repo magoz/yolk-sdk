@@ -54,7 +54,7 @@ export type UnknownConnectorActionFileOutput = {
 
 export type ConnectorAction<Env = never, Error = never> = {
   readonly id: string
-  readonly description?: string
+  readonly description?: string | undefined
   readonly access?: ConnectorActionAccess
   readonly inputSchema: ActionInputSchema
   readonly outputSchema: ActionOutputSchema
@@ -102,7 +102,7 @@ const validationError = (actionId: string, error: Schema.SchemaError) =>
 
 type ConnectorActionPrefixFields = {
   readonly id: string
-  description?: string
+  description?: string | undefined
   access?: ConnectorActionAccess
   fileOutput?: UnknownConnectorActionFileOutput
 }

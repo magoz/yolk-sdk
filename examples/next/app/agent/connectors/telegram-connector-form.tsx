@@ -12,7 +12,7 @@ import { Predicate } from 'effect'
 
 type TelegramConnectorFormProps = {
   readonly initialConnected: boolean
-  readonly initialChatId?: string
+  readonly initialChatId?: string | undefined
 }
 
 export function TelegramConnectorForm({

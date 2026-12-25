@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { HttpClient } from 'effect/http'
@@ -504,10 +504,14 @@ const drill = (
     return { failure: report.results[0]?.failure, ...(yield* ledgerOf(ledgers, testCase.id)) }
   })
 
-const [createExchange, archiveExchange, readExchange] =
-  notionArchiveInTrashFixture.exchanges.length === 3
-    ? notionArchiveInTrashFixture.exchanges
-    : expect.fail('expected three archive exchanges')
+const [createExchange, archiveExchange, readExchange] = notionArchiveInTrashFixture.exchanges
+
+assert(
+  archiveExchange !== undefined &&
+    readExchange !== undefined &&
+    notionArchiveInTrashFixture.exchanges.length === 3,
+  'expected three archive exchanges'
+)
 
 /** The GET of the case page answering the page as not yet trashed. */
 const untrashedRead: WireExchange = {

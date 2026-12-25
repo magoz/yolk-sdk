@@ -61,8 +61,8 @@ export const sniffBase64MimeType = (base64: string) => {
  */
 export const connectorActionFile = (input: {
   readonly base64: string
-  readonly mimeType?: string | null
-  readonly filename?: string | null
+  readonly mimeType?: string | null | undefined
+  readonly filename?: string | null | undefined
 }): ConnectorActionFile => {
   const mimeType =
     declaredMimeType(input.mimeType) ??

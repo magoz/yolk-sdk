@@ -41,7 +41,7 @@ export type CloudflareSandboxContainerSpec = {
   readonly source: CloudflareSandboxSourceSpec
   readonly idleTtlMs: number
   /** Disposable lifecycle: destroy this long after start. Absent for persistent. */
-  readonly maxLifetimeMs?: number
+  readonly maxLifetimeMs?: number | undefined
 }
 
 /** One container start. A different `bootId` means the workspace started over. */

@@ -203,8 +203,10 @@ const run = (cwd: string, file: string, args: ReadonlyArray<string>) =>
     () =>
       new Promise<string>((resolve, reject) => {
         execFile(file, [...args], { cwd }, (error, stdout) => {
-          if (error === null) resolve(stdout.trim())
-          else reject(error)
+          const failure: Error | null = error
+
+          if (failure === null) resolve(stdout.trim())
+          else reject(failure)
         })
       })
   )

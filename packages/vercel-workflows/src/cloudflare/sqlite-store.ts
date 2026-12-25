@@ -1,6 +1,15 @@
-import type { DurableObjectSql, SqlRow } from 'cloudflare:workers'
 import { Predicate } from 'effect'
 import type { JournalEntry, RunRecord, RunStatus, RunStore } from './store.ts'
+
+type SqlRow = Record<string, ArrayBuffer | string | number | null>
+
+/** The part of a Durable Object's `SqlStorage` the stores use. */
+export type DurableObjectSql = {
+  readonly exec: (
+    query: string,
+    ...bindings: ReadonlyArray<unknown>
+  ) => { readonly toArray: () => Array<SqlRow> }
+}
 
 // The run store on a Durable Object's SQLite. Values are devalue text split into parts, since a
 // step result (a conversation) can exceed one row's size limit.

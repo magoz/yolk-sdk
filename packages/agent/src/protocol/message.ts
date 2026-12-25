@@ -20,9 +20,9 @@ export const MessageAnnotations = Schema.Record(Schema.String, Schema.Json)
 export type MessageAnnotations = typeof MessageAnnotations.Type
 
 export type MessageEnvelope = {
-  readonly createdAtMs?: number
-  readonly author?: MessageAuthor
-  readonly annotations?: MessageAnnotations
+  readonly createdAtMs?: number | undefined
+  readonly author?: MessageAuthor | undefined
+  readonly annotations?: MessageAnnotations | undefined
 }
 
 /**
@@ -442,7 +442,7 @@ const danglingHostToolCall = (
   type DanglingHostToolCallFields = {
     call: DanglingHostToolCall['call']
     assistantMessageIndex: DanglingHostToolCall['assistantMessageIndex']
-    beforeMessageIndex?: DanglingHostToolCall['beforeMessageIndex']
+    beforeMessageIndex?: Exclude<DanglingHostToolCall['beforeMessageIndex'], undefined>
   }
 
   const fields: DanglingHostToolCallFields = {

@@ -23,6 +23,7 @@ import {
   renderCodeModeDescription,
   searchCodeModeTools,
   selectCodeModeListing,
+  CodeModeCatalogSummary,
   type CodeModeExecutor
 } from '../src/index.ts'
 import { context, moduleOf, queryTool, type TestContext } from './fixtures.ts'
@@ -825,5 +826,21 @@ describe('stageable tools in the description', () => {
 
     expect(describe([stageable('archive', 'search')])).toBe(describe([]))
     expect(describe([])).toContain('`await stage(name, args)`')
+  })
+})
+
+describe('CodeModeCatalogSummary', () => {
+  it('takes a namespace without a description, never one that is undefined', () => {
+    const accepts = Schema.is(CodeModeCatalogSummary)
+    const namespace = { name: 'crm', count: 1, shown: 1, listing: 'crm.list()' }
+
+    const summary = (item: object) => ({
+      namespaces: [item],
+      stageable: { pinned: [], listed: [] }
+    })
+
+    expect(accepts(summary(namespace))).toBe(true)
+    expect(accepts(summary({ ...namespace, description: 'Deals' }))).toBe(true)
+    expect(accepts(summary({ ...namespace, description: undefined }))).toBe(false)
   })
 })

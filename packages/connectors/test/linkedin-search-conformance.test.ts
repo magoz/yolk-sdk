@@ -761,7 +761,7 @@ const withReplaced = (...tampered: ReadonlyArray<WireFixture>) =>
 type DrillResult = {
   readonly id?: string
   readonly title?: string | null
-  readonly url?: string | null
+  readonly url?: string | null | undefined
   readonly author?: string | null
   readonly text?: string
   readonly publishedDate?: string | null

@@ -358,9 +358,9 @@ type OpenAiRequestBodyConfig = {
 type OpenAiRequestBodyConfigFields = {
   maxCompletionTokens: number
   providerName: string
-  completionTokenField?: OpenAiRequestBodyConfig['completionTokenField']
-  extraBody?: OpenAiRequestBodyConfig['extraBody']
-  reasoningEffortFormat?: OpenAiRequestBodyConfig['reasoningEffortFormat']
+  completionTokenField?: Exclude<OpenAiRequestBodyConfig['completionTokenField'], undefined>
+  extraBody?: Exclude<OpenAiRequestBodyConfig['extraBody'], undefined>
+  reasoningEffortFormat?: Exclude<OpenAiRequestBodyConfig['reasoningEffortFormat'], undefined>
   reasoningContent?: boolean
   streaming?: boolean
   supportsPdfAttachments?: boolean
@@ -1887,7 +1887,10 @@ const chatStreamResponseFormat = (
 ): ProviderStreamResponseFormat => {
   if (contentType === undefined) return 'unknown'
 
-  const mediaType = contentType.split(';', 1)[0].trim().toLowerCase()
+  const mediaType = contentType
+    .replace(/;[\s\S]*$/, '')
+    .trim()
+    .toLowerCase()
 
   if (mediaType === 'text/event-stream') return 'sse'
 

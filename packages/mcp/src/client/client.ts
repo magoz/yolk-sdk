@@ -112,9 +112,9 @@ export type McpClientOptions = {
 export type McpResolvedTool = {
   readonly serverName: string
   readonly mcpToolName: string
-  readonly title?: string
+  readonly title?: string | undefined
   readonly outputSchema?: unknown
-  readonly annotations?: McpToolAnnotations
+  readonly annotations?: McpToolAnnotations | undefined
   readonly def: ReturnType<typeof mcpToolToToolDef>
 }
 
@@ -1077,6 +1077,13 @@ const minimalToolDefinition = (name: string): Tool => ({ name, inputSchema: { ty
 
 type OutputValidator = ReturnType<typeof fromJsonSchema>['~standard']
 
+type JsonSchemaInput = Parameters<typeof fromJsonSchema>[0]
+
+const hasUsableDialect = (
+  schema: JsonSchemaInput | Tool['outputSchema']
+): schema is JsonSchemaInput =>
+  schema !== undefined && !('$schema' in schema && schema.$schema === undefined)
+
 /**
  * Compiles the tool's `outputSchema` before the call, as the SDK does: a schema that does not
  * compile fails the call before anything is sent.
@@ -1087,8 +1094,14 @@ const compileOutputValidator = (
 ): OutputValidator | undefined => {
   if (tool.outputSchema === undefined) return undefined
 
+  const { $schema: _undefined, ...withoutDialect } = tool.outputSchema
+
+  // The SDK's type for a JSON Schema has no room for a `$schema` that is set to `undefined`. Any
+  // other schema goes to the host's validator as it is.
+  const schema = hasUsableDialect(tool.outputSchema) ? tool.outputSchema : withoutDialect
+
   try {
-    return fromJsonSchema(tool.outputSchema, options?.sdk?.jsonSchemaValidator)['~standard']
+    return fromJsonSchema(schema, options?.sdk?.jsonSchemaValidator)['~standard']
   } catch (error) {
     throw new ProtocolError(
       ProtocolErrorCode.InvalidParams,

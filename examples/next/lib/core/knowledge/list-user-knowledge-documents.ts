@@ -17,13 +17,13 @@ export type KnowledgeDocumentSummary = {
   readonly origin: string
   readonly status: typeof schema.userKnowledgeDocument.$inferSelect.status
   readonly availability: KnowledgeAvailability
-  readonly summary?: string
+  readonly summary?: string | undefined
   readonly fileCount: number
   readonly chunkCount: number
   readonly files: ReadonlyArray<{
     readonly id: string
-    readonly mediaType?: string
-    readonly byteSize?: number
+    readonly mediaType?: string | undefined
+    readonly byteSize?: number | undefined
   }>
   readonly createdAt: Date
   readonly updatedAt: Date
@@ -43,8 +43,8 @@ const normalizeLimit = (value: number | undefined) => {
 
 export const listUserKnowledgeDocuments = (input: {
   readonly userId: string
-  readonly query?: string
-  readonly availability?: KnowledgeAvailability
+  readonly query?: string | undefined
+  readonly availability?: KnowledgeAvailability | undefined
   readonly limit?: number
 }) =>
   Effect.gen(function* () {

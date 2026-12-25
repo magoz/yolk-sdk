@@ -56,17 +56,17 @@ export type SkillManagerAction = Data.TaggedEnum<{
     readonly description: string
     readonly content: string
     readonly createCommand: boolean
-    readonly commandName?: string
+    readonly commandName?: string | undefined
   }
   readonly Update: {
     readonly userId: string
-    readonly id?: string
-    readonly name?: string
+    readonly id?: string | undefined
+    readonly name?: string | undefined
     readonly description: string
     readonly content: string
-    readonly enabled?: boolean
+    readonly enabled?: boolean | undefined
     readonly createCommand: boolean
-    readonly commandName?: string
+    readonly commandName?: string | undefined
   }
 }>
 

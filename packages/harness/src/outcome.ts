@@ -154,9 +154,9 @@ const classifyModelStepFailure = <E2, R2>(input: {
   readonly outputStarted: boolean
   readonly messages: ReadonlyArray<AgentMessage>
   readonly overflowCompactionAttempt: number
-  readonly compact?: (
-    messages: ReadonlyArray<AgentMessage>
-  ) => Effect.Effect<OverflowCompactionResult, E2, R2>
+  readonly compact?:
+    | ((messages: ReadonlyArray<AgentMessage>) => Effect.Effect<OverflowCompactionResult, E2, R2>)
+    | undefined
 }): Effect.Effect<ModelStepOutcome, AgentLoopError | E2, R2> => {
   if (isOverflow(input.error)) {
     if (input.compact === undefined) {
@@ -221,12 +221,12 @@ const classifyModelStepFailure = <E2, R2>(input: {
 export const attemptModelStep = <E2 = never, R2 = never>(
   config: ModelStepConfig,
   options?: {
-    readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
+    readonly onEvent?: ((event: AgentEvent) => Effect.Effect<void, E2, R2>) | undefined
     readonly initialUsage?: AgentUsage
     readonly overflowCompactionAttempt?: number
-    readonly compact?: (
-      messages: ReadonlyArray<AgentMessage>
-    ) => Effect.Effect<OverflowCompactionResult, E2, R2>
+    readonly compact?:
+      | ((messages: ReadonlyArray<AgentMessage>) => Effect.Effect<OverflowCompactionResult, E2, R2>)
+      | undefined
   }
 ): Effect.Effect<
   ModelStepOutcome,
@@ -279,7 +279,7 @@ type AttemptToolBatchFoldState = {
 export const attemptToolBatch = <E2 = never, R2 = never>(
   config: ToolBatchConfig,
   options?: {
-    readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
+    readonly onEvent?: ((event: AgentEvent) => Effect.Effect<void, E2, R2>) | undefined
   }
 ): Effect.Effect<ToolBatchOutcome, AgentLoopError | E2, LoopConfig | ToolExecutor | R2> => {
   const onEvent = options?.onEvent

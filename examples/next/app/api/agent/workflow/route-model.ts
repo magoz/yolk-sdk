@@ -1,5 +1,5 @@
 export type WorkflowReadableOptions = {
-  readonly startIndex?: number
+  readonly startIndex?: number | undefined
 }
 
 export type WorkflowReadableStream = ReadableStream<Uint8Array> & {

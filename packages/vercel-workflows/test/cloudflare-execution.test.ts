@@ -105,7 +105,7 @@ describe('WorkflowExecution', () => {
 
     startRun(store, 'test#sum', [[1, 2, 3]])
     const done = settled()
-    new WorkflowExecution(host).kick()
+    void new WorkflowExecution(host).kick()
     await done
 
     expect(outcome(store)).toEqual({ status: 'completed', value: 6 })
@@ -142,7 +142,7 @@ describe('WorkflowExecution', () => {
     const first = makeHost(store)
 
     startRun(store, 'test#approval', [])
-    new WorkflowExecution(first.host).kick()
+    void new WorkflowExecution(first.host).kick()
     await waitFor(() => store.readPendingHook('approve-1') !== undefined)
 
     // The object restarts: a new execution over the same storage receives the payload.
@@ -203,7 +203,7 @@ describe('WorkflowExecution', () => {
     const done = settled()
 
     startRun(store, 'test#rounds', [])
-    execution.kick()
+    void execution.kick()
     await waitFor(() => store.readPendingHook('round') === 'hook:round#0')
     execution.deliverHook('round', serialize('a'))
     await waitFor(() => store.readPendingHook('round') === 'hook:round#3')
@@ -245,7 +245,7 @@ describe('WorkflowExecution', () => {
     store.writePendingHook('relay', 'hook:relay#0')
     store.writeSleep('sleep#0', Date.now())
     store.writeJournal('sleep#0', { ok: true, value: serialize(undefined) })
-    execution.kick()
+    void execution.kick()
     await waitFor(() => store.readPendingHook('relay') === 'hook:relay#1')
     execution.deliverHook('relay', serialize('relayed'))
     await done
@@ -274,7 +274,7 @@ describe('WorkflowExecution', () => {
     const done = settled()
 
     startRun(store, 'test#late', [])
-    execution.kick()
+    void execution.kick()
     await done
 
     expect(outcome(store)).toEqual({ status: 'completed', value: 'done' })
@@ -342,7 +342,7 @@ describe('WorkflowExecution', () => {
 
     startRun(store, 'test#retry', [])
     const done = settled()
-    new WorkflowExecution(host).kick()
+    void new WorkflowExecution(host).kick()
     await done
 
     expect(outcome(store)).toEqual({
@@ -382,7 +382,7 @@ describe('WorkflowExecution', () => {
 
     startRun(store, 'test#stream', [])
     const done = settled()
-    new WorkflowExecution(host).kick()
+    void new WorkflowExecution(host).kick()
     await done
 
     const text = store
@@ -523,7 +523,12 @@ describe('WorkflowExecution', () => {
 
         // A fetch given the signal rejects with its reason when the run is cancelled.
         await new Promise<never>((_, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          const rejectWithReason = () => {
+            const reason: unknown = signal.reason
+            reject(reason)
+          }
+
+          signal.addEventListener('abort', rejectWithReason, { once: true })
         })
       })
     }

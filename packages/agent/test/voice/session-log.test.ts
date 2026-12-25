@@ -48,12 +48,12 @@ const call = VoiceToolCall.make({
 
 describe('foldStoredVoiceEvents', () => {
   it('folds a turn into durable messages and carries state across batches', () => {
-    const [userFinal, delta] = sequencedEvents('session-1', [
+    const opening = sequencedEvents('session-1', [
       VoiceUserTranscriptFinal.make({ itemId: 'item-1', text: 'Hello there' }),
       VoiceAssistantTranscriptDelta.make({ itemId: 'item-2', responseId: 'resp-1', delta: 'Hi ' })
     ])
 
-    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, [userFinal, delta])
+    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, opening)
 
     expect(first.messages).toMatchObject([UserMessage.make({ content: 'Hello there' })])
     expect(first.state.assistantDrafts).toEqual([{ key: 'item-2', text: 'Hi ' }])
@@ -78,15 +78,15 @@ describe('foldStoredVoiceEvents', () => {
   })
 
   it('skips already-folded event ids across batches and within a batch', () => {
-    const [stored] = sequencedEvents('session-1', [
+    const stored = sequencedEvents('session-1', [
       VoiceUserTranscriptFinal.make({ itemId: 'item-1', text: 'Only once' })
     ])
 
-    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, [stored, stored])
+    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, [...stored, ...stored])
 
     expect(first.messages).toHaveLength(1)
 
-    const replay = foldStoredVoiceEvents(first.state, [stored])
+    const replay = foldStoredVoiceEvents(first.state, stored)
 
     expect(replay.messages).toHaveLength(0)
     expect(replay.state.seenEventIds).toEqual(first.state.seenEventIds)
@@ -147,11 +147,11 @@ describe('foldStoredVoiceEvents', () => {
 
   it.effect('round-trips state through its schema between batches', () =>
     Effect.gen(function* () {
-      const [stored] = sequencedEvents('session-1', [
+      const stored = sequencedEvents('session-1', [
         VoiceAssistantTranscriptDelta.make({ itemId: 'item-1', responseId: 'resp-1', delta: 'Par' })
       ])
 
-      const folded = foldStoredVoiceEvents(emptyVoiceSessionLogState, [stored])
+      const folded = foldStoredVoiceEvents(emptyVoiceSessionLogState, stored)
       const encoded = yield* encodeState(folded.state)
       const decoded = yield* decodeState(JSON.parse(JSON.stringify(encoded)))
 
@@ -231,7 +231,7 @@ describe('tool event identity', () => {
 
 describe('projection preserve-heard rule', () => {
   it('keeps streamed draft text when a final arrives with an empty transcript', () => {
-    const [delta] = sequencedEvents('session-1', [
+    const deltas = sequencedEvents('session-1', [
       VoiceAssistantTranscriptDelta.make({
         itemId: 'item-1',
         responseId: 'resp-1',
@@ -239,7 +239,7 @@ describe('projection preserve-heard rule', () => {
       })
     ])
 
-    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, [delta])
+    const first = foldStoredVoiceEvents(emptyVoiceSessionLogState, deltas)
 
     const flushed = foldStoredVoiceEvents(first.state, [
       StoredVoiceEvent.make({

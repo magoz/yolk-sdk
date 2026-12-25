@@ -115,7 +115,7 @@ const detachedCommand = (input: {
   readonly exitCode: number | null
   readonly stdout?: string
   readonly stderr?: string
-  readonly wait?: VercelDetachedCommand['wait']
+  readonly wait?: VercelDetachedCommand['wait'] | undefined
   readonly kill?: VercelDetachedCommand['kill']
 }): VercelDetachedCommand => ({
   id: input.id,
@@ -134,7 +134,7 @@ const makeHandle = (input: {
   readonly commands: Array<VercelRunCommandInput>
   readonly deleted: Array<string>
   readonly killed?: Array<string>
-  readonly wait?: VercelDetachedCommand['wait']
+  readonly wait?: VercelDetachedCommand['wait'] | undefined
 }): VercelSandboxHandle => ({
   name: input.name,
   writeFiles: files => {

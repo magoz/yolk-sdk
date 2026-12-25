@@ -68,8 +68,8 @@ const sortMatches = (matches: ReadonlyArray<Match>, limit: number) =>
 export const searchUserKnowledge = (input: {
   readonly userId: string
   readonly query: string
-  readonly limit?: number
-  readonly minScore?: number
+  readonly limit?: number | undefined
+  readonly minScore?: number | undefined
   readonly contextChunks?: number
 }) =>
   Effect.gen(function* () {

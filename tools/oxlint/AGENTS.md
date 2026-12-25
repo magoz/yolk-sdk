@@ -16,7 +16,8 @@ This folder owns the vendor pin, root Oxlint config, DB-free harness, and focuse
 runner. Do not rewrite anti-slop visitors. Root policy retires exactly four unsound syntax-only
 blankets as `"off"`: `anti-slop/no-unknown-parameters`, `anti-slop/no-unknown-returns`,
 `anti-slop/no-object-parameters`, and `anti-slop-effect/no-service-constructor-imports`. Vendor
-`src/` stays byte-identical and all 23 upstream RuleTester suites still run. Never disable remaining
+`src/` stays byte-identical but for the one line `anti-slop/UPSTREAM.md` records (deviation 4: the
+root type check needs it), and all 23 upstream RuleTester suites still run. Never disable remaining
 anti-slop rules, type-widening/any/assertion duals, or other active production rules to hide
 application debt. `anti-slop-effect/no-manual-tagged-construction` stays an error in runtime source
 and is off only in standard `*.test.*` / `*.spec.*` files. `anti-slop/no-module-mocking` (`vi.mock`
@@ -30,13 +31,13 @@ directive until the example's Workflow steps get a host port its typed fakes can
 comment does not authorize assertions banned by `typescript/consistent-type-assertions`. Categories
 stay off. `pnpm lint` runs with `--type-aware --max-warnings 0` and the pinned `oxlint-tsgolint`.
 Keep type-aware mode on the CLI so the syntax-only corpus runs without a project. The floating and
-misused promise checks cover package sources, Cloudflare and scripts. In Workflow cancellation,
-never await a never-settling sentinel in a try/finally that must release an in-flight step.
+misused promise checks cover every file, tests and apps included. In Workflow cancellation, never
+await a never-settling sentinel in a try/finally that must release an in-flight step.
 
 ## Rules ported from o-o
 
 o-o curates its rules by name with categories off, as this repo does. Adopted at error, each with
-zero violations and no disable comment (the few hits were fixed):
+zero violations and, but for the type-aware entry, no disable comment (the few hits were fixed):
 
 - ESLint core bug checks: `for-direction`, `no-async-promise-executor`, `no-case-declarations`,
   `no-compare-neg-zero`, `no-cond-assign`, `no-constant-binary-expression`, `no-constant-condition`,
@@ -67,6 +68,11 @@ zero violations and no disable comment (the few hits were fixed):
 - The `vitest` plugin: `no-focused-tests`, `no-identical-title`, `require-awaited-expect-poll`,
   `valid-describe-callback`, `valid-expect` (`maxArgs: 2`).
 - `local/max-comment-width` and `local/effect-native-control-flow` (`eslint-local-rules/AGENTS.md`).
+- Type-aware, everywhere: `await-thenable`, `no-array-delete`, `no-floating-promises`,
+  `no-misused-promises`, `only-throw-error`, `prefer-promise-reject-errors`,
+  `require-array-sort-compare`, `restrict-template-expressions` and `switch-exhaustiveness-check`
+  (no `default` that no value reaches). A test that throws or rejects with a value that is not an
+  `Error` on purpose says so on the line; a caught `unknown` may be thrown again.
 
 Evaluated and left off, with their hit counts on this repo when ported:
 

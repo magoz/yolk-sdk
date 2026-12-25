@@ -12,7 +12,7 @@ export type ChunkKnowledgeDocumentInput = {
   readonly documentId: KnowledgeDocumentId
   readonly content: string
   readonly maxTokens?: number
-  readonly metadata?: KnowledgeMetadata
+  readonly metadata?: KnowledgeMetadata | undefined
 }
 
 export type KnowledgeChunkerApi = {

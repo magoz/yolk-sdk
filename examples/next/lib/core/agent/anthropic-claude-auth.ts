@@ -127,7 +127,10 @@ export const getAnthropicClaudeToken = (userId: string) =>
 
 export const getValidAnthropicClaudeToken = (
   userId: string,
-  options: { readonly minTtlMs?: number; readonly forceRefresh?: boolean } = {}
+  options: {
+    readonly minTtlMs?: number | undefined
+    readonly forceRefresh?: boolean | undefined
+  } = {}
 ) =>
   Effect.gen(function* () {
     const oauth = yield* AnthropicClaudeOAuth

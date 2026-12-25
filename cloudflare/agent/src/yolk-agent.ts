@@ -477,8 +477,8 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
         sessionId: string,
         socketId: string,
         input: {
-          readonly model?: string
-          readonly reasoningEffort?: AgentReasoningEffort
+          readonly model?: string | undefined
+          readonly reasoningEffort?: AgentReasoningEffort | undefined
         },
         toRuntimeRequest: (
           turnId: string
@@ -562,9 +562,9 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
         socketId: string,
         input: {
           readonly response: HitlResponse
-          readonly expectedRevision?: number
-          readonly model?: string
-          readonly reasoningEffort?: AgentReasoningEffort
+          readonly expectedRevision?: number | undefined
+          readonly model?: string | undefined
+          readonly reasoningEffort?: AgentReasoningEffort | undefined
         }
       ) => {
         const response = input.response

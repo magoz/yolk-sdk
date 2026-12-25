@@ -540,7 +540,7 @@ const trashedSeedRead = (response: WireResponse): WireFixture => {
             'synthetic-practice-file-0001',
             String(trashedSeed.id)
           ),
-          headers: exchangeAt(driveGetFileFieldsFixture, 0).request.headers
+          headers: exchangeAt(driveGetFileFieldsFixture, 0).request.headers ?? {}
         },
         response
       }

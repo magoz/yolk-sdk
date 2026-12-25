@@ -594,9 +594,9 @@ export class GmailUpdateLabelInput extends Schema.Class<GmailUpdateLabelInput>(
 }) {}
 
 const updateLabelRequiresField = Schema.makeFilter<{
-  readonly name?: string
-  readonly messageListVisibility?: string
-  readonly labelListVisibility?: string
+  readonly name?: string | undefined
+  readonly messageListVisibility?: string | undefined
+  readonly labelListVisibility?: string | undefined
 }>(input =>
   input.name === undefined &&
   input.messageListVisibility === undefined &&
@@ -729,7 +729,7 @@ type GmailGetAttachmentOutputFields = {
   readonly data: GmailGetAttachmentOutput['data']
   readonly contentBase64: GmailGetAttachmentOutput['contentBase64']
   filename?: string
-  mimeType?: string
+  mimeType?: string | undefined
 }
 
 /** The model-facing `gmail.get_attachment` output (ADR 0009): the bytes travel as a file. */
@@ -874,7 +874,7 @@ const decodeGmailTextBody = (part: Schema.JsonObject) => {
 type GmailThreadAttachmentFields = {
   partId?: string
   filename?: string
-  mimeType?: string
+  mimeType?: string | undefined
   size?: number
   attachmentId?: string
   inline?: boolean
@@ -3163,8 +3163,8 @@ class GmailModifyLabelsRequestBody extends Schema.Class<GmailModifyLabelsRequest
 
 const gmailBatchModifyLabelsActionInput = Schema.Struct(GmailBatchModifyLabelsInput.fields).check(
   Schema.makeFilter<{
-    readonly addLabelIds?: ReadonlyArray<string>
-    readonly removeLabelIds?: ReadonlyArray<string>
+    readonly addLabelIds?: ReadonlyArray<string> | undefined
+    readonly removeLabelIds?: ReadonlyArray<string> | undefined
   }>(input =>
     input.addLabelIds === undefined && input.removeLabelIds === undefined
       ? {

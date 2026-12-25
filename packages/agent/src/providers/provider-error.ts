@@ -11,11 +11,11 @@ type HeaderMap = Readonly<Record<string, string>>
 
 type ProviderFailureInput = {
   readonly provider: string
-  readonly status?: number
+  readonly status?: number | undefined
   readonly headers?: HeaderMap
   readonly body?: string
   readonly message?: string
-  readonly providerCode?: string
+  readonly providerCode?: string | undefined
   /**
    * Further structured codes, in order, consulted when `providerCode` names no kind: Anthropic
    * reports the specific `details.error_code` as `providerCode` and classifies from `error.type`.
@@ -29,7 +29,7 @@ type ProviderFailureInput = {
    * the failure kind. Values shorter than three characters are ignored.
    */
   readonly echoedValues?: ReadonlyArray<string>
-  readonly fallbackKind?: ProviderFailureKind
+  readonly fallbackKind?: ProviderFailureKind | undefined
   /** Quota reset already parsed by the vendor adapter; see `ProviderErrorInfo.quotaResetsAtMs`. */
   readonly quotaResetsAtMs?: number
   /** Current time for HTTP-date `Retry-After` values; defaults to `Date.now()`. */
@@ -42,7 +42,7 @@ type ProviderErrorInfoInput = {
   readonly limit?: ProviderErrorInfo['limit']
   readonly status?: number
   readonly providerCode?: string
-  readonly retryAfterMs?: number
+  readonly retryAfterMs?: number | undefined
   readonly quotaResetsAtMs?: number
   readonly stream?: ProviderStreamDiagnostics
 }
@@ -388,12 +388,12 @@ export const providerFailureCause = (kind: ProviderFailureKind): ProviderLlmErro
 type ProviderErrorInfoFields = {
   provider: ProviderErrorInfoInput['provider']
   kind: ProviderErrorInfoInput['kind']
-  limit?: ProviderErrorInfo['limit']
-  status?: ProviderErrorInfoInput['status']
-  providerCode?: ProviderErrorInfoInput['providerCode']
+  limit?: Exclude<ProviderErrorInfo['limit'], undefined>
+  status?: Exclude<ProviderErrorInfoInput['status'], undefined>
+  providerCode?: Exclude<ProviderErrorInfoInput['providerCode'], undefined>
   retryAfterMs?: ProviderErrorInfoInput['retryAfterMs']
-  quotaResetsAtMs?: ProviderErrorInfoInput['quotaResetsAtMs']
-  stream?: ProviderErrorInfoInput['stream']
+  quotaResetsAtMs?: Exclude<ProviderErrorInfoInput['quotaResetsAtMs'], undefined>
+  stream?: Exclude<ProviderErrorInfoInput['stream'], undefined>
 }
 
 export const providerErrorInfo = (input: ProviderErrorInfoInput) =>

@@ -68,7 +68,9 @@ const chatJson = (json: string) =>
   decodeJsonObject(json).pipe(
     Effect.map(state => ({
       ...state,
-      seenEventIds: Array.isArray(state['seenEventIds']) ? [...state['seenEventIds']].sort() : []
+      seenEventIds: Array.isArray(state['seenEventIds'])
+        ? [...state['seenEventIds']].sort((a, b) => (String(a) < String(b) ? -1 : 1))
+        : []
     }))
   )
 

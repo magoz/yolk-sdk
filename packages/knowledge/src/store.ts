@@ -91,9 +91,9 @@ export type ReplaceKnowledgeDocumentChunksInput = {
 export type MarkKnowledgeDocumentReadyInput = {
   readonly scopeId: KnowledgeScopeId
   readonly documentId: KnowledgeDocumentId
-  readonly title?: string
-  readonly summary?: string
-  readonly contentHash?: string
+  readonly title?: string | undefined
+  readonly summary?: string | undefined
+  readonly contentHash?: string | undefined
   readonly tokenCount: number
   readonly chunkCount: number
 }
@@ -108,7 +108,7 @@ export type KnowledgeChunkSearchInput = {
   readonly scope: KnowledgeSearchScope
   readonly embedding: KnowledgeEmbedding
   readonly limit: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
 }
 
 export type KnowledgeChunkTextSearchInput = {

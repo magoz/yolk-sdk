@@ -149,17 +149,17 @@ export type StorageSourceSummary = {
   readonly id: string
   readonly name: string
   readonly sourceType: string
-  readonly status?: string
-  readonly summary?: string
-  readonly chunkCount?: number
-  readonly tokenCount?: number
+  readonly status?: string | undefined
+  readonly summary?: string | undefined
+  readonly chunkCount?: number | undefined
+  readonly tokenCount?: number | undefined
   readonly createdAt: string
 }
 
 export type StorageSourceDetail = StorageSourceSummary & {
-  readonly mediaType?: string
-  readonly byteSize?: number
-  readonly contentHash?: string
+  readonly mediaType?: string | undefined
+  readonly byteSize?: number | undefined
+  readonly contentHash?: string | undefined
   readonly text: string
   readonly textTruncated: boolean
   readonly textCharacters: number
@@ -169,7 +169,7 @@ export type StorageSearchHandler = (input: {
   readonly userId: string
   readonly query: string
   readonly limit: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
   readonly contextChunks: number
 }) => Effect.Effect<ReadonlyArray<KnowledgeSearchResult>, StorageToolError>
 

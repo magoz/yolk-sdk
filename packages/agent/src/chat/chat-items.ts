@@ -57,19 +57,19 @@ export type ToolRunState =
   | ({ readonly _tag: 'InputStreaming'; readonly input: string } & ToolRunNoTiming)
   | ({
       readonly _tag: 'ApprovalRequested'
-      readonly request?: ToolApprovalRequest
+      readonly request?: ToolApprovalRequest | undefined
     } & ToolRunNoTiming)
   | ({ readonly _tag: 'Denied'; readonly reason: string } & ToolRunNoTiming)
   | ({ readonly _tag: 'QuestionRequested'; readonly request: QuestionRequest } & ToolRunNoTiming)
   | ({
       readonly _tag: 'QuestionAnswered'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest
+      readonly request?: QuestionRequest | undefined
     } & ToolRunNoTiming)
   | ({
       readonly _tag: 'QuestionCancelled'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest
+      readonly request?: QuestionRequest | undefined
     } & ToolRunNoTiming)
   | ({ readonly _tag: 'InputRequested'; readonly request: InputRequest } & ToolRunNoTiming)
   | ({
@@ -79,22 +79,22 @@ export type ToolRunState =
   | ({
       readonly _tag: 'InputSubmitted'
       readonly response: InputResponse
-      readonly request?: InputRequest
+      readonly request?: InputRequest | undefined
     } & ToolRunNoTiming)
   | ({
       readonly _tag: 'InputCancelled'
       readonly response: InputResponse
-      readonly request?: InputRequest
+      readonly request?: InputRequest | undefined
     } & ToolRunNoTiming)
   | ({
       readonly _tag: 'InteractionSubmitted'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest
+      readonly request?: InteractionRequest | undefined
     } & ToolRunNoTiming)
   | ({
       readonly _tag: 'InteractionCancelled'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest
+      readonly request?: InteractionRequest | undefined
     } & ToolRunNoTiming)
   | ({ readonly _tag: 'Accepted'; readonly result: ToolResult } & ToolRunTerminalTiming)
   | ({ readonly _tag: 'Completed'; readonly result: ToolResult } & ToolRunTerminalTiming)
@@ -164,7 +164,7 @@ export type AgentChatItem =
       readonly toolCallId: string
       readonly name: string
       readonly content: Content
-      readonly isError?: boolean
+      readonly isError?: boolean | undefined
     }
   | { readonly _tag: 'UserDraft'; readonly id: string; readonly text: string }
   | { readonly _tag: 'AssistantDraft'; readonly id: string; readonly text: string }

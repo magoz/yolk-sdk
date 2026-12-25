@@ -266,7 +266,8 @@ This project uses strict TypeScript settings. Do not weaken them:
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
-    "exactOptionalPropertyTypes": true
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedSideEffectImports": true
   }
 }
 ```
@@ -320,6 +321,11 @@ interface Config {
 }
 ```
 
+Write `| undefined` on an input the code accepts `undefined` for. Leave it off an output whose code
+leaves the field out: a host that compiles with this flag would have to handle a value that never
+comes. A builder's own fields then say `Exclude<Output['field'], undefined>`, since reading the type
+of an optional field adds `undefined`.
+
 ---
 
 ## Readonly by Default
@@ -353,7 +359,8 @@ const items = Chunk.make(1, 2, 3) // Immutable
 
 ## Exhaustive Checks
 
-Use `never` for exhaustive switch/if checks:
+List every case and leave `default` out. `typescript/switch-exhaustiveness-check` fails a switch
+that misses a member of a union, and a `default` that no value can reach:
 
 ```typescript
 type Status = 'pending' | 'active' | 'completed'
@@ -366,11 +373,6 @@ function handleStatus(status: Status): string {
       return 'In progress'
     case 'completed':
       return 'Done!'
-    default:
-      // This ensures all cases are handled
-      // If a new status is added, TypeScript will error here
-      const _exhaustive: never = status
-      return _exhaustive
   }
 }
 

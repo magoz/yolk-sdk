@@ -76,7 +76,7 @@ export const textFromBlob = (blob: Blob) => {
 export const documentPartFromTextFile = (
   file: File,
   options?: {
-    readonly title?: string
+    readonly title?: string | undefined
   }
 ) =>
   Effect.gen(function* () {

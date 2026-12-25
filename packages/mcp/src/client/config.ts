@@ -2,8 +2,8 @@ export type McpRemoteServerConfig = {
   readonly name: string
   readonly type: 'remote'
   readonly url: string
-  readonly headers?: Readonly<Record<string, string>>
-  readonly enabled?: boolean
+  readonly headers?: Readonly<Record<string, string>> | undefined
+  readonly enabled?: boolean | undefined
 }
 
 export type McpLocalServerConfig = {

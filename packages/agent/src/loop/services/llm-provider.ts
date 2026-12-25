@@ -13,7 +13,7 @@ export type LLMRequest = {
   readonly tools: ReadonlyArray<ToolDef>
   readonly model: string
   readonly systemPrompt: string
-  readonly reasoningEffort?: AgentReasoningEffort
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
   /**
    * Stable conversation identity (for example the host session id) that providers use to route
    * requests to their prompt cache. Requests that share a prefix (compaction) should reuse the

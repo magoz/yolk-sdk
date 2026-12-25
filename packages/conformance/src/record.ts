@@ -8,6 +8,7 @@
  * @experimental
  */
 import { Context, Data, Effect, Exit, Layer, Option, Ref, Stream } from 'effect'
+import type * as Schema from 'effect/Schema'
 import {
   HttpClient,
   HttpClientRequest,
@@ -165,7 +166,7 @@ type WireRequestFields = {
   method: string
   url: string
   headers?: WireHeaders
-  body?: WireRequest['body']
+  body?: Schema.Json
 }
 
 const recordRequest = (

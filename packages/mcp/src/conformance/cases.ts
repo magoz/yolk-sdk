@@ -587,13 +587,13 @@ export const mcpNegotiationEraCase: McpConformanceCase = defineConformanceCase({
 
     if (probe === undefined || last === undefined) {
       return Exit.isFailure(exit)
-        ? yield* exit
+        ? yield* Effect.failCause(exit.cause)
         : yield* mismatch('expected the client to send the era probe')
     }
 
     // An unanswered probe (a timeout or a dropped connection) is the client's failure: report it.
     if (last.status === undefined && Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     yield* expectConformance(
@@ -663,7 +663,7 @@ export const mcpNegotiationEraCase: McpConformanceCase = defineConformanceCase({
     )
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
   })
 })
@@ -687,7 +687,7 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
     )
 
     if (Exit.isFailure(listing.exit)) {
-      return yield* listing.exit
+      return yield* Effect.failCause(listing.exit.cause)
     }
 
     yield* requireAbsent(listing.exchanges, absentToolName)
@@ -763,7 +763,7 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
       Exit.isFailure(call.exit) &&
       !(error?.cause === 'protocol' && errorOf(calls[0]) !== undefined)
     ) {
-      return yield* call.exit
+      return yield* Effect.failCause(call.exit.cause)
     }
   })
 })
@@ -790,7 +790,7 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
 
     if (initialize === undefined) {
       return Exit.isFailure(exit)
-        ? yield* exit
+        ? yield* Effect.failCause(exit.cause)
         : yield* mismatch('expected the client to send initialize')
     }
 
@@ -850,7 +850,7 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
     }
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     // The session end (basic/transports, "Session Management" item 5); its session echo is
@@ -951,7 +951,7 @@ export const mcpResponseEncodingCase: McpConformanceCase = defineConformanceCase
       if (exchange.responseBody === undefined) {
         // The answer never ended (the client then fails at its timeout): report that failure.
         return Exit.isFailure(exit)
-          ? yield* exit
+          ? yield* Effect.failCause(exit.cause)
           : yield* mismatch(`expected the answer to ${label} to end`)
       }
 
@@ -978,7 +978,7 @@ export const mcpResponseEncodingCase: McpConformanceCase = defineConformanceCase
     }
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
   })
 })
@@ -1026,7 +1026,7 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
 
     // No handshake result (refused, 5xx, unanswered): report the client's failure first.
     if (Exit.isFailure(exit) && resultOf(handshake) === undefined) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     yield* expectConformance(
@@ -1038,7 +1038,7 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
 
     if (pages.length === 0) {
       return Exit.isFailure(exit)
-        ? yield* exit
+        ? yield* Effect.failCause(exit.cause)
         : yield* mismatch('expected the client to send tools/list')
     }
 
@@ -1052,7 +1052,7 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
       if (!Array.isArray(listed)) {
         // An unanswered page is the client's failure (for example a timeout): report that.
         return Exit.isFailure(exit)
-          ? yield* exit
+          ? yield* Effect.failCause(exit.cause)
           : yield* mismatch(`expected tools/list page ${index + 1} to answer a tools array`)
       }
 
@@ -1103,7 +1103,7 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
     )
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     const resolved: ReadonlyArray<McpResolvedTool> = exit.value
@@ -1200,7 +1200,7 @@ export const mcpCallReadCase: McpConformanceCase = defineConformanceCase({
     }
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     yield* expectConformance(
@@ -1272,7 +1272,7 @@ export const mcpCallToolErrorCase: McpConformanceCase = defineConformanceCase({
     }
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     const result = resultOf(call)
@@ -1305,7 +1305,7 @@ export const mcpUnknownToolCase: McpConformanceCase = defineConformanceCase({
     )
 
     if (Exit.isFailure(listing.exit)) {
-      return yield* listing.exit
+      return yield* Effect.failCause(listing.exit.cause)
     }
 
     yield* requireAbsent(listing.exchanges, absentToolName)
@@ -1327,7 +1327,7 @@ export const mcpUnknownToolCase: McpConformanceCase = defineConformanceCase({
 
     if (call === undefined) {
       return Exit.isFailure(exit)
-        ? yield* exit
+        ? yield* Effect.failCause(exit.cause)
         : yield* mismatch('expected the client to send tools/call')
     }
 
@@ -1453,7 +1453,7 @@ export const mcpElicitationDeclarationCase: McpConformanceCase = defineConforman
     )
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     const pages = byMethod(exchanges, 'tools/list')
@@ -1533,7 +1533,7 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
     )
 
     if (Exit.isFailure(exit)) {
-      return yield* exit
+      return yield* Effect.failCause(exit.cause)
     }
 
     const pingIds = exchanges.flatMap(exchange =>

@@ -6,7 +6,7 @@ import type { KnowledgeExtractionError } from './errors.ts'
 export type LoadedKnowledgeSource = {
   readonly source: KnowledgeSource
   readonly content: string | Uint8Array
-  readonly mediaType?: string
+  readonly mediaType?: string | undefined
   readonly metadata?: KnowledgeMetadata
 }
 

@@ -246,7 +246,7 @@ const createCommandFiles = (input: {
   readonly commandId: string
   readonly workspaceRoot: string
   readonly command: string
-  readonly stdin?: string
+  readonly stdin?: string | undefined
 }) => {
   const commandDir = `${input.workspaceRoot}/.yolk/commands/${input.commandId}`
   const commandPath = `${commandDir}/command.sh`

@@ -1921,6 +1921,8 @@ describe('MCP client', () => {
       }
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw opaque
       })
 
@@ -1938,6 +1940,8 @@ describe('MCP client', () => {
   it.effect('maps non-Error primitive configure throws to transport', () =>
     Effect.gen(function* () {
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw 0
       })
 
@@ -2030,6 +2034,8 @@ describe('MCP client', () => {
       expect(forged instanceof ProtocolError).toBe(false)
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw forged
       })
 
@@ -2072,6 +2078,8 @@ describe('MCP client', () => {
       })
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw forged
       })
 
@@ -2117,6 +2125,8 @@ describe('MCP client', () => {
       expect(forged instanceof Error).toBe(false)
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw forged
       })
 
@@ -2162,6 +2172,8 @@ describe('MCP client', () => {
       expect(forged instanceof SdkError).toBe(true)
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw forged
       })
 
@@ -2222,6 +2234,8 @@ describe('MCP client', () => {
       reads.length = 0
 
       const result = yield* listRemoteConfigureClientFailure(() => {
+        // Not an Error, on purpose.
+        // eslint-disable-next-line typescript/only-throw-error
         throw forged
       })
 

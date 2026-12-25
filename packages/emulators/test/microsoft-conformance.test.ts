@@ -285,7 +285,7 @@ describe('cross-check A: in-process emulator through the real connector', () => 
           const concurrentStatuses = ledgerOf('microsoft.outlook.concurrent-writes-same-message')
             .filter(entry => entry.method === 'PATCH')
             .map(entry => entry.status)
-            .sort()
+            .sort((a, b) => a - b)
 
           expect(concurrentStatuses).toEqual([200, 409])
 
@@ -364,7 +364,7 @@ describe('cross-check B: emulated over a loopback socket', () => {
               .ledger.entries()
               .filter(entry => entry.method === 'PATCH')
               .map(entry => entry.status)
-              .sort()
+              .sort((a, b) => a - b)
           ).toEqual([200, 409])
         })
       ),

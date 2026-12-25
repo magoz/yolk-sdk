@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import { TestClock } from 'effect/testing'
@@ -723,9 +723,15 @@ describe('Microsoft conformance disagreement drills', () => {
   it.effect('fails the cancel case when cancel leaves the event readable, and removes it', () =>
     Effect.gen(function* () {
       const [created, cancelled, afterCancel, deleteAfter] =
-        microsoftCalendarCancelFixture.exchanges.length === 4
-          ? microsoftCalendarCancelFixture.exchanges
-          : expect.fail('expected four cancel exchanges')
+        microsoftCalendarCancelFixture.exchanges
+
+      assert(
+        cancelled !== undefined &&
+          afterCancel !== undefined &&
+          deleteAfter !== undefined &&
+          microsoftCalendarCancelFixture.exchanges.length === 4,
+        'expected four cancel exchanges'
+      )
 
       const stillThere: WireExchange = {
         request: afterCancel.request,
@@ -901,10 +907,14 @@ describe('Microsoft conformance disagreement drills', () => {
 
   it.effect('keeps the folder for the restore when DELETE succeeds but GET still finds it', () =>
     Effect.gen(function* () {
-      const [created, , deleted, gone] =
-        microsoftOneDriveCreateFolderFixture.exchanges.length === 4
-          ? microsoftOneDriveCreateFolderFixture.exchanges
-          : expect.fail('expected four create-folder exchanges')
+      const [created, , deleted, gone] = microsoftOneDriveCreateFolderFixture.exchanges
+
+      assert(
+        deleted !== undefined &&
+          gone !== undefined &&
+          microsoftOneDriveCreateFolderFixture.exchanges.length === 4,
+        'expected four create-folder exchanges'
+      )
 
       const stillThere: WireExchange = {
         request: gone.request,

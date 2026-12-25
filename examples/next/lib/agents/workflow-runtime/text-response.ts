@@ -302,8 +302,8 @@ const skillSummary = (skill: {
 
 const findSkillForUpdate = (input: {
   readonly userId: string
-  readonly id?: string
-  readonly name?: string
+  readonly id?: string | undefined
+  readonly name?: string | undefined
 }) =>
   Effect.gen(function* () {
     if (input.id === undefined && input.name === undefined) {

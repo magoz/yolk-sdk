@@ -1,6 +1,6 @@
 import { Arbitrary, Effect, Equal, Match, Option, Predicate, Struct } from 'effect'
 import * as Schema from 'effect/Schema'
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
@@ -578,9 +578,12 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
       for (const event of result.events) push(event, `${streamId}:${step}`)
 
+      const [first] = result.answers
+      assert(first !== undefined, 'every model step answers')
+
       answers.push({
-        first: result.answers[0],
-        last: result.answers.at(-1) ?? result.answers[0],
+        first,
+        last: result.answers.at(-1) ?? first,
         result:
           result.call === undefined || stepPlan.batch === 'none'
             ? undefined

@@ -35,7 +35,10 @@ export interface R2ObjectClientApi {
    * logging. Missing objects fail not_found; failed conditions fail conflict, NOT empty success.
    */
   readonly get: (
-    request: R2ObjectTarget & { readonly expectedEtag?: string; readonly maxBytes: number }
+    request: R2ObjectTarget & {
+      readonly expectedEtag?: string | undefined
+      readonly maxBytes: number
+    }
   ) => Effect.Effect<R2ObjectMetadata & { readonly bytes: Uint8Array }, ConnectorFileTransferError>
   /**
    * MUST atomically enforce absent (If-None-Match:*) or concrete If-Match at PUT. Never
@@ -60,7 +63,7 @@ export const r2SingleUploadMaxBytes = 100_000_000
 export interface R2GetObjectInput {
   readonly bucket: string
   readonly key: string
-  readonly expectedEtag?: string
+  readonly expectedEtag?: string | undefined
 }
 
 export interface R2CreateObjectInput {

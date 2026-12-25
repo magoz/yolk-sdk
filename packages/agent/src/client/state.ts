@@ -40,14 +40,14 @@ export type AgentToolRun =
   | {
       readonly _tag: 'InputStreaming'
       readonly id: string
-      readonly name?: string
+      readonly name?: string | undefined
       readonly input: string
     }
   | { readonly _tag: 'InputReady'; readonly call: ToolCall }
   | {
       readonly _tag: 'ApprovalRequested'
       readonly call: ToolCall
-      readonly request?: ToolApprovalRequest
+      readonly request?: ToolApprovalRequest | undefined
     }
   | {
       readonly _tag: 'Denied'

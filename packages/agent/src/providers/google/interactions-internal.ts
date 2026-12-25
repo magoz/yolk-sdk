@@ -689,7 +689,11 @@ const rpcStatusKind = (code: string | undefined): ProviderFailureKind | undefine
 const streamFailure = (
   descriptor: GoogleInteractionsStreamDescriptor,
   state: ParseState,
-  failure: { readonly code: string | undefined; readonly status?: number; readonly message: string }
+  failure: {
+    readonly code: string | undefined
+    readonly status?: number | undefined
+    readonly message: string
+  }
 ) => {
   const normalized = failure.code?.trim().toUpperCase().replaceAll('-', '_')
 
