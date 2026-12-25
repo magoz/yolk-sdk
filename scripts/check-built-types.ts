@@ -11,6 +11,7 @@ import {
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { Option, Schema } from 'effect'
+import { hostTypeErrors } from './built-types.ts'
 
 /**
  * Compiles a module that imports every published subpath from the built declarations, as a host
@@ -115,18 +116,11 @@ const compile = (name: string, flags: (typeof hosts)[keyof typeof hosts]) => {
   )
   closeSync(output)
 
-  // Dependencies' own declarations report errors too, so the exit code says nothing. Errors without
-  // a file (a missing type package) do count.
-  const lines = readFileSync(outputFile, 'utf8').split('\n')
+  const text = readFileSync(outputFile, 'utf8')
 
-  return lines.includes(host)
-    ? lines.filter(
-        line =>
-          / error TS\d+: /.test(line) &&
-          (/^error /.test(line) ||
-            line.startsWith('packages/') ||
-            line.startsWith(relative(root, directory)))
-      )
+  // Dependencies' own declarations report errors too, so the exit code says nothing.
+  return text.split('\n').includes(host)
+    ? hostTypeErrors(text, relative(root, directory))
     : [`${name}: the compiler did not read the host module`]
 }
 
