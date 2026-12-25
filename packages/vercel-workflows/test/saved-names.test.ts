@@ -219,7 +219,7 @@ describe('saved step results of another shape', () => {
   }
 
   const refusal = (what: string, field: string) =>
-    `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${field}\`. An older version saved it. Start the run again.`
+    `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${field}\`. An older version may have saved it. Start the run again.`
 
   it.each([
     ['canary.196 saved', oldModelResult, 'step'],

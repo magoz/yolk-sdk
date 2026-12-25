@@ -246,7 +246,7 @@ const refuseInvalidResult = <A>(
     ? result
     : WorkflowStepResult.Failure<A>({
         error: new Error(
-          `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${invalid}\`. An older version saved it. Start the run again.`
+          `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${invalid}\`. An older version may have saved it. Start the run again.`
         )
       })
 }

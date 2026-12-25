@@ -15,7 +15,7 @@ export const decodeSavedStep = (step: unknown) =>
       () =>
         new AgentWorkflowStepError({
           message:
-            'The saved workflow state has no valid `step`. An older version saved it. Start the run again.'
+            'The saved workflow state has no valid `step`. An older version may have saved it. Start the run again.'
         })
     )
   )
