@@ -128,6 +128,13 @@ const capturingRuntimeFactoryLayer = Layer.succeed(AgentTextRuntimeFactory, {
               )
             }
 
+            const child = {
+              description: params.description,
+              prompt: params.prompt,
+              subagent_type: params.subagent_type,
+              background: 'background' in params && params.background === true
+            }
+
             return options.executeSubagent({
               call,
               context: {
@@ -135,12 +142,10 @@ const capturingRuntimeFactoryLayer = Layer.succeed(AgentTextRuntimeFactory, {
                 route: '/agent/workflow',
                 userId: 'owner'
               },
-              params: {
-                description: params.description,
-                prompt: params.prompt,
-                subagent_type: params.subagent_type,
-                background: 'background' in params && params.background === true
-              }
+              params:
+                'model' in params && Predicate.isString(params.model)
+                  ? { ...child, model: params.model }
+                  : child
             })
           }
         })

@@ -9,8 +9,8 @@
   verbatim and describe the separately adapted Stylistic engine and its copyright notices.
 - Runtime: Node 24, exact `oxlint@1.78.0` and `@oxlint/plugins@1.78.0`.
 - Both entry points are registered in the root `.oxlintrc.json`. Vendor production and
-  test TypeScript stay at upstream defaults but for deviation 4; root severity is a separate policy (see
-  Local deviations). Native `oxc/no-accumulating-spread` stays an error. Oxlint 1.78.0
+  test TypeScript stay at upstream defaults but for deviations 1 and 4; root severity is a
+  separate policy (see Local deviations). Native `oxc/no-accumulating-spread` stays an error. Oxlint 1.78.0
   is the lint engine; Oxfmt 0.63.0 is the formatter. Default unrelated Oxlint categories
   stay off. ESLint is not a lint engine in this tree.
 

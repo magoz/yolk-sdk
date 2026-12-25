@@ -37,7 +37,7 @@ await a never-settling sentinel in a try/finally that must release an in-flight 
 ## Rules ported from o-o
 
 o-o curates its rules by name with categories off, as this repo does. Adopted at error, each with
-zero violations and no disable comment (the few hits were fixed):
+zero violations and, but for the type-aware entry, no disable comment (the few hits were fixed):
 
 - ESLint core bug checks: `for-direction`, `no-async-promise-executor`, `no-case-declarations`,
   `no-compare-neg-zero`, `no-cond-assign`, `no-constant-binary-expression`, `no-constant-condition`,

@@ -308,9 +308,7 @@ const recordedRequest = (exchange: WireExchange, ids: ReadonlyMap<string, string
   return new Request(url, {
     method: exchange.request.method,
     headers,
-    body:
-      (body === undefined ? undefined : Predicate.isString(body) ? body : JSON.stringify(body)) ??
-      null
+    body: body === undefined ? null : Predicate.isString(body) ? body : JSON.stringify(body)
   })
 }
 

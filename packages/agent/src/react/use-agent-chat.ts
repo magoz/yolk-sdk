@@ -103,32 +103,30 @@ const transcriptFromChatMessages = (messages: ReadonlyArray<AgentMessage>) => {
  * inferred type (`pnpm packages:types` checks the built one).
  */
 export type UseAgentChatResult = {
-  readonly state: AgentChatState
-  readonly chatMessages: AgentChatState['chatMessages']
-  readonly messages: Array<AgentMessage>
-  readonly hasReasoningSummary: boolean
-  readonly status: AgentChatState['status']
-  readonly subagents: AgentChatState['subagents']
-  readonly isRunning: boolean
-  readonly isWaiting: boolean
-  readonly canSubmitText: (value: string) => boolean
-  readonly canSubmitContent: (content: Content) => boolean
-  readonly canSubmitHitlResponse: () => boolean
-  readonly submitMessage: (message: UserMessage) => AgentChatSubmitResult
-  readonly submitText: (value: string) => AgentChatSubmitResult
-  readonly submitToolApprovalResponse: (
-    response: ToolApprovalResponse
-  ) => AgentChatHitlResponseResult
-  readonly submitQuestionResponse: (response: QuestionResponse) => AgentChatHitlResponseResult
-  readonly submitInputResponse: (response: InputResponse) => AgentChatHitlResponseResult
-  readonly submitInteractionResponse: (response: InteractionResponse) => AgentChatHitlResponseResult
-  readonly deleteRound: (messageId: string) => AgentChatDeleteRoundResult
-  readonly regenerateFrom: (messageId: string) => AgentChatRegenerateResult
-  readonly editUserMessage: (messageId: string, content: Content) => AgentChatEditUserMessageResult
-  readonly stop: () => void
-  readonly applyEvent: (event: AgentEvent) => void
-  readonly appendMessage: (message: AgentMessage) => void
-  readonly fail: (message: string) => void
+  state: AgentChatState
+  chatMessages: AgentChatState['chatMessages']
+  messages: Array<AgentMessage>
+  hasReasoningSummary: boolean
+  status: AgentChatState['status']
+  subagents: AgentChatState['subagents']
+  isRunning: boolean
+  isWaiting: boolean
+  canSubmitText: (value: string) => boolean
+  canSubmitContent: (content: Content) => boolean
+  canSubmitHitlResponse: () => boolean
+  submitMessage: (message: UserMessage) => AgentChatSubmitResult
+  submitText: (value: string) => AgentChatSubmitResult
+  submitToolApprovalResponse: (response: ToolApprovalResponse) => AgentChatHitlResponseResult
+  submitQuestionResponse: (response: QuestionResponse) => AgentChatHitlResponseResult
+  submitInputResponse: (response: InputResponse) => AgentChatHitlResponseResult
+  submitInteractionResponse: (response: InteractionResponse) => AgentChatHitlResponseResult
+  deleteRound: (messageId: string) => AgentChatDeleteRoundResult
+  regenerateFrom: (messageId: string) => AgentChatRegenerateResult
+  editUserMessage: (messageId: string, content: Content) => AgentChatEditUserMessageResult
+  stop: () => void
+  applyEvent: (event: AgentEvent) => void
+  appendMessage: (message: AgentMessage) => void
+  fail: (message: string) => void
 }
 
 export function useAgentChat({

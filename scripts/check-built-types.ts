@@ -115,14 +115,17 @@ const compile = (name: string, flags: (typeof hosts)[keyof typeof hosts]) => {
   )
   closeSync(output)
 
-  // Dependencies' own declarations report errors too, so the exit code says nothing.
+  // Dependencies' own declarations report errors too, so the exit code says nothing. Errors without
+  // a file (a missing type package) do count.
   const lines = readFileSync(outputFile, 'utf8').split('\n')
 
   return lines.includes(host)
     ? lines.filter(
         line =>
           / error TS\d+: /.test(line) &&
-          (line.startsWith('packages/') || line.startsWith(relative(root, directory)))
+          (/^error /.test(line) ||
+            line.startsWith('packages/') ||
+            line.startsWith(relative(root, directory)))
       )
     : [`${name}: the compiler did not read the host module`]
 }

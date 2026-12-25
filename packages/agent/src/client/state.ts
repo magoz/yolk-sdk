@@ -54,40 +54,40 @@ export type AgentToolRun =
       readonly toolCallId: string
       readonly reason: string
       /** The approval request it denies, when that was seen (it names the denied call). */
-      readonly request?: ToolApprovalRequest | undefined
+      readonly request?: ToolApprovalRequest
     }
   | { readonly _tag: 'QuestionRequested'; readonly request: QuestionRequest }
   | {
       readonly _tag: 'QuestionAnswered'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest | undefined
+      readonly request?: QuestionRequest
     }
   | {
       readonly _tag: 'QuestionCancelled'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest | undefined
+      readonly request?: QuestionRequest
     }
   | { readonly _tag: 'InputRequested'; readonly request: InputRequest }
   | {
       readonly _tag: 'InputSubmitted'
       readonly response: InputResponse
-      readonly request?: InputRequest | undefined
+      readonly request?: InputRequest
     }
   | {
       readonly _tag: 'InputCancelled'
       readonly response: InputResponse
-      readonly request?: InputRequest | undefined
+      readonly request?: InputRequest
     }
   | { readonly _tag: 'InteractionRequested'; readonly request: InteractionRequest }
   | {
       readonly _tag: 'InteractionSubmitted'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest | undefined
+      readonly request?: InteractionRequest
     }
   | {
       readonly _tag: 'InteractionCancelled'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest | undefined
+      readonly request?: InteractionRequest
     }
   | {
       readonly _tag: 'Executing'

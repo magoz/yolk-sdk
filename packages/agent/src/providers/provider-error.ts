@@ -391,7 +391,7 @@ type ProviderErrorInfoFields = {
   limit?: Exclude<ProviderErrorInfo['limit'], undefined>
   status?: Exclude<ProviderErrorInfoInput['status'], undefined>
   providerCode?: Exclude<ProviderErrorInfoInput['providerCode'], undefined>
-  retryAfterMs?: Exclude<ProviderErrorInfoInput['retryAfterMs'], undefined> | undefined
+  retryAfterMs?: ProviderErrorInfoInput['retryAfterMs']
   quotaResetsAtMs?: Exclude<ProviderErrorInfoInput['quotaResetsAtMs'], undefined>
   stream?: Exclude<ProviderErrorInfoInput['stream'], undefined>
 }

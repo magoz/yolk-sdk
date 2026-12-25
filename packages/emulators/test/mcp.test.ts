@@ -163,9 +163,7 @@ const requestFor = (exchange: McpRecordedExchange, send: Send = {}): Request => 
   return new Request(send.url ?? exchange.request.url, {
     method: send.method ?? exchange.request.method,
     headers: merged,
-    body:
-      (body === undefined ? undefined : Predicate.isString(body) ? body : JSON.stringify(body)) ??
-      null
+    body: body === undefined ? null : Predicate.isString(body) ? body : JSON.stringify(body)
   })
 }
 

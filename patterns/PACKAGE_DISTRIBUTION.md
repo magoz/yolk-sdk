@@ -276,8 +276,9 @@ for compatible additions. The check cannot establish approval or judge note qual
 
 `pnpm packages:types` compiles a host that imports every built subpath, with `skipLibCheck` off and
 with and without the strict flags hosts use. A name the declaration bundler lost, or one only a
-private `.d.ts` declares, is silently `any` in a host otherwise. `packages:report` (every pull
-request) and `packages:publint` (every release) run it.
+private `.d.ts` declares, is silently `any` in a host otherwise. Errors inside dependencies' own
+declarations are left out. `packages:report` (every ready pull request) and `packages:publint`
+(every release) run it.
 
 `pnpm packages:report` builds the packages and reports uncompressed `dist` size and median import
 cost for one consumer entry per package. Hosted checks keep the report for 30 days. Compare timing
