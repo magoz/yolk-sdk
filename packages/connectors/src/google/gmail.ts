@@ -1552,8 +1552,8 @@ const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
  * Who a reply is addressed to. `to` is the sender: Reply-To, else From; for a message the owner
  * sent, its To recipients. From alone does not say the owner sent it (a contact form can send as
  * them), so Gmail's `SENT` label does; without it, To is used only when Reply-To and From name
- * nobody else. `replyAll` puts the other To and Cc recipients in `cc`. The owner's own addresses are
- * left out, and used only when the reply would otherwise be addressed to nobody (a note to self).
+ * nobody else. `replyAll` puts the other To and Cc recipients in `cc`. The owner's own addresses
+ * are left out, and used only when the reply would otherwise name nobody (a note to self).
  */
 const replyRecipients = (
   original: GmailMessageOutput,
@@ -2837,7 +2837,7 @@ type GmailStreamedDraftWrite<E> = {
   readonly errorMessage: string
 }
 
-/** The one streamed request writing a draft: the multipart media upload `submitGmailDraft` sends. */
+/** The one streamed request writing a draft: the multipart upload `submitGmailDraft` sends. */
 const submitGmailDraftStreamed = <E>(input: GmailStreamedDraftWrite<E>) =>
   Effect.gen(function* () {
     const { method, draftPath, metadata } = gmailDraftTargetRequest(input.target)

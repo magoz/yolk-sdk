@@ -1,7 +1,7 @@
 // Address headers (`From`, `To`, …) as Gmail returns them, read by RFC 5322's structure: a name may
 // hold a comma, an address or a quote, and none of those is a recipient.
 
-/** A piece of a header: one character that may be structure, or a whole quoted string or comment. */
+/** A piece of a header: a character that may be structure, or a whole quoted string or comment. */
 type HeaderPiece = { readonly text: string; readonly kind: 'text' | 'quoted' | 'comment' }
 
 /** Where the quoted string opened at `start` ends; undefined when nothing closes it. */
@@ -31,22 +31,36 @@ const commentEnd = (value: string, start: number) => {
   return undefined
 }
 
+/** The quoted string or comment opened at `index`; undefined when none is, or it never ends. */
+const enclosedAt = (value: string, index: number): HeaderPiece | undefined => {
+  if (value[index] === '"') {
+    const end = quoteEnd(value, index)
+
+    return end === undefined ? undefined : { text: value.slice(index, end), kind: 'quoted' }
+  }
+
+  if (value[index] === '(') {
+    const end = commentEnd(value, index)
+
+    return end === undefined ? undefined : { text: value.slice(index, end), kind: 'comment' }
+  }
+
+  return undefined
+}
+
 /** A header's pieces. A quote or parenthesis nothing closes is an ordinary character. */
 const headerPieces = (value: string) => {
   const pieces: Array<HeaderPiece> = []
   let index = 0
 
   while (index < value.length) {
-    const char = value.charAt(index)
+    const piece: HeaderPiece = enclosedAt(value, index) ?? {
+      text: value.charAt(index),
+      kind: 'text'
+    }
 
-    const end =
-      char === '"' ? quoteEnd(value, index) : char === '(' ? commentEnd(value, index) : undefined
-
-    pieces.push({
-      text: value.slice(index, end ?? index + 1),
-      kind: end === undefined ? 'text' : char === '"' ? 'quoted' : 'comment'
-    })
-    index = end ?? index + 1
+    pieces.push(piece)
+    index += piece.text.length
   }
 
   return pieces
@@ -59,8 +73,8 @@ const lastMark = (pieces: ReadonlyArray<HeaderPiece>, mark: string) =>
   pieces.reduce((last, piece, index) => (isMark(piece, mark) ? index : last), -1)
 
 /**
- * A header's addresses, each with its name, as they are written. A group (`Team: a@x.org, b@x.org;`)
- * gives its members, without the group's name.
+ * A header's addresses, each with its name, as they are written. A group
+ * (`Team: a@x.org, b@x.org;`) gives its members, without the group's name.
  */
 export const splitAddresses = (value: string | undefined) => {
   const pieces = headerPieces(value ?? '')
@@ -97,8 +111,8 @@ export const splitAddresses = (value: string | undefined) => {
 }
 
 /**
- * The email address in one of `splitAddresses`' entries, in lower case: what the last angle brackets
- * outside a quoted name or comment hold, else the entry without its comments.
+ * The email address in one of `splitAddresses`' entries, in lower case: what the last angle
+ * brackets outside a quoted name or comment hold, else the entry without its comments.
  */
 export const extractEmailAddress = (value: string) => {
   const pieces = headerPieces(value)
