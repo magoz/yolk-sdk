@@ -2,7 +2,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import type { Page } from '@playwright/test'
 import { createId } from '@paralleldrive/cuid2'
 import { eq } from 'drizzle-orm'
-import { Effect, Predicate } from 'effect'
+import { Effect, Predicate, Schema } from 'effect'
 import {
   AgentEnd,
   AgentStart,
@@ -20,13 +20,16 @@ import {
   TurnStart,
   makeSubagentRunId,
   zeroAgentUsage,
-  type AgentEvent
+  AgentEvent
 } from '@yolk-sdk/agent/protocol'
 import { makeSubagentToolResult, subagentToolName } from '@yolk-sdk/agent/tools'
 import { Db } from '@/lib/services/db/live-layer'
 import * as schema from '@/lib/services/db/schema'
 import { test, expect } from '../fixtures'
 import { TestDbLayer } from '../utils/test-db'
+
+const encodeEvent = (event: AgentEvent) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event))
 
 const slowParams = {
   description: 'slow task',
@@ -70,7 +73,7 @@ const result = (
   })
 
 const writeEvent = (response: ServerResponse, event: AgentEvent) => {
-  response.write(`${JSON.stringify(event)}\n`)
+  response.write(`${encodeEvent(event)}\n`)
 }
 
 const loginEmail = 'e2e-test@example.com'

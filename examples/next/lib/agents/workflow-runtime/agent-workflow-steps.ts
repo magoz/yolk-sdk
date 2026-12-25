@@ -28,7 +28,7 @@ import {
   SubagentStarted,
   SubagentCompleted,
   makeSubagentRunId,
-  type AgentEvent,
+  AgentEvent,
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
 
@@ -80,6 +80,8 @@ const workflowEventStreamId = (workflowRunId: string) => `workflow:${workflowRun
 
 const workflowErrorEventStreamId = (workflowRunId: string) => `workflow:${workflowRunId}:error`
 
+const encodeAgentEvent = Schema.encodeEffect(AgentEvent)
+
 const writeSequencedWorkflowEvent = (input: {
   readonly writer: WritableStreamDefaultWriter<Uint8Array>
   readonly event: AgentEvent
@@ -94,6 +96,7 @@ const writeSequencedWorkflowEvent = (input: {
 
     const result = yield* writeDurableAgentEvent({
       writer: input.writer,
+      encode: encodeAgentEvent,
       event: input.event,
       streamId: workflowEventStreamId(input.workflowRunId),
       turn: input.turn,
@@ -710,6 +713,7 @@ export async function writeAgentWorkflowError(error: unknown) {
   await Effect.runPromise(
     writeDurableAgentEvent({
       writer,
+      encode: encodeAgentEvent,
       event: workflowErrorEvent(error),
       streamId: workflowErrorEventStreamId(workflowRunId),
       turn: 0,

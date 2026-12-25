@@ -49,6 +49,7 @@ import {
   emptyRuntimeEventLog,
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
+  makeRuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer,
   type RuntimeEventLogStorage
 } from '../src/session-event-storage.ts'
@@ -334,6 +335,38 @@ const runWsHitlResponse = (input: {
   })
 
 describe('Cloudflare session event storage', () => {
+  it.effect('stores the log encoded and reads back a log stored before encoding', () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<unknown>(undefined)
+
+      const storage = makeRuntimeEventLogStorage({
+        get: () => Ref.get(saved),
+        put: log => Ref.set(saved, structuredClone(log))
+      })
+
+      const log = appendRuntimeSessionEventsToLog(emptyRuntimeEventLog('session_1'), {
+        sessionId: 'session_1',
+        events: [
+          InputAppended.make({ message: UserMessage.make({ content: 'first' }) }),
+          RunStarted.make({ runId: 'run_1' }),
+          RunCompleted.make({ runId: 'run_1', messages: [assistantMessage(1)] })
+        ]
+      })
+
+      expect(yield* storage.get()).toBeUndefined()
+
+      yield* storage.put(log)
+
+      // What storage held before the log was encoded: a clone of the decoded log.
+      expect(yield* Ref.get(saved)).toEqual(structuredClone(log))
+      expect(yield* storage.get()).toEqual(log)
+
+      yield* Ref.set(saved, structuredClone(log))
+
+      expect(yield* storage.get()).toEqual(log)
+    })
+  )
+
   it.effect('persists multiple append-backed turns in one Durable Object event log', () =>
     Effect.gen(function* () {
       const sessionId = 'session_1'

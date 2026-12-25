@@ -86,6 +86,11 @@ ${streamId}:${turn}:${eventSequence}:${executionId}
 
 Clients should de-dupe by `eventId` during resume/reconnect.
 
+`writeDurableAgentEvent` needs an `encode` that turns the event into the JSON object to save, because
+saved names can differ from the names in code. Pass `Schema.encodeEffect(AgentEvent)` for Yolk's
+events, or `Effect.succeed` for events that already are JSON objects. If you save the result of
+`sequenceDurableAgentEvent` yourself, pass it the encoded event.
+
 Every execution of a step starts from the same `eventSequence`, and a step can run more than once
 (loop retries, platform retries, queue redelivery, Workflow 5.8 speculative execution). Pass an
 `executionId` unique per execution of the step body, generated once at its start, such as

@@ -67,6 +67,9 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   frees the token at once (Vercel records it at the next suspension).
 - Durable event helpers are pure/Effect-native: `sequenceDurableAgentEvent`,
   `writeDurableAgentEvent`, and `commitThenWriteTerminalEvent`; hosts own storage policy.
+- Saved names are fixed (ADR 0026): `writeDurableAgentEvent` requires the host's `encode`, and the
+  step input, step result and run result types have no Schema, so never rename their fields
+  (`test/saved-names.test.ts`).
 - Host-provided durable `streamId`s must be scoped to one independent run/session; clients de-dupe
   by `eventId`, so duplicate ids across runs drop legitimate live events.
 - Every execution of a step starts from the same `eventSequence`, so every event a model call

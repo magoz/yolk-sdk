@@ -67,6 +67,7 @@ import {
   emptyRuntimeEventLog,
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
+  makeRuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer
 } from '../src/session-event-storage.ts'
 
@@ -150,7 +151,7 @@ const cloneValue = <A>(value: A): A => structuredClone(value)
 const makeCloningStores = () =>
   Effect.gen(function* () {
     const harness = yield* Ref.make<DurableRunStoreSnapshot | undefined>(undefined)
-    const events = yield* Ref.make<RuntimeSessionEventLog | undefined>(undefined)
+    const events = yield* Ref.make<unknown>(undefined)
 
     return {
       harness: {
@@ -159,13 +160,10 @@ const makeCloningStores = () =>
         ),
         save: (snapshot: DurableRunStoreSnapshot) => Ref.set(harness, cloneValue(snapshot))
       },
-      events: {
-        get: () =>
-          Ref.get(events).pipe(
-            Effect.map(value => (value === undefined ? undefined : cloneValue(value)))
-          ),
-        put: (log: RuntimeSessionEventLog) => Ref.set(events, cloneValue(log))
-      }
+      events: makeRuntimeEventLogStorage({
+        get: () => Ref.get(events).pipe(Effect.map(cloneValue)),
+        put: saved => Ref.set(events, cloneValue(saved))
+      })
     }
   })
 

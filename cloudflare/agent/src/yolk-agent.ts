@@ -61,9 +61,9 @@ import { generatedSkillsetManifest } from './generated/skillset.ts'
 import {
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
+  makeRuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer,
-  runtimeEventsStorageKey,
-  type RuntimeEventLogStorage
+  runtimeEventsStorageKey
 } from './session-event-storage.ts'
 import {
   BootstrapRequest,
@@ -186,11 +186,10 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
       const withRuntime = Effect.provideService(RuntimeContext, yield* RuntimeContext)
       const sockets = new Map<string, Cloudflare.WebSocket>()
 
-      const runtimeEventLogStorage: RuntimeEventLogStorage = {
-        get: () =>
-          state.storage.get<RuntimeSessionEventLog>(runtimeEventsStorageKey).pipe(withRuntime),
-        put: log => state.storage.put(runtimeEventsStorageKey, log).pipe(withRuntime)
-      }
+      const runtimeEventLogStorage = makeRuntimeEventLogStorage({
+        get: () => state.storage.get(runtimeEventsStorageKey).pipe(withRuntime),
+        put: saved => state.storage.put(runtimeEventsStorageKey, saved).pipe(withRuntime)
+      })
 
       const instanceScope = yield* Scope.make()
       const live = yield* Scope.provide(makeLiveDrain(), instanceScope)

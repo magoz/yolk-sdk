@@ -1,0 +1,212 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import * as Schema from 'effect/Schema'
+import { AgentEvent, ToolApprovalResponse, UserMessage } from '@yolk-sdk/agent/protocol'
+import {
+  AgentChatStateSchema,
+  initialAgentChatState,
+  reduceAgentChatState,
+  type AgentChatState
+} from '@yolk-sdk/agent/chat'
+import { RuntimeSessionEvent } from '@yolk-sdk/agent/runtime'
+import { AgentChatAction } from '../../src/chat/chat-actions.ts'
+import { readSavedNames, SavedNames } from './read-saved-names.ts'
+
+// `recorded/` is what canary.196 saved and sent (ADR 0026). Never regenerate or edit a line: a
+// failure here means stored sessions, open tabs or running workflows would stop being readable.
+// Append when a new event or saved name is added.
+//
+// - `agent-events.ndjson`: every event twice, with its required fields only (what older versions
+//   wrote: events have only ever gained optional fields) and with every field.
+// - `run-paused.ndjson`, `run-resumed.ndjson`: one faux run paused by an approval, then resumed, as
+//   `writeDurableAgentEvent` wrote it. `chat-*.json`: the chat state after each, then after a
+//   regenerate, an edit and a delete.
+// - `names.json`: every saved object and value using the loop's words (turn, run, step, round).
+
+const read = (file: string) => readFileSync(new URL(`recorded/${file}`, import.meta.url), 'utf8')
+
+const lines = (file: string) => read(file).trimEnd().split('\n')
+
+const decodeJsonObject = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+)
+
+const readBack = (schema: Schema.Codec<unknown, string>) => (line: string) =>
+  Schema.decodeEffect(schema)(line).pipe(Effect.flatMap(Schema.encodeEffect(schema)))
+
+const AgentEventJson = Schema.fromJsonString(AgentEvent)
+
+const ChatStateJson = Schema.fromJsonString(Schema.toCodecJson(AgentChatStateSchema))
+
+/** A saved chat state's JSON. `seenEventIds` is a set: its order says nothing. */
+const chatJson = (json: string) =>
+  decodeJsonObject(json).pipe(
+    Effect.map(state => ({
+      ...state,
+      seenEventIds: Array.isArray(state['seenEventIds']) ? [...state['seenEventIds']].sort() : []
+    }))
+  )
+
+const expectSavedAs = (state: AgentChatState, file: string) =>
+  Effect.gen(function* () {
+    const json = yield* Schema.encodeEffect(ChatStateJson)(state)
+
+    expect(yield* chatJson(json)).toEqual(yield* chatJson(read(file)))
+  })
+
+const applyRecorded = (state: AgentChatState, file: string) =>
+  Effect.forEach(lines(file), line => Schema.decodeEffect(AgentEventJson)(line)).pipe(
+    Effect.map(events =>
+      events.reduce<AgentChatState>(
+        (current, event) => reduceAgentChatState(current, AgentChatAction.Event({ event })),
+        state
+      )
+    )
+  )
+
+const user = UserMessage.make({
+  content: 'Weather in Oslo?',
+  createdAtMs: 1_781_260_200_000,
+  author: { displayName: 'Anna' }
+})
+
+const approval = ToolApprovalResponse.make({
+  requestId: 'approval:call_1',
+  toolCallId: 'call_1',
+  decision: 'approved',
+  source: 'user'
+})
+
+const firstMessageId = (state: AgentChatState) => state.chatMessages[0]?.id ?? ''
+
+const lastMessageId = (state: AgentChatState) => state.chatMessages.at(-1)?.id ?? ''
+
+describe('saved names', () => {
+  it.effect('reads and writes back every recorded event byte for byte', () =>
+    Effect.gen(function* () {
+      const recorded = lines('agent-events.ndjson')
+
+      expect(yield* Effect.forEach(recorded, readBack(AgentEventJson))).toEqual(recorded)
+    })
+  )
+
+  // The sequencer adds its ids after the event's own fields, so only the key order differs.
+  it.effect.each(['run-paused.ndjson', 'run-resumed.ndjson'])(
+    'reads and writes back the recorded run %s',
+    file =>
+      Effect.gen(function* () {
+        const written = yield* Effect.forEach(lines(file), readBack(AgentEventJson))
+
+        expect(yield* Effect.forEach(written, line => decodeJsonObject(line))).toEqual(
+          yield* Effect.forEach(lines(file), line => decodeJsonObject(line))
+        )
+      })
+  )
+
+  it.effect('has a recorded event of every kind', () =>
+    Effect.gen(function* () {
+      const events = yield* Effect.forEach(lines('agent-events.ndjson'), line =>
+        decodeJsonObject(line)
+      )
+
+      expect(new Set(events.map(event => event['_tag'])).size).toBe(AgentEvent.members.length)
+    })
+  )
+
+  it.effect('reads and writes back the recorded runtime session events byte for byte', () =>
+    Effect.gen(function* () {
+      const recorded = lines('runtime-session-events.ndjson')
+
+      expect(
+        yield* Effect.forEach(recorded, readBack(Schema.fromJsonString(RuntimeSessionEvent)))
+      ).toEqual(recorded)
+    })
+  )
+
+  it.effect('folds the recorded run into the recorded chat states', () =>
+    Effect.gen(function* () {
+      const paused = yield* applyRecorded(
+        reduceAgentChatState(initialAgentChatState, AgentChatAction.Submit({ message: user })),
+        'run-paused.ndjson'
+      )
+
+      yield* expectSavedAs(paused, 'chat-paused.json')
+
+      const resumed = yield* applyRecorded(
+        reduceAgentChatState(paused, AgentChatAction.SubmitHitlResponse({ response: approval })),
+        'run-resumed.ndjson'
+      )
+
+      yield* expectSavedAs(resumed, 'chat-resumed.json')
+
+      const regenerated = reduceAgentChatState(
+        resumed,
+        AgentChatAction.RegenerateFrom({ messageId: lastMessageId(resumed) })
+      )
+
+      const edited = reduceAgentChatState(
+        regenerated,
+        AgentChatAction.EditUserMessage({
+          messageId: firstMessageId(regenerated),
+          content: 'Weather in Bergen?'
+        })
+      )
+
+      const deleted = reduceAgentChatState(
+        edited,
+        AgentChatAction.DeleteTurn({ messageId: firstMessageId(edited) })
+      )
+
+      yield* expectSavedAs(deleted, 'chat-edited.json')
+    })
+  )
+
+  it.effect.each(['chat-paused.json', 'chat-resumed.json', 'chat-edited.json'])(
+    'reads and writes back the recorded chat state %s',
+    file =>
+      Effect.gen(function* () {
+        yield* expectSavedAs(yield* Schema.decodeEffect(ChatStateJson)(read(file)), file)
+      })
+  )
+
+  it.effect('keeps continuing a chat state saved mid-run', () =>
+    Effect.gen(function* () {
+      const saved = yield* Schema.decodeEffect(ChatStateJson)(read('chat-paused.json'))
+
+      const resumed = yield* applyRecorded(
+        reduceAgentChatState(saved, AgentChatAction.SubmitHitlResponse({ response: approval })),
+        'run-resumed.ndjson'
+      )
+
+      yield* expectSavedAs(resumed, 'chat-resumed.json')
+    })
+  )
+
+  it.effect(
+    'still saves every recorded name',
+    () =>
+      Effect.gen(function* () {
+        const recorded = yield* Schema.decodeEffect(Schema.fromJsonString(SavedNames))(
+          read('names.json')
+        )
+
+        const current = yield* readSavedNames
+        const values = new Set(current.values)
+
+        const missing = recorded.objects.filter(
+          saved =>
+            !current.objects.some(
+              candidate =>
+                candidate.tag === saved.tag &&
+                saved.names.every(name => candidate.names.includes(name))
+            )
+        )
+
+        expect(recorded.objects.length).toBeGreaterThan(0)
+        expect(missing).toEqual([])
+        expect(recorded.values.filter(value => !values.has(value))).toEqual([])
+      }),
+    60_000
+  )
+})

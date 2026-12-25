@@ -24,7 +24,11 @@ import {
 import * as Schema from 'effect/Schema'
 import {
   AgentEvent,
+  AgentMessage,
+  AgentReasoningEffort,
+  AgentWebSocketClientMessage,
   AgentWebSocketServerMessage,
+  HitlResponse,
   InputResponseInput,
   InteractionResponseInput,
   QuestionResponseInput,
@@ -34,11 +38,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import type {
   AgentEvent as AgentEventType,
-  AgentMessage,
-  AgentReasoningEffort,
-  AgentWebSocketClientMessage,
   AgentWebSocketServerMessage as AgentWebSocketServerMessageType,
-  HitlResponse,
   InputResponse,
   InteractionResponse,
   NoteMessage,
@@ -410,31 +410,55 @@ const toTransportError = (message: string, cause: unknown) =>
 const toHttpClientTransportError = (message: string) => (error: HttpClientError.HttpClientError) =>
   toTransportError(`${message}: ${error.message}`, error)
 
-type AgentHttpEventsRequestJson = Pick<
-  StreamAgentEventsRequest,
-  'sessionId' | 'messages' | 'hitlResponses' | 'model' | 'reasoningEffort'
->
+const AgentHttpEventsRequestJson = Schema.fromJsonString(
+  Schema.Struct({
+    sessionId: Schema.String,
+    messages: Schema.Array(AgentMessage),
+    hitlResponses: Schema.optional(Schema.Array(HitlResponse)),
+    model: Schema.optional(Schema.String),
+    reasoningEffort: Schema.optional(AgentReasoningEffort)
+  })
+)
 
-type AgentHttpHitlResponseRequestJson = Pick<
-  StreamAgentRunHitlResponseEventsRequest,
-  'hitlResponses'
->
+const AgentHttpHitlResponseRequestJson = Schema.fromJsonString(
+  Schema.Struct({ hitlResponses: Schema.Array(HitlResponse) })
+)
 
-type TransportJsonStringInput =
-  | AgentWebSocketClientMessage
-  | AgentHttpEventsRequestJson
-  | AgentHttpHitlResponseRequestJson
+const AgentWebSocketClientMessageJson = Schema.fromJsonString(AgentWebSocketClientMessage)
 
-const encodeJsonString = (value: TransportJsonStringInput, message: string) =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(
-    Effect.mapError(
-      error =>
-        new AgentTransportError({
-          message: `${message}: ${unknownToMessage(error)}`,
-          cause: error
-        })
+/** Requests are encoded through their Schema: saved names can differ from code (ADR 0026). */
+const encodeRequestJson =
+  <Request>(schema: Schema.Codec<Request, string>, message: string) =>
+  (request: Request) =>
+    Schema.encodeEffect(schema)(request).pipe(
+      Effect.mapError(
+        error =>
+          new AgentTransportError({
+            message: `${message}: ${unknownToMessage(error)}`,
+            cause: error
+          })
+      )
     )
-  )
+
+const encodeEventsRequest = encodeRequestJson(
+  AgentHttpEventsRequestJson,
+  'Could not serialize agent request'
+)
+
+const encodeRunHitlResponseRequest = encodeRequestJson(
+  AgentHttpHitlResponseRequestJson,
+  'Could not serialize agent run HITL response'
+)
+
+const encodeWebSocketUserInput = encodeRequestJson(
+  AgentWebSocketClientMessageJson,
+  'Could not serialize WebSocket user input'
+)
+
+const encodeWebSocketHitlResponse = encodeRequestJson(
+  AgentWebSocketClientMessageJson,
+  'Could not serialize WebSocket HITL response'
+)
 
 const decodeJsonString = (raw: string, message: string) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(raw).pipe(
@@ -535,14 +559,13 @@ const makeClientInputJson = (
     if (hitlResponse === undefined) {
       const message = yield* lastUserMessage(request.messages)
 
-      return yield* encodeJsonString(
+      return yield* encodeWebSocketUserInput(
         UserInput.make({
           message,
           expectedRevision,
           model: request.model,
           reasoningEffort: request.reasoningEffort
-        }),
-        'Could not serialize WebSocket user input'
+        })
       )
     }
 
@@ -582,7 +605,7 @@ const makeClientInputJson = (
       Match.exhaustive
     )
 
-    return yield* encodeJsonString(clientInput, 'Could not serialize WebSocket HITL response')
+    return yield* encodeWebSocketHitlResponse(clientInput)
   })
 
 const responseErrorMessage = (response: HttpClientResponse.HttpClientResponse) =>
@@ -592,16 +615,13 @@ const responseErrorMessage = (response: HttpClientResponse.HttpClientResponse) =
   )
 
 const makeHttpRequest = (request: StreamAgentEventsRequest) =>
-  encodeJsonString(
-    {
-      sessionId: request.sessionId,
-      messages: request.messages,
-      hitlResponses: request.hitlResponses,
-      model: request.model,
-      reasoningEffort: request.reasoningEffort
-    },
-    'Could not serialize agent request'
-  ).pipe(
+  encodeEventsRequest({
+    sessionId: request.sessionId,
+    messages: request.messages,
+    hitlResponses: request.hitlResponses,
+    model: request.model,
+    reasoningEffort: request.reasoningEffort
+  }).pipe(
     Effect.map(body =>
       HttpClientRequest.post(request.endpoint ?? defaultEndpoint).pipe(
         HttpClientRequest.setHeaders({
@@ -635,10 +655,7 @@ const agentRunHitlResponseEndpointEffect = (endpoint: string, pause: string | un
 const makeHttpRunHitlResponseRequest = (request: StreamAgentRunHitlResponseEventsRequest) =>
   Effect.all([
     agentRunHitlResponseEndpointEffect(request.endpoint, request.pause),
-    encodeJsonString(
-      { hitlResponses: request.hitlResponses },
-      'Could not serialize agent run HITL response'
-    )
+    encodeRunHitlResponseRequest({ hitlResponses: request.hitlResponses })
   ]).pipe(
     Effect.map(([endpoint, body]) =>
       HttpClientRequest.post(endpoint).pipe(

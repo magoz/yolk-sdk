@@ -1,8 +1,9 @@
-import { Effect, Layer, Option } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import {
   appendRuntimeSessionEventsToLog,
   latestIncompleteRuntimeRun,
   RunInterrupted,
+  RuntimeSessionEvent,
   SessionConflictError,
   SessionEventStore,
   SessionNotFoundError,
@@ -15,6 +16,41 @@ export type RuntimeEventLogStorage = {
   readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
   readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
 }
+
+const SavedRuntimeEventLog = Schema.Struct({
+  sessionId: Schema.String,
+  revision: Schema.Number,
+  events: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      sessionId: Schema.String,
+      revision: Schema.Number,
+      event: RuntimeSessionEvent
+    })
+  )
+})
+
+/**
+ * The log as Durable Object storage holds it: its encoded form, plain objects under the saved names
+ * (ADR 0026). A log that does not decode, or encode, is a defect.
+ */
+export const makeRuntimeEventLogStorage = (storage: {
+  readonly get: () => Effect.Effect<unknown>
+  readonly put: (saved: typeof SavedRuntimeEventLog.Encoded) => Effect.Effect<void>
+}): RuntimeEventLogStorage => ({
+  get: () =>
+    storage
+      .get()
+      .pipe(
+        Effect.flatMap(saved =>
+          saved === undefined
+            ? Effect.undefined
+            : Schema.decodeUnknownEffect(SavedRuntimeEventLog)(saved).pipe(Effect.orDie)
+        )
+      ),
+  put: log =>
+    Schema.encodeEffect(SavedRuntimeEventLog)(log).pipe(Effect.orDie, Effect.flatMap(storage.put))
+})
 
 export const emptyRuntimeEventLog = (sessionId: string): RuntimeSessionEventLog => ({
   sessionId,

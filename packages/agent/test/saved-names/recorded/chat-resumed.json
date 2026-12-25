@@ -1,0 +1,93 @@
+{
+  "status": { "_tag": "Done" },
+  "subagents": [],
+  "sessionEvents": [
+    {
+      "_tag": "UserMessageSubmitted",
+      "message": {
+        "_tag": "User",
+        "createdAtMs": 1781260200000,
+        "author": { "displayName": "Anna" },
+        "content": "Weather in Oslo?"
+      }
+    }
+  ],
+  "chatMessages": [
+    {
+      "id": "message-0-user",
+      "turnId": "turn-0",
+      "sequence": 0,
+      "createdAtMs": 1781260200000,
+      "author": { "displayName": "Anna" },
+      "parts": [
+        {
+          "_tag": "Text",
+          "id": "message-0-user-text",
+          "content": "Weather in Oslo?",
+          "state": "done"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "id": "message-1-assistant",
+      "turnId": "turn-0",
+      "sequence": 1,
+      "parts": [
+        {
+          "_tag": "ToolCall",
+          "id": "message-1-tool-call-call_1",
+          "call": { "id": "call_1", "name": "weather", "params": { "city": "Oslo" } },
+          "state": {
+            "_tag": "Completed",
+            "result": { "toolCallId": "call_1", "content": "12C" },
+            "startedAtMs": 1781260200011,
+            "endedAtMs": 1781260200012
+          }
+        }
+      ],
+      "role": "assistant"
+    },
+    {
+      "id": "message-3-assistant",
+      "turnId": "turn-0",
+      "sequence": 3,
+      "parts": [
+        { "_tag": "Text", "id": "message-3-assistant-text-0", "content": "12C", "state": "done" }
+      ],
+      "role": "assistant"
+    }
+  ],
+  "seenEventIds": [
+    "run:1:1:18:step:2:a",
+    "run:1:1:19:step:2:a",
+    "run:1:1:14:step:2:a",
+    "run:1:1:15:step:2:a",
+    "run:1:1:16:step:2:a",
+    "run:1:1:17:step:2:a",
+    "run:1:1:9",
+    "run:1:1:13",
+    "run:1:1:20",
+    "run:1:1:12",
+    "run:1:1:21",
+    "run:1:1:11",
+    "run:1:1:10"
+  ],
+  "executions": [
+    {
+      "streamId": "run:1",
+      "ended": true,
+      "closedThroughTurn": 0,
+      "retired": false,
+      "executions": [
+        { "executionId": "step:2:a", "turn": 1, "status": "Settled", "calls": [], "output": [] }
+      ]
+    }
+  ],
+  "turnStart": {
+    "streamId": "run:1",
+    "turn": 1,
+    "after": { "_tag": "Some", "value": "message-1-assistant" },
+    "closed": true
+  }
+}

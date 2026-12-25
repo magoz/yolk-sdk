@@ -92,6 +92,6 @@ AgentAwaitingInput: persist pending HITL -> emit pause -> release writer lock, d
 ```
 
 Use `sequenceDurableAgentEvent` for deterministic event ids without IO,
-`writeDurableAgentEvent` for id + NDJSON write, and `commitThenWriteTerminalEvent` for terminal
+`writeDurableAgentEvent` (with `encode: Schema.encodeEffect(AgentEvent)`) for id + NDJSON write, and `commitThenWriteTerminalEvent` for terminal
 barriers. The helper never decides closure from an event tag. The loop closes only successful runs;
 `writeError` must write the safe final error and close failure paths.

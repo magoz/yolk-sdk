@@ -115,6 +115,7 @@ const runRetriedModelStep = async (input: {
         // Every event the model call produces carries the execution, `LLMStreamStart` included.
         const started = await Effect.runPromise(
           writeDurableAgentEvent({
+            encode: Effect.succeed,
             writer,
             event: { _tag: 'LLMStreamStart', turn },
             streamId,
@@ -129,6 +130,7 @@ const runRetriedModelStep = async (input: {
         for (const text of deltas) {
           const written = await Effect.runPromise(
             writeDurableAgentEvent({
+              encode: Effect.succeed,
               writer,
               event: { _tag: 'LLMTextDelta', text },
               streamId,
@@ -146,6 +148,7 @@ const runRetriedModelStep = async (input: {
         // Committed terminal event: every execution that reaches it writes it identically.
         const end = await Effect.runPromise(
           writeDurableAgentEvent({
+            encode: Effect.succeed,
             writer,
             event: { _tag: 'AgentEnd' },
             streamId,

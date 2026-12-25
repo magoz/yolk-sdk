@@ -67,6 +67,7 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
    * terminal event, never the live events again.
    */
   readonly executionId?: string
+  /** A host that saves the sequenced event itself passes the encoded event (ADR 0026). */
   readonly event: Event
   readonly createdAtMs?: number
 }
@@ -78,10 +79,21 @@ export type SequencedDurableAgentEvent<Event extends object = object> = {
   readonly nextState: DurableAgentEventSequencerState
 }
 
-export type WriteDurableAgentEventInput<Event extends object = object> =
-  SequenceDurableAgentEventInput<Event> & {
-    readonly writer: WritableStreamDefaultWriter<Uint8Array>
-  }
+export type WriteDurableAgentEventInput<
+  Event extends object = object,
+  Saved extends object = object,
+  EncodeError = never,
+  EncodeServices = never
+> = SequenceDurableAgentEventInput<Event> & {
+  readonly writer: WritableStreamDefaultWriter<Uint8Array>
+  /**
+   * Turns the event into the JSON object to save, before its ids are added: for `@yolk-sdk/agent`
+   * events `Schema.encodeEffect(AgentEvent)`, for an event that already is its JSON object
+   * `Effect.succeed`. Saved names can differ from the names in code (ADR 0026), so an event is
+   * never written as it is.
+   */
+  readonly encode: (event: Event) => Effect.Effect<Saved, EncodeError, EncodeServices>
+}
 
 export type CommitThenWriteTerminalEventInput<
   TerminalEvent extends object,
@@ -214,11 +226,25 @@ export class DurableAgentEventWriteError extends Data.TaggedError('DurableAgentE
   readonly cause: unknown
 }> {}
 
-export const writeDurableAgentEvent = <Event extends object>(
-  input: WriteDurableAgentEventInput<Event>
-): Effect.Effect<SequencedDurableAgentEvent<Event>, DurableAgentEventWriteError> =>
+/** Encodes and sequences an event and writes it as one NDJSON line; returns what it wrote. */
+export const writeDurableAgentEvent = <
+  Event extends object,
+  Saved extends object,
+  EncodeError,
+  EncodeServices
+>(
+  input: WriteDurableAgentEventInput<Event, Saved, EncodeError, EncodeServices>
+): Effect.Effect<
+  SequencedDurableAgentEvent<Saved>,
+  DurableAgentEventWriteError | EncodeError,
+  EncodeServices
+> =>
   Effect.gen(function* () {
-    const sequenced = sequenceDurableAgentEvent(input)
+    const sequenced = sequenceDurableAgentEvent({
+      ...input,
+      event: yield* input.encode(input.event)
+    })
+
     yield* Effect.tryPromise({
       try: () => input.writer.write(encodeDurableAgentEventNdjson(sequenced.event)),
       catch: cause =>

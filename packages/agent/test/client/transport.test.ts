@@ -6,11 +6,13 @@ import {
   type HttpClientError,
   type HttpClientRequest
 } from 'effect/http'
+import * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
   AgentError,
+  AgentEvent,
   AgentStart,
   LLMStreamEnd,
   LLMTextDelta,
@@ -51,8 +53,11 @@ type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest
 }
 
+const encodeEvent = (event: unknown) =>
+  Effect.runSync(Schema.encodeUnknownEffect(Schema.fromJsonString(AgentEvent))(event))
+
 const encodeEvents = (events: ReadonlyArray<unknown>) =>
-  events.map(event => JSON.stringify(event)).join('\n')
+  events.map(event => encodeEvent(event)).join('\n')
 
 const hangingEventResponse = (events: ReadonlyArray<unknown>, init?: ResponseInit) =>
   new Response(
@@ -1023,7 +1028,7 @@ describe('collectAgentEvents', () => {
     const response = new Response(
       new ReadableStream<Uint8Array>({
         start: controller => {
-          controller.enqueue(new TextEncoder().encode(`${JSON.stringify(AgentStart.make({}))}\n`))
+          controller.enqueue(new TextEncoder().encode(`${encodeEvent(AgentStart.make({}))}\n`))
         },
         cancel: () => {
           cancelled = true
@@ -1079,9 +1084,9 @@ describe('collectAgentEvents', () => {
         start: streamController => {
           controller = streamController
           streamController.enqueue(
-            new TextEncoder().encode(`${JSON.stringify(AgentStart.make({}))}\n`)
+            new TextEncoder().encode(`${encodeEvent(AgentStart.make({}))}\n`)
           )
-          streamController.enqueue(new TextEncoder().encode(`${JSON.stringify(awaitingInput)}\n`))
+          streamController.enqueue(new TextEncoder().encode(`${encodeEvent(awaitingInput)}\n`))
         },
         cancel: () => {
           cancelled = true
