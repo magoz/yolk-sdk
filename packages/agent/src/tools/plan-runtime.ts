@@ -820,7 +820,7 @@ export const makeToolPlanRuntime = <Context>(
         : selection !== undefined
           ? selection
               .map(key => ({ key, position: Number(key.slice(key.lastIndexOf('/s') + 2)) }))
-              .toSorted((left, right) => left.position - right.position)
+              .sort((left, right) => left.position - right.position)
               .map(({ key, position }) => listed(key, position, undefined))
           : (entries?.map(entry =>
               fromEntry(
