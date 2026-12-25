@@ -1356,7 +1356,8 @@ const sessionRuns = Math.max(200, propertyRuns)
  * fixtures and replayed before every generated run (ADR 0016):
  * - `repeatedIds`, on `3db34d8a` (before #448): two turns seen only through their terminals. The
  *   second turn's appended answer is built from sequence 0 and repeats the first one's id (I1);
- *   after a history, a single such turn already lands in `round-0`, the first question's round (I6).
+ *   after a history, a single such turn already lands in `round-0`, the first question's round
+ *   (I6).
  * - `unpairedResults`, on `aa1eca0a` (#448's first fix, before its review): a turn seen only
  *   through its terminal, whose call has a result. The result pairs by sequence, not input index,
  *   so the call stays `Called` beside an orphan result (I4).
