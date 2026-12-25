@@ -66,6 +66,23 @@ const isSubagentContent = (value: Schema.Json): value is Schema.JsonObject => {
   return Predicate.isString(id) && !id.startsWith(foreignId)
 }
 
+/**
+ * A chat part that shows a provider's own result: a `ToolResult` part anywhere but in a system
+ * message, where the chat puts a host's.
+ */
+const isProviderPartAt = (holder: Schema.JsonObject, key: string, part: Schema.JsonObject) =>
+  Predicate.isTagged(part, 'ToolResult') &&
+  ((key === 'parts' && 'role' in holder && holder['role'] !== 'system') ||
+    (key === 'value' && Predicate.isTagged(holder, 'Some')))
+
+/** The old names of a part, its content left as it is and where it is. */
+const keepingContent = (part: Schema.JsonObject): Schema.Json => {
+  const content = part['structuredContent']
+  const old = toOldNames(content === undefined ? part : { ...part, structuredContent: null })
+
+  return content === undefined || !isJsonObject(old) ? old : { ...old, structuredContent: content }
+}
+
 const isProviderResult = (value: Schema.JsonObject) =>
   Predicate.isTagged(value, 'ProviderToolResult') || Predicate.isTagged(value, 'ProviderCompleted')
 
@@ -93,6 +110,21 @@ export const toOldNames = (value: Schema.Json): Schema.Json => {
       if (key === '_tag' && Predicate.isString(current)) return [key, renamed(oldTags, current)]
 
       if (key === 'abortReason' && current === 'max_steps') return [key, 'max_turns']
+
+      if (isJsonObject(current) && isProviderPartAt(value, key, current)) {
+        return [key, keepingContent(current)]
+      }
+
+      if (key === 'parts' && Array.isArray(current)) {
+        return [
+          key,
+          current.map(part =>
+            isJsonObject(part) && isProviderPartAt(value, key, part)
+              ? keepingContent(part)
+              : toOldNames(part)
+          )
+        ]
+      }
 
       // A provider's own tool result is never Yolk's.
       if (key === 'result' && isProviderResult(value)) return [key, current]

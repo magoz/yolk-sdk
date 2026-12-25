@@ -528,39 +528,57 @@ const toolState = tagged({
   ProviderCompleted: same
 })
 
-const chatPart = tagged({
-  Text: same,
-  Reasoning: same,
-  ToolCall: { convert: object(noNames, { state: toolState }) },
-  ToolResult: { convert: toolResult },
-  Error: same
-})
+/**
+ * A chat part. A call's state says whose its result is (`ProviderCompleted` or not); a `ToolResult`
+ * part does not, so where it stands decides (`standalone`).
+ */
+const chatPart = (standalone: Member) =>
+  tagged({
+    Text: same,
+    Reasoning: same,
+    ToolCall: { convert: object(noNames, { state: toolState }) },
+    ToolResult: standalone,
+    Error: same
+  })
+
+/** A part whose `ToolResult`, if it is one, is not known to be a host's. */
+const otherPart = chatPart(same)
 
 const chatMessageNames = { turnId: 'roundId' } satisfies Names
 
-const chatMessageFields = { parts: array(chatPart) } satisfies Fields
-
-const chatNoteMessage = object(chatMessageNames, {
-  ...chatMessageFields,
+/**
+ * The converters of a chat message by its `role`, which alone says two things. Only a `note` holds
+ * a note: a `note` beside another role is the host's own key. And only a `system` message holds a
+ * host tool's result as a part, one without its call; in an `assistant` message such a part is what
+ * the provider ran for the answer.
+ */
+const noteMessage = object(chatMessageNames, {
+  parts: array(otherPart),
   note: object(noNames, noteFields)
 })
 
-const otherChatMessage = object(chatMessageNames, chatMessageFields)
+const systemMessage = object(chatMessageNames, { parts: array(chatPart({ convert: toolResult })) })
 
-/** Only a `note` message holds a note: a `note` beside another role is the host's own key. */
+const personOrAssistantMessage = object(chatMessageNames, { parts: array(otherPart) })
+
+const chatMessageOf = (role: Schema.Json | undefined) => {
+  if (role === 'note') return noteMessage
+
+  return role === 'system' ? systemMessage : personOrAssistantMessage
+}
+
 const chatMessage: Convert = (value, path, options) =>
-  (isJsonObject(value) && field(value, 'role') === 'note' ? chatNoteMessage : otherChatMessage)(
-    value,
-    path,
-    options
-  )
+  isJsonObject(value)
+    ? chatMessageOf(field(value, 'role'))(value, path, options)
+    : notRecognized(path)
 
 const option = (convert: Convert) =>
   tagged({ None: same, Some: { convert: object(noNames, { value: convert }) } })
 
 const executionOutput = tagged({
   Message: same,
-  ToolPart: { convert: object(noNames, { prior: option(chatPart) }) },
+  // Always a tool call's part.
+  ToolPart: { convert: object(noNames, { prior: option(otherPart) }) },
   ReplacedMessage: { convert: object(noNames, { prior: chatMessage }) },
   After: same,
   Until: same
