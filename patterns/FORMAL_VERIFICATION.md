@@ -39,32 +39,32 @@ change states the same.
 ## Where models live
 
 A model lives in a `formal/` folder beside the code it covers, for example
-`packages/agent/src/tools/formal/` for the tool ledger (the names below illustrate one; the
-committed models are listed under "Models"). A package publishes only its `.ts` sources and `dist`
-(`files` in its `package.json`), so a model under `src/` never ships.
+`packages/agent/src/tools/formal/` for the staged tool plans (every committed model is listed under
+"Models"). A package publishes only its `.ts` sources and `dist` (`files` in its `package.json`), so
+a model under `src/` never ships.
 
-| File                   | Holds                                                                                          |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `ToolLedger.tla`       | The spec. TLA+ module names match the file name and cannot hold `-`                            |
-| `ToolLedger.cfg`       | A configuration that must pass                                                                 |
-| `*Unfenced.cfg` (etc.) | A guard removed: breaks the invariant it carries, or passes when another guard also carries it |
-| `*.model.json`         | The manifest `pnpm models:check` reads                                                         |
+| File                     | Holds                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `StagedPlan.tla`         | The spec. TLA+ module names match the file name and cannot hold `-`                            |
+| `StagedPlan.cfg`         | A configuration that must pass                                                                 |
+| `StagedPlanNoFence.cfg`  | A guard removed: breaks the invariant it carries, or passes when another guard also carries it |
+| `staged-plan.model.json` | The manifest `pnpm models:check` reads                                                         |
 
-The manifest (`tool-ledger.model.json` in the illustration):
+The manifest, cut to one covered file and two checks:
 
 ```json
 {
-  "spec": "ToolLedger.tla",
-  "promise": "A ledgered call runs at most once per key, and a completed call keeps its outcome.",
+  "spec": "StagedPlan.tla",
+  "promise": "An approved staged plan is applied at most once.",
   "covers": [
     {
-      "path": "packages/agent/src/tools/ledger.ts",
+      "path": "packages/agent/src/tools/plan-runtime.ts",
       "sha256": "<SHA-256 of the file when the model was last confirmed against it>"
     }
   ],
   "checks": [
-    { "config": "ToolLedger.cfg" },
-    { "config": "ToolLedgerUnfenced.cfg", "violates": "RunsAtMostOnce" }
+    { "config": "StagedPlan.cfg" },
+    { "config": "StagedPlanNoFence.cfg", "violates": "ListingsAreTrue" }
   ]
 }
 ```
@@ -227,18 +227,23 @@ List each committed model here with its promise.
 - **Staged tool plans** (`packages/agent/src/tools/formal/`,
   [ADR 0005](../docs/adr/0005-staged-tool-plans.md)): `staged-plan.model.json` (`StagedPlan.tla`):
   an approved plan is applied at most once, only as reviewed and selected, and no answer says a call
-  was not run, or the plan can still be reviewed, when that is not so. Two reviews of one plan, one
-  redelivered, with one store or external call that fails (before or after its effect) and one crash
-  or interruption, on hosts with and without a ledger.
-  - The plan's claim alone separates two reviews (`StagedPlanClaimUnconditional.cfg`). A redelivery
-    of one review is stopped by the receipt's claim, and, where a host breaks that, by the fence, by
-    the plan's claim answering `same`, or by the calls' own ledger entries, each enough by itself
-    (`StagedPlanOnlyFence.cfg`, `StagedPlanOnlySame.cfg`, `StagedPlanOnlyCallLedger.cfg`).
+  was not run, leaves a selected call out, or offers the plan to a new review, when that is not so.
+  Two reviews of one plan, one redelivered, with one store operation, read or external call that
+  fails (before or after its effect) and one crash or interruption, on hosts with and without a
+  ledger.
+  - The plan's claim alone separates two reviews (`StagedPlanClaimUnconditional.cfg`), so nothing
+    may lose it: a `put` that writes the same plan again and resets it breaks at most once
+    (`StagedPlanPutResetsClaim.cfg`). A redelivery of one review is stopped by the receipt's claim,
+    and, where a host breaks that, by the fence, by the plan's claim answering `same`, or by the
+    calls' own ledger entries, each enough by itself (`StagedPlanOnlyFence.cfg`,
+    `StagedPlanOnlySame.cfg`, `StagedPlanOnlyCallLedger.cfg`).
   - The fence is what makes a redelivery's `not_run` true (`StagedPlanNoFence.cfg`), as long as an
     ended lease is never taken over (`StagedPlanFenceTakenOver.cfg`) and every delivery uses one
     ledger scope, the host's part (`StagedPlanScopeSplit.cfg`).
-  - It also stands for `executeInteractionTool` in `packages/agent/src/tools/registry.ts`, which the
-    manifest leaves out: most changes to that file are to other parts. Both tests below run it.
+  - Three configurations are bugs the review of this model found, fixed in #567: a refusal that
+    offered a plan another review owned (`StagedPlanOutageSaysOpen.cfg`), a seal that asked the
+    ledger policy another question than the dispatch (`StagedPlanSealAsksOtherwise.cfg`), and a
+    listing emptied by a failed read (`StagedPlanUnreadUnlisted.cfg`).
   - Each counterexample is replayed on the code in `packages/agent/test/tools/plan-model.test.ts`,
     and `packages/agent/test/property/plan-apply.property.test.ts` checks the code against the same
     steps in generated orders.
