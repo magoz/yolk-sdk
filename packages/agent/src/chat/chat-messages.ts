@@ -2762,10 +2762,10 @@ const appendRunMessagesIfEmpty = (
   // A promoted steer can be the last question even though this run's output is already visible.
   if (hasRunOutput) return messages
 
-  const stepFrom = lastUserIndex(messages) + 1
+  const turnFrom = lastUserIndex(messages) + 1
 
   const hasAssistantAfterLastUser =
-    findLastMessageIndex(messages, message => message.role === 'assistant', stepFrom) !== -1
+    findLastMessageIndex(messages, message => message.role === 'assistant', turnFrom) !== -1
 
   if (runMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
@@ -2782,7 +2782,7 @@ const appendRunMessagesIfEmpty = (
   const moved = new Set<number>()
   let anchor: number | undefined
 
-  for (let index = stepFrom; index < messages.length; index += 1) {
+  for (let index = turnFrom; index < messages.length; index += 1) {
     const message = messages[index]
 
     if (shownIndices.has(index)) {

@@ -59,6 +59,6 @@ events, with liveness proven by the host.
 Notes follow [Note messages](docs/adr/0023-note-messages.md): user-role turns holding one tag per
 sender kind, never in an assistant turn.
 
-Two providers' words stay theirs. In a provider's transcript, a user or assistant turn is a stretch
-of messages with one role (`end_turn`, "user-role turn"); the emulators, which imitate providers,
-script such turns. In voice, a turn is one utterance or the answer to it.
+Provider and voice words stay as they are. In a provider's transcript, a user or assistant turn is a
+stretch of messages with one role (`end_turn`, "user-role turn"); the emulators, which imitate
+providers, script such turns. In voice, a turn is one utterance or the answer to it.

@@ -334,7 +334,7 @@ updates it after successful compaction but does not persist or replace runtime t
 Use this wrapper only when the provider reports context overflow before emitting deltas. It does not
 retract already-emitted text/usage or emit compaction lifecycle events before starting the retry.
 
-Optional inputs cover long-running turns:
+Optional inputs cover long-running steps:
 
 - `retainForStep: true` reuses the compacted messages if the same messages are sent again after a
   transient failure. Create one wrapper per step and run one stream at a time.

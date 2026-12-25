@@ -1719,7 +1719,7 @@ const processChatStreamBlock = (
 ): Effect.Effect<OpenAiChatStreamStep, LLMError> =>
   Effect.gen(function* () {
     // Frames after [DONE] are transport noise: ignore them so a malformed
-    // trailer cannot fail an otherwise completed turn.
+    // trailer cannot fail an otherwise completed step.
     if (state.streamClosed) return { state, events: [] }
 
     const { done, payload } = chatSseBlockData(block)

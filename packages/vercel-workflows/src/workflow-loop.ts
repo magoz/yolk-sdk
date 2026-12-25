@@ -182,7 +182,7 @@ export const settleWorkflowStep = <A>(promise: Promise<A>): Promise<WorkflowStep
   )
 
 const workflowMaxStepsError = (maxSteps: number) =>
-  new Error(`Vercel agent workflow exceeded max steps: ${maxSteps}`)
+  new Error(`Vercel agent workflow exceeded max turns: ${maxSteps}`)
 
 const writeErrorSafely = (writeError: (error: unknown) => Promise<void>, error: unknown) =>
   writeError(error).catch(() => undefined)

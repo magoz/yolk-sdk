@@ -429,7 +429,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
       // Unique per pause: a batch pauses again only after it took one more answer.
       const hookToken = agentWorkflowHitlHookToken({
         runId: workflowRunId,
-        turn: input.turn ?? 0,
+        step: input.turn ?? 0,
         answers: hitlResponses.length
       })
 

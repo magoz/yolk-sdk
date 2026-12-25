@@ -123,7 +123,7 @@ for example the code mode catalog (`toolSet.instructions` from `resolveTools`). 
   notice once). Earlier messages never change, so the cached request prefix survives.
 - `render` gets only the current state: compaction keeps the latest message of each key, so every
   message must stand alone.
-- Appended messages are part of the run's created messages (persist them with the step) but emit no
+- Appended messages are part of the run's created messages (persist them with the run's messages) but emit no
   `UserMessage` event. Chat projections hide them and `toAgentMessages` round-trips them.
 - Durable hosts driving `runModelStep` append and persist
   `instructionMessages(transcript, instructions)` before each model step; `runModelStep` does not

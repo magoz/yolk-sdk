@@ -61,7 +61,7 @@ export const instructionMessages = (
 
 /**
  * The instruction messages a request needs, appended. They join the run's created messages (so
- * hosts persist them with the step) but emit no `UserMessage` event: they are not user input.
+ * hosts persist them with the run's) but emit no `UserMessage` event: they are not user input.
  */
 export const withInstructionMessages = (
   messages: ReadonlyArray<AgentMessage>,

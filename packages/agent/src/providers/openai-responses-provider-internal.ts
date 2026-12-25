@@ -1207,7 +1207,7 @@ const losesUnstreamedOutput = (item: Schema.Json, streamed: StreamedOutput) => {
  * (function calls the stream never emitted included) and the others are dropped, and its `usage`
  * is kept when it decodes on its own (else left out, and a streamed Done says so). An item whose
  * loss would drop what the model said (`losesUnstreamedOutput`) fails the response with its decode
- * error (`failure`) instead, so the turn never ends as if finished without it.
+ * error (`failure`) instead, so the step never ends as if finished without it.
  */
 const recoveredFinalResponse = (
   raw: Schema.Json | undefined,
@@ -1490,7 +1490,7 @@ const finalResponseToEvents = (
     const dedupedEvents = shouldDedupe ? dedupeSseEvents(state, finalEvents) : finalEvents
 
     // Responses always reports usage on `response.completed`; one without it (or a recovered one
-    // whose usage does not decode) completes the turn, but Done says the usage never arrived.
+    // whose usage does not decode) completes the step, but Done says the usage never arrived.
     const usageUnavailable = parsedFinal.usage === undefined
 
     if (!hasToolCalls && !usageUnavailable) {

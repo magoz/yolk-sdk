@@ -10,6 +10,6 @@ export type AgentWorkflowInput = {
 // with `?pause=`, and the route matches the stored pause by that id, never by the token.
 export const agentWorkflowHitlHookToken = (input: {
   readonly runId: string
-  readonly turn: number
+  readonly step: number
   readonly answers: number
-}) => `agent-hitl:${input.runId}:${input.turn}:${input.answers}`
+}) => `agent-hitl:${input.runId}:${input.step}:${input.answers}`

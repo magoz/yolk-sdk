@@ -41,13 +41,13 @@ keep working, and JSON keeps names such as `TurnStart` and `turns`.
 | `TurnStart`, `TurnEnd` and their `turn`                                                                                                                     | `StepStart`, `StepEnd`, `step`                          |
 | `turn` on `LLMStreamStart` and `LLMStreamEnd`                                                                                                               | `step`                                                  |
 | `turns` on `AgentEnd`, `AgentAwaitingInput`, `SubagentRunResult` and `makeSubagentToolResult`                                                               | `steps`                                                 |
-| `executionTurn` on events                                                                                                                                   | `executionStep`                                         |
+| `executionTurn` on decoded events (the sequencer's `DurableAgentEvent` keeps it)                                                                            | `executionStep`                                         |
 | `max_turns` (`AgentAbortReason`)                                                                                                                            | `max_steps`                                             |
 | `LoopConfig` `maxTurns`; `turn` of `runModelTurn` and `runToolBatch`                                                                                        | `maxSteps`; `step`                                      |
 | `runModelTurn`, `collectModelTurn`, `collectModelTurnAttempt`, `ModelTurnConfig`, `ModelTurnResult`, `ModelTurnCollection`, `CollectModelTurnAttemptResult` | the same with `ModelStep`                               |
 | `LLMRequest.turnContext`, `retainForTurn`                                                                                                                   | `stepContext`, `retainForStep`                          |
 | `attemptModelTurn`, `ModelTurnOutcome`, `CompletedTurn` (harness)                                                                                           | `attemptModelStep`, `ModelStepOutcome`, `CompletedStep` |
-| chat and client state `turnStart`, `closedThroughTurn`, `turn` of an execution                                                                              | `stepStart`, `closedThroughStep`, `step`                |
+| chat and client state `turnStart` and its `turn`, `closedThroughTurn`, `turn` of an execution                                                               | `stepStart`, `closedThroughStep`, `step`                |
 | `AgentChatTurnStart`, `AgentChatTurnStartSchema`, `AgentClientTurnStart`, `AgentClientModelTurnStart`, `AgentClientEarlierTurnStart`                        | the same with `StepStart`                               |
 | Workflow loop `maxTurns`, `defaultMaxWorkflowTurns`                                                                                                         | `maxSteps`, `defaultMaxWorkflowSteps`                   |
 | `turn` of `writeDurableAgentEvent`, `sequenceDurableAgentEvent`, `durableAgentEventId`                                                                      | `step`                                                  |
@@ -56,8 +56,10 @@ keep working, and JSON keeps names such as `TurnStart` and `turns`.
   `MaxTurnsExceeded`, because the platform saves them as they are.
 - Protocol events are plain objects. Replace `event instanceof AgentEnd` with
   `Predicate.isTagged(event, 'AgentEnd')`, and `new AgentError(...)` with `AgentError.make(...)`.
-- Decode an event once. Decoding an event you already have, for example
-  `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` inside a stream, now fails.
+- Decode an event once. On an event you already have, for example inside a stream,
+  `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` now fails, and decoding a delta drops its
+  `executionStep` without an error, so a client that joined mid-step can lose the step.
+- `sequenceDurableAgentEvent` takes the encoded event. A decoded one no longer type-checks.
 - Look for field names in strings the compiler does not check, such as `Omit<Input, 'turns'>` and
   paths into stored JSON. The first need the new name, the second the old one.
 

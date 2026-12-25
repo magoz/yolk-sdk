@@ -1120,7 +1120,7 @@ const onData = (
 
   if (type === undefined) return Effect.fail(invalidResponse(descriptor, 'invalid_stream_event'))
 
-  // Google adds event types (`interaction.created`, …) that carry nothing for the turn.
+  // Google adds event types (`interaction.created`, …) that carry nothing for the step.
   if (!knownEventTypes.has(type)) return Effect.succeed([])
 
   const event = Option.getOrUndefined(decodeStreamEvent(data))

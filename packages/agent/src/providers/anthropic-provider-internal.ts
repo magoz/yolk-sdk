@@ -2252,7 +2252,7 @@ const redactedReasoningEvents = (
 /**
  * A replayed provider always signs its thinking. An unsigned block could not be sent back, and
  * the next block's text would join it under that block's signature, an edited block Anthropic
- * rejects; so the turn fails instead.
+ * rejects; so the step fails instead.
  */
 const unsignedThinkingError = () =>
   new LLMError({

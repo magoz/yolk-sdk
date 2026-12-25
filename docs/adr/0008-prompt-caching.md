@@ -38,11 +38,11 @@ it pins the session to. The adapter sends the `cacheKey`, else the host's `x-ope
 header, else a fresh id per request: accepted, but sharing no cache with any other request.
 
 `stepContext` follows every Anthropic breakpoint. Gateway's automatic markers land on the last
-message (the turn context) and on the message before the last user message, so the stable prefix
-before the turn context is still read.
+message (the step context) and on the message before the last user message, so the stable prefix
+before the step context is still read.
 
 The two conversation breakpoints (last message, and the message before the latest assistant turn)
-make each request read exactly what the previous one wrote, even when a turn adds more blocks than
+make each request read exactly what the previous one wrote, even when a step adds more blocks than
 Anthropic's 20-block lookback. The Claude subscription relocates the system prompt into the first
 user message after a per-conversation billing block, so a system marker there would only duplicate
 the conversation breakpoints; tools come first in the prefix and are shared across conversations.

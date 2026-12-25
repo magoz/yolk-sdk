@@ -873,7 +873,7 @@ describe('runVercelAgentWorkflow', () => {
     expect(result).toMatchObject({ maxTurns: 2 })
     expect(errors).toHaveLength(1)
     expect(errors[0]).toBeInstanceOf(Error)
-    expect(String(errors[0])).toContain('exceeded max steps: 2')
+    expect(String(errors[0])).toContain('exceeded max turns: 2')
   })
 
   it.each([
@@ -881,14 +881,14 @@ describe('runVercelAgentWorkflow', () => {
     [-1, 1],
     [1.9, 1]
   ])('normalizes finite max steps (%s) to %s', async (configured, expectedSteps) => {
-    let modelTurns = 0
+    let modelStepsRun = 0
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
       maxSteps: configured,
       runModelStep: input =>
         step(() => {
-          modelTurns += 1
+          modelStepsRun += 1
 
           return toolModelResult(input)
         }),
@@ -900,22 +900,22 @@ describe('runVercelAgentWorkflow', () => {
     const expectedResultFields = { maxTurns: expectedSteps }
     expect(result._tag).toBe('MaxTurnsExceeded')
     expect(result).toMatchObject(expectedResultFields)
-    expect(modelTurns).toBe(expectedSteps)
+    expect(modelStepsRun).toBe(expectedSteps)
   })
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
     'normalizes non-finite max steps (%s) to the default',
     async configured => {
-      let modelTurns = 0
+      let modelStepsRun = 0
 
       const result = await runWorkflow({
         input: { request: 'request-1', context: 'ctx-1' },
         maxSteps: configured,
         runModelStep: input =>
           step(() => {
-            modelTurns += 1
+            modelStepsRun += 1
 
-            return modelTurns === 2 ? terminalModelResult(input) : toolModelResult(input)
+            return modelStepsRun === 2 ? terminalModelResult(input) : toolModelResult(input)
           }),
         runToolBatchStep: input => step(() => toolBatchResult(input)),
         closeStream: emptyStep,
@@ -924,7 +924,7 @@ describe('runVercelAgentWorkflow', () => {
 
       expect(result._tag).toBe('Completed')
       expect(result).toMatchObject({ turns: 2 })
-      expect(modelTurns).toBe(2)
+      expect(modelStepsRun).toBe(2)
     }
   )
 })

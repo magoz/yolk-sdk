@@ -67,8 +67,11 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
    * terminal event, never the live events again.
    */
   readonly executionId?: string
-  /** A host that saves the sequenced event itself passes the encoded event (ADR 0026). */
-  readonly event: Event
+  /**
+   * The encoded event (ADR 0026): the sequencer adds saved names to it. A decoded
+   * `@yolk-sdk/agent` event, which can hold `executionStep`, does not type-check.
+   */
+  readonly event: Event & { readonly executionStep?: never }
   readonly createdAtMs?: number
 }
 
@@ -84,7 +87,9 @@ export type WriteDurableAgentEventInput<
   Saved extends object = object,
   EncodeError = never,
   EncodeServices = never
-> = SequenceDurableAgentEventInput<Event> & {
+> = Omit<SequenceDurableAgentEventInput, 'event'> & {
+  /** The event as code has it; `encode` makes what is written. */
+  readonly event: Event
   readonly writer: WritableStreamDefaultWriter<Uint8Array>
   /**
    * Turns the event into the JSON object to save, before its ids are added: for `@yolk-sdk/agent`
@@ -92,7 +97,9 @@ export type WriteDurableAgentEventInput<
    * `Effect.succeed`. Saved names can differ from the names in code (ADR 0026), so an event is
    * never written as it is.
    */
-  readonly encode: (event: Event) => Effect.Effect<Saved, EncodeError, EncodeServices>
+  readonly encode: (
+    event: Event
+  ) => Effect.Effect<Saved & { readonly executionStep?: never }, EncodeError, EncodeServices>
 }
 
 export type CommitThenWriteTerminalEventInput<

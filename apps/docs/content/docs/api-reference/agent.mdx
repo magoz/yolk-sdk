@@ -118,7 +118,7 @@ immutable receipt storage and host-owned rendering. `InteractionSubmitted` is no
 | Export                                                                              | Purpose                                                                                                                                                     |
 | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run`                                                                               | stateless agent loop, returns `Stream<AgentEvent>`                                                                                                          |
-| `runModelStep`, `runToolBatch`                                                      | lower-level model/tool-turn primitives                                                                                                                      |
+| `runModelStep`, `runToolBatch`                                                      | lower-level model step and tool batch primitives                                                                                                            |
 | `RunInstruction`, `instructionMessages`                                             | host instructions (`RunConfig.instructions`); durable `runModelStep` hosts append `instructionMessages` themselves                                          |
 | `makeAgentLoopLayer`                                                                | merge provider plus optional tools/transformer/config layers                                                                                                |
 | `decorateLLMProvider`                                                               | wrap an existing `LLMProvider` service                                                                                                                      |
@@ -333,7 +333,7 @@ Configure `models` and `reasoningEfforts` on a subagent tool module to expose va
 inherit its current runtime setting. Hosts remain responsible for provider credentials, capability
 checks, constructing the selected child runtime, and context/tool-result budgeting. Pass effective
 runtime metadata to `makeSubagentToolResult`; optional `reasoningEffort`, `usage`, `steps`, and typed
-`error` fields are added to structured result metadata.
+`error` fields are added to structured result metadata, where `steps` is saved as `turns`.
 
 The public subagent types are:
 

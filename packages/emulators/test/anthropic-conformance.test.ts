@@ -239,7 +239,7 @@ describe('disagreement drill', () => {
       const result = yield* drill(anthropicMessagesMaxTokensCase, { text: ['1, 2, 3'] })
 
       expect(result?.status).toBe('failed')
-      expect(result?.failure?.message).toBe('expected no Done for a truncated turn')
+      expect(result?.failure?.message).toBe('expected no Done for a truncated step')
     })
   )
 

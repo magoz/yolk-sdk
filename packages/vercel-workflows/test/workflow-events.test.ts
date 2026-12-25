@@ -303,6 +303,18 @@ describe('durable workflow agent events', () => {
     )
   })
 
+  it('takes an encoded event only: a decoded one can hold executionStep', () => {
+    const decoded = { _tag: 'LLMTextDelta', text: 'hej', executionStep: 1 }
+
+    sequenceDurableAgentEvent({
+      state: makeDurableAgentEventSequencerState(),
+      streamId: 'workflow:run-1',
+      step: 1,
+      // @ts-expect-error `executionStep` is the name in code; saved events have `executionTurn`.
+      event: decoded
+    })
+  })
+
   it('writes the encoded event, never the event as it is in code', async () => {
     const chunks: Array<Uint8Array> = []
 

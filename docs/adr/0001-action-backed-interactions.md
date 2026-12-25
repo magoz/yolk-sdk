@@ -66,7 +66,7 @@ const emailEditor = makeInteractionTool({
 - Optional action-specific `validate` runs before acceptance, without business effects. A validation
   rejection can keep the interaction editable. Do not run it as an irreversible operation or rely on
   its result as permanent authorization.
-- `execute` runs the chosen server handler, not another model turn. Its result distinguishes
+- `execute` runs the chosen server handler, not another model step. Its result distinguishes
   `completed`, `failed`, and `unknown`. Only report `failed` when the host can establish the
   intended action did not take effect.
 - No tool revision or contract-version field in v1. Keep registration focused on the form and its
@@ -182,7 +182,7 @@ supply its result as `interactionReceipts`; do not put storage reads inside prep
 Load authoritative receipt snapshots before preflight. `prepareToolBatch` only validates and plans;
 it does not claim, settle, or invoke an action. All pending sibling requests continue to fence
 execution. Once the batch is ready, the selected handler runs behind `ToolExecutor` and before the
-next model turn. This preserves existing host admission/replay decorators.
+next model step. This preserves existing host admission/replay decorators.
 
 Historical settled receipt lookup precedes current schema/handler validation: replay its actual
 result rather than executing again. Even an absent or disabled current tool can replay an authentic

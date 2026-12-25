@@ -34,7 +34,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   message's reference (`test/chat/chat-projection-identity.test.ts`); step boundaries
   (`LLMStreamStart`, `AgentStart`, terminals, errors) and events that add a message scan the chat
   once (`finalizeUnfinishedStream`, `settleUnfinishedStream`, `clearTransientParts`,
-  `markChatError`, `nextMessageSequence`, the disputed-turn reconciliation). The messages an event
+  `markChatError`, `nextMessageSequence`, the disputed-step reconciliation). The messages an event
   removed (`removedMessages`, for `forgetRemovedMessages`) are read only where it can remove one
   (`removalScanStart`): the whole chat at those boundaries and start routes, the model step's tail
   at `ToolInputEnd` and `AssistantMessage` (`twinsStart` with no start known), never for deltas,
@@ -480,7 +480,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   provider SDKs.
 - Loop composition is four Layers (`LLMProvider`, `ToolExecutor`, `ContextTransformer`,
   `LoopConfig`) plus `run` / `runModelStep` / `runToolBatch`. Interception is decorating a service
-  (`decorateLLMProvider`), not hooks. Durable hosts fold model-turn streams with `collectModelStep`;
+  (`decorateLLMProvider`), not hooks. Durable hosts fold model-step streams with `collectModelStep`;
   its `ModelStepResult.usageUnavailable` (from a marked `LLMStreamEnd`, also on harness
   `Completed`/`Continue`) is what a tool running child model steps reports as
   `ToolResult.usageIncomplete`. Partial-failure collection (output-started, retained deltas, sink vs
@@ -790,7 +790,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `answer`, also from a dropped `AssistantMessage`); `AgentStart` retires the run so a reused
   `streamId` starts fresh. `AgentEnd`/`AgentAwaitingInput` reconcile every such step
   (`disputedAgentSteps`, latest first): the committed answer is the step's execution answer found in
-  the terminal's `messages` by `Equal.equals` (run-wide, not per step; only `turn === event.steps`
+  the terminal's `messages` by `Equal.equals` (run-wide, not per step; only `step === event.steps`
   can fall back to the last assistant message); when it is not the shown one, the reducers discard
   the shown execution's output (state: only runs still in a model-stream state, so a later reused-id
   call's run stays), and the chat puts the committed message where the step started (`After`,
@@ -892,18 +892,18 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   ids are reused, so `stepStart` moves to the last kept message and executions drop output naming
   one), and so does every event that removes one (`removedMessages`, `forgetRemovedMessages` in
   `projectExecutionEvent`: output naming it goes, an `After`/`Until`/`stepStart` anchor on it moves
-  to the nearest earlier kept message; read only from the event's turn on, the whole chat at step
+  to the nearest earlier kept message; read only from the event's step on, the whole chat at step
   boundaries). Known limit, the one named exclusion in
   `test/property/chat-execution-output.property.test.ts` (`knownLimits`, pinned there; it exempts
   only the model steps it reaches from the one-card check, which `chatInvariants` runs per model
   step with `modelSteps`, and a floor test keeps the check reaching every batch position): an
   untagged retry of a step whose first execution came before any `LLMStreamStart` (it cannot tell
   itself from a new step, which may poll the same call). Another limit, pinned but no one-card
-  exclusion, since the per-model-turn check cannot see it: an early batch of a missed-start step
+  exclusion, since the per-model-step check cannot see it: an early batch of a missed-start step
   after a step whose call never ran updates that step's open card, and the answer shows the call
   again. The same suite checks each model step whose answer placed a call still shows a card holding
   it (`lostCards`: as many cards of a call as live steps placed it, so a poll taking over an earlier
-  poll's card fails), with the steps the projection loses today exempt from their limit's turn on
+  poll's card fails), with the steps the projection loses today exempt from their limit's step on
   (`lostCardLimits`: that early batch, an untagged step whose start the chat never saw, a run whose
   `AgentStart` it missed after an ended run); dropping `toolBatch` from `isBatchOnlyMessage` fails
   it. `test/property/chat-fold.property.test.ts` checks it on the tagged main path with no exemption
@@ -933,8 +933,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   (`sameCall`, `Equal.equals`) or, for answers, holding their request (`answeredRequest`; denials
   `pendingApproval`), else add a run (an answer too: after `AgentStart` dropped its pending run, the
   resumed answer adds one; it carries only its response, README limit). `ReplayedRun` predicates
-  answer `true`/`false`/`undefined` (unknown); a latest-turn run known to be another call or request
-  gives way to an earlier run that matches. `answerRunIndex` answers nothing when the latest-turn
+  answer `true`/`false`/`undefined` (unknown); a latest-step run known to be another call or request
+  gives way to an earlier run that matches. `answerRunIndex` answers nothing when the latest-step
   run it reaches holds another request and no run holds its own (a stale answer). `putToolRun` keeps
   the `Accepted` fence, a finished-start fence (`Executing` never replaces a `Completed`/`Errored`
   run of the same call) and the chat's request rule (`keepsToolRun`/`isPastRequestToolRun`, the same

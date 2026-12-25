@@ -172,7 +172,7 @@ const program = run({
 Loop composition is those four Layers plus `run` / `runModelStep` / `runToolBatch`. Merge them with
 `makeAgentLoopLayer`. Omitted tools use `ToolExecutor.unavailable`; omitted transformer/config use
 identity and `LoopConfig.defaultLayer`. Intercept by decorating a service (`decorateLLMProvider`),
-not with hooks. Durable hosts fold model-turn steps with `collectModelStep`. Use
+not with hooks. Durable hosts fold model-step streams with `collectModelStep`. Use
 `collectModelStepAttempt` when the fold must retain partial output after a failed stream; the
 partial keeps reasoning replay state, and an `LLMReasoningReplay` event alone does not count as
 started output. Kernel incomplete streams (zero `Done` events) set optional
@@ -1079,7 +1079,7 @@ id, the last is the latest). The model's events (input, provider results) act on
 step's run; host events act on it first, else a request or tool-batch event on the last earlier run
 holding the same call and an answer on the last earlier run holding its request, else they add a run
 to the latest step; the latest step's run also gives way to that earlier run when it holds another
-call or request, or, for an answer, its result (an answer reaching a latest-turn run that holds
+call or request, or, for an answer, its result (an answer reaching a latest-step run that holds
 another request or its result, with no run holding its own, changes nothing). A replay without event
 id of an accepted (background) call's start or request still leaves its `Accepted` run alone, and
 with a step start known, the transcript's acknowledgement fences only events naming the acknowledged
@@ -1210,7 +1210,7 @@ and run that produced them, and `reduceAgentEvents`, `applyAgentEventToChatProje
   delivered ahead of the answer of a step whose start the chat missed, when the step before still
   has a call that never ran, updates that step's card (and the answer shows the call again); an
   untagged retry of a step whose first execution came before any `LLMStreamStart` shows both
-  answers, each with the call; an untagged turn whose start the chat never saw acts on the last
+  answers, each with the call; an untagged step whose start the chat never saw acts on the last
   message holding its call id or open for a call (above, "Until a start is seen"); and a run whose
   `AgentStart` the chat missed after its stream's last run ended is that run's to the projection,
   whose model events it drops and whose host events act on that run's steps.
@@ -1414,7 +1414,7 @@ approval HITL, transcript projection, and one-shot TTS/STT contracts.
   orders events and drops late finals. Pass only final microphone transcripts to
   `heard(itemId, transcript)`. `take(callId)` returns a `VoiceInputTurn` at most once per final.
   Call `endResponse()` after the first response and `interrupt()` on barge-in or disconnect. Check
-  `step.current()` before playing a delayed answer. The host still authorizes requests, persists
+  `turn.current()` before playing a delayed answer. The host still authorizes requests, persists
   receipts and decides when to cancel work.
 - Browser WebRTC hosts that implement `WebRtcPeerConnectionLike` (`@yolk-sdk/agent/voice/browser`)
   treat `addTrack(track, stream)` as a void command. The transport discards the DOM `RTCRtpSender`.
@@ -1653,8 +1653,8 @@ or `RuntimeConfig.instructions`.
   removal notice once.
 - `render` gets only the current state: compaction keeps the latest message of each key
   (`latestInstructionMessages`), so each one must stand alone.
-- The appended messages join the run's created messages (persist them with the step) but emit no
-  `UserMessage` event. Durable hosts driving `runModelStep` append and persist
+- The appended messages join the run's created messages (persist them with the run's messages) but
+  emit no `UserMessage` event. Durable hosts driving `runModelStep` append and persist
   `instructionMessages(transcript, instructions)` before each step themselves; `runModelStep` does
   not accept `instructions`.
 - Window compaction keeps instruction messages after its summary; custom compaction must keep
@@ -1758,9 +1758,9 @@ implementation bugs outside typed tool execution.
 - Persist/return one `ToolResultMessage` for every host tool call, including `isError` failures.
 - Persist terminal provider failures and clear active run ids where applicable.
 - Provide tools, approval policy, auth, storage, and observability.
-- When steps can re-execute, implement a durable `ToolLedgerStore` scoped to one run (plus the step
-  or step when call ids can repeat), keep its operations interruptible, and reserve about 15 s of
-  the step budget after `deadline` for recording outcomes.
+- When steps can re-execute, implement a durable `ToolLedgerStore` scoped to one run (plus the model
+  step when call ids can repeat), keep its operations interruptible, and reserve about 15 s of the
+  step budget after `deadline` for recording outcomes.
 - If you send `ToolDef`s to providers yourself (outside `run`/`runModelStep`), filter them with
   protocol `declaredToolDefs(tools, messages)`: codemode-only tools must never reach providers, and
   deferred tools only once a `tool_search` result activated them.

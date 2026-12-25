@@ -89,12 +89,12 @@ request that ends on an assistant turn on Claude 4.6 and later.
   the client state keeps it in `liveMessages` until the run's terminal event, as it keeps a user
   message's, and a terminal whose `messages` hold a note the chat already shows does not show it
   twice (the card moves to the terminal's order). Status ignores it. Unlike a user message it bounds
-  no model turn in the reducers and keeps a streaming draft: it can arrive while the model streams
+  no model step in the reducers and keeps a streaming draft: it can arrive while the model streams
   or tools run, so the chat puts it before its live tail (a response still streaming, tool batches
   ahead of their answer), where the tail rules keep finding them; a host that emits one mid-stream
   stores it before that response, as the chat shows it. Known limit: when the run's terminal then
-  commits another execution's answer for that turn (a superseded model step), the chat places the
-  answer right after the turn's start, before the note. Chat `sequence` numbers new messages in
+  commits another execution's answer for that step (a superseded execution), the chat places the
+  answer right after the step's start, before the note. Chat `sequence` numbers new messages in
   arrival order, so the array, not `sequence`, is display order.
 - Chat: a note is its own chat message, the `AgentChatMessageSchema` variant with role `note` that
   requires `note` (its `from`, `inReplyTo`, `hop`), so a note without a sender does not decode. It

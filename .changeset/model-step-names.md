@@ -24,7 +24,8 @@ One model call is now a step everywhere in code; it was a turn. Saved and sent d
 
 - Workflow step inputs, step results and run results keep `turn`, `turns`, `maxTurns` and `MaxTurnsExceeded`: the platform saves them as they are.
 - Protocol events are plain objects, no longer class instances. Replace `event instanceof AgentEnd` with `Predicate.isTagged(event, 'AgentEnd')`, and `new AgentError(...)` with `AgentError.make(...)`.
-- Decode an event once. `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` on an event you already have now fails.
+- Decode an event once. On an event you already have, `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` now fails, and decoding a delta drops its `executionStep` without an error.
+- `sequenceDurableAgentEvent` takes the encoded event. A decoded one no longer type-checks.
 - Encode events before you write them, and read stored JSON through the Schema: `TurnStart`, `turn`, `turns` and `executionTurn` are still the names in JSON.
 
 Breaking API: `Incompatible value: @yolk-sdk/agent/chat: initialAgentChatState`
@@ -68,6 +69,7 @@ Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentRunHitlRes
 Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamToolApprovalResponseEventStream`
 Breaking API: `Incompatible value: @yolk-sdk/agent/compaction: makeContextOverflowRetryProvider`
 Breaking API: `Incompatible type: @yolk-sdk/agent/compaction: ContextOverflowRetryProviderInput`
+Breaking API: `Incompatible value: @yolk-sdk/agent/loop: agentLoopErrorToAgentError`
 Breaking API: `Removed export: @yolk-sdk/agent/loop: collectModelTurn`
 Breaking API: `Removed export: @yolk-sdk/agent/loop: collectModelTurnAttempt`
 Breaking API: `Removed export: @yolk-sdk/agent/loop: CollectModelTurnAttemptResult`
@@ -188,6 +190,7 @@ Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentExecutionRun`
 Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatAction`
 Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatAction`
 Breaking API: `Incompatible value: @yolk-sdk/agent/react: applyAgentEventToChatMessages`
+Breaking API: `Incompatible value: @yolk-sdk/agent/providers/anthropic/conformance: anthropicMessagesMaxTokensCase`
 Breaking API: `Removed export: @yolk-sdk/harness/outcome: CompletedTurn`
 Breaking API: `Removed export: @yolk-sdk/harness/outcome: ModelTurnOutcome`
 Breaking API: `Removed export: @yolk-sdk/harness/outcome: attemptModelTurn`

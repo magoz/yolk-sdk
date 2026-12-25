@@ -446,7 +446,7 @@ describe('collectModelStepAttempt', () => {
 
   it.effect('does not treat a forged sink tag as an onEvent failure', () =>
     Effect.gen(function* () {
-      const forged = { _tag: 'CollectModelTurnSinkError', error: 'forged' }
+      const forged = { _tag: 'CollectModelStepSinkError', error: 'forged' }
       const outcome = yield* collectModelStepAttempt(Stream.fail(forged))
 
       expect(outcome._tag).toBe('StreamFailed')

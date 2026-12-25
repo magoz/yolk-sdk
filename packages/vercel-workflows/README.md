@@ -278,13 +278,13 @@ and request ids shape them:
   alone. A token that several pauses share (one per run or session) delivers a late duplicate of an
   earlier answer (a client retry, a double submit) to the next pause as its answer. Give every
   `awaitingInput` a token no earlier pause of the run used, for example
-  `hitl:${runId}:${input.step ?? 0}:${input.hitlResponses?.length ?? 0}` (the step and how many
-  answers the batch already took; a token built only from pending request ids repeats when a request
-  re-pends after an invalid answer). Store it with the pending state you persist before
-  `AgentAwaitingInput`, and resume the stored pause the answer names (next rule). The loop does not
-  check tokens. Filtering answers by request id inside `awaitInput` (discard one no pending request
-  matches and wait again) also keeps a late duplicate out of the batch, but answers that reached the
-  hook behind the discarded one are dropped with it, so the rule still applies.
+  `hitl:${runId}:${input.turn ?? 0}:${input.hitlResponses?.length ?? 0}` (the model step's number
+  and how many answers the batch already took; a token built only from pending request ids repeats
+  when a request re-pends after an invalid answer). Store it with the pending state you persist
+  before `AgentAwaitingInput`, and resume the stored pause the answer names (next rule). The loop
+  does not check tokens. Filtering answers by request id inside `awaitInput` (discard one no pending
+  request matches and wait again) also keeps a late duplicate out of the batch, but answers that
+  reached the hook behind the discarded one are dropped with it, so the rule still applies.
 - **An answer names its pause; a request id alone is ambiguous.** A request pends again under the
   same id after an invalid answer, and approval request ids are `approval:${call.id}`, which repeat
   when a provider reuses a call id in a later step: matched by request id, a late retry can fill a

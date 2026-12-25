@@ -34,5 +34,6 @@ nested elsewhere (a stored failure's `AgentError`) would be saved under its new 
 ## Consequences
 
 - Hosts rename in one upgrade; the migration page lists the names.
-- Decoding an event that is already decoded fails, since a decoded event has the new names. Before,
-  it returned the same event.
+- An event is decoded once. Decoding a decoded event fails when a renamed field is required
+  (`AgentAwaitingInput`), and drops `executionStep` without an error when it is not
+  (`LLMTextDelta`). Before, it returned the same event.

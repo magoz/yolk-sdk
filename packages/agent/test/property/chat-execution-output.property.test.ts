@@ -853,7 +853,7 @@ const foldBoth = (script: Script): Folded => {
   const isLostExempt = (key: string, ordinal: number) =>
     lostExempt.some(exempt => exempt.key === key && ordinal >= exempt.from)
 
-  // The calls each live model turn's answer placed, and the user turn it answers.
+  // The calls each live model step's answer placed, and the user turn it answers.
   const placed = new Map<string, ReadonlyArray<ToolCall>>()
   // Keep the call identities of exempt polls too, so another poll completing the same call
   // cannot make a stuck-card assertion about an exempt step.

@@ -68,8 +68,8 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * ends, the superseded executions removed (the 0.1.0-canary CHANGELOG entry on `executionId`, the
  * vercel-workflows README "One step, several executions"); each tool result when its batch
  * completes, a resumed run settling the paused batch before its first model step (`run` in
- * `loop/run.ts`: `AgentStart`, then `makePendingToolResumeStream`). Edits apply to it by step, a
- * step being a user message and what follows it up to the next one, as the agent README documents
+ * `loop/run.ts`: `AgentStart`, then `makePendingToolResumeStream`). Edits apply to it by turn, a
+ * turn being a user message and what follows it up to the next one, as the agent README documents
  * them ("Editing a chat": edit keeps the message's id and drops what follows, regenerate keeps the
  * user message and drops what follows, delete removes the turn and keeps the later ones).
  *
@@ -531,8 +531,8 @@ const nthUserIndex = (messages: ReadonlyArray<AgentChatMessage | AgentMessage>, 
   return users.length === 0 ? undefined : users[k % users.length]
 }
 
-/** The end of the step that starts at `start`: the next user message, or the end. */
-const stepEnd = (messages: ReadonlyArray<AgentChatMessage | AgentMessage>, start: number) => {
+/** The end of the turn that starts at `start`: the next user message, or the end. */
+const turnEnd = (messages: ReadonlyArray<AgentChatMessage | AgentMessage>, start: number) => {
   const next = messages.findIndex((message, index) => index > start && isQuestion(message))
 
   return next === -1 ? messages.length : next
@@ -542,7 +542,7 @@ type EditKind = 'Delete' | 'Edit' | 'Regenerate'
 
 const editedContent = (k: number) => `edited ${k}`
 
-/** The transcript after an edit of the step at `start` (the agent README's "Editing a chat"). */
+/** The transcript after an edit of the turn at `start` (the agent README's "Editing a chat"). */
 const editTranscript = (
   transcript: ReadonlyArray<AgentMessage>,
   kind: EditKind,
@@ -552,7 +552,7 @@ const editTranscript = (
   Match.value(kind).pipe(
     Match.when('Delete', () => [
       ...transcript.slice(0, start),
-      ...transcript.slice(stepEnd(transcript, start))
+      ...transcript.slice(turnEnd(transcript, start))
     ]),
     Match.when('Edit', () => [
       ...transcript.slice(0, start),
@@ -625,7 +625,7 @@ const applyEdit = (
     return [
       edited,
       respond(
-        stepEnd(session.transcript, transcriptIndex) < session.transcript.length
+        turnEnd(session.transcript, transcriptIndex) < session.transcript.length
           ? 'DeletedWithLaterTurns'
           : 'Deleted'
       )
@@ -1097,17 +1097,17 @@ const shownPart = (part: AgentChatMessage['parts'][number]): ReadonlyArray<Shown
   )
 
 const shown = (messages: ReadonlyArray<AgentChatMessage>) => {
-  const steps: Array<string> = []
+  const turns: Array<string> = []
 
-  const stepOf = (turnId: string) => {
-    if (!steps.includes(turnId)) steps.push(turnId)
+  const turnOf = (turnId: string) => {
+    if (!turns.includes(turnId)) turns.push(turnId)
 
-    return steps.indexOf(turnId)
+    return turns.indexOf(turnId)
   }
 
   return withoutNotices(messages).map(message => ({
     role: message.role,
-    step: stepOf(message.turnId),
+    turn: turnOf(message.turnId),
     parts: message.parts.flatMap(shownPart)
   }))
 }
@@ -1198,7 +1198,7 @@ const editKindOf = (response: ChatResponse): EditKind | undefined =>
  * I2: an edit leaves what comes before its target turn, and delete the turns after it, as they
  * were (run notices aside, `withoutNotices`).
  */
-const editsTouchOnlyTheirStep = always<Session, ChatCommand, ChatResponse>(
+const editsTouchOnlyTheirTurn = always<Session, ChatCommand, ChatResponse>(
   'chat.edits-touch-only-their-turn (I2)',
   ({ before, command, response, after }) => {
     const kind = editKindOf(response)
@@ -1223,7 +1223,7 @@ const editsTouchOnlyTheirStep = always<Session, ChatCommand, ChatResponse>(
 
     return Match.value(kind).pipe(
       Match.when('Delete', () => {
-        const rest = prior.slice(stepEnd(prior, start))
+        const rest = prior.slice(turnEnd(prior, start))
 
         return (
           keptSame &&
@@ -1343,7 +1343,7 @@ const commands = Arbitrary.array(Arbitrary.map(Arbitrary.schema(Draw), commandOf
   maxLength: 30
 })
 
-const properties = [editsTouchOnlyTheirStep, replayChangesNothing]
+const properties = [editsTouchOnlyTheirTurn, replayChangesNothing]
 
 // A session is a long sequence and one run takes about a millisecond: 200 runs keep the coverage
 // gate met, and `PROPERTY_RUNS` is a floor over them (`patterns/MODEL_BASED_TESTING.md`).
@@ -1492,8 +1492,8 @@ describe('the chat fold, simulated (model-based testing)', () => {
 
     // The draft's text stays, done; its tool input, never ended, goes.
     expect(shown(aborted.chat.chatMessages)).toEqual([
-      { role: 'user', step: 0, parts: [{ text: expect.any(String) }] },
-      { role: 'assistant', step: 0, parts: [{ text: 'half an ans' }] }
+      { role: 'user', turn: 0, parts: [{ text: expect.any(String) }] },
+      { role: 'assistant', turn: 0, parts: [{ text: 'half an ans' }] }
     ])
   })
 

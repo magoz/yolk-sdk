@@ -321,7 +321,7 @@ deltas. Optional `prefixMismatchBehavior` (`'drop_block'` or `'error'`, sent wit
 earlier system prompt, tools or messages changed. Without `thinking`, no `thinking` field is sent.
 
 Either way the provider keeps each thinking block's signature, or a redacted block's data, on
-`AssistantReasoningPart.replay` and sends the step back exactly as produced on later requests, so
+`AssistantReasoningPart.replay` and sends the assistant turn back exactly as produced on later requests, so
 tool-use steps keep their reasoning. Never edit, truncate or reorder a reasoning part that has
 `replay` (Anthropic rejects modified thinking); hosts that rewrite history per request can skip parts
 whose `replay.provider` is `anthropicClaudeReasoningReplayProvider`. Reasoning from another provider

@@ -248,7 +248,7 @@ tool called by name runs.
   search marker and declaration; `stage` by identifier; the pi executor rejects a direct call with
   the stage hint and keeps it out of `ALL_TOOLS`.
 - Instructions: initial, change (whole render), removal, `null` state; idempotent per transcript
-  (key order independent); `run()` keeps them for later turns, never as user message events; kept
+  (key order independent); `run()` keeps them for later steps, never as user message events; kept
   through window compaction, the kept code mode catalog complete after a change; hidden in and
   round-tripped through the chat projection.
 

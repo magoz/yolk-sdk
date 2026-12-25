@@ -9,11 +9,11 @@
  * untagged tool batch, and the terminal `AgentEnd`, with ids as the durable sequencer writes them.
  * Reports the median over `--runs` folds of the microseconds per event (all events, text deltas,
  * the other events), per history length. Flat rows mean the per-event cost does not grow with the
- * chat; `--turns` (default 16, about 240 events each) lengthens the run, which shows whether it
+ * chat; `--steps` (default 16, about 240 events each) lengthens the run, which shows whether it
  * grows with the events already seen (the `eventId` dedupe).
  *
  * A second table folds the same run into a projection that already folded N earlier runs of the
- * session (each with its own `streamId`, `--turns` short model steps and `AgentEnd`), as a host
+ * session (each with its own `streamId`, `--steps` short model steps and `AgentEnd`), as a host
  * folding a whole session log does: the chat grows with them, and so does the executions ledger
  * (one entry per folded model step), which every tagged event looks its execution up in.
  */
@@ -64,7 +64,7 @@ const numberArgument = (name: string, fallback: number) => {
   return index === -1 ? fallback : Number(process.argv[index + 1] ?? fallback)
 }
 
-const liveSteps = numberArgument('--turns', 16)
+const liveSteps = numberArgument('--steps', 16)
 
 const runs = numberArgument('--runs', 5)
 
