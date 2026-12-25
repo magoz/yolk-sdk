@@ -79,7 +79,7 @@ const tagged = (executionId: string, index: number) => ({
   eventId: `run:${executionId}:${index}`,
   streamId: 'run',
   executionId,
-  executionTurn: 1
+  executionStep: 1
 })
 
 const host = (index: number) => ({ eventId: `run:host:${index}`, streamId: 'run' })
@@ -90,9 +90,9 @@ const answer = AssistantAgentMessage.make({
   parts: [AssistantTextPart.make({ content: 'Checking' }), HostToolCallPart.make({ call })]
 })
 
-/** One execution of turn 1: its start, a delta, the call and its answer. */
+/** One execution of step 1: its start, a delta, the call and its answer. */
 const execution = (executionId: string): ReadonlyArray<AgentEvent> => [
-  LLMStreamStart.make({ ...tagged(executionId, 0), turn: 1 }),
+  LLMStreamStart.make({ ...tagged(executionId, 0), step: 1 }),
   LLMTextDelta.make({ ...tagged(executionId, 1), text: 'Checking' }),
   ToolInputEnd.make({ ...tagged(executionId, 2), call }),
   AssistantMessageEvent.make({ ...tagged(executionId, 3), message: answer })
@@ -108,7 +108,7 @@ const pause = AgentAwaitingInput.make({
   ...host(1),
   requests: [approval],
   messages: [answer],
-  turns: 1,
+  steps: 1,
   usage: zeroAgentUsage
 })
 
@@ -126,7 +126,7 @@ const snapshot = () =>
     )
   )
 
-/** Mid-run: turn 1 ran twice (the first execution superseded, the second live). */
+/** Mid-run: step 1 ran twice (the first execution superseded, the second live). */
 const midRun = (): AgentChatEventProjectionState =>
   stepAgentChatProjectionAll(snapshot(), [...execution('step:1:a'), ...execution('step:1:b')])
     .projection
@@ -262,18 +262,18 @@ describe('chat projection Schemas', () => {
         {
           streamId: 'run',
           ended: false,
-          closedThroughTurn: 0,
+          closedThroughStep: 0,
           retired: false,
           executions: [
             {
               executionId: 'a',
-              turn: 1,
+              step: 1,
               status: 'Superseded',
               calls: [],
               output: [],
               answer
             },
-            { executionId: 'b', turn: 1, status: 'Live', calls: [call.id], output: outputs }
+            { executionId: 'b', step: 1, status: 'Live', calls: [call.id], output: outputs }
           ]
         }
       ]

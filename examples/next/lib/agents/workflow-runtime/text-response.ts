@@ -161,7 +161,7 @@ const subagentRunErrorFromUnknown = (error: unknown): SubagentRunError => {
 
 type SubagentResultToolResultInput = Omit<
   SubagentToolResultInput,
-  'output' | 'usage' | 'turns' | 'status' | 'requests' | 'error' | 'isError'
+  'output' | 'usage' | 'steps' | 'status' | 'requests' | 'error' | 'isError'
 >
 
 type SubagentFailureToolResultInput = SubagentResultToolResultInput & {
@@ -190,7 +190,7 @@ export const makeCompletedSubagentToolResult = (input: SubagentCompletedToolResu
     output: input.result.text,
     status: input.result.status,
     usage: input.result.usage,
-    turns: input.result.turns,
+    steps: input.result.steps,
     requests: input.result.requests,
     error: input.result.error
   })

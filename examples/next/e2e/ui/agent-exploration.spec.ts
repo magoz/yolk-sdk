@@ -125,7 +125,7 @@ test('generated sends, Stops and transport failures preserve the transcript', as
         const events = [
           AgentStart.make({}),
           AssistantMessageEvent.make({ message }),
-          AgentEnd.make({ messages: [message], turns: 1, usage: zeroAgentUsage })
+          AgentEnd.make({ messages: [message], steps: 1, usage: zeroAgentUsage })
         ]
 
         await route.fulfill({
@@ -196,8 +196,8 @@ test('generated sends, Stops and transport failures preserve the transcript', as
 
         const expected: Array<ReturnType<typeof history>> = []
 
-        for (const [i, turn] of submitted.entries()) {
-          expected.push({ role: 'user', text: turn })
+        for (const [i, step] of submitted.entries()) {
+          expected.push({ role: 'user', text: step })
           expect(requests[i]).toEqual(expected)
 
           if (outcomes[i] === 'finish' || outcomes[i] === 'drain')

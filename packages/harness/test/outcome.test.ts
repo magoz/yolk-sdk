@@ -34,7 +34,7 @@ import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import { makeXAiGrokProviderLayer } from '@yolk-sdk/agent/providers/xai/grok-provider'
 import { FauxProvider, Reply, TestToolExecutor } from '@yolk-sdk/agent/loop/testing'
 import {
-  attemptModelTurn,
+  attemptModelStep,
   attemptToolBatch,
   HitlMatch,
   matchHitlResponse,
@@ -47,19 +47,19 @@ const loopLayer = Layer.mergeAll(ContextTransformer.identity, LoopConfig.default
 const noRetryLoopLayer = Layer.mergeAll(
   ContextTransformer.identity,
   LoopConfig.layer({
-    maxTurns: 500,
+    maxSteps: 500,
     maxRetries: 0,
     retryBaseDelayMs: 2000,
     toolConcurrency: 4
   })
 )
 
-const turnConfig = {
+const stepConfig = {
   messages: [UserMessage.make({ content: 'hello' })],
   systemPrompt: 'Be brief.',
   tools: [] as const,
   model: 'faux',
-  turn: 1
+  step: 1
 }
 
 const rateLimitError = () =>
@@ -87,15 +87,15 @@ const providerLayer = (stream: Stream.Stream<LLMEvent, LLMError | AbortError>) =
     noRetryLoopLayer
   )
 
-describe('attemptModelTurn', () => {
-  it.effect('completes a text turn', () =>
+describe('attemptModelStep', () => {
+  it.effect('completes a text step', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn({
+      const outcome = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       })
 
       expect(outcome._tag).toBe('Completed')
@@ -108,13 +108,13 @@ describe('attemptModelTurn', () => {
 
   it.effect('carries a stream that ended without its usage report as usageUnavailable', () =>
     Effect.gen(function* () {
-      const turn = (done: LLMDone) =>
-        attemptModelTurn(turnConfig).pipe(
+      const step = (done: LLMDone) =>
+        attemptModelStep(stepConfig).pipe(
           Effect.provide(providerLayer(Stream.make(LLMTextDelta.make({ text: 'ok' }), done)))
         )
 
-      const unreported = yield* turn(LLMDone.make({ stopReason: 'stop', usageUnavailable: true }))
-      const reported = yield* turn(LLMDone.make({ stopReason: 'stop' }))
+      const unreported = yield* step(LLMDone.make({ stopReason: 'stop', usageUnavailable: true }))
+      const reported = yield* step(LLMDone.make({ stopReason: 'stop' }))
 
       expect(unreported._tag).toBe('Completed')
       expect(Predicate.isTagged(unreported, 'Completed') && unreported.usageUnavailable).toBe(true)
@@ -124,12 +124,12 @@ describe('attemptModelTurn', () => {
 
   it.effect('marks tool_use as needsContinuation', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn({
+      const outcome = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       })
 
       expect(outcome._tag).toBe('Completed')
@@ -149,12 +149,12 @@ describe('attemptModelTurn', () => {
 
   it.effect('keeps AbortError on the error channel', () =>
     Effect.gen(function* () {
-      const error = yield* attemptModelTurn({
+      const error = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(Effect.flip)
 
       expect(error._tag).toBe('AbortError')
@@ -178,12 +178,12 @@ describe('attemptModelTurn', () => {
 
   it.effect('returns Retry for a retryable error before output', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn({
+      const outcome = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       })
 
       expect(outcome._tag).toBe('Retry')
@@ -212,11 +212,11 @@ describe('attemptModelTurn', () => {
     )
   )
 
-  it.effect('lets runModelTurn consume LoopConfig.maxRetries before classifying', () =>
+  it.effect('lets runModelStep consume LoopConfig.maxRetries before classifying', () =>
     Effect.gen(function* () {
       let attempts = 0
 
-      const running = attemptModelTurn(turnConfig).pipe(
+      const running = attemptModelStep(stepConfig).pipe(
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(
@@ -237,7 +237,7 @@ describe('attemptModelTurn', () => {
             Layer.mergeAll(
               ContextTransformer.identity,
               LoopConfig.layer({
-                maxTurns: 1,
+                maxSteps: 1,
                 maxRetries: 1,
                 retryBaseDelayMs: 10,
                 toolConcurrency: 1
@@ -257,12 +257,12 @@ describe('attemptModelTurn', () => {
 
   it.effect('returns RecoverFull for invalid_response before output', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn({
+      const outcome = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       })
 
       expect(outcome._tag).toBe('RecoverFull')
@@ -290,7 +290,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('returns Continue for a retryable error after output started', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn(turnConfig)
+      const outcome = yield* attemptModelStep(stepConfig)
 
       expect(outcome._tag).toBe('Continue')
 
@@ -315,13 +315,13 @@ describe('attemptModelTurn', () => {
     Effect.gen(function* () {
       const compacted = [UserMessage.make({ content: 'summarized' })]
 
-      const outcome = yield* attemptModelTurn(
+      const outcome = yield* attemptModelStep(
         {
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         },
         {
           compact: () => Effect.succeed(OverflowCompactionResult.Compacted({ messages: compacted }))
@@ -358,7 +358,7 @@ describe('attemptModelTurn', () => {
   it.effect('never compacts a rejected image into text', () =>
     Effect.gen(function* () {
       const attempt = (limit: 'media_limit' | 'payload_too_large') =>
-        attemptModelTurn(turnConfig, {
+        attemptModelStep(stepConfig, {
           compact: () =>
             Effect.succeed(
               OverflowCompactionResult.Compacted({
@@ -395,13 +395,13 @@ describe('attemptModelTurn', () => {
 
   it.effect('fails overflow after output even when compact is provided', () =>
     Effect.gen(function* () {
-      const error = yield* attemptModelTurn(
+      const error = yield* attemptModelStep(
         {
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         },
         {
           compact: () =>
@@ -466,12 +466,12 @@ describe('attemptModelTurn', () => {
           )
       })
 
-      const outcome = yield* attemptModelTurn({
+      const outcome = yield* attemptModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(Effect.provideService(LLMProvider, provider))
 
       expect(outcome._tag).toBe('Completed')
@@ -483,7 +483,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('recovers an empty incomplete stream as RecoverFull', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn(turnConfig)
+      const outcome = yield* attemptModelStep(stepConfig)
 
       expect(outcome._tag).toBe('RecoverFull')
 
@@ -506,7 +506,7 @@ describe('attemptModelTurn', () => {
         retryable: false
       })
 
-      const failure = yield* attemptModelTurn(turnConfig).pipe(
+      const failure = yield* attemptModelStep(stepConfig).pipe(
         Effect.provide(providerLayer(Stream.fail(error))),
         Effect.flip
       )
@@ -517,7 +517,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('continues an incomplete stream after partial text', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn(turnConfig)
+      const outcome = yield* attemptModelStep(stepConfig)
 
       expect(outcome._tag).toBe('Continue')
 
@@ -589,7 +589,7 @@ describe('attemptModelTurn', () => {
 
     it.effect('continues after the partial text', () =>
       Effect.gen(function* () {
-        const outcome = yield* attemptModelTurn(turnConfig)
+        const outcome = yield* attemptModelStep(stepConfig)
 
         if (!Predicate.isTagged(outcome, 'Continue')) {
           return expect.fail(`expected Continue, got ${outcome._tag}`)
@@ -608,7 +608,7 @@ describe('attemptModelTurn', () => {
 
     it.effect('recovers in full when it ended before any output', () =>
       Effect.gen(function* () {
-        const outcome = yield* attemptModelTurn(turnConfig)
+        const outcome = yield* attemptModelStep(stepConfig)
 
         if (!Predicate.isTagged(outcome, 'RecoverFull')) {
           return expect.fail(`expected RecoverFull, got ${outcome._tag}`)
@@ -621,7 +621,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('does not recover content-filter terminals', () =>
     Effect.gen(function* () {
-      const error = yield* attemptModelTurn(turnConfig).pipe(Effect.flip)
+      const error = yield* attemptModelStep(stepConfig).pipe(Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)
       expect(error).toMatchObject({
@@ -652,7 +652,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('does not recover multiple Done events as incomplete', () =>
     Effect.gen(function* () {
-      const error = yield* attemptModelTurn(turnConfig).pipe(Effect.flip)
+      const error = yield* attemptModelStep(stepConfig).pipe(Effect.flip)
 
       expect(Predicate.isTagged(error, 'LLMError')).toBe(true)
       expect(error).toMatchObject({
@@ -676,7 +676,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('treats reasoning as published output for overflow and continue', () =>
     Effect.gen(function* () {
-      const overflow = yield* attemptModelTurn(turnConfig, {
+      const overflow = yield* attemptModelStep(stepConfig, {
         compact: () =>
           Effect.succeed(
             OverflowCompactionResult.Compacted({
@@ -697,7 +697,7 @@ describe('attemptModelTurn', () => {
       expect(Predicate.isTagged(overflow, 'LLMError')).toBe(true)
       expect(overflow).toMatchObject({ cause: 'context_overflow' })
 
-      const continued = yield* attemptModelTurn(turnConfig).pipe(
+      const continued = yield* attemptModelStep(stepConfig).pipe(
         Effect.provide(
           providerLayer(
             Stream.make(LLMReasoningDelta.make({ text: 'thinking' })).pipe(
@@ -720,7 +720,7 @@ describe('attemptModelTurn', () => {
     Effect.gen(function* () {
       const call = ToolCall.make({ id: 'p1', name: 'search', params: {} })
 
-      const error = yield* attemptModelTurn(turnConfig, {
+      const error = yield* attemptModelStep(stepConfig, {
         compact: () =>
           Effect.succeed(
             OverflowCompactionResult.Compacted({
@@ -746,11 +746,11 @@ describe('attemptModelTurn', () => {
     })
   )
 
-  // A call's streamed input is display only (the partial never holds it): a turn cut mid input is
+  // A call's streamed input is display only (the partial never holds it): a step cut mid input is
   // redone from scratch, never continued from an empty assistant turn (which Messages refuses).
-  it.effect('redoes a turn cut mid tool input, never continuing an empty partial', () =>
+  it.effect('redoes a step cut mid tool input, never continuing an empty partial', () =>
     Effect.gen(function* () {
-      const outcome = yield* attemptModelTurn(turnConfig)
+      const outcome = yield* attemptModelStep(stepConfig)
 
       expect(outcome._tag).toBe('RecoverFull')
     }).pipe(
@@ -762,7 +762,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('does not classify onEvent sink errors as provider outcomes', () =>
     Effect.gen(function* () {
-      const error = yield* attemptModelTurn(turnConfig, {
+      const error = yield* attemptModelStep(stepConfig, {
         onEvent: () => Effect.fail(rateLimitError())
       }).pipe(Effect.flip)
 
@@ -776,7 +776,7 @@ describe('attemptModelTurn', () => {
       const typed = rateLimitError()
       const defect = new Error('sink defect')
 
-      const exit = yield* attemptModelTurn(turnConfig, {
+      const exit = yield* attemptModelStep(stepConfig, {
         onEvent: () => Effect.failCause(Cause.combine(Cause.fail(typed), Cause.die(defect)))
       }).pipe(Effect.exit)
 
@@ -796,7 +796,7 @@ describe('attemptModelTurn', () => {
 
   it.effect('isolates sequential and concurrent Effect reuse', () =>
     Effect.gen(function* () {
-      const attempt = attemptModelTurn(turnConfig)
+      const attempt = attemptModelStep(stepConfig)
 
       const afterOutput = Layer.mergeAll(
         Layer.succeed(
@@ -839,14 +839,14 @@ describe('attemptModelTurn', () => {
         return Effect.succeed(OverflowCompactionResult.Compacted({ messages: compactedMessages }))
       }
 
-      const first = yield* attemptModelTurn(turnConfig, { compact, overflowCompactionAttempt: 0 })
+      const first = yield* attemptModelStep(stepConfig, { compact, overflowCompactionAttempt: 0 })
       expect(first._tag).toBe('Compacted')
 
       if (!Predicate.isTagged(first, 'Compacted')) return
       expect(first.overflowCompactionAttempt).toBe(1)
       expect(compactCalls).toBe(1)
 
-      const second = yield* attemptModelTurn(turnConfig, {
+      const second = yield* attemptModelStep(stepConfig, {
         compact,
         overflowCompactionAttempt: first.overflowCompactionAttempt
       }).pipe(Effect.flip)
@@ -859,14 +859,14 @@ describe('attemptModelTurn', () => {
 
   it.effect('propagates compact Abort and compact failure', () =>
     Effect.gen(function* () {
-      const aborted = yield* attemptModelTurn(turnConfig, {
+      const aborted = yield* attemptModelStep(stepConfig, {
         compact: () => Effect.fail(new AbortError({ reason: 'user' }))
       }).pipe(Effect.flip)
 
       expect(Predicate.isTagged(aborted, 'AbortError')).toBe(true)
       expect(aborted).toMatchObject({ reason: 'user' })
 
-      const failed = yield* attemptModelTurn(turnConfig, {
+      const failed = yield* attemptModelStep(stepConfig, {
         compact: () =>
           Effect.fail(
             new LLMError({
@@ -887,7 +887,7 @@ describe('attemptModelTurn', () => {
       const counts = [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]
 
       for (const overflowCompactionAttempt of counts) {
-        const error = yield* attemptModelTurn(turnConfig, {
+        const error = yield* attemptModelStep(stepConfig, {
           overflowCompactionAttempt,
           compact: () =>
             Effect.succeed(

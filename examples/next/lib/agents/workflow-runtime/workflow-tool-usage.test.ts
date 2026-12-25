@@ -17,7 +17,7 @@ describe('addWorkflowToolResultUsage', () => {
         endedAtMs: 200,
         model: 'test-model',
         usage: AgentUsage.make({ input: { total: 40 }, output: { total: 8 } }),
-        turns: 2
+        steps: 2
       })
     )
 

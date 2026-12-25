@@ -85,20 +85,20 @@ const reduceEvents = (state: AgentChatState, events: ReadonlyArray<AgentEvent>) 
     state
   )
 
-const taggedEvent = (turn: number, index: number, attempt = 1, run = 'run') => ({
-  eventId: `${run}:${turn}:${attempt}:${index}`,
+const taggedEvent = (step: number, index: number, attempt = 1, run = 'run') => ({
+  eventId: `${run}:${step}:${attempt}:${index}`,
   streamId: run,
-  executionId: `${run}:step:${turn}:${attempt}`,
-  executionTurn: turn
+  executionId: `${run}:step:${step}:${attempt}`,
+  executionStep: step
 })
 
-/** One tagged model turn streaming text and a call, then its untagged tool batch. */
-const turnEvents = (turn: number, attempt = 1, run = 'run'): ReadonlyArray<AgentEvent> => {
-  const call = ToolCall.make({ id: `live-${turn}`, name: 'search', params: { turn } })
-  const tagged = (index: number) => taggedEvent(turn, index, attempt, run)
+/** One tagged model step streaming text and a call, then its untagged tool batch. */
+const stepEvents = (step: number, attempt = 1, run = 'run'): ReadonlyArray<AgentEvent> => {
+  const call = ToolCall.make({ id: `live-${step}`, name: 'search', params: { step } })
+  const tagged = (index: number) => taggedEvent(step, index, attempt, run)
 
   return [
-    LLMStreamStart.make({ ...tagged(0), turn }),
+    LLMStreamStart.make({ ...tagged(0), step }),
     LLMTextDelta.make({ ...tagged(1), text: 'hel' }),
     LLMTextDelta.make({ ...tagged(2), text: 'lo' }),
     ToolInputStart.make({ ...tagged(3), id: call.id, name: call.name }),
@@ -110,10 +110,10 @@ const turnEvents = (turn: number, attempt = 1, run = 'run'): ReadonlyArray<Agent
         parts: [AssistantTextPart.make({ content: 'hello' }), HostToolCallPart.make({ call })]
       })
     }),
-    LLMStreamEnd.make({ ...tagged(7), turn }),
-    ToolExecutionStarted.make({ eventId: `${run}:${turn}:${attempt}:8`, streamId: run, call }),
+    LLMStreamEnd.make({ ...tagged(7), step }),
+    ToolExecutionStarted.make({ eventId: `${run}:${step}:${attempt}:8`, streamId: run, call }),
     ToolExecutionCompleted.make({
-      eventId: `${run}:${turn}:${attempt}:9`,
+      eventId: `${run}:${step}:${attempt}:9`,
       streamId: run,
       call,
       result: ToolResult.make({ toolCallId: call.id, content: 'done' })
@@ -129,7 +129,7 @@ const sameReferences = (
 describe('chat projection identity', () => {
   it('keeps every message an event did not change, by reference', () => {
     const start = projectionOf(history(20))
-    const events = [...turnEvents(1), ...turnEvents(2)]
+    const events = [...stepEvents(1), ...stepEvents(2)]
 
     const folded: Array<AgentChatEventProjectionState> = [start]
 
@@ -149,14 +149,14 @@ describe('chat projection identity', () => {
     expect(folded.at(-1)?.chatMessages.length).toBe(start.chatMessages.length + 2)
   })
 
-  it('keeps the history when a newer execution supersedes a turn', () => {
+  it('keeps the history when a newer execution supersedes a step', () => {
     const start = projectionOf(history(20))
-    const superseded = fold(start, turnEvents(1).slice(0, 5))
+    const superseded = fold(start, stepEvents(1).slice(0, 5))
 
     expect(superseded.chatMessages).toHaveLength(start.chatMessages.length + 1)
 
     // The newer execution's start removes the older one's message and nothing else.
-    const [restart, ...rest] = turnEvents(1, 2)
+    const [restart, ...rest] = stepEvents(1, 2)
     const restarted = stepAgentChatProjection(superseded, restart).projection
 
     expect(restarted.chatMessages).toHaveLength(start.chatMessages.length)
@@ -171,7 +171,7 @@ describe('chat projection identity', () => {
   it('keeps the messages a regenerate, edit or delete leaves, through the next run', () => {
     const chat = reduceEvents(
       { ...initialAgentChatState, chatMessages: projectionOf(history(10)).chatMessages },
-      turnEvents(1)
+      stepEvents(1)
     )
 
     // Each exchange shows as three rows: the question, the call with its result, the answer.
@@ -212,7 +212,7 @@ describe('chat projection identity', () => {
     ).toBe(true)
 
     for (const state of [regenerated, edited, deleted]) {
-      const next = reduceEvents(state, turnEvents(1, 1, 'next'))
+      const next = reduceEvents(state, stepEvents(1, 1, 'next'))
 
       expect(sameReferences(state.chatMessages, next.chatMessages)).toBe(true)
       expect(next.chatMessages).toHaveLength(state.chatMessages.length + 1)
@@ -221,9 +221,9 @@ describe('chat projection identity', () => {
 
   it('keeps the history at the run end and a run start', () => {
     const start = projectionOf(history(5))
-    const end = AgentEnd.make({ eventId: 'run:end', messages: [], turns: 1, usage: zeroAgentUsage })
+    const end = AgentEnd.make({ eventId: 'run:end', messages: [], steps: 1, usage: zeroAgentUsage })
 
-    const ended = fold(start, [...turnEvents(1), end])
+    const ended = fold(start, [...stepEvents(1), end])
     const restarted = stepAgentChatProjection(ended, AgentStart.make({ eventId: 'run:start' }))
 
     expect(sameReferences(start.chatMessages, ended.chatMessages)).toBe(true)
@@ -271,8 +271,8 @@ describe('chat projection identity', () => {
   it('folds a batch as the steps do, with their status events in order', () => {
     const start = projectionOf(history(3))
 
-    // A mid-turn rebuild: turn 1's start was missed, so its first delta brings `missedStart`.
-    const events = [...turnEvents(1).slice(1), ...turnEvents(2), ...turnEvents(2)]
+    // A mid-step rebuild: step 1's start was missed, so its first delta brings `missedStart`.
+    const events = [...stepEvents(1).slice(1), ...stepEvents(2), ...stepEvents(2)]
 
     const stepped = events.reduce<{
       readonly projection: AgentChatEventProjectionState
@@ -304,7 +304,7 @@ describe('chat projection identity', () => {
 
   it('says whether the message ids changed', () => {
     const start = projectionOf(history(3))
-    const [streamStart, ...deltas] = turnEvents(1).slice(0, 3)
+    const [streamStart, ...deltas] = stepEvents(1).slice(0, 3)
 
     const started = stepAgentChatProjectionAll(start, [streamStart, ...deltas.slice(0, 1)])
 

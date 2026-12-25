@@ -3,7 +3,7 @@ export type AgentWorkflowInput = {
   readonly request: unknown
 }
 
-// App-owned token strategy, not an SDK transport contract: one token per pause. The turn plus
+// App-owned token strategy, not an SDK transport contract: one token per pause. The step plus
 // the number of answers its batch already took is unique per pause, so resuming an earlier
 // pause's token finds no hook rather than a later pause's. Which pause an answer goes to is the
 // resume route's decision: the client names the pause (the `eventId` of its `AgentAwaitingInput`)

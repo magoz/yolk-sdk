@@ -733,11 +733,11 @@ export const toOpenAiResponsesRequestBody = (
     )
 
     const input: ReadonlyArray<OpenAiResponsesInputItem> =
-      request.turnContext === undefined || request.turnContext.length === 0
+      request.stepContext === undefined || request.stepContext.length === 0
         ? transcriptInput
         : [
             ...transcriptInput,
-            { role: 'user', content: [{ type: 'input_text', text: request.turnContext }] }
+            { role: 'user', content: [{ type: 'input_text', text: request.stepContext }] }
           ]
 
     const reasoningEffort = request.reasoningEffort ?? config.defaultReasoningEffort

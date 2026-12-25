@@ -5,7 +5,6 @@ import { TestClock } from 'effect/testing'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
 import {
-  AgentError,
   AgentInputUsage,
   AgentOutputUsage,
   AgentUsage,
@@ -287,7 +286,7 @@ describe('withStreamLivenessDeadline in the loop', () => {
       Layer.provideMerge(
         Layer.mergeAll(
           ContextTransformer.identity,
-          LoopConfig.layer({ maxTurns: 10, maxRetries: 1, retryBaseDelayMs: 0, toolConcurrency: 4 })
+          LoopConfig.layer({ maxSteps: 10, maxRetries: 1, retryBaseDelayMs: 0, toolConcurrency: 4 })
         )
       )
     )
@@ -316,7 +315,7 @@ describe('withStreamLivenessDeadline in the loop', () => {
 
       const agentError = agentLoopErrorToAgentError(error)
 
-      expect(agentError).toBeInstanceOf(AgentError)
+      expect(agentError._tag).toBe('AgentError')
       expect(agentError).toMatchObject({
         code: 'provider_error',
         retryable: true,
@@ -386,7 +385,7 @@ describe('withStreamLivenessDeadline in the loop', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 10,
+                  maxSteps: 10,
                   maxRetries: 1,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 4
@@ -523,11 +522,11 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
   // each step the test waits, a real millisecond at a time, for proof the step was taken: a sleep
   // pending at each offset in `dueIn` from now (the body's next ping; the deadline re-armed by the
   // pull after the last event), or the stream ended. Every deadline runs on the test clock, so the
-  // outcome never depends on how long a turn takes.
+  // outcome never depends on how long a step takes.
   const settle = (fiber: Fiber.Fiber<unknown>, dueIn: ReadonlyArray<number>) =>
     TestClock.testClockWith(clock =>
       Effect.gen(function* () {
-        for (let turn = 0; turn < 1000; turn++) {
+        for (let step = 0; step < 1000; step++) {
           const state = clock.stateUnsafe()
 
           const taken = dueIn.every(offset =>
@@ -539,7 +538,7 @@ describe('withStreamLivenessDeadline over Anthropic pings', () => {
           yield* TestClock.withLive(Effect.sleep('1 millis'))
         }
 
-        return expect.fail('the stream did not take the step within 1000 turns')
+        return expect.fail('the stream did not take the step within 1000 steps')
       })
     )
 

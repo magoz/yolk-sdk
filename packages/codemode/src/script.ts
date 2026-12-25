@@ -614,7 +614,7 @@ const boundedWait = (effect: Effect.Effect<void>) =>
   )
 
 /**
- * Runs one code mode script outside a model turn, over `nested` (a nested-access registration's,
+ * Runs one code mode script outside a model step, over `nested` (a nested-access registration's,
  * or `ResolvedToolSet.nestedExecutor` for a host-run script), and returns what it did as data:
  * `makeCodeModeTool` runs every script through it. Nested calls take the resolved execute path
  * (input decoding, registration wrappers, the ledger), get ids `<parentCallId>/<seq>`, pass

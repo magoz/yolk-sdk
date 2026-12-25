@@ -386,14 +386,14 @@ const awaiting = (request: HitlRequest, eventId?: string) =>
     eventId,
     requests: [request],
     messages: [],
-    turns: 1,
+    steps: 1,
     usage: zeroAgentUsage
   })
 
 const kinds = [approval(), question(), input(), interaction()]
 
-/** Where the replay arrives: in the call's own turn, or after the next turn started. */
-const positions = ['in its turn', 'after the next turn started'] as const
+/** Where the replay arrives: in the call's own step, or after the next step started. */
+const positions = ['in its step', 'after the next step started'] as const
 
 type Position = (typeof positions)[number]
 
@@ -416,21 +416,21 @@ const replayEvent = (kind: Kind, replay: Replay): AgentEvent => {
 const settledChats = (kind: Kind, settle: Settle, position: Position) => {
   const eventId = (label: string) => `run:${label}`
 
-  const nextTurn: ReadonlyArray<AgentEvent> =
-    position === 'in its turn'
+  const nextStep: ReadonlyArray<AgentEvent> =
+    position === 'in its step'
       ? []
       : [
-          LLMStreamStart.make({ eventId: eventId('start-2'), turn: 2 }),
+          LLMStreamStart.make({ eventId: eventId('start-2'), step: 2 }),
           AssistantMessageEvent.make({ eventId: eventId('message-2'), message: done })
         ]
 
   return applyEvents(initialChats, [
-    LLMStreamStart.make({ eventId: eventId('start-1'), turn: 1 }),
+    LLMStreamStart.make({ eventId: eventId('start-1'), step: 1 }),
     AssistantMessageEvent.make({ eventId: eventId('message-1'), message: ask(kind.call) }),
     kind.requested(eventId('request')),
     awaiting(kind.request, eventId('pause')),
     ...settle.events(eventId),
-    ...nextTurn
+    ...nextStep
   ])
 }
 
@@ -512,7 +512,7 @@ describe('a request for a call still pending', () => {
     })
 
     const chats = applyEvents(initialChats, [
-      LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(kind.call) }),
       kind.requested('run:request'),
       awaiting(kind.request, 'run:pause'),
@@ -527,7 +527,7 @@ describe('a request for a call still pending', () => {
   })
 
   it.each(['request event', 'pause'] as const)(
-    "adds a later turn's call that reuses the id, leaving the settled one (%s)",
+    "adds a later step's call that reuses the id, leaving the settled one (%s)",
     replay => {
       const kind = question()
       const settle = kind.settles[0]
@@ -541,8 +541,8 @@ describe('a request for a call still pending', () => {
         questions: [QuestionPrompt.make({ id: 'city', prompt: 'Which city?' })]
       })
 
-      const chats = applyEvents(settledChats(kind, settle, 'after the next turn started'), [
-        LLMStreamStart.make({ eventId: 'run:start-3', turn: 3 }),
+      const chats = applyEvents(settledChats(kind, settle, 'after the next step started'), [
+        LLMStreamStart.make({ eventId: 'run:start-3', step: 3 }),
         AssistantMessageEvent.make({ eventId: 'run:message-3', message: ask(later) }),
         replay === 'request event'
           ? QuestionRequested.make({ request: laterRequest })
@@ -580,12 +580,12 @@ describe('a request for a call still pending', () => {
         eventId,
         requests: [deploy.request, unitRequest],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
 
     const answered = applyEvents(initialChats, [
-      LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'run:message-1', message: twoCalls }),
       deploy.requested('run:request'),
       QuestionRequested.make({ eventId: 'run:question', request: unitRequest }),
@@ -608,7 +608,7 @@ describe('a request for a call still pending', () => {
   })
 })
 
-/** A later turn's call of the same tool reusing the id, with other arguments, and its request. */
+/** A later step's call of the same tool reusing the id, with other arguments, and its request. */
 type Reused = {
   readonly call: ToolCall
   readonly request: HitlRequest
@@ -665,10 +665,10 @@ const reused = (kind: Kind, params: Record<string, string> = { reused: 'yes' }):
   )
 }
 
-/** Turn 1 settled (`settledChats`, a turn after it); turn 3 asks `later`, still pending. */
+/** Step 1 settled (`settledChats`, a step after it); step 3 asks `later`, still pending. */
 const askedLater = (kind: Kind, settle: Settle, later: Reused) =>
-  applyEvents(settledChats(kind, settle, 'after the next turn started'), [
-    LLMStreamStart.make({ eventId: 'run:start-3', turn: 3 }),
+  applyEvents(settledChats(kind, settle, 'after the next step started'), [
+    LLMStreamStart.make({ eventId: 'run:start-3', step: 3 }),
     AssistantMessageEvent.make({ eventId: 'run:message-3', message: ask(later.call) }),
     later.requested('run:request-3'),
     awaiting(later.request, 'run:pause-3')
@@ -711,10 +711,10 @@ const answerReplay = (event: AgentEvent): ReadonlyArray<AgentEvent> =>
     Match.orElse(() => [])
   )
 
-describe("an earlier turn's event replayed after a later turn reused the call id", () => {
-  // Turn 1 settles `call_0`; turn 3 asks another `call_0` (same tool, other arguments), still
-  // pending. A replay of turn 1's request, pause or tool batch acts on turn 1's part, which keeps
-  // its state: turn 3's card, and the status blocked on it, stay. As `reduceAgentEvents`.
+describe("an earlier step's event replayed after a later step reused the call id", () => {
+  // Step 1 settles `call_0`; step 3 asks another `call_0` (same tool, other arguments), still
+  // pending. A replay of step 1's request, pause or tool batch acts on step 1's part, which keeps
+  // its state: step 3's card, and the status blocked on it, stay. As `reduceAgentEvents`.
   const requestCases = kinds.flatMap(kind =>
     kind.settles.flatMap(settle =>
       replays.map(replay => ({
@@ -727,7 +727,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
   )
 
   it.each(requestCases)(
-    "keeps the later turn's card pending ($title)",
+    "keeps the later step's card pending ($title)",
     ({ kind, settle, replay }) => {
       const later = reused(kind)
       const asked = askedLater(kind, settle, later)
@@ -758,7 +758,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
   )
 
   it.each(batchCases)(
-    "keeps the later turn's card pending on a tool-batch replay ($title)",
+    "keeps the later step's card pending on a tool-batch replay ($title)",
     ({ kind, settle, event }) => {
       const later = reused(kind)
       const asked = askedLater(kind, settle, later)
@@ -771,8 +771,8 @@ describe("an earlier turn's event replayed after a later turn reused the call id
     }
   )
 
-  // An answer goes to the part holding its request: turn 3's approval holds another request
-  // (`approval:call_0`), so a replayed answer of turn 1's question, input or interaction leaves it.
+  // An answer goes to the part holding its request: step 3's approval holds another request
+  // (`approval:call_0`), so a replayed answer of step 1's question, input or interaction leaves it.
   const answerCases = [question(), input(), interaction()].flatMap(kind =>
     kind.settles.flatMap(settle =>
       settle
@@ -823,7 +823,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
       const later = reused(approval(), { env: 'staging' })
 
       const asked = applyEvents(initialChats, [
-        LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+        LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
         AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(later.call) }),
         later.requested('run:request'),
         awaiting(later.request, 'run:pause')
@@ -839,7 +839,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
     }
   )
 
-  it("replaces the later turn's pending request with a newer one of its own call", () => {
+  it("replaces the later step's pending request with a newer one of its own call", () => {
     const kind = approval()
     const settle = kind.settles[1]
     const later = reused(kind)
@@ -868,9 +868,9 @@ describe("an earlier turn's event replayed after a later turn reused the call id
   })
 
   it.each(['request event', 'pause'] as const)(
-    'lets a request for a call no part holds act on the later turn (%s)',
+    'lets a request for a call no part holds act on the later step (%s)',
     replay => {
-      // No earlier part holds the request's exact call: it is the latest turn's call, as before.
+      // No earlier part holds the request's exact call: it is the latest step's call, as before.
       const kind = approval()
       const settle = kind.settles[1]
 
@@ -952,7 +952,7 @@ describe('an invalid input answer', () => {
       expect(invalid.map(event => event._tag)).toEqual(['InputRequested', 'AgentAwaitingInput'])
 
       const paused = applyEvents(initialChats, [
-        LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+        LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
         AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(call) }),
         ...asked
       ])
@@ -1028,7 +1028,7 @@ describe('a call the run stopped while it ran', () => {
       ])
 
       const paused = applyEvents(initialChats, [
-        LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+        LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
         AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(kind.call) }),
         kind.requested('run:request'),
         awaiting(kind.request, 'run:pause')
@@ -1059,7 +1059,7 @@ describe('a call the run stopped while it ran', () => {
 describe('the request an answer reaches', () => {
   // The chat reads a part's request as the client does: an answered or cancelled part by its
   // response, a denial by the approval it denies; a part with its result is never the one an answer
-  // replays. A replayed earlier turn's answer then reaches its own part, and a stale one nothing.
+  // replays. A replayed earlier step's answer then reaches its own part, and a stale one nothing.
   const asked = question()
   const answeredSettle = asked.settles[0]
 
@@ -1072,16 +1072,16 @@ describe('the request an answer reaches', () => {
 
   if (answeredQ1 === undefined) throw new Error('expected an answer')
 
-  /** Turn 1 answered its question; turn 3 reuses `call_0` for `events`. */
-  const afterTurnOne = (events: ReadonlyArray<AgentEvent>) =>
-    applyEvents(settledChats(asked, answeredSettle, 'after the next turn started'), [
-      LLMStreamStart.make({ eventId: 'run:start-3', turn: 3 }),
+  /** Step 1 answered its question; step 3 reuses `call_0` for `events`. */
+  const afterStepOne = (events: ReadonlyArray<AgentEvent>) =>
+    applyEvents(settledChats(asked, answeredSettle, 'after the next step started'), [
+      LLMStreamStart.make({ eventId: 'run:start-3', step: 3 }),
       ...events
     ])
 
-  /** Only turn 3: no part holds turn 1's request, so its answer is stale. */
+  /** Only step 3: no part holds step 1's request, so its answer is stale. */
   const alone = (events: ReadonlyArray<AgentEvent>) =>
-    applyEvents(initialChats, [LLMStreamStart.make({ eventId: 'run:start-3', turn: 3 }), ...events])
+    applyEvents(initialChats, [LLMStreamStart.make({ eventId: 'run:start-3', step: 3 }), ...events])
 
   const expectUnchanged = (chats: Chats, event: AgentEvent) => {
     const replayed = applyEvent(chats, event)
@@ -1111,7 +1111,7 @@ describe('the request an answer reaches', () => {
   ]
 
   it('keeps the approval a denial denies, and a later denied card for an earlier answer', () => {
-    const chats = afterTurnOne(denied)
+    const chats = afterStepOne(denied)
 
     expect(toolStates(chats.projection.chatMessages)).toMatchObject([
       { _tag: 'QuestionAnswered' },
@@ -1151,13 +1151,13 @@ describe('the request an answer reaches', () => {
   })
 
   it('reads an answered part without its request by its response', () => {
-    const chats = afterTurnOne(submittedWithoutRequest)
+    const chats = afterStepOne(submittedWithoutRequest)
     const states = toolStates(chats.projection.chatMessages)
 
     expect(states).toMatchObject([{ _tag: 'QuestionAnswered' }, { _tag: 'InputSubmitted' }])
     expect(states.at(-1)).not.toHaveProperty('request')
 
-    // The replayed earlier answer gives way to turn 1's part; a stale one changes nothing.
+    // The replayed earlier answer gives way to step 1's part; a stale one changes nothing.
     expectUnchanged(chats, answeredQ1)
     expectUnchanged(chats, staleInteraction)
   })
@@ -1249,7 +1249,7 @@ describe('the request an answer reaches', () => {
   it.each(finished)(
     'leaves the $state part alone for a replayed or stale answer',
     ({ state, events }) => {
-      const chats = afterTurnOne(events)
+      const chats = afterStepOne(events)
 
       expect(stateTags(chats)).toEqual(both(['QuestionAnswered', state]))
 
@@ -1260,7 +1260,7 @@ describe('the request an answer reaches', () => {
 
   it('still answers a running part (an answer can precede its request there)', () => {
     const chats = applyEvents(initialChats, [
-      LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(asked.call) }),
       ToolExecutionStarted.make({ eventId: 'run:started', call: asked.call }),
       answeredQ1
@@ -1270,8 +1270,8 @@ describe('the request an answer reaches', () => {
   })
 
   describe('a replayed denial', () => {
-    // A denial answers only a pending approval, and the loop asks only before a result: turn 1's
-    // denial replayed without event id leaves a later turn's question or finished call alone.
+    // A denial answers only a pending approval, and the loop asks only before a result: step 1's
+    // denial replayed without event id leaves a later step's question or finished call alone.
     const deployKind = approval()
     const deniedSettle = deployKind.settles[0]
 
@@ -1292,8 +1292,8 @@ describe('the request an answer reaches', () => {
     const replayedDenial = denial(deployKind.request.requestId)
 
     const afterDenial = (events: ReadonlyArray<AgentEvent>) =>
-      applyEvents(settledChats(deployKind, deniedSettle, 'after the next turn started'), [
-        LLMStreamStart.make({ eventId: 'run:start-3', turn: 3 }),
+      applyEvents(settledChats(deployKind, deniedSettle, 'after the next step started'), [
+        LLMStreamStart.make({ eventId: 'run:start-3', step: 3 }),
         ...events
       ])
 
@@ -1314,7 +1314,7 @@ describe('the request an answer reaches', () => {
       ...finished.filter(({ state }) => state === 'Completed' || state === 'Accepted')
     ]
 
-    it.each(later)("leaves the later turn's $state part alone", ({ state, events }) => {
+    it.each(later)("leaves the later step's $state part alone", ({ state, events }) => {
       const chats = afterDenial(events)
 
       expect(stateTags(chats)).toEqual(both(['Denied', state]))
@@ -1323,7 +1323,7 @@ describe('the request an answer reaches', () => {
       expectUnchanged(alone(events), replayedDenial)
     })
 
-    it("still denies the later turn's pending approval", () => {
+    it("still denies the later step's pending approval", () => {
       const chats = afterDenial([
         AssistantMessageEvent.make({ eventId: 'run:message-3', message: ask(deploy.call) }),
         deploy.requested('run:request-3'),
@@ -1341,7 +1341,7 @@ describe('the request an answer reaches', () => {
 
     it('still denies a running part (it holds no request)', () => {
       const chats = applyEvents(initialChats, [
-        LLMStreamStart.make({ eventId: 'run:start-1', turn: 1 }),
+        LLMStreamStart.make({ eventId: 'run:start-1', step: 1 }),
         AssistantMessageEvent.make({ eventId: 'run:message-1', message: ask(deployKind.call) }),
         ToolExecutionStarted.make({ eventId: 'run:started', call: deployKind.call }),
         replayedDenial
@@ -1352,7 +1352,7 @@ describe('the request an answer reaches', () => {
   })
 
   describe('applyAgentEventToChatMessages', () => {
-    // No turn start: the last message holding the call. A stale answer still changes nothing.
+    // No step start: the last message holding the call. A stale answer still changes nothing.
     const fold = (events: ReadonlyArray<AgentEvent>) =>
       events.reduce<ReadonlyArray<AgentChatMessage>>(
         (messages, event) => applyAgentEventToChatMessages(messages, event),

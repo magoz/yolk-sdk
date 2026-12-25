@@ -116,7 +116,7 @@ const sunnyAssistant = AssistantAgentMessage.make({
   parts: [AssistantTextPart.make({ content: 'sunny' })]
 })
 
-type ScriptedTurn = (request: LLMRequest) => Stream.Stream<LLMEvent, LLMProviderError>
+type ScriptedStep = (request: LLMRequest) => Stream.Stream<LLMEvent, LLMProviderError>
 
 type LiveDrain = ReturnType<typeof makeLiveDrain> extends Effect.Effect<infer A> ? A : never
 
@@ -190,7 +190,7 @@ const delayedHarnessSave = (
 })
 
 const makeScriptedProviderLayer = (
-  scripts: Ref.Ref<ReadonlyArray<ScriptedTurn>>,
+  scripts: Ref.Ref<ReadonlyArray<ScriptedStep>>,
   requests: Ref.Ref<ReadonlyArray<LLMRequest>>
 ) =>
   Layer.succeed(
@@ -230,7 +230,7 @@ const makeRecordingToolLayer = (executed: Ref.Ref<ReadonlyArray<ToolCall>>) =>
 
 const makeRuntimeLayer = (input: {
   readonly eventStorage: RuntimeEventLogStorage
-  readonly scripts: Ref.Ref<ReadonlyArray<ScriptedTurn>>
+  readonly scripts: Ref.Ref<ReadonlyArray<ScriptedStep>>
   readonly requests: Ref.Ref<ReadonlyArray<LLMRequest>>
   readonly executedTools: Ref.Ref<ReadonlyArray<ToolCall>>
 }) =>
@@ -345,7 +345,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const executedTools = yield* Ref.make<ReadonlyArray<ToolCall>>([])
         const call = ToolCall.make({ id: 'draft-call', name: 'draft', params: {} })
 
-        const scripts = yield* Ref.make<ReadonlyArray<ScriptedTurn>>([
+        const scripts = yield* Ref.make<ReadonlyArray<ScriptedStep>>([
           () => Stream.fromIterable(Reply.toolCall(call).events),
           () => Stream.fromIterable(Reply.text('draft collected').events)
         ])
@@ -450,7 +450,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const queuedWorkStarted = yield* Ref.make(false)
         const queuedAttempted = yield* Deferred.make<void>()
 
-        const scripts = yield* Ref.make<ReadonlyArray<ScriptedTurn>>([
+        const scripts = yield* Ref.make<ReadonlyArray<ScriptedStep>>([
           () =>
             Stream.fromIterable([LLMTextDelta.make({ text: 'partial' })]).pipe(
               Stream.concat(
@@ -667,7 +667,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const observedEvents = yield* Ref.make<ReadonlyArray<AgentEvent>>([])
         const lastError = yield* Ref.make<unknown>(undefined)
 
-        const scripts = yield* Ref.make<ReadonlyArray<ScriptedTurn>>([
+        const scripts = yield* Ref.make<ReadonlyArray<ScriptedStep>>([
           () => Stream.fromIterable(Reply.text('explicit resume').events)
         ])
 
@@ -797,7 +797,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const observedEvents = yield* Ref.make<ReadonlyArray<AgentEvent>>([])
         const lastError = yield* Ref.make<unknown>(undefined)
 
-        const scripts = yield* Ref.make<ReadonlyArray<ScriptedTurn>>([
+        const scripts = yield* Ref.make<ReadonlyArray<ScriptedStep>>([
           () => Stream.fromIterable(Reply.toolCall(weatherCall).events),
           () => Stream.fromIterable(Reply.text('sunny').events)
         ])
@@ -1045,7 +1045,7 @@ describe('Cloudflare drain-runtime composition', () => {
         readonly content: string
         readonly runId: string
         readonly socketId: string
-        readonly script: ScriptedTurn
+        readonly script: ScriptedStep
         readonly expectPartial: boolean
       }) =>
         Effect.gen(function* () {
@@ -1056,7 +1056,7 @@ describe('Cloudflare drain-runtime composition', () => {
           const executedTools = yield* Ref.make<ReadonlyArray<ToolCall>>([])
           const observedEvents = yield* Ref.make<ReadonlyArray<AgentEvent>>([])
           const lastError = yield* Ref.make<unknown>(undefined)
-          const scripts = yield* Ref.make<ReadonlyArray<ScriptedTurn>>([input.script])
+          const scripts = yield* Ref.make<ReadonlyArray<ScriptedStep>>([input.script])
 
           const runtimeLayer = makeRuntimeLayer({
             eventStorage: stores.events,

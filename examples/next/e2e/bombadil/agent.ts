@@ -6,7 +6,7 @@ const composer = extract(({ document }) => {
   const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Agent prompt"]')
   const data = document.documentElement.dataset
 
-  const turns: readonly string[] =
+  const steps: readonly string[] =
     document.querySelector('main')?.innerText.match(/Exploration turn \d+\b/gu) ?? []
 
   return {
@@ -14,11 +14,11 @@ const composer = extract(({ document }) => {
     pending: data.pending === 'yes',
     ready: Boolean(field?.form?.querySelector('button[type="submit"]')),
     draft: Boolean(field?.value),
-    duplicate: turns.find((turn, index) => turns.indexOf(turn) !== index) ?? null
+    duplicate: steps.find((step, index) => steps.indexOf(step) !== index) ?? null
   }
 })
 
-export const uniqueTurns = always(() => composer.current.duplicate === null)
+export const uniqueSteps = always(() => composer.current.duplicate === null)
 
 const edit = registerCustomAction('edit', async (document, window) => {
   const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Agent prompt"]')
@@ -33,11 +33,11 @@ const edit = registerCustomAction('edit', async (document, window) => {
   }
 
   const data = document.documentElement.dataset
-  data.turn = String(Number(data.turn ?? 0) + 1)
+  data.step = String(Number(data.step ?? 0) + 1)
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
 
   if (!setter) throw new Error('Missing textarea setter')
-  setter.call(field, `Exploration turn ${data.turn}`)
+  setter.call(field, `Exploration turn ${data.step}`)
   field.dispatchEvent(new Event('input', { bubbles: true }))
 })
 

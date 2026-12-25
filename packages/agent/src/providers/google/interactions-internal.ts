@@ -470,11 +470,11 @@ export const toGoogleInteractionsRequestBody = (
     )
 
     const input: ReadonlyArray<InputStep> =
-      request.turnContext === undefined || request.turnContext.length === 0
+      request.stepContext === undefined || request.stepContext.length === 0
         ? transcript
         : [
             ...transcript,
-            { type: 'user_input', content: [{ type: 'text', text: request.turnContext }] }
+            { type: 'user_input', content: [{ type: 'text', text: request.stepContext }] }
           ]
 
     const level = yield* thinkingLevel(request.reasoningEffort, config.providerName)

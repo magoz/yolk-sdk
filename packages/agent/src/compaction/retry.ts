@@ -41,7 +41,7 @@ export type ContextOverflowRetryProviderInput = {
   readonly messagesRef?: Ref.Ref<ReadonlyArray<AgentMessage>>
   /** Reuse the compacted messages when the same messages are sent again, as an outer loop does
    * after a transient failure. Other messages stream normally. Run one stream at a time. */
-  readonly retainForTurn?: boolean
+  readonly retainForStep?: boolean
   /** Usage already streamed for a rejected request. Move it out of the context reading. */
   readonly onRejectedUsage?: (usage: AgentUsage) => Effect.Effect<void>
   /** Hosts able to retire provisional tool input may recover before a complete call arrives. */
@@ -206,7 +206,7 @@ export const makeContextOverflowRetryProvider = (input: ContextOverflowRetryProv
             const outputStarted = yield* Ref.make(false)
 
             return contextOverflowRetryStream(input, attempts, outputStarted, request, messages => {
-              if (input.retainForTurn) retained = { original: request.messages, messages }
+              if (input.retainForStep) retained = { original: request.messages, messages }
             })
           })
         )

@@ -20,7 +20,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import {
   agentEventToolCallIds,
-  disputedAgentTurns,
+  disputedAgentSteps,
   isReleasedAgentExecutionRun,
   missedAgentExecutionStart,
   recordAgentExecutionEvent,
@@ -35,9 +35,9 @@ import {
   applyAgentEventToChatMessages,
   applyExecutionEventToChatMessages,
   discardChatExecutionOutput,
-  executionTurnAnchor,
+  executionStepAnchor,
   isFinishedToolCall,
-  isLatestTurnAnchor,
+  isLatestStepAnchor,
   isPastRequestToolCall,
   messagesAfterAnchor,
   replaceWithCommittedAnswer,
@@ -48,10 +48,10 @@ import {
   editChatUserMessage,
   markChatError,
   regenerateChatMessagesFrom,
-  turnStartIndex,
-  turnToolCallMessage,
+  stepStartIndex,
+  stepToolCallMessage,
   type ApplyAgentEventToChatMessagesOptions,
-  type ChatTurnAnchor
+  type ChatStepAnchor
 } from './chat-messages.ts'
 import {
   AgentChatExecutionOutput,
@@ -59,7 +59,7 @@ import {
   type AgentChatMessage,
   type AgentChatPart,
   type AgentChatState,
-  type AgentChatTurnStart
+  type AgentChatStepStart
 } from './chat-schemas.ts'
 import {
   MessagesRegenerated,
@@ -70,17 +70,17 @@ import {
 } from './chat-session-events.ts'
 
 /**
- * A run's start (`AgentStart`, a local submit/HITL/regenerate/edit): its turn's output follows the
- * last chat message. A resumed run's tool batch comes before its first model turn: it reaches
+ * A run's start (`AgentStart`, a local submit/HITL/regenerate/edit): its step's output follows the
+ * last chat message. A resumed run's tool batch comes before its first model step: it reaches
  * earlier parts only as the same call or the request an answer answers, else adds parts of its
- * own, so a provider's reused call id never lands on an earlier turn's call.
+ * own, so a provider's reused call id never lands on an earlier step's call.
  */
-const runTurnStart = (
+const runStepStart = (
   streamId: string,
   messages: ReadonlyArray<AgentChatMessage>
-): AgentChatTurnStart => ({
+): AgentChatStepStart => ({
   streamId,
-  turn: 0,
+  step: 0,
   after: Option.fromNullishOr(messages.at(-1)?.id),
   run: true
 })
@@ -117,36 +117,36 @@ const withStatusTree = (state: AgentChatState, tree: AgentStatusTree): AgentChat
  * (`isFinishedToolCall`): a start of it is a replay the chat keeps, as `reduceAgentEvents` does.
  */
 const isSettledToolCall = (state: ExecutionProjection, call: ToolCall) =>
-  isFinishedToolCall(state.chatMessages, call, state.turnStart?.after)
+  isFinishedToolCall(state.chatMessages, call, state.stepStart?.after)
 
 const started = (state: AgentChatState, next: AgentChatState): AgentChatState =>
   withStatusTree(next, startAgentStatusTree(statusTree(state)))
 
 /**
- * Marks a run start after the chat's last message (`turnStart`: turn `0`, `run: true`), as
+ * Marks a run start after the chat's last message (`stepStart`: step `0`, `run: true`), as
  * `AgentStart` does, for a host that rebuilt the chat from a snapshot (`buildAgentChatMessages`,
  * `makeAgentChatEventProjectionState`) whose run may resume: the resumed run's tool batch, which
- * runs before its first model turn and may come after the snapshot's `AgentStart`, then reaches the
+ * runs before its first model step and may come after the snapshot's `AgentStart`, then reaches the
  * snapshot's parts only as the same call (id, name and arguments) or, for answers, the part holding
- * their request, and adds a part of its own otherwise, never landing on an earlier turn's call
- * reusing its id. A snapshot taken mid-turn keeps working: that turn's later host events for calls
+ * their request, and adds a part of its own otherwise, never landing on an earlier step's call
+ * reusing its id. A snapshot taken mid-step keeps working: that step's later host events for calls
  * in the snapshot's messages find them as the same call. Its later model events carrying
- * `executionTurn` start the turn they name (its missed `LLMStreamStart`); untagged ones (before the
+ * `executionStep` start the step they name (its missed `LLMStreamStart`); untagged ones (before the
  * next `LLMStreamStart`) still act as replays of an earlier run's: a reused id among them can reach
- * an earlier turn's call, as without a start. Pure; works on either chat state, typed with the new
- * `turnStart` (a narrower `turnStart` type the input had does not survive).
+ * an earlier step's call, as without a start. Pure; works on either chat state, typed with the new
+ * `stepStart` (a narrower `stepStart` type the input had does not survive).
  */
 export const markChatRunStart = <
   State extends {
     readonly chatMessages: ReadonlyArray<AgentChatMessage>
-    // `| undefined`: the chat Schemas type `turnStart` with `Schema.optional`.
-    readonly turnStart?: AgentChatTurnStart | undefined
+    // `| undefined`: the chat Schemas type `stepStart` with `Schema.optional`.
+    readonly stepStart?: AgentChatStepStart | undefined
   }
 >(
   state: State
-): Omit<State, 'turnStart'> & { readonly turnStart: AgentChatTurnStart } => ({
+): Omit<State, 'stepStart'> & { readonly stepStart: AgentChatStepStart } => ({
   ...state,
-  turnStart: runTurnStart('', state.chatMessages)
+  stepStart: runStepStart('', state.chatMessages)
 })
 
 export const makeAgentChatEventProjectionState = (
@@ -177,7 +177,7 @@ export type AgentChatProjectionStep = {
    * The event the run's status follows (`nextAgentStatus`, `nextAgentStatusTree`), as the
    * `useAgentChat` reducer folds it; `undefined` when the status must not move. An
    * `AgentAwaitingInput` keeps only the requests the projection shows pending after it, read in
-   * the turn the event acted in; it is `undefined` when every request names a call already
+   * the step the event acted in; it is `undefined` when every request names a call already
    * answered, cancelled, denied or finished (a replayed pause). Also `undefined` for an event seen
    * before (`eventId`), an event of a superseded, settled or stale execution, and a replayed start
    * of a call already finished.
@@ -185,7 +185,7 @@ export type AgentChatProjectionStep = {
   readonly statusEvent: AgentEvent | undefined
   /**
    * The `LLMStreamStart` the event's execution missed, which the projection applied first (the
-   * event names its turn with `executionTurn`, and its `executionId` was unseen: a mid-turn
+   * event names its step with `executionStep`, and its `executionId` was unseen: a mid-step
    * snapshot rebuild). Fold it into the status before `statusEvent`, as the `useAgentChat` reducer
    * and `reduceAgentEvents` do. Absent when nothing was missed or the missed start was stale.
    */
@@ -209,7 +209,7 @@ export const stepAgentChatProjection = (
 
 /**
  * What an execution's event produced (`chatExecutionOutput`): `before` is the chat the event is
- * applied to, `after` the chat it gave, `turn` and `modelTurn` the anchors its tool events and its
+ * applied to, `after` the chat it gave, `step` and `modelStep` the anchors its tool events and its
  * model output were scoped to.
  */
 export type ChatExecutionOutputRecorder = (
@@ -217,8 +217,8 @@ export type ChatExecutionOutputRecorder = (
   event: AgentEvent,
   before: ReadonlyArray<AgentChatMessage>,
   after: ReadonlyArray<AgentChatMessage>,
-  turn: ChatTurnAnchor,
-  modelTurn: ChatTurnAnchor
+  step: ChatStepAnchor,
+  modelStep: ChatStepAnchor
 ) => ReadonlyArray<AgentChatExecutionOutput>
 
 /**
@@ -235,7 +235,7 @@ export const stepAgentChatProjectionWith = (
     return { projection: state, statusEvent: undefined }
   }
 
-  // A start this chat missed (a mid-turn snapshot rebuild) is applied first, as it would have
+  // A start this chat missed (a mid-step snapshot rebuild) is applied first, as it would have
   // been, except that it keeps the draft: a rebuilt draft is the missed execution's own output.
   const missed = missedAgentExecutionStart(state.executions ?? [], event)
 
@@ -320,13 +320,13 @@ const sameMessageIds = (
 type ExecutionProjection = {
   readonly chatMessages: ReadonlyArray<AgentChatMessage>
   readonly executions?: AgentExecutions<AgentChatExecutionOutput>
-  readonly turnStart?: AgentChatTurnStart
+  readonly stepStart?: AgentChatStepStart
 }
 
 type ExecutionProjectionFields = {
   chatMessages: ReadonlyArray<AgentChatMessage>
   executions?: AgentExecutions<AgentChatExecutionOutput>
-  turnStart?: AgentChatTurnStart
+  stepStart?: AgentChatStepStart
 }
 
 const projectionFields = (projection: ExecutionProjection): ExecutionProjection => {
@@ -334,7 +334,7 @@ const projectionFields = (projection: ExecutionProjection): ExecutionProjection 
 
   if (projection.executions !== undefined) fields.executions = projection.executions
 
-  if (projection.turnStart !== undefined) fields.turnStart = projection.turnStart
+  if (projection.stepStart !== undefined) fields.stepStart = projection.stepStart
 
   return fields
 }
@@ -352,9 +352,9 @@ type ProjectedExecutionEvent = ExecutionProjection & {
 /**
  * Applies one event with model-step execution routing (`executionId`): drops a superseded,
  * settled or stale execution's events, removes a superseded execution's provisional output when a
- * newer one of the same turn starts, and at `AgentEnd` / `AgentAwaitingInput` shows the committed
- * answer of every turn of the run that ran more than once and shows another one. Tool events match
- * a call only in their turn: an owned event's execution's, any other the latest turn's.
+ * newer one of the same step starts, and at `AgentEnd` / `AgentAwaitingInput` shows the committed
+ * answer of every step of the run that ran more than once and shows another one. Tool events match
+ * a call only in their step: an owned event's execution's, any other the latest step's.
  */
 const projectExecutionEvent = (
   projection: ExecutionProjection,
@@ -386,17 +386,17 @@ const projectExecutionEvent = (
       )
     : projection.chatMessages
 
-  const latest = projection.turnStart
+  const latest = projection.stepStart
 
   const committed =
     Predicate.isTagged(event, 'AgentEnd') || Predicate.isTagged(event, 'AgentAwaitingInput')
-      ? disputedAgentTurns(executions, event).reduce(
-          (messages, turn) =>
+      ? disputedAgentSteps(executions, event).reduce(
+          (messages, step) =>
             replaceWithCommittedAnswer(
               messages,
-              turn.shown.output,
-              new Set(turn.shown.calls),
-              turn.committed
+              step.shown.output,
+              new Set(step.shown.calls),
+              step.committed
             ),
           started
         )
@@ -409,7 +409,7 @@ const projectExecutionEvent = (
       : undefined
 
   // A missed start that supersedes nothing owns the draft still streaming (a rebuilt draft is its
-  // output): its turn starts before it, and a newer execution removes it, as the client's `text`.
+  // output): its step starts before it, and a newer execution removes it, as the client's `text`.
   const streaming =
     origin === 'missed' && Predicate.isTagged(route, 'Start') && route.superseded.length === 0
       ? streamingDraftMessage(started)
@@ -428,8 +428,8 @@ const projectExecutionEvent = (
       ? streaming
       : undefined
 
-  // A missed start that supersedes nothing starts its turn before the chat's trailing tool-batch
-  // messages (`trailingBatchMessages`): a batch delivered ahead of the answer is the turn's own.
+  // A missed start that supersedes nothing starts its step before the chat's trailing tool-batch
+  // messages (`trailingBatchMessages`): a batch delivered ahead of the answer is the step's own.
   const early =
     origin === 'missed' && Predicate.isTagged(route, 'Start') && route.superseded.length === 0
       ? trailingBatchMessages(started)
@@ -441,25 +441,25 @@ const projectExecutionEvent = (
       ? Option.fromNullishOr(started.at(-2)?.id)
       : early.length > 0
         ? Option.fromNullishOr(started.at(-early.length - 1)?.id)
-        : turnAnchor(route.superseded, started)
+        : stepAnchor(route.superseded, started)
 
-  const ownTurn =
-    startAnchor ?? (owner === undefined ? undefined : executionTurnAnchor(owner.output))
+  const ownStep =
+    startAnchor ?? (owner === undefined ? undefined : executionStepAnchor(owner.output))
 
-  const turn = ownTurn ?? latest?.after
+  const step = ownStep ?? latest?.after
 
-  // Model events before a run's first model turn replay an earlier run's (any turn, an earlier
+  // Model events before a run's first model step replay an earlier run's (any step, an earlier
   // run's call first), never the resumed batch's call reusing its id.
-  const runStart = ownTurn === undefined && latest?.run === true ? latest : undefined
+  const runStart = ownStep === undefined && latest?.run === true ? latest : undefined
 
-  const modelTurn = runStart === undefined ? turn : undefined
+  const modelStep = runStart === undefined ? step : undefined
 
   // A new stream can deliver its batch before either start. Across a closed stream boundary
   // only an exact call or request match can resume an older card, never just a reused id.
-  const hostTurn =
+  const hostStep =
     latest?.closed && event.streamId !== undefined && event.streamId !== latest.streamId
       ? Option.fromNullishOr(committed.at(-1)?.id)
-      : turn
+      : step
 
   // A missed start (`stepAgentChatProjection`) keeps the draft: a start only finalizes it here.
   const chatMessages =
@@ -467,8 +467,8 @@ const projectExecutionEvent = (
       ? committed
       : applyExecutionEventToChatMessages(committed, event, options, {
           foreign: owner === undefined ? new Set<string>() : foreignMessages(executions, owner),
-          turn: hostTurn,
-          modelTurn,
+          step: hostStep,
+          modelStep,
           hasRunOutput: latest?.hasRunOutput === true && latest.streamId === (event.streamId ?? ''),
           freshBatch:
             event.eventId !== undefined &&
@@ -482,9 +482,9 @@ const projectExecutionEvent = (
 
   const after = recordAgentExecutionEvent(
     Predicate.isTagged(route, 'Start')
-      ? endEarlierTurns(route.executions, route.started.turn, event.streamId ?? '', started)
+      ? endEarlierSteps(route.executions, route.started.step, event.streamId ?? '', started)
       : Predicate.isTagged(event, 'LLMStreamStart')
-        ? endEarlierTurns(executions, event.turn, event.streamId ?? '', chatMessages)
+        ? endEarlierSteps(executions, event.step, event.streamId ?? '', chatMessages)
         : executions,
     event,
     route,
@@ -497,11 +497,11 @@ const projectExecutionEvent = (
           ...(draft === undefined
             ? []
             : [AgentChatExecutionOutput.Message({ messageId: draft.id })]),
-          ...executionOutput(owner, event, committed, chatMessages, turn, modelTurn)
+          ...executionOutput(owner, event, committed, chatMessages, step, modelStep)
         ]
   )
 
-  const nextStart = nextTurnStart(
+  const nextStart = nextStepStart(
     latest,
     event,
     route,
@@ -512,14 +512,14 @@ const projectExecutionEvent = (
 
   // The messages the event removed (a draft only tool input held, a tool batch an answer took
   // over, a superseded execution's output): the chat's next message may take one's id.
-  const scanFrom = removalScanStart(event, route, turn, projection.chatMessages)
+  const scanFrom = removalScanStart(event, route, step, projection.chatMessages)
 
   const removed =
     scanFrom === undefined
       ? noRemovedMessages
       : removedMessages(projection.chatMessages, chatMessages, scanFrom)
 
-  const { executions: forgotten, turnStart } = forgetRemovedMessages(after, nextStart, removed)
+  const { executions: forgotten, stepStart } = forgetRemovedMessages(after, nextStart, removed)
 
   const projected: ExecutionProjectionFields = { chatMessages }
 
@@ -527,36 +527,36 @@ const projectExecutionEvent = (
     projected.executions = forgotten
   }
 
-  if (turnStart !== undefined) projected.turnStart = turnStart
+  if (stepStart !== undefined) projected.stepStart = stepStart
 
   if (!Predicate.isTagged(event, 'AgentAwaitingInput')) return { ...projected, applied: true }
 
-  // Read from the result, through the turn the event acted in: a request the chat kept leaves its
+  // Read from the result, through the step the event acted in: a request the chat kept leaves its
   // call past its request; one it applied made the call pending.
   const pendingRequests = event.requests.filter(
-    request => !isPastRequestToolCall(chatMessages, request.call, hostTurn)
+    request => !isPastRequestToolCall(chatMessages, request.call, hostStep)
   )
 
   return { ...projected, applied: true, pendingRequests }
 }
 
 /**
- * The latest turn's start after an event: an `LLMStreamStart` records its turn (a tagged one where
- * its execution's turn starts; an untagged retry of the latest turn keeps that turn's start; any
+ * The latest step's start after an event: an `LLMStreamStart` records its step (a tagged one where
+ * its execution's step starts; an untagged retry of the latest step keeps that step's start; any
  * other starts before the chat's trailing tool-batch messages, a batch delivered ahead of its
- * answer, `trailingBatchMessages`), and `AgentStart` sets a run start (`runTurnStart`; a run's
- * turns are numbered afresh). Remember visible run output across steers until a terminal closes
- * the turn and clears that flag.
+ * answer, `trailingBatchMessages`), and `AgentStart` sets a run start (`runStepStart`; a run's
+ * steps are numbered afresh). Remember visible run output across steers until a terminal closes
+ * the step and clears that flag.
  */
-const nextTurnStart = (
-  latest: AgentChatTurnStart | undefined,
+const nextStepStart = (
+  latest: AgentChatStepStart | undefined,
   event: AgentEvent,
   route: AgentExecutionRoute<AgentChatExecutionOutput>,
   startAnchor: Option.Option<string> | undefined,
   messages: ReadonlyArray<AgentChatMessage>,
   changed: boolean
-): AgentChatTurnStart | undefined => {
-  if (Predicate.isTagged(event, 'AgentStart')) return runTurnStart(event.streamId ?? '', messages)
+): AgentChatStepStart | undefined => {
+  if (Predicate.isTagged(event, 'AgentStart')) return runStepStart(event.streamId ?? '', messages)
 
   const streamId = event.streamId ?? ''
 
@@ -583,36 +583,36 @@ const nextTurnStart = (
     latest?.streamId === streamId && latest.hasRunOutput ? ({ hasRunOutput: true } as const) : {}
 
   if (startAnchor !== undefined)
-    return { streamId, turn: event.turn, after: startAnchor, ...output }
+    return { streamId, step: event.step, after: startAnchor, ...output }
 
   return latest !== undefined &&
     !latest.closed &&
     latest.run !== true &&
     latest.streamId === streamId &&
-    latest.turn === event.turn &&
-    isLatestTurnAnchor(messages, latest.after)
+    latest.step === event.step &&
+    isLatestStepAnchor(messages, latest.after)
     ? latest
     : {
         streamId,
-        turn: event.turn,
+        step: event.step,
         ...output,
         after: Option.fromNullishOr(messages.at(-trailingBatchMessages(messages).length - 1)?.id)
       }
 }
 
 /**
- * Where a turn's output starts, recorded when an execution starts: the anchor of the execution it
- * superseded (the turn's first), else the last chat message.
+ * Where a step's output starts, recorded when an execution starts: the anchor of the execution it
+ * superseded (the step's first), else the last chat message.
  */
-const turnAnchor = (
+const stepAnchor = (
   superseded: ReadonlyArray<AgentExecution<AgentChatExecutionOutput>>,
   messages: ReadonlyArray<AgentChatMessage>
 ): Option.Option<string> =>
-  executionTurnAnchor(superseded.flatMap(execution => execution.output)) ??
+  executionStepAnchor(superseded.flatMap(execution => execution.output)) ??
   Option.fromNullishOr(messages.at(-1)?.id)
 
 /**
- * The chat messages other executions still hold as their output (an earlier turn's answer kept
+ * The chat messages other executions still hold as their output (an earlier step's answer kept
  * for reconciling): the owner's events never change them. Released runs (ended or retired) hold
  * no output and are skipped, so an owned event's cost does not grow with the runs folded before.
  */
@@ -638,14 +638,14 @@ const foreignMessages = (
 }
 
 /**
- * When a later turn of a run starts (with or without `executionId`), the executions of its earlier
- * turns kept for reconciling record where their turn's output ends (`Until`), once: the last chat
- * message before the first later turn. An untagged start settles nothing, so the kept execution
+ * When a later step of a run starts (with or without `executionId`), the executions of its earlier
+ * steps kept for reconciling record where their step's output ends (`Until`), once: the last chat
+ * message before the first later step. An untagged start settles nothing, so the kept execution
  * can still be live then.
  */
-const endEarlierTurns = (
+const endEarlierSteps = (
   runs: AgentExecutions<AgentChatExecutionOutput>,
-  turn: number,
+  step: number,
   streamId: string,
   messages: ReadonlyArray<AgentChatMessage>
 ): AgentExecutions<AgentChatExecutionOutput> => {
@@ -655,7 +655,7 @@ const endEarlierTurns = (
 
   const ends = (execution: AgentExecution<AgentChatExecutionOutput>) =>
     execution.status !== 'Superseded' &&
-    execution.turn < turn &&
+    execution.step < step &&
     execution.output.length > 0 &&
     !execution.output.some(output => Predicate.isTagged(output, 'Until'))
 
@@ -673,32 +673,32 @@ const endEarlierTurns = (
 
 /**
  * What an execution's event produced: the chat messages it created, and each tool part it touched
- * first in its turn (`turn`), with the part it replaced (a provider can reuse a call id within a
- * turn) so removal can restore it.
+ * first in its step (`step`), with the part it replaced (a provider can reuse a call id within a
+ * step) so removal can restore it.
  */
 const chatExecutionOutput: ChatExecutionOutputRecorder = (
   execution,
   event,
   before,
   after,
-  turn,
-  modelTurn
+  step,
+  modelStep
 ) => {
   const messageWithToolCall = (messages: ReadonlyArray<AgentChatMessage>, callId: string) =>
-    turnToolCallMessage(messages, callId, turn)
+    stepToolCallMessage(messages, callId, step)
 
   // An execution's events add messages only at the chat's end and replace only messages after the
-  // model's turn start (`modelTurn`; every message when it is unknown), so only those are compared:
-  // an event's cost follows its turn, not the chat (checked against a whole-chat comparison:
+  // model's step start (`modelStep`; every message when it is unknown), so only those are compared:
+  // an event's cost follows its step, not the chat (checked against a whole-chat comparison:
   // `test/property/chat-execution-output.property.test.ts`). It assumes owned events never reuse
-  // the id of a message before the turn's start: one that did would be recorded as created here,
+  // the id of a message before the step's start: one that did would be recorded as created here,
   // where the whole chat holds the id already. Messages the model stream creates take the next
   // sequence's id; only a host event tagged against the contract (host events carry no
   // `executionId`) can: a tagged `AgentError` writes `markChatError`'s fixed `'error-message'`,
-  // which an earlier turn's error may hold before the turn's start.
-  const turnBefore = before.slice(turnStartIndex(before, modelTurn))
-  const turnAfter = after.slice(turnStartIndex(after, modelTurn))
-  const known = new Set(turnBefore.map(message => message.id))
+  // which an earlier step's error may hold before the step's start.
+  const stepBefore = before.slice(stepStartIndex(before, modelStep))
+  const stepAfter = after.slice(stepStartIndex(after, modelStep))
+  const known = new Set(stepBefore.map(message => message.id))
 
   const touched = new Set(
     execution.output.flatMap(output =>
@@ -706,7 +706,7 @@ const chatExecutionOutput: ChatExecutionOutputRecorder = (
     )
   )
 
-  const created = turnAfter.flatMap(message =>
+  const created = stepAfter.flatMap(message =>
     known.has(message.id) ? [] : [AgentChatExecutionOutput.Message({ messageId: message.id })]
   )
 
@@ -726,11 +726,11 @@ const chatExecutionOutput: ChatExecutionOutputRecorder = (
     return [AgentChatExecutionOutput.ToolPart({ callId, messageId: holder.id, prior: priorPart })]
   })
 
-  return [...created, ...replacedMessages(execution, event, turnBefore, turnAfter), ...parts]
+  return [...created, ...replacedMessages(execution, event, stepBefore, stepAfter), ...parts]
 }
 
 /**
- * Messages an execution's `AssistantMessage` replaced without having created them (one in its turn
+ * Messages an execution's `AssistantMessage` replaced without having created them (one in its step
  * matched by a reused call id, or any message when no start was seen), recorded once with how they
  * were.
  */
@@ -776,9 +776,9 @@ export type AgentChatAction =
   | { readonly _tag: 'Abort' }
 
 /**
- * A new stream starts with `chatMessages`: its event ids, executions, turns and pauses are its own,
- * from a run start after the last message (`runTurnStart`), so a resumed tool batch without
- * `AgentStart` still stays off earlier turns' calls.
+ * A new stream starts with `chatMessages`: its event ids, executions, steps and pauses are its own,
+ * from a run start after the last message (`runStepStart`), so a resumed tool batch without
+ * `AgentStart` still stays off earlier steps' calls.
  */
 const restarted = (
   state: AgentChatState,
@@ -788,7 +788,7 @@ const restarted = (
   chatMessages,
   seenEventIds: HashSet.empty(),
   executions: [],
-  turnStart: runTurnStart('', chatMessages)
+  stepStart: runStepStart('', chatMessages)
 })
 
 /**
@@ -808,20 +808,20 @@ const noRemovedMessages: ReadonlyMap<string, Option.Option<string>> = new Map()
 /**
  * Where to look for the messages an event removed (`removedMessages`), or `undefined` for an event
  * that removes none (deltas, tool input starts, the tool batch, requests and answers: per-event
- * work stays on the turn's tail, `packages/agent/AGENTS.md`, cost). Turn boundaries scan the whole
+ * work stays on the step's tail, `packages/agent/AGENTS.md`, cost). Step boundaries scan the whole
  * chat, as they already do: a start (`LLMStreamStart`, a start route, `AgentStart`) discards or
  * finalizes drafts and a superseded execution's output, and a terminal (`AgentEnd`,
  * `AgentAwaitingInput`, `AgentError`) settles the stream, puts committed answers in place and
  * replaces the error notice. `ToolInputEnd` (its input part, `withoutToolInput`) and
  * `AssistantMessage` (a tool batch it took over, `gatherPlacedTwins`) remove only in the model
- * turn: from its start, or with none known from where the current turn's messages start
+ * step: from its start, or with none known from where the current step's messages start
  * (`twinsStart`). Edits forget their own removals: `DeleteTurn` (`forgetDeletedMessages`), and
- * regenerate and edit start afresh (`restarted`: no executions, a new turn start).
+ * regenerate and edit start afresh (`restarted`: no executions, a new step start).
  */
 const removalScanStart = (
   event: AgentEvent,
   route: AgentExecutionRoute<AgentChatExecutionOutput>,
-  turn: ChatTurnAnchor,
+  step: ChatStepAnchor,
   before: ReadonlyArray<AgentChatMessage>
 ): number | undefined => {
   if (
@@ -843,8 +843,8 @@ const removalScanStart = (
   }
 
   // Before the first model start, replay lookup can reach before the run anchor. Only the
-  // current turn's draft or batch can be removed, so the run anchor still bounds this scan.
-  return Math.max((turn === undefined ? twinsStart(before) : turnStartIndex(before, turn)) - 1, 0)
+  // current step's draft or batch can be removed, so the run anchor still bounds this scan.
+  return Math.max((step === undefined ? twinsStart(before) : stepStartIndex(before, step)) - 1, 0)
 }
 
 /**
@@ -880,24 +880,24 @@ const removedMessages = (
   return removed
 }
 
-/** The execution ledger and the latest turn start, as one event leaves them. */
+/** The execution ledger and the latest step start, as one event leaves them. */
 type ProjectionAnchors = {
   readonly executions: AgentExecutions<AgentChatExecutionOutput>
-  readonly turnStart: AgentChatTurnStart | undefined
+  readonly stepStart: AgentChatStepStart | undefined
 }
 
 /**
- * Executions and the turn start forget messages the chat no longer holds (`removed`): the chat's
+ * Executions and the step start forget messages the chat no longer holds (`removed`): the chat's
  * next message may take a removed one's id (`nextMessageSequence`), and nothing may name it as the
  * removed one. Output naming one goes (else the new message would read as that execution's), and
- * an anchor on one (`After`, `Until`, the turn start) moves to the nearest earlier message kept.
+ * an anchor on one (`After`, `Until`, the step start) moves to the nearest earlier message kept.
  */
 const forgetRemovedMessages = (
   executions: AgentExecutions<AgentChatExecutionOutput>,
-  turnStart: AgentChatTurnStart | undefined,
+  stepStart: AgentChatStepStart | undefined,
   removed: ReadonlyMap<string, Option.Option<string>>
 ): ProjectionAnchors => {
-  if (removed.size === 0) return { executions, turnStart }
+  if (removed.size === 0) return { executions, stepStart }
 
   const moved = (anchor: Option.Option<string>) =>
     Option.isSome(anchor) ? (removed.get(anchor.value) ?? anchor) : anchor
@@ -941,10 +941,10 @@ const forgetRemovedMessages = (
 
   return {
     executions: forgotten.every((run, index) => run === executions[index]) ? executions : forgotten,
-    turnStart:
-      turnStart === undefined || moved(turnStart.after) === turnStart.after
-        ? turnStart
-        : { ...turnStart, after: moved(turnStart.after) }
+    stepStart:
+      stepStart === undefined || moved(stepStart.after) === stepStart.after
+        ? stepStart
+        : { ...stepStart, after: moved(stepStart.after) }
   }
 }
 
@@ -961,18 +961,18 @@ const namesDeletedMessage = (output: AgentChatExecutionOutput, deleted: Readonly
 
 /**
  * A delete forgets the messages it removed: the chat's next message takes a removed one's id
- * (`nextMessageSequence`), and nothing may name it as the removed one. A turn start anchored on
+ * (`nextMessageSequence`), and nothing may name it as the removed one. A step start anchored on
  * one follows the last message the delete kept instead (else that message would read as before
- * its own turn), and executions drop the output naming one (else it would read as theirs, or as
- * where their turn starts or ends; without its anchor a turn starts after the user message it
- * answers, `turnOutputStart`).
+ * its own step), and executions drop the output naming one (else it would read as theirs, or as
+ * where their step starts or ends; without its anchor a step starts after the user message it
+ * answers, `stepOutputStart`).
  */
 const forgetDeletedMessages = (
   state: AgentChatState,
   deletedMessageIds: ReadonlyArray<string>
 ): AgentChatState => {
   const deleted = new Set(deletedMessageIds)
-  const turnStart = state.turnStart
+  const stepStart = state.stepStart
   const executions = state.executions ?? []
 
   const forgotten = executions.map(run => {
@@ -994,13 +994,13 @@ const forgetDeletedMessages = (
     ? state
     : { ...state, executions: forgotten }
 
-  return turnStart === undefined ||
-    Option.isNone(turnStart.after) ||
-    !deleted.has(turnStart.after.value)
+  return stepStart === undefined ||
+    Option.isNone(stepStart.after) ||
+    !deleted.has(stepStart.after.value)
     ? withExecutions
     : {
         ...withExecutions,
-        turnStart: { ...turnStart, after: Option.fromNullishOr(state.chatMessages.at(-1)?.id) }
+        stepStart: { ...stepStart, after: Option.fromNullishOr(state.chatMessages.at(-1)?.id) }
       }
 }
 
@@ -1151,7 +1151,7 @@ export const reduceAgentChatState = (
       const step = stepAgentChatProjection(paused, current.event, current)
 
       const projected: AgentChatState = {
-        ...Struct.omit(paused, ['executions', 'turnStart']),
+        ...Struct.omit(paused, ['executions', 'stepStart']),
         ...step.projection
       }
 

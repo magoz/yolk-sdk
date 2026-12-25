@@ -71,7 +71,7 @@ describe('reduceAgentEvents', () => {
         ToolExecutionCompleted.make({ call, result }),
         AgentEnd.make({
           messages: [message, toolResultMessage],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       ],
@@ -115,7 +115,7 @@ describe('reduceAgentEvents', () => {
   })
 
   it('keeps replayed durable user messages in live run state once', () => {
-    const message = UserMessage.make({ content: 'steer the next turn' })
+    const message = UserMessage.make({ content: 'steer the next step' })
     const event = UserMessageEvent.make({ eventId: 'workflow:1:steer:0', message })
     const state = reduceAgentEvents([AgentStart.make({}), event, event])
 
@@ -231,7 +231,7 @@ describe('reduceAgentEvents', () => {
       AgentAwaitingInput.make({
         requests: [request],
         messages: [message],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])
@@ -276,7 +276,7 @@ describe('reduceAgentEvents', () => {
 
     const retrying = reduceAgentEvents([AgentStart.make({}), retry])
 
-    expect(agentStatusRetry(retrying.status)).toBe(retry)
+    expect(agentStatusRetry(retrying.status)).toEqual(retry)
 
     const resumed = reduceAgentEvents([LLMTextDelta.make({ text: 'ok' })], retrying)
 
@@ -325,11 +325,11 @@ describe('reduceAgentEvents', () => {
   it('discards a superseded model-step execution when the next stream starts', () => {
     const state = reduceAgentEvents([
       AgentStart.make({ eventId: 'workflow:1:0' }),
-      LLMStreamStart.make({ eventId: 'workflow:1:1:step-1:1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'workflow:1:1:step-1:1', step: 1 }),
       LLMReasoningDelta.make({ eventId: 'workflow:1:2:step-1:1', text: 'Thin' }),
       LLMTextDelta.make({ eventId: 'workflow:1:3:step-1:1', text: 'Hel' }),
       ToolInputStart.make({ eventId: 'workflow:1:4:step-1:1', id: 'call_1', name: 'weather' }),
-      LLMStreamStart.make({ eventId: 'workflow:1:1:step-1:2', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'workflow:1:1:step-1:2', step: 1 }),
       LLMTextDelta.make({ eventId: 'workflow:1:2:step-1:2', text: 'Sorry' })
     ])
 
@@ -346,14 +346,14 @@ describe('reduceAgentEvents', () => {
     })
 
     const settled = reduceAgentEvents([
-      LLMStreamStart.make({ turn: 1 }),
+      LLMStreamStart.make({ step: 1 }),
       LLMTextDelta.make({ text: 'ok' }),
       ToolInputStart.make({ id: call.id, name: call.name }),
       ToolInputEnd.make({ call }),
       AssistantMessageEvent.make({ message })
     ])
 
-    const next = reduceAgentEvents([LLMStreamStart.make({ turn: 2 })], settled)
+    const next = reduceAgentEvents([LLMStreamStart.make({ step: 2 })], settled)
 
     expect(next.liveMessages).toEqual([message])
     expect(next.toolRuns).toBe(settled.toolRuns)
@@ -413,7 +413,7 @@ describe('reduceAgentEvents', () => {
     const done = reduceAgentEvents([
       AgentStart.make({}),
       LLMReasoningDelta.make({ text: 'thinking' }),
-      AgentEnd.make({ messages: [message], turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ messages: [message], steps: 1, usage: zeroAgentUsage })
     ])
 
     expect(done.reasoning).toBe('')

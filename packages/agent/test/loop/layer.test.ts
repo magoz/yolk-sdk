@@ -7,7 +7,7 @@ import {
   LLMProvider,
   LoopConfig,
   makeAgentLoopLayer,
-  runModelTurn,
+  runModelStep,
   ToolExecutor
 } from '../../src/loop'
 import { FauxProvider, Reply, TestToolExecutor } from '../../src/loop/testing'
@@ -20,7 +20,7 @@ describe('makeAgentLoopLayer', () => {
       yield* ContextTransformer
       const config = yield* LoopConfig
 
-      expect(config.maxTurns).toBe(7)
+      expect(config.maxSteps).toBe(7)
       expect(config.toolConcurrency).toBe(2)
     }).pipe(
       Effect.provide(
@@ -29,7 +29,7 @@ describe('makeAgentLoopLayer', () => {
           tools: TestToolExecutor.layer({ weather: '72F' }),
           transformer: ContextTransformer.identity,
           config: LoopConfig.layer({
-            maxTurns: 7,
+            maxSteps: 7,
             maxRetries: 1,
             retryBaseDelayMs: 10,
             toolConcurrency: 2
@@ -52,7 +52,7 @@ describe('makeAgentLoopLayer', () => {
 
       expect(transformed.events).toEqual([])
       expect(transformed.messages).toHaveLength(1)
-      expect(config.maxTurns).toBe(500)
+      expect(config.maxSteps).toBe(500)
       expect(config.maxRetries).toBe(2)
       expect(config.retryBaseDelayMs).toBe(2000)
       expect(config.toolConcurrency).toBe(4)
@@ -76,12 +76,12 @@ describe('decorateLLMProvider', () => {
     Effect.gen(function* () {
       let streams = 0
 
-      const eventsChunk = yield* runModelTurn({
+      const eventsChunk = yield* runModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(
         Stream.runCollect,
         Effect.provide(
@@ -101,13 +101,13 @@ describe('decorateLLMProvider', () => {
 
       expect(streams).toBe(1)
       expect(Array.from(eventsChunk).map(event => event._tag)).toEqual([
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd'
+        'StepEnd'
       ])
     })
   )

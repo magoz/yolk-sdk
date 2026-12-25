@@ -13,8 +13,8 @@ import {
 } from '../src/workflow-events.ts'
 
 describe('durable workflow agent events', () => {
-  it('builds stable event ids from stream, turn, and sequence', () => {
-    expect(durableAgentEventId({ streamId: 'workflow:run-1', turn: 2, eventSequence: 3 })).toBe(
+  it('builds stable event ids from stream, step, and sequence', () => {
+    expect(durableAgentEventId({ streamId: 'workflow:run-1', step: 2, eventSequence: 3 })).toBe(
       'workflow:run-1:2:3'
     )
   })
@@ -24,7 +24,7 @@ describe('durable workflow agent events', () => {
       sequenceDurableAgentEvent({
         state: makeDurableAgentEventSequencerState(3),
         streamId: 'workflow:run-1',
-        turn: 2,
+        step: 2,
         executionId,
         event: { _tag: 'LLMTextDelta', text: 'hej' }
       })
@@ -56,7 +56,7 @@ describe('durable workflow agent events', () => {
     const plain = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(0),
       streamId: 'workflow:run-1',
-      turn: 1,
+      step: 1,
       event: stale
     })
 
@@ -70,7 +70,7 @@ describe('durable workflow agent events', () => {
     const tagged = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(0),
       streamId: 'workflow:run-1',
-      turn: 1,
+      step: 1,
       executionId: 'step-1:2',
       event: stale
     })
@@ -79,25 +79,25 @@ describe('durable workflow agent events', () => {
     expect(tagged.event.executionTurn).toBe(1)
     expect(tagged.event.streamId).toBe('workflow:run-1')
 
-    // A tagged event names its turn, so the turn must be one a client can start.
+    // A tagged event names its step, so the step must be one a client can start.
     for (const turn of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
       expect(() =>
         sequenceDurableAgentEvent({
           state: makeDurableAgentEventSequencerState(0),
           streamId: 'workflow:run-1',
-          turn,
+          step: turn,
           executionId: 'step-1:1',
           event: { _tag: 'LLMTextDelta', text: 'hej' }
         })
       ).toThrow(TypeError)
     }
 
-    // Untagged events keep any turn the host numbers them by.
+    // Untagged events keep any step the host numbers them by.
     expect(
       sequenceDurableAgentEvent({
         state: makeDurableAgentEventSequencerState(0),
         streamId: 'workflow:run-1',
-        turn: -1,
+        step: -1,
         event: { _tag: 'LLMTextDelta', text: 'hej' }
       }).event.eventId
     ).toBe('workflow:run-1:-1:0')
@@ -106,7 +106,7 @@ describe('durable workflow agent events', () => {
       sequenceDurableAgentEvent({
         state: makeDurableAgentEventSequencerState(0),
         streamId: ' workflow:run-1',
-        turn: 1,
+        step: 1,
         executionId: 'step-1:1',
         event: { _tag: 'LLMTextDelta', text: 'hej' }
       })
@@ -117,7 +117,7 @@ describe('durable workflow agent events', () => {
       sequenceDurableAgentEvent({
         state: makeDurableAgentEventSequencerState(0),
         streamId: ' workflow:run-1',
-        turn: 1,
+        step: 1,
         event: { _tag: 'LLMTextDelta', text: 'hej' }
       }).event
     ).toEqual({ _tag: 'LLMTextDelta', text: 'hej', eventId: ' workflow:run-1:1:0' })
@@ -127,7 +127,7 @@ describe('durable workflow agent events', () => {
         sequenceDurableAgentEvent({
           state: makeDurableAgentEventSequencerState(0),
           streamId: 'workflow:run-1',
-          turn: 1,
+          step: 1,
           executionId,
           event: { _tag: 'LLMTextDelta', text: 'hej' }
         })
@@ -139,7 +139,7 @@ describe('durable workflow agent events', () => {
     const first = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(4),
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { _tag: 'LLMTextDelta', text: 'hej' },
       createdAtMs: 123
     })
@@ -147,7 +147,7 @@ describe('durable workflow agent events', () => {
     const second = sequenceDurableAgentEvent({
       state: first.nextState,
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { _tag: 'LLMTextDelta', text: ' då' }
     })
 
@@ -173,7 +173,7 @@ describe('durable workflow agent events', () => {
     const omitted = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(4),
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { text: 'hej' }
     })
 
@@ -186,7 +186,7 @@ describe('durable workflow agent events', () => {
     const present = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(4),
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { text: 'hej' },
       createdAtMs: 123
     })
@@ -199,7 +199,7 @@ describe('durable workflow agent events', () => {
     const kept = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(4),
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { text: 'hej', createdAtMs: 5 }
     })
 
@@ -209,7 +209,7 @@ describe('durable workflow agent events', () => {
     const overwritten = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(4),
       streamId: 'workflow:run-1',
-      turn: 2,
+      step: 2,
       event: { eventId: 'stale', text: 'hej' }
     })
 
@@ -221,7 +221,7 @@ describe('durable workflow agent events', () => {
     const result = sequenceDurableAgentEvent({
       state: makeDurableAgentEventSequencerState(),
       streamId: 'workflow:run-1',
-      turn: 1,
+      step: 1,
       event: { _tag: 'AgentError', code: 'unknown', message: 'Nope', retryable: false }
     })
 
@@ -246,7 +246,7 @@ describe('durable workflow agent events', () => {
           }).getWriter(),
           state: makeDurableAgentEventSequencerState(),
           streamId: 'workflow:run-1',
-          turn: 1,
+          step: 1,
           event: { _tag: 'LLMTextDelta', text: 'hej' }
         }).pipe(Effect.flip)
       )
@@ -279,7 +279,7 @@ describe('durable workflow agent events', () => {
         writer,
         state: makeDurableAgentEventSequencerState(),
         streamId: 'workflow:run-1',
-        turn: 1,
+        step: 1,
         event: { _tag: 'LLMTextDelta', text: 'hej' }
       })
     )
@@ -318,7 +318,7 @@ describe('durable workflow agent events', () => {
         encode,
         state: makeDurableAgentEventSequencerState(),
         streamId: 'workflow:run-1',
-        turn: 1,
+        step: 1,
         event: { step: 1 }
       })
 
@@ -355,7 +355,7 @@ describe('durable workflow agent events', () => {
         writer,
         state: makeDurableAgentEventSequencerState(4),
         streamId: 'workflow:run-1',
-        turn: 1,
+        step: 1,
         event: { _tag: 'LLMStreamEnd', turn: 1, usageUnavailable: true }
       })
     )

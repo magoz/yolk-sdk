@@ -326,7 +326,7 @@ type ContextOverflowRetryCompactionResult =
 If compaction succeeds, Yolk retries the provider call once with the compacted messages. If compaction
 is skipped or the compactor fails, the original overflow fails normally. A retry-provider failure,
 including a second overflow, propagates from the retry stream.
-By default the retry budget resets for each `provider.stream(...)` call (`retainForTurn` below changes
+By default the retry budget resets for each `provider.stream(...)` call (`retainForStep` below changes
 that for repeated messages). The wrapper only intercepts tagged `LLMError`
 values with `cause: 'context_overflow'`. `messagesRef` is an optional host side channel; the wrapper
 updates it after successful compaction but does not persist or replace runtime transcript state.
@@ -336,8 +336,8 @@ retract already-emitted text/usage or emit compaction lifecycle events before st
 
 Optional inputs cover long-running turns:
 
-- `retainForTurn: true` reuses the compacted messages if the same messages are sent again after a
-  transient failure. Create one wrapper per turn and run one stream at a time.
+- `retainForStep: true` reuses the compacted messages if the same messages are sent again after a
+  transient failure. Create one wrapper per step and run one stream at a time.
 - `onRejectedUsage` reports usage the provider streamed for the rejected request, so you can keep it
   out of the context reading. Run totals already include it, so do not add it again.
 - `onRetry` runs before the retry. Supply it only if you can clear provisional tool input: the wrapper

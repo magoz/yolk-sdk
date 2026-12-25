@@ -14,16 +14,16 @@ import {
   type HitlResponse
 } from '@yolk-sdk/agent/protocol'
 import {
-  collectModelTurnAttempt,
+  collectModelStepAttempt,
   LLMError,
-  runModelTurn,
+  runModelStep,
   runToolBatch,
   type AgentLoopError,
   type ContextTransformer,
   type LLMProvider,
   type LoopConfig,
-  type ModelTurnConfig,
-  type ModelTurnResult,
+  type ModelStepConfig,
+  type ModelStepResult,
   type ToolBatchConfig,
   type ToolExecutor
 } from '@yolk-sdk/agent/loop'
@@ -41,11 +41,11 @@ export const OverflowCompactionResult = overflowCompactionResult
 export type StepOutcome = Data.TaggedEnum<{
   Completed: {
     readonly needsContinuation: boolean
-    readonly assistantMessage: ModelTurnResult['assistantMessage']
-    readonly toolCalls: ModelTurnResult['toolCalls']
-    readonly usage: ModelTurnResult['usage']
-    readonly stopReason: ModelTurnResult['stopReason']
-    /** `usage` under-counts the model turn (`ModelTurnResult.usageUnavailable`). */
+    readonly assistantMessage: ModelStepResult['assistantMessage']
+    readonly toolCalls: ModelStepResult['toolCalls']
+    readonly usage: ModelStepResult['usage']
+    readonly stopReason: ModelStepResult['stopReason']
+    /** `usage` under-counts the model step (`ModelStepResult.usageUnavailable`). */
     readonly usageUnavailable?: true
   }
   Retry: {
@@ -53,11 +53,11 @@ export type StepOutcome = Data.TaggedEnum<{
   }
   Continue: {
     readonly error: AgentLoopError
-    readonly assistantMessage: ModelTurnResult['assistantMessage']
-    readonly toolCalls: ModelTurnResult['toolCalls']
-    readonly usage: ModelTurnResult['usage']
-    readonly stopReason: ModelTurnResult['stopReason']
-    /** `usage` under-counts the model turn (`ModelTurnResult.usageUnavailable`). */
+    readonly assistantMessage: ModelStepResult['assistantMessage']
+    readonly toolCalls: ModelStepResult['toolCalls']
+    readonly usage: ModelStepResult['usage']
+    readonly stopReason: ModelStepResult['stopReason']
+    /** `usage` under-counts the model step (`ModelStepResult.usageUnavailable`). */
     readonly usageUnavailable?: true
   }
   RecoverFull: {
@@ -76,24 +76,24 @@ export type StepOutcome = Data.TaggedEnum<{
 
 export const StepOutcome = stepOutcome
 
-export type CompletedTurn = Extract<StepOutcome, { readonly _tag: 'Completed' }>
+export type CompletedStep = Extract<StepOutcome, { readonly _tag: 'Completed' }>
 
-export type ModelTurnOutcome = Exclude<StepOutcome, { readonly _tag: 'AwaitingInput' }>
+export type ModelStepOutcome = Exclude<StepOutcome, { readonly _tag: 'AwaitingInput' }>
 
 export type ToolBatchOutcome = Extract<
   StepOutcome,
   { readonly _tag: 'Completed' | 'AwaitingInput' }
 >
 
-const completedOutcome = (result: ModelTurnResult): CompletedTurn =>
+const completedOutcome = (result: ModelStepResult): CompletedStep =>
   StepOutcome.Completed({
     needsContinuation: result.stopReason === 'tool_use',
-    ...modelTurnResult(result)
+    ...modelStepResult(result)
   })
 
 // Explicit field selection: a collection carries more than its result.
-const modelTurnResult = (result: ModelTurnResult): ModelTurnResult => {
-  const fields: ModelTurnResult = {
+const modelStepResult = (result: ModelStepResult): ModelStepResult => {
+  const fields: ModelStepResult = {
     assistantMessage: result.assistantMessage,
     toolCalls: result.toolCalls,
     usage: result.usage,
@@ -148,16 +148,16 @@ const isRetryableLlm = (
 ): error is Extract<AgentLoopError, { _tag: 'LLMError' }> =>
   Predicate.isTagged(error, 'LLMError') && error.retryable
 
-const classifyModelTurnFailure = <E2, R2>(input: {
+const classifyModelStepFailure = <E2, R2>(input: {
   readonly error: AgentLoopError
-  readonly collected: ModelTurnResult
+  readonly collected: ModelStepResult
   readonly outputStarted: boolean
   readonly messages: ReadonlyArray<AgentMessage>
   readonly overflowCompactionAttempt: number
   readonly compact?: (
     messages: ReadonlyArray<AgentMessage>
   ) => Effect.Effect<OverflowCompactionResult, E2, R2>
-}): Effect.Effect<ModelTurnOutcome, AgentLoopError | E2, R2> => {
+}): Effect.Effect<ModelStepOutcome, AgentLoopError | E2, R2> => {
   if (isOverflow(input.error)) {
     if (input.compact === undefined) {
       return Effect.fail(input.error)
@@ -193,7 +193,7 @@ const classifyModelTurnFailure = <E2, R2>(input: {
     return Effect.succeed(
       StepOutcome.Continue({
         error: input.error,
-        ...modelTurnResult(input.collected)
+        ...modelStepResult(input.collected)
       })
     )
   }
@@ -210,7 +210,7 @@ const classifyModelTurnFailure = <E2, R2>(input: {
     return Effect.succeed(
       StepOutcome.Continue({
         error: input.error,
-        ...modelTurnResult(input.collected)
+        ...modelStepResult(input.collected)
       })
     )
   }
@@ -218,8 +218,8 @@ const classifyModelTurnFailure = <E2, R2>(input: {
   return Effect.fail(input.error)
 }
 
-export const attemptModelTurn = <E2 = never, R2 = never>(
-  config: ModelTurnConfig,
+export const attemptModelStep = <E2 = never, R2 = never>(
+  config: ModelStepConfig,
   options?: {
     readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
     readonly initialUsage?: AgentUsage
@@ -229,7 +229,7 @@ export const attemptModelTurn = <E2 = never, R2 = never>(
     ) => Effect.Effect<OverflowCompactionResult, E2, R2>
   }
 ): Effect.Effect<
-  ModelTurnOutcome,
+  ModelStepOutcome,
   AgentLoopError | E2,
   ContextTransformer | LLMProvider | LoopConfig | R2
 > =>
@@ -240,7 +240,7 @@ export const attemptModelTurn = <E2 = never, R2 = never>(
       return yield* Effect.fail(invalidOverflowCompactionAttemptError())
     }
 
-    const outcome = yield* collectModelTurnAttempt(runModelTurn(config), {
+    const outcome = yield* collectModelStepAttempt(runModelStep(config), {
       onEvent: options?.onEvent,
       initialUsage: options?.initialUsage
     })
@@ -253,9 +253,9 @@ export const attemptModelTurn = <E2 = never, R2 = never>(
           return Effect.fail(current.error)
         }
 
-        return classifyModelTurnFailure({
+        return classifyModelStepFailure({
           error: current.error,
-          collected: modelTurnResult({
+          collected: modelStepResult({
             ...current.collection,
             assistantMessage:
               current.collection.assistantMessage ?? current.collection.partialAssistantMessage
@@ -273,7 +273,7 @@ export const attemptModelTurn = <E2 = never, R2 = never>(
 type AttemptToolBatchFoldState = {
   requests: ReadonlyArray<HitlRequest>
   usage: AgentUsage
-  toolCalls: ModelTurnResult['toolCalls']
+  toolCalls: ModelStepResult['toolCalls']
 }
 
 export const attemptToolBatch = <E2 = never, R2 = never>(

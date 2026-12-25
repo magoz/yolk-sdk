@@ -4,24 +4,24 @@ import type { AgentEvent, ToolCall } from '@yolk-sdk/agent/protocol'
 import type { AgentChatMessage, AgentChatPart, ChatToolState } from '../src/chat/chat-schemas.ts'
 
 /**
- * An edit can keep earlier model answers to the same user. A turn whose batch moved into
+ * An edit can keep earlier model answers to the same user. A step whose batch moved into
  * another message has no row of its own: follow its card within that user turn instead.
  */
-export const editedModelTurns = (
+export const editedModelSteps = (
   before: ReadonlyArray<AgentChatMessage>,
   after: ReadonlyArray<AgentChatMessage>,
-  modelTurns: ReadonlyMap<string, string>,
+  modelSteps: ReadonlyMap<string, string>,
   userTurns: ReadonlyMap<string, string>,
   placed: ReadonlyMap<string, ReadonlyArray<ToolCall>>
 ) => {
   const kept = new Set(after.map(message => message.id))
   const removed = new Set<string>()
 
-  for (const [turn, userTurn] of userTurns) {
-    const own = before.filter(message => modelTurns.get(message.id) === turn)
+  for (const [step, userTurn] of userTurns) {
+    const own = before.filter(message => modelSteps.get(message.id) === step)
 
     if (own.length > 0) {
-      if (own.some(message => !kept.has(message.id))) removed.add(turn)
+      if (own.some(message => !kept.has(message.id))) removed.add(step)
       continue
     }
 
@@ -30,14 +30,14 @@ export const editedModelTurns = (
       message.parts.some(
         part =>
           Predicate.isTagged(part, 'ToolCall') &&
-          placed.get(turn)?.some(call => Equal.equals(call, part.call))
+          placed.get(step)?.some(call => Equal.equals(call, part.call))
       )
 
     if (
       !after.some(message => message.turnId === userTurn) ||
       (before.some(holds) && !after.some(holds))
     )
-      removed.add(turn)
+      removed.add(step)
   }
 
   return removed
@@ -86,7 +86,7 @@ const isStreamingPart = (part: AgentChatPart) =>
  * 2. **Own results:** a tool call holding a result (`Completed`, `Accepted`) holds its own call's
  *    result, never another call's.
  * 3. **No orphan results:** a tool result shown as its own system message has no call of the same
- *    turn before it still waiting (`Called`) for that result.
+ *    step before it still waiting (`Called`) for that result.
  * 4. **One card per call:** no two tool parts of one turn (`turnId`) hold `Equal` calls (input
  *    still streaming has no call yet and is skipped). A call that arrived late (its tool batch
  *    first) shares its finished part, never gets a second one (#449).
@@ -95,15 +95,15 @@ const isStreamingPart = (part: AgentChatPart) =>
  *    is still streaming, and no call is left `Called` while a finished part holds an `Equal`
  *    call (a stuck card beside its result, #449).
  *
- * A turn here is a user turn (`turnId`), unless `modelTurns` names the model turn of the messages
- * (message id to a key; a fold that knows which model turn created each message, as the property
- * generators do): then 4 and the stuck-card check of 5 compare only messages of one model turn,
+ * A turn here is a user turn (`turnId`), unless `modelSteps` names the model turn of the messages
+ * (message id to a key; a fold that knows which model step created each message, as the property
+ * generators do): then 4 and the stuck-card check of 5 compare only messages of one model step,
  * and skip messages it does not name. A model polling a call with a reused id repeats it in every
- * model turn, and each poll shows a card of its own, so a fold with polls passes `modelTurns`.
+ * model step, and each poll shows a card of its own, so a fold with polls passes `modelSteps`.
  *
  * Pass `distinctCalls: false` to skip 4 and the stuck-card check of 5 for a step a known limit
  * reaches (`knownLimits` in `chat-execution-output.property.test.ts`): no event tells the
- * projection where its turn starts.
+ * projection where its step starts.
  *
  * Failures are Vitest assertion errors naming the broken invariant.
  */
@@ -112,7 +112,7 @@ export const chatInvariants = (
   options: {
     readonly settled?: boolean
     readonly distinctCalls?: boolean
-    readonly modelTurns?: ReadonlyMap<string, string>
+    readonly modelSteps?: ReadonlyMap<string, string>
   } = {}
 ): void => {
   const messages = state.chatMessages
@@ -159,19 +159,19 @@ export const chatInvariants = (
     }
   }
 
-  // The turn each message's cards belong to: its model turn when `modelTurns` names it, else none
-  // (skipped); without `modelTurns`, its user turn.
-  const turnOf = (message: AgentChatMessage) =>
-    options.modelTurns === undefined ? message.turnId : options.modelTurns.get(message.id)
+  // The step each message's cards belong to: its model step when `modelSteps` names it, else none
+  // (skipped); without `modelSteps`, its user turn.
+  const stepOf = (message: AgentChatMessage) =>
+    options.modelSteps === undefined ? message.turnId : options.modelSteps.get(message.id)
 
   const calls = messages.flatMap(message => {
-    const turn = turnOf(message)
+    const step = stepOf(message)
 
-    return turn === undefined
+    return step === undefined
       ? []
       : message.parts.flatMap(part =>
           Predicate.isTagged(part, 'ToolCall') && !Predicate.isTagged(part.state, 'InputStreaming')
-            ? [{ turn, where: `${message.id}/${part.id}`, part }]
+            ? [{ step, where: `${message.id}/${part.id}`, part }]
             : []
         )
   })
@@ -179,12 +179,12 @@ export const chatInvariants = (
   const twins = calls.flatMap((call, index) =>
     calls
       .slice(index + 1)
-      .filter(other => other.turn === call.turn && Equal.equals(other.part.call, call.part.call))
+      .filter(other => other.step === call.step && Equal.equals(other.part.call, call.part.call))
       .map(other => `${call.where} = ${other.where}`)
   )
 
   if (options.distinctCalls !== false) {
-    expect(twins, 'one card per call in a turn').toEqual([])
+    expect(twins, 'one card per call in a step').toEqual([])
   }
 
   if (options.settled === true) {
@@ -198,7 +198,7 @@ export const chatInvariants = (
       Predicate.isTagged(call.part.state, 'Called') &&
       calls.some(
         other =>
-          other.turn === call.turn &&
+          other.step === call.step &&
           isFinishedState(other.part.state) &&
           Equal.equals(other.part.call, call.part.call)
       )
@@ -213,10 +213,10 @@ export const chatInvariants = (
 }
 
 /**
- * Each model turn whose answer placed a call (`placed`) still shows a card holding it: as many
- * cards of each call as live turns placed it, so a poll's turn taking over an earlier turn's card
- * of the same call fails. A turn an edit removed is not live. A card the model's input streams
- * again (its call id, `InputStreaming`) still holds its call. The fold keeps `placed` (model turn
+ * Each model step whose answer placed a call (`placed`) still shows a card holding it: as many
+ * cards of each call as live steps placed it, so a poll's step taking over an earlier step's card
+ * of the same call fails. A step an edit removed is not live. A card the model's input streams
+ * again (its call id, `InputStreaming`) still holds its call. The fold keeps `placed` (model step
  * to the calls its answer placed), as `chat-execution-output.property.test.ts` and
  * `chat-fold.property.test.ts` do; it returns the calls short of cards, empty when none is.
  */

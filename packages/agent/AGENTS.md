@@ -30,19 +30,19 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   are Schemas named before it and keep their names. Every field must stay JSON-safe through
   `Schema.toCodecJson` (round trip and continued fold: `test/chat/chat-schemas.test.ts`).
   `seenEventIds` is a `HashSet` (JSON: array of ids). Cost: a streamed event (deltas, tool input,
-  the answer, tool-batch updates) reads and replaces only its turn's tail and keeps every other
-  message's reference (`test/chat/chat-projection-identity.test.ts`); turn boundaries
+  the answer, tool-batch updates) reads and replaces only its step's tail and keeps every other
+  message's reference (`test/chat/chat-projection-identity.test.ts`); step boundaries
   (`LLMStreamStart`, `AgentStart`, terminals, errors) and events that add a message scan the chat
   once (`finalizeUnfinishedStream`, `settleUnfinishedStream`, `clearTransientParts`,
   `markChatError`, `nextMessageSequence`, the disputed-turn reconciliation). The messages an event
   removed (`removedMessages`, for `forgetRemovedMessages`) are read only where it can remove one
-  (`removalScanStart`): the whole chat at those boundaries and start routes, the model turn's tail
+  (`removalScanStart`): the whole chat at those boundaries and start routes, the model step's tail
   at `ToolInputEnd` and `AssistantMessage` (`twinsStart` with no start known), never for deltas,
   tool input starts, the tool batch, requests or answers. The executions ledger keeps one entry per
   model step folded: a tagged event finds its execution searching back from the latest run, and
   per-event work skips released runs (ended or retired: they hold no output or calls,
   `isReleasedAgentExecutionRun`, checked by `test/property/chat-execution-output.property.test.ts`);
-  a new execution's start reads the whole ledger once. Execution output compares only the turn
+  a new execution's start reads the whole ledger once. Execution output compares only the step
   (`chatExecutionOutput`), checked against a whole-chat reference fold in the same property test.
   Measure with `pnpm bench:chat` (both tables). `stepAgentChatProjectionAll` is only a fold of
   `stepAgentChatProjection` (status events: `missedStart`, then `statusEvent`, per event) plus
@@ -64,7 +64,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   comes whole, as `LLMToolCall`, and it alone is the call: the input events are display only (a host
   shows a call being written) and never parsed. They do not count as the model's output having
   started: the loop retries a stream cut mid input (`withProviderRetries`), OpenCode Go reroutes one
-  (`streamWithReroute`), and the harness redoes such a turn rather than continuing an empty partial
+  (`streamWithReroute`), and the harness redoes such a step rather than continuing an empty partial
   (`eventStartsOutput`, `loop/collect.ts`). The first-event deadline counts them. The
   context-overflow retry counts them unless its host supplies `onRetry` to clear provisional inputs.
   A response read whole (JSON, not a stream) streams none.
@@ -72,7 +72,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   produced no other event (a `ping`, an SSE comment, an empty, ignored or unknown frame, part of
   one), never more than one per read and none for a read with events (`bodyChunkEvents`,
   `src/providers/heartbeat-internal.ts`; a new streaming provider must use it too). It is never
-  output: `toLlmEvent` emits no agent event, the accumulator and the turn's kept events skip it, and
+  output: `toLlmEvent` emits no agent event, the accumulator and the step's kept events skip it, and
   every "has the stream started" check ignores it through the one exported predicate,
   `isLlmHeartbeat` (`loop/llm-event.ts`; never the tag by hand, so a new wrapper cannot forget it):
   `withProviderRetries`, the first-event deadline (which passes it through unheld), Go's
@@ -87,7 +87,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   streamed input and keepalives) reached the loop, the loop does not retry it; before that it is
   eligible for the loop's configured retry (Messages send `Usage` at `message_start`, but
   `withFirstEventDeadline` holds it back before the first output), so docs state that rule and say
-  hosts retry the turn themselves; never "never retried". It goes closest to the provider: a
+  hosts retry the step themselves; never "never retried". It goes closest to the provider: a
   decorator around it may hold events back (the first-event deadline holds pre-output `Usage`).
   Provider tests that assert model events filter keepalives (`withoutHeartbeats`,
   `test/providers/heartbeat.ts`; chunking decides how many), and conformance `tagsOf` drops them;
@@ -479,12 +479,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 - Loop stays stateless: no persistence, sessions, WebSockets/SSE, compaction policy, app context, or
   provider SDKs.
 - Loop composition is four Layers (`LLMProvider`, `ToolExecutor`, `ContextTransformer`,
-  `LoopConfig`) plus `run` / `runModelTurn` / `runToolBatch`. Interception is decorating a service
-  (`decorateLLMProvider`), not hooks. Durable hosts fold model-turn streams with `collectModelTurn`;
-  its `ModelTurnResult.usageUnavailable` (from a marked `LLMStreamEnd`, also on harness
-  `Completed`/`Continue`) is what a tool running child model turns reports as
+  `LoopConfig`) plus `run` / `runModelStep` / `runToolBatch`. Interception is decorating a service
+  (`decorateLLMProvider`), not hooks. Durable hosts fold model-turn streams with `collectModelStep`;
+  its `ModelStepResult.usageUnavailable` (from a marked `LLMStreamEnd`, also on harness
+  `Completed`/`Continue`) is what a tool running child model steps reports as
   `ToolResult.usageIncomplete`. Partial-failure collection (output-started, retained deltas, sink vs
-  stream errors) is `collectModelTurnAttempt`; `collectModelTurn` remains the success-only wrapper.
+  stream errors) is `collectModelStepAttempt`; `collectModelStep` remains the success-only wrapper.
 - Model-produced text is untrusted input: `replaceLoneSurrogates` / `replaceLoneSurrogatesDeep` in
   protocol harden lone UTF-16 surrogates (unencodable UTF-8); provider request lowering and the
   realtime client codec apply them to outbound payloads. Storage-specific constraints (e.g. Postgres
@@ -560,7 +560,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   checkpoints. Durable persist-then-retry is a host/harness step; do not treat the silent in-process
   retry as that step.
 - Anthropic `stop_reason: "max_tokens"` is a non-retryable `invalid_response` in JSON and SSE
-  responses; never emit `LLMDone` or report normal completion for a truncated turn.
+  responses; never emit `LLMDone` or report normal completion for a truncated step.
 - OpenAI-compatible JSON Chat Completions, including Vercel AI Gateway, treat
   `finish_reason: "length"` and `"content_filter"` as non-retryable `invalid_response`; never report
   truncated or filtered output as normal completion.
@@ -683,7 +683,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `packages/console/app/src/routes/zen/go/v1/usage.ts`.
 - Prompt caching is always on (`docs/adr/0008-prompt-caching.md`). Anthropic lowering places at most
   four `cache_control` breakpoints (last tool, native system prompt, conversation end, the message
-  before the latest assistant turn); `LLMRequest.turnContext` goes after all of them and never into
+  before the latest assistant turn); `LLMRequest.stepContext` goes after all of them and never into
   history. `LLMRequest.cacheKey` maps to each vendor's key/session header (`cacheKeyHeaders` on the
   private transports and as an opt-in on the public generic chat config); never send it to generic
   OpenAI-compatible endpoints by default. Header order everywhere: host extras, then cache-key
@@ -708,7 +708,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   never for Sonnet 4.5, which rejects it), so their input is unvalidated: a tool block closing with
   input that is not JSON fails at the message end, like unsigned thinking, so a `max_tokens` or
   `content_filter` stop wins. Until then the stream goes on: a later valid sibling still emits its
-  `LLMToolCall` (the loop's `ToolInputEnd`) before the turn fails, and the failed turn never
+  `LLMToolCall` (the loop's `ToolInputEnd`) before the step fails, and the failed step never
   executes it.
 - Codex, Grok, and Go share the private OpenAI Responses lowering/stream parser in
   `src/providers/openai-responses-provider-internal.ts`; public vendor wrappers supply their own
@@ -727,7 +727,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   again.
 - `@yolk-sdk/agent/compaction` provides pure planning/estimation, checkpoint formatting, ordered
   rich transcript formatting, budgeted summary transcripts (`makeCompactionTranscript`), and
-  one-shot context-overflow retry helpers (per stream, or per turn with `retainForTurn`). A
+  one-shot context-overflow retry helpers (per stream, or per step with `retainForStep`). A
   `media_limit` rejection is never retried, here or in the harness: a text checkpoint would silently
   drop the media. Hosts own thresholds, summary wording, LLM summarization, durable storage, and
   active-run guards.
@@ -742,14 +742,14 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   naming its producing provider. The provider-level `LLMReasoningReplay` closes a block with it (a
   closed part never takes more text) and the loop forwards it as the agent event
   `LLMReasoningReplay`, so any fold of the event stream (`AssistantMessage`,
-  `collectModelTurnAttempt` partials) keeps it; it does not count as started output in `collect`
+  `collectModelStepAttempt` partials) keeps it; it does not count as started output in `collect`
   (the provider-level overflow retry does count it), and live chat projections ignore it. Provider
   lowering replays only its own blocks, verbatim and in produced order, with no envelope context
   text (a block the model never wrote in front of signed thinking); never edit, truncate or reorder
   a part with `replay` (Anthropic rejects modified thinking in the latest assistant turn), and never
   send it to another provider (a foreign signature always fails). The Claude subscription provider
   captures and replays (`anthropic_claude`, `anthropicClaudeReasoningReplayProvider`), failing a
-  turn whose thinking block ends unsigned; native Messages does neither. The Google AI plan provider
+  step whose thinking block ends unsigned; native Messages does neither. The Google AI plan provider
   replays its thought and call signatures (`google_interactions`, see its bullet). Assistant
   messages without replayable reasoning keep the flattened lowering (text, then host calls; no
   envelope text since ADR 0023). `AnthropicClaudeProviderConfig.thinking` sends
@@ -759,75 +759,75 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
 - Durable replay may use `LLMTextDelta.textSoFar` / `LLMReasoningDelta.reasoningSoFar`; chat
   projection prefers snapshots and de-dupes by `eventId`.
 - Events carry optional `executionId`/`streamId` (one execution of a model step, its run; the
-  vercel-workflows sequencer sets `streamId` on every event) and `executionTurn` (the execution's
-  `LLMStreamStart.turn`, set by the sequencer with `executionId` from its `turn`). A missed start is
+  vercel-workflows sequencer sets `streamId` on every event) and `executionStep` (the execution's
+  `LLMStreamStart.step`, set by the sequencer with `executionId` from its `step`). A missed start is
   replayed, not inferred: `missedAgentExecutionStart` (`client/executions.ts`) gives an event of an
-  unseen `executionId` that carries `executionTurn` the `LLMStreamStart` it missed, without
+  unseen `executionId` that carries `executionStep` the `LLMStreamStart` it missed, without
   `eventId`; only events a model call streams after its start qualify (`followsModelStreamStart`:
-  never `LLMStreamStart`, whose `turn` decides, `TurnStart`, which precedes it, or host events). All
+  never `LLMStreamStart`, whose `step` decides, `StepStart`, which precedes it, or host events). All
   three reducers apply it first through their normal start path (client
   `applyAgentEventWithOptions`, chat `stepAgentChatProjection`), so staleness, supersession (first
-  seen counts as older), `turnStart` and the chat `After` anchor follow the existing rules, except
+  seen counts as older), `stepStart` and the chat `After` anchor follow the existing rules, except
   that it keeps the draft (origin `missed`: no `discardUnfinishedStream`/`finalizeUnfinishedStream`;
   a rebuilt draft is that execution's output: the chat records a still-streaming last assistant
-  message, `streamingDraftMessage`, as its `Message` output and anchors its turn before it, when it
+  message, `streamingDraftMessage`, as its `Message` output and anchors its step before it, when it
   supersedes nothing, so a newer execution removes it as the client clears `text`). Its status folds
   too: client in `applyAgentEventRouted`, chat through `AgentChatProjectionStep.missedStart` (absent
   when stale), which the `useAgentChat` reducer and hosts fold before `statusEvent`. A known
-  execution's ledger turn always wins over `executionTurn`. `client/executions.ts` is the shared
+  execution's ledger step always wins over `executionStep`. `client/executions.ts` is the shared
   ledger both reducers use (`executions` on
   `AgentClientState`/`AgentChatEventProjectionState`/`AgentChatState`): runs keyed by `streamId`,
-  each with its executions per `LLMStreamStart.turn`. A newer start supersedes the turn's older
+  each with its executions per `LLMStreamStart.step`. A newer start supersedes the step's older
   execution (remove what it produced: live messages / chat messages it created, tool parts or runs
   it touched whose call no other event acknowledged; restore the prior part, run or earlier message
   it overwrote through a reused call id; drop its later events). Only terminal events close a run
-  (`AgentEnd`/`AgentError`: ended; `AgentAwaitingInput`: closed through its turn), recorded from the
+  (`AgentEnd`/`AgentError`: ended; `AgentAwaitingInput`: closed through its step), recorded from the
   terminal's `streamId` even with no execution seen; a start in an ended run, at/below the closed
-  turn, or below the run's latest turn is stale (dropped, recorded settled). A start settles only
-  earlier turns and other runs; a later turn, terminal, `UserMessage` or `AgentStart` settles (keep
-  output, drop later events, clear `calls`/`output`/`answer`, except the shown execution of a turn
+  step, or below the run's latest step is stale (dropped, recorded settled). A start settles only
+  earlier steps and other runs; a later step, terminal, `UserMessage` or `AgentStart` settles (keep
+  output, drop later events, clear `calls`/`output`/`answer`, except the shown execution of a step
   that ran more than once, which keeps them until its run's terminal; a superseded one keeps
   `answer`, also from a dropped `AssistantMessage`); `AgentStart` retires the run so a reused
-  `streamId` starts fresh. `AgentEnd`/`AgentAwaitingInput` reconcile every such turn
-  (`disputedAgentTurns`, latest first): the committed answer is the turn's execution answer found in
-  the terminal's `messages` by `Equal.equals` (run-wide, not per turn; only `turn === event.turns`
+  `streamId` starts fresh. `AgentEnd`/`AgentAwaitingInput` reconcile every such step
+  (`disputedAgentSteps`, latest first): the committed answer is the step's execution answer found in
+  the terminal's `messages` by `Equal.equals` (run-wide, not per step; only `turn === event.steps`
   can fall back to the last assistant message); when it is not the shown one, the reducers discard
   the shown execution's output (state: only runs still in a model-stream state, so a later reused-id
-  call's run stays), and the chat puts the committed message where the turn started (`After`,
+  call's run stays), and the chat puts the committed message where the step started (`After`,
   recorded at start and inherited from the superseded execution) with the state of each committed
-  call's first part within the turn (through `Until`, recorded on kept executions when a later turn
-  starts). Without the anchor (older state, or the message is gone) the turn starts after the last
+  call's first part within the step (through `Until`, recorded on kept executions when a later step
+  starts). Without the anchor (older state, or the message is gone) the step starts after the last
   user message and the answer goes where the execution's first message was. The discard keeps
   everything up to the user message at the anchor, not the last user message. A host event
-  acknowledges a kept execution's calls only while its turn is the run's latest. An owned event
+  acknowledges a kept execution's calls only while its step is the run's latest. An owned event
   never changes a message another execution keeps as output (`applyExecutionEventToChatMessages`
   with `foreignMessages`): its output goes to its own message. An `AssistantMessage` never deletes a
   part a host event acted on (a batch that ran another execution's call placed it there). Limits:
   README open cases. Untagged `LLMStreamStart` discards the tail draft; a tagged one finalizes
   drafts. `reduceAgentEvents` has one draft buffer, cleared by every start.
 - Chat ids count protocol messages including paired results, excluding hidden instructions (no live
-  event). Tool matching still uses raw input indices. A terminal closes `AgentChatTurnStart`
+  event). Tool matching still uses raw input indices. A terminal closes `AgentChatStepStart`
   (`closed`) and clears `hasRunOutput`: until then, an answer or execution result shown in this run
   prevents a terminal from appending the run's messages again after an unanswered steer. `AgentEnd`
   and `AgentAwaitingInput` clear an earlier failure notice even without `AgentStart`. A new stream's
   host events ahead of its first start can reach a closed stream's cards only by matching the call
-  or request (`hostTurn`), never by a reused call id alone.
-- Chat tool parts are turn-scoped (providers reuse call ids across turns):
-  `applyExecutionEventToChatMessages` matches and places a call only after its turn's start
-  (`turnStartIndex`), the owner execution's `After` for owned events, else the chat state's
-  `turnStart` (`AgentChatTurnStart`, both chat states: the latest applied `LLMStreamStart`, tagged
-  at its execution's `After`, untagged after the last message unless it retries the latest turn
+  or request (`hostStep`), never by a reused call id alone.
+- Chat tool parts are step-scoped (providers reuse call ids across steps):
+  `applyExecutionEventToChatMessages` matches and places a call only after its step's start
+  (`stepStartIndex`), the owner execution's `After` for owned events, else the chat state's
+  `stepStart` (`AgentChatStepStart`, both chat states: the latest applied `LLMStreamStart`, tagged
+  at its execution's `After`, untagged after the last message unless it retries the latest step
   (never a run start), skipping back over the chat's trailing tool-batch messages
   (`trailingBatchMessages`); `AgentStart` and the chat reducer's local submit/HITL/regenerate/edit
-  (`restarted`) set a run start, `runTurnStart`: turn 0, after the last message, `run: true`). A run
-  start bounds host events only (a loop resume's tool batch runs before the run's first model turn,
+  (`restarted`) set a run start, `runStepStart`: step 0, after the last message, `run: true`). A run
+  start bounds host events only (a loop resume's tool batch runs before the run's first model step,
   #352); model tool events then replay an earlier run's (`ChatEventScope.runOutput`, the run's
   messages from `messagesAfterAnchor`): a part before them holding the id first, never the resumed
-  batch's call reusing it (#354), else any turn (`modelTurn` unknown; hosts streaming without
+  batch's call reusing it (#354), else any step (`modelStep` unknown; hosts streaming without
   `LLMStreamStart`), so the accepted fence holds. Unknown start (none seen, its message gone,
-  `applyAgentEventToChatMessages`): the last message holding the call, any turn, so replays of an
+  `applyAgentEventToChatMessages`): the last message holding the call, any step, so replays of an
   accepted call without event ids keep their fence. Host events (batch, approvals, questions,
-  answers) act on the latest turn's call; on a miss there (`replays` scope; model events never),
+  answers) act on the latest step's call; on a miss there (`replays` scope; model events never),
   requests and batch events act on the last earlier part holding the same call (`Equal.equals`;
   hosts must send the call as the model emitted it), answers on the last earlier part carrying their
   `requestId` (`toolStateRequestId`; denials: a pending `ApprovalRequested` part), else nothing
@@ -837,12 +837,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   the terminal can be an early poll. Only the client includes `ToolExecutionAccepted` alone and also
   closes that window at `UserMessage`. With no current part or run for the id, give the poll its own
   unless the earlier match is running or accepted. A missed start can still leave a repeat poll
-  open. The latest turn's last part with the id also gives way to that earlier part when it is known
+  open. The latest step's last part with the id also gives way to that earlier part when it is known
   to be another call or to hold another request (`ReplayedPart` answers `true`/`false`/`undefined`,
   as the client's `ReplayedRun`; `InputStreaming` and parts without a request do not say;
-  `matchedToolCallIndex`, #361): a replayed earlier turn's request, pause, batch event or answer
+  `matchedToolCallIndex`, #361): a replayed earlier step's request, pause, batch event or answer
   then reaches the earlier part, which `keepsToolState` keeps, and status (`hostToolCallMessage`)
-  reads it too; no earlier match: the latest turn's part for requests and batch events; an answer
+  reads it too; no earlier match: the latest step's part for requests and batch events; an answer
   whose reached part is known not to be its own changes nothing (`updateToolCallState`, a stale
   answer, as the client's `answerRunIndex`; denials use `pendingApproval`: `true` for
   `ApprovalRequested`, `false` for a part or run with its result or holding a question, input or
@@ -854,14 +854,14 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `Completed`/`Accepted`/`Errored`/`ProviderCompleted`) is `false` in both (the loop asks only
   before a result), `Running` `undefined` (an answer can precede its request). Limits (both
   reducers, README): request ids are name + call id, so a same-tool reuse cannot tell an earlier
-  turn's answer or denial from the later one's; an `InputStreaming` part keeps the event; no start
-  known means no earlier turn to give way to; a replay that gives way still acknowledges the latest
-  turn's provisional call with the id (`client/executions.ts` matches ids), so a superseded
+  step's answer or denial from the later one's; an `InputStreaming` part keeps the event; no start
+  known means no earlier step to give way to; a replay that gives way still acknowledges the latest
+  step's provisional call with the id (`client/executions.ts` matches ids), so a superseded
   execution no longer discards it. A request (event or `AgentAwaitingInput` request) never changes a
   part past its request (`keepsToolState`/`isPastRequestToolState`: answered, cancelled, denied,
   finished; not `Running`, which has no result, so an aborted call is asked again on resume) holding
   the same call, with or without event id: the loop asks only until a call has a result or used an
-  answer (an invalid input re-pends while the part still pends; a later turn reusing the id asks on
+  answer (an invalid input re-pends while the part still pends; a later step reusing the id asks on
   its own part; hosts never re-ask a call whose answer or denial the chat applied locally,
   `patterns/AGENT_HITL.md`), so it is a replay. A start (`Running`) never changes a finished part
   (`Completed`/`Accepted`/`Errored`, `isFinishedToolState`) of the same call (`keepsToolState`), as
@@ -874,58 +874,58 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   batch, or an untagged retry; same arguments under a reused id count as the same call, hosts send
   calls as the model emitted them), else sets `Called`. An `AssistantMessage` takes over a part of
   its scope holding a call it places (`gatherPlacedTwins`), so one card per call shows in each model
-  turn, as `buildAgentChatMessages` builds it; within a model turn an equal call is the same call,
-  never widen this past the turn's scope (models poll identical calls across turns, providers reuse
-  ids per turn). With no model turn start known (`modelTurn` undefined:
+  step, as `buildAgentChatMessages` builds it; within a model step an equal call is the same call,
+  never widen this past the step's scope (models poll identical calls across steps, providers reuse
+  ids per step). With no model step start known (`modelStep` undefined:
   `applyAgentEventToChatMessages`, or a run start before its first `LLMStreamStart`) the search
   starts after the last user message or placed answer (`ToolPartScope.twinsFrom`, `twinsStart`). A
   rollback (`discardChatExecutionOutput`) keeps every part a host event set (`isHostToolState`) and
   restores a touched call once per message. A missed start that supersedes nothing, and an untagged
-  `LLMStreamStart` starting a new turn, anchor before the chat's trailing tool-batch messages
-  (`trailingBatchMessages`: a batch delivered ahead of the answer is the turn's own). A tool-batch
+  `LLMStreamStart` starting a new step, anchor before the chat's trailing tool-batch messages
+  (`trailingBatchMessages`: a batch delivered ahead of the answer is the step's own). A tool-batch
   message is only one a host event created (`appendToolCallPart` with a host state sets
   `AgentChatMessage.toolBatch`) and no `AssistantMessage` placed into since (`placedMessage` clears
   it): never infer it from a message's parts, as a call-only answer (no text, Gateway JSON output)
   holds only host-set calls too. A host event's new call joins a streaming draft or a tool-batch
-  message, never an answer already placed (another turn's call, its batch ahead of its answer, gets
+  message, never an answer already placed (another step's call, its batch ahead of its answer, gets
   a tool-batch message of its own). `DeleteTurn` forgets removed messages (`forgetDeletedMessages`:
-  ids are reused, so `turnStart` moves to the last kept message and executions drop output naming
+  ids are reused, so `stepStart` moves to the last kept message and executions drop output naming
   one), and so does every event that removes one (`removedMessages`, `forgetRemovedMessages` in
-  `projectExecutionEvent`: output naming it goes, an `After`/`Until`/`turnStart` anchor on it moves
-  to the nearest earlier kept message; read only from the event's turn on, the whole chat at turn
+  `projectExecutionEvent`: output naming it goes, an `After`/`Until`/`stepStart` anchor on it moves
+  to the nearest earlier kept message; read only from the event's turn on, the whole chat at step
   boundaries). Known limit, the one named exclusion in
   `test/property/chat-execution-output.property.test.ts` (`knownLimits`, pinned there; it exempts
-  only the model turns it reaches from the one-card check, which `chatInvariants` runs per model
-  turn with `modelTurns`, and a floor test keeps the check reaching every batch position): an
-  untagged retry of a turn whose first execution came before any `LLMStreamStart` (it cannot tell
-  itself from a new turn, which may poll the same call). Another limit, pinned but no one-card
-  exclusion, since the per-model-turn check cannot see it: an early batch of a missed-start turn
-  after a turn whose call never ran updates that turn's open card, and the answer shows the call
-  again. The same suite checks each model turn whose answer placed a call still shows a card holding
-  it (`lostCards`: as many cards of a call as live turns placed it, so a poll taking over an earlier
-  poll's card fails), with the turns the projection loses today exempt from their limit's turn on
-  (`lostCardLimits`: that early batch, an untagged turn whose start the chat never saw, a run whose
+  only the model steps it reaches from the one-card check, which `chatInvariants` runs per model
+  step with `modelSteps`, and a floor test keeps the check reaching every batch position): an
+  untagged retry of a step whose first execution came before any `LLMStreamStart` (it cannot tell
+  itself from a new step, which may poll the same call). Another limit, pinned but no one-card
+  exclusion, since the per-model-turn check cannot see it: an early batch of a missed-start step
+  after a step whose call never ran updates that step's open card, and the answer shows the call
+  again. The same suite checks each model step whose answer placed a call still shows a card holding
+  it (`lostCards`: as many cards of a call as live steps placed it, so a poll taking over an earlier
+  poll's card fails), with the steps the projection loses today exempt from their limit's turn on
+  (`lostCardLimits`: that early batch, an untagged step whose start the chat never saw, a run whose
   `AgentStart` it missed after an ended run); dropping `toolBatch` from `isBatchOnlyMessage` fails
   it. `test/property/chat-fold.property.test.ts` checks it on the tagged main path with no exemption
-  (a twin search spanning model turns fails it on polls). The chat reducer blocks on an
+  (a twin search spanning model steps fails it on polls). The chat reducer blocks on an
   `AgentAwaitingInput`'s requests the chat shows pending after applying it (`pendingRequests`, read
-  through the event's own turn with `isPastRequestToolCall`; `eventForStatus`), and skips status
+  through the event's own step with `isPastRequestToolCall`; `eventForStatus`), and skips status
   when there are none; it folds `stepAgentChatProjection`'s `statusEvent`, the public step hosts use
   beside the projection, so the two cannot drift. `isSettledToolCall` (`isFinishedToolCall`: the
   same lookup, `hostToolCallMessage`, same call, finished) skips status for a replayed start, as the
   client's `isFinishedCall`. HITL answers and `appendProtocolMessage` acceptance/interaction results
   update one part, not every part with the id. A later start, tagged or not, records `Until` once on
-  earlier kept executions (`endEarlierTurns`; untagged ones can still be live); a disputed turn
+  earlier kept executions (`endEarlierSteps`; untagged ones can still be live); a disputed step
   without `After` starts after the user message before its first message. A discard restoring a
   replaced message keeps the current part of each call a host event acted on (`restoredMessage`).
-  `reduceAgentEvents` mirrors this for `toolRuns` (`client/state.ts`): `turnStart`
-  (`AgentClientTurnStart`: `streamId`, `turn`, `firstRun` = index of the latest turn's first run, a
-  union: `AgentClientModelTurnStart` with `closed` after a terminal or user message and `earlier`,
-  or `AgentClientRunStart`, `run: true`, turn 0, neither) is set by each applied `LLMStreamStart`
-  unless it retries the latest model turn start, unclosed (same stream and turn; never a run start,
-  so a host's turn 0 starts a new turn); `AgentStart` and `submitAgentUserMessage` set a run start
-  (`runTurnStart`: `firstRun` = retained runs, no `earlier`: neither leaves a model-stream run of an
-  earlier turn to reconcile; the next start keeps it in `earlier` as turn 0); every removal goes
+  `reduceAgentEvents` mirrors this for `toolRuns` (`client/state.ts`): `stepStart`
+  (`AgentClientStepStart`: `streamId`, `step`, `firstRun` = index of the latest step's first run, a
+  union: `AgentClientModelStepStart` with `closed` after a terminal or user message and `earlier`,
+  or `AgentClientRunStart`, `run: true`, step 0, neither) is set by each applied `LLMStreamStart`
+  unless it retries the latest model step start, unclosed (same stream and step; never a run start,
+  so a host's step 0 starts a new step); `AgentStart` and `submitAgentUserMessage` set a run start
+  (`runStepStart`: `firstRun` = retained runs, no `earlier`: neither leaves a model-stream run of an
+  earlier step to reconcile; the next start keeps it in `earlier` as step 0); every removal goes
   through `flatMapToolRuns` so `firstRun` keeps pointing at the same runs. Model events act only on
   runs from `firstRun` on (`toolRunIndex` without `replayed`; under a run start `modelRunScope`: the
   runs before it when one holds the id, else the run's own), else add one; except for early polls
@@ -943,17 +943,17 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   Status follows the chat's fence, decided from the result (`eventForStatus`): a pause blocks only
   on requests whose call is not past its request (none: status unchanged), and a start of a finished
   call leaves it; the transcript fence (`acknowledgedReplay`) with a known start only fences host
-  events naming the acknowledged call when the latest turn lacks the id (model events under a run
+  events naming the acknowledged call when the latest step lacks the id (model events under a run
   start: any event about the id, dropping only stale active runs before the run start, #354).
-  Execution output and discards act on the execution's turn (`executionTurnRuns`; discards latest
-  first): the latest turn from `firstRun`, an earlier one between its `turnStart.earlier` entry
-  (`AgentClientEarlierTurnStart`, appended by each new turn start, remapped by `flatMapToolRuns`)
-  and the next start, an unseen earlier turn nothing. No `turnStart` (states built before it, no
+  Execution output and discards act on the execution's step (`executionStepRuns`; discards latest
+  first): the latest step from `firstRun`, an earlier one between its `stepStart.earlier` entry
+  (`AgentClientEarlierStepStart`, appended by each new step start, remapped by `flatMapToolRuns`)
+  and the next start, an unseen earlier step nothing. No `stepStart` (states built before it, no
   start seen): lookup spans all runs. `putModelToolRun` ignores `ToolInputStart` when any finished
   run (completed, accepted or errored) in `modelRunScope` holds the id, and `ToolInputEnd` when one
   holds the same call. This protects a sibling run against late input. Without model starts an A/B/A
   poll sequence under one id can look like an A replay (README). Tests:
-  `test/chat/resume-turn-boundary.test.ts` (real loop resumes through all three reducers).
+  `test/chat/resume-step-boundary.test.ts` (real loop resumes through all three reducers).
 - Snapshot rebuilds: `buildAgentChatMessages` gives each `toolRuns` run to one part
   (`collectToolRunsByPart`, later runs first, one run per part). Phase 1, runs holding a call
   (`toolRunCall`, own or request's): the last untaken part holding the same call (`Equal.equals`;
@@ -966,12 +966,12 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   answers take the plain last). Each `ToolResult` message goes to the last part with its id before
   it (`collectToolResultPairs`); one with no part before it shows on its own (`pairedResults`),
   never on a later call reusing the id. `markChatRunStart` (react, either chat state) and
-  `markAgentRunStart` (client) set the run start `AgentStart` would (`runTurnStart`) for hosts
+  `markAgentRunStart` (client) set the run start `AgentStart` would (`runStepStart`) for hosts
   rebuilding from a snapshot whose run may resume after a cursor past `AgentStart` (#355); a
-  mid-turn snapshot's later host events find the snapshot's calls as the same call; its later tagged
-  model events start their turn (`missedAgentExecutionStart`, below), untagged ones still replay
+  mid-step snapshot's later host events find the snapshot's calls as the same call; its later tagged
+  model events start their step (`missedAgentExecutionStart`, below), untagged ones still replay
   (README limit). Tests: `test/chat/chat-messages-reused-call-ids.test.ts`,
-  `test/chat/resume-turn-boundary.test.ts`; `test/chat/exact-optional-consumer.test.ts` compiles a
+  `test/chat/resume-step-boundary.test.ts`; `test/chat/exact-optional-consumer.test.ts` compiles a
   host fixture with `exactOptionalPropertyTypes` (the package doesn't set it) and requires
   `markChatRunStart` to take both chat states.
 - Message envelopes reach the chat: `buildAgentChatMessages` keeps
@@ -985,14 +985,14 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   message). The `NoteMessage` event appends one (`appendProtocolMessage`) before the chat's live
   tail (`liveTailStart`: a response still streaming, unplaced tool batches), so tail rules (retry
   discard, missed starts, early batches) still find them last; unlike `UserMessage`, it bounds no
-  turn in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
+  step in either reducer and keeps a streaming draft. The client keeps it in `liveMessages` until
   the terminal, as a user message's; a terminal whose `messages` hold a note the chat shows after
   the last user message does not append it again: it is built in the terminal's order in its card's
   ids (`reusedNoteCard`: the build's turn and instructions; the terminal decides every instruction
   it holds, and the card keeps before them only the ones it does not hold, each occurrence once),
-  and a shown message the terminal lacks stays after the shown note it followed, in its turn
+  and a shown message the terminal lacks stays after the shown note it followed, in its step
   (`shownNoteCards`: `Equal.equals` on the note as it was sent, queues in `Hash.hash` buckets, once
-  each). Known limit: a note shown mid-stream in a turn whose terminal commits another execution's
+  each). Known limit: a note shown mid-stream in a step whose terminal commits another execution's
   answer ends up after that answer. Inserted notes take the next `sequence`, so array order, not
   `sequence`, is display order. `interrupted` and `toolBatch` exist only on the
   user/assistant/system variant (`undefined` on notes). Drop one with `withoutChatMessageField`
@@ -1002,8 +1002,8 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   Hosts own queue/promotion policy and must supply a stable `eventId`.
 - `accumulateAssistantMessage` preserves ordered assistant parts: text, reasoning, host tool calls,
   provider tool calls/results.
-- Same-turn sibling tool calls are native parallelism: providers emit normal tool calls, loop runs
-  them concurrently within `toolConcurrency`, and dependent work waits for the next model turn.
+- Same-step sibling tool calls are native parallelism: providers emit normal tool calls, loop runs
+  them concurrently within `toolConcurrency`, and dependent work waits for the next model step.
 - OpenAI Codex streaming preserves every sibling function call and deduplicates `response.completed`
   replays by call id or output item `id` (`responseWithoutReplayedToolCalls`) before parsing
   replayed arguments; a malformed replay of an already-emitted call must not invalidate unseen
@@ -1085,7 +1085,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   status beside the projection use `stepAgentChatProjection` (same projection plus `statusEvent`:
   the event to fold, the pause filtered to its pending requests, `undefined` for seen, dropped or
   stale events, replayed finished starts and all-past pauses; plus `missedStart`, the start a
-  mid-turn rebuild missed, folded first; the reducer folds the same `missedStart` and `statusEvent`;
+  mid-step rebuild missed, folded first; the reducer folds the same `missedStart` and `statusEvent`;
   `apps/docs/content/docs/agent/status.mdx`, tests `test/chat/chat-projection-status.test.ts`).
 - Client/React state has no `error`/`errorInfo`/`retryInfo`: use `Failed` and `agentStatusRetry`.
 - Tests: `test/protocol/status.test.ts`, `test/property/status.property.test.ts`.
@@ -1103,7 +1103,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   falsely pass.
 - Use `@yolk-sdk/agent/loop/testing` for fake providers/tool executors outside loop internals.
 - Cover subagent tool schema, unknown subagent rejection, and result formatting in `test/tools`.
-- Cover subagent protocol round-trips in `test/protocol` and same-turn parallel subagent lifecycle
+- Cover subagent protocol round-trips in `test/protocol` and same-step parallel subagent lifecycle
   in `test/loop`.
 
 ## Durable subagent host seams
@@ -1170,7 +1170,7 @@ mode.
   codemode-only tools resolve without any nested-access registration (models cannot reach them;
   host-run scripts still can through `nestedExecutor`).
 - Codemode-only definitions stay in `ResolvedToolSet.tools`/`metadata` but never reach providers:
-  the loop sends `declaredToolDefs(config.tools, transcript)` (`run`, `runModelTurn`;
+  the loop sends `declaredToolDefs(config.tools, transcript)` (`run`, `runModelStep`;
   `providerToolDefs` filtering plus deferred loading; capability checks use `providerToolDefs`) and
   realtime session builders filter with `providerToolDefs` (they declare deferred tools eagerly).
   Provider-issued calls fail closed as `Tool is not configured: <name>`: `prepareToolBatch` returns
@@ -1245,8 +1245,8 @@ mode.
   appends one only when the state changed (`interactionJsonEquals`), adds it to created messages,
   and never emits a `UserMessage` event. Window compaction keeps the latest instruction of each key
   after its summary. `instruct` needs `nestedToolAccess` (`invalid_tool_exposure`); duplicate keys
-  are `duplicate_instruction`. Durable hosts using `runModelTurn` append and persist
-  `instructionMessages(...)` themselves; `ModelTurnConfig` rejects `instructions` (a step cannot
+  are `duplicate_instruction`. Durable hosts using `runModelStep` append and persist
+  `instructionMessages(...)` themselves; `ModelStepConfig` rejects `instructions` (a step cannot
   report appended messages). Nested-access registrations contribute through `instruct`, collected in
   `ResolvedToolSet.instructions`. The React chat projection never shows instruction messages; it
   keeps them on the previous chat message (`instructionsAfter`) and `toAgentMessages` emits them
@@ -1524,7 +1524,7 @@ mode.
   `ChatToolState`, and `ToolRunState` have a distinct `Accepted` tag that is inactive, non-error,
   and not completed. Preserve the whole accepted call across active and mixed assistant-message
   replays without dropping siblings or moving acknowledged calls into another message; retain
-  acknowledged runs through turn cleanup. Both batch projection and the hook's `HydrateMessage`
+  acknowledged runs through step cleanup. Both batch projection and the hook's `HydrateMessage`
   reducer must settle transcript receipts, with result message context kept separately in
   `Accepted.resultEnvelope` for round-trip serialization.
 - Approval ids for activated calls are

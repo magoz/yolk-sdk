@@ -119,7 +119,7 @@ const runRetriedModelStep = async (input: {
             writer,
             event: { _tag: 'LLMStreamStart', turn },
             streamId,
-            turn,
+            step: turn,
             executionId,
             state: makeDurableAgentEventSequencerState(eventSequence)
           })
@@ -134,7 +134,7 @@ const runRetriedModelStep = async (input: {
               writer,
               event: { _tag: 'LLMTextDelta', text },
               streamId,
-              turn,
+              step: turn,
               executionId,
               state: makeDurableAgentEventSequencerState(eventSequence)
             })
@@ -152,7 +152,7 @@ const runRetriedModelStep = async (input: {
             writer,
             event: { _tag: 'AgentEnd' },
             streamId,
-            turn,
+            step: turn,
             state: makeDurableAgentEventSequencerState(eventSequence)
           })
         )

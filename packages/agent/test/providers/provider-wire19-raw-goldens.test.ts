@@ -215,7 +215,7 @@ describe('provider-wire19 raw JSON goldens', () => {
         const codexCacheKey = yield* toOpenAiCodexRequestBody({
           ...emptyRequest,
           cacheKey: 'session-1',
-          turnContext: 'Turn context.'
+          stepContext: 'Turn context.'
         })
 
         const grokCacheKeyToolChoice = yield* toXAiGrokRequestBody(

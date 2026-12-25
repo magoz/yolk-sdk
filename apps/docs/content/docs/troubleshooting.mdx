@@ -139,7 +139,7 @@ retry for a missing terminal.
 A model or endpoint sometimes returns a tool call whose `id` or `name` is empty or padded. Providers
 fail the request with a typed non-retryable `LLMError` (`invalid_response`); on Chat Completions it
 carries `providerCode: 'invalid_tool_call'`. The call never reaches your tools. Surface it like other
-provider failures: a host fallback model can retry the turn, and repeated failures point at the
+provider failures: a host fallback model can retry the step, and repeated failures point at the
 model or endpoint. See [provider errors](./api-reference/agent#providers).
 
 ### OAuth provider returns unauthorized
@@ -197,7 +197,7 @@ stream may already have emitted partial text, but it will not emit normal `Done`
 
 ### Claude thinking ended without a signature
 
-The Claude provider fails a turn as non-retryable `invalid_response` when a thinking block ends
+The Claude provider fails a step as non-retryable `invalid_response` when a thinking block ends
 without the signature its replay needs (a `max_tokens` or `content_filter` stop is reported first).
 For `responseIssue: 'missing_thinking_signature'`, check whether a proxy rewrites the stream.
 
@@ -272,7 +272,7 @@ See [Authorize one action](./agent/tools-hitl#authorize-one-action).
   interaction, or background activation, is `question` or `subagent`, or has `nestedToolAccess`.
   These tools never run from code mode; use `callableBy: 'all'` or `'model'`.
 
-A logged warning, `Code-mode-only tools are unreachable from model turns without a nested tool
+A logged warning, `Code-mode-only tools are unreachable from model steps without a nested tool
 access registration`, means you marked tools `callableBy: 'codemode'` but did not register the code
 mode tool (or another `nestedToolAccess` registration) in the same resolution. Scripts you run
 yourself through `ResolvedToolSet.nestedExecutor` still reach them; ignore the warning for
@@ -391,8 +391,8 @@ Streams reach a logical client boundary after `AgentEnd`, `AgentError`, or `Agen
 
 ### Collector failed versus host-chosen recovery
 
-`collectModelTurn` returns a finalized `ModelTurnResult` or re-fails. `collectModelTurnAttempt`
-keeps a partial `ModelTurnCollection` on typed `StreamFailed` or `SinkFailed`. An `onEvent` sink
+`collectModelStep` returns a finalized `ModelStepResult` or re-fails. `collectModelStepAttempt`
+keeps a partial `ModelStepCollection` on typed `StreamFailed` or `SinkFailed`. An `onEvent` sink
 error is not a model-recovery outcome. Defects, interrupts, and mixed Causes stay Causes rather than
 those tags.
 
@@ -746,7 +746,7 @@ The Workflow queue is at-least-once: a tool-batch step runs again after a crash,
 while its first execution is still running, even with `noWorkflowStepRetry`. Without a ledger,
 every tool call in that step runs again. Pass a durable store with
 `resolveTools(modules, context, { ledger: { store } })` inside the step, scoped to the run (plus the
-turn or step if call ids can repeat). Input and interaction tools are never ledgered; they rely on
+model step if call ids can repeat). Input and interaction tools are never ledgered; they rely on
 your `InteractionHost` receipts. See
 [Ledger writes for re-executed steps](./agent/tools-hitl#ledger-writes-for-re-executed-steps).
 
@@ -755,7 +755,7 @@ your `InteractionHost` receipts. See
 - `ToolError` with reason `unavailable`: the store failed to claim or poll. The call fails closed
   and nothing runs. Check store connectivity, and keep store operations interruptible.
 - Conflict: the same ledger key holds a different tool name or `argsDigest`, usually because a
-  provider reused a call id within the scope. Add the turn or step to the scope.
+  provider reused a call id within the scope. Add the model step to the scope.
 - "May already have been applied": an earlier execution's lease expired without an outcome (a
   crash or a step stopped mid-call). The call never re-runs; verify the side effect before retrying.
 - Timeout while waiting for an in-flight call: `maxWaitMs` (default 150 s) or `deadline` passed.
@@ -786,7 +786,7 @@ resuming ([HITL resume](./vercel-workflows/hitl-resume)).
 
 An answer taken for the wrong pause (a late retry filling a later pause, or a new answer taken for a
 retry of an old one) was matched by request id alone. Requests re-pend under the same id after an
-invalid answer, and providers reuse call ids across turns. Have the client name the pause it
+invalid answer, and providers reuse call ids across steps. Have the client name the pause it
 answers, the `eventId` of its `AgentAwaitingInput`, and match strictly by it
 ([Name the pause](./vercel-workflows/hitl-resume#name-the-pause-an-answer-is-for)).
 

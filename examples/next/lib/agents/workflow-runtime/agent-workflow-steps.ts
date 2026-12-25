@@ -11,13 +11,13 @@ import {
   type VercelAgentWorkflowToolBatchStepResult
 } from '@yolk-sdk/vercel-workflows'
 
+import type { AgentAwaitingInput } from '@yolk-sdk/agent/protocol'
 import {
   addAgentUsage,
   AgentEnd,
   AgentError,
   AgentUsage,
   AgentMessage,
-  AgentAwaitingInput,
   ToolCall,
   ToolResult,
   HitlRequest,
@@ -34,11 +34,11 @@ import {
 
 import {
   AbortError,
-  collectModelTurn,
+  collectModelStep,
   decorateLLMProvider,
   LLMError,
   prepareToolBatch,
-  runModelTurn,
+  runModelStep,
   runToolBatch,
   ToolError,
   ToolExecutor
@@ -86,7 +86,7 @@ const writeSequencedWorkflowEvent = (input: {
   readonly writer: WritableStreamDefaultWriter<Uint8Array>
   readonly event: AgentEvent
   readonly workflowRunId: string
-  readonly turn: number
+  readonly step: number
   readonly eventSequence: Ref.Ref<number>
   /** Set on the model call's live events only; host and tool-batch events stay plain. */
   readonly executionId?: string
@@ -99,7 +99,7 @@ const writeSequencedWorkflowEvent = (input: {
       encode: encodeAgentEvent,
       event: input.event,
       streamId: workflowEventStreamId(input.workflowRunId),
-      turn: input.turn,
+      step: input.step,
       executionId: input.executionId,
       state: makeDurableAgentEventSequencerState(sequence)
     })
@@ -254,7 +254,7 @@ const workflowAwaitingInput = (input: {
       requests: yield* Effect.forEach(input.event.requests, request => encodeHitlRequest(request)),
       messages: yield* Effect.forEach(input.event.messages, message => encodeMessage(message)),
       usage: yield* encodeUsage(input.event.usage),
-      turns: input.event.turns,
+      turns: input.event.steps,
       eventSequence: input.eventSequence
     }
   })
@@ -296,15 +296,15 @@ export async function runAgentWorkflowModelStep(input: {
         toolCalls: currentToolCalls,
         usage: currentUsage,
         stopReason
-      } = yield* collectModelTurn(
-        runModelTurn({
+      } = yield* collectModelStep(
+        runModelStep({
           messages: runtime.input.messages,
           systemPrompt: runtime.config.systemPrompt,
           tools: runtime.config.tools,
           reasoningEffort: runtime.input.reasoningEffort ?? runtime.config.reasoningEffort,
           capabilities: runtime.config.capabilities,
           model: runtime.config.model,
-          turn: input.state.turn
+          step: input.state.turn
         }),
         {
           initialUsage,
@@ -313,7 +313,7 @@ export async function runAgentWorkflowModelStep(input: {
               writer,
               event,
               workflowRunId,
-              turn: input.state.turn,
+              step: input.state.turn,
               eventSequence,
               executionId
             })
@@ -359,11 +359,11 @@ export async function runAgentWorkflowModelStep(input: {
           writer,
           event: AgentEnd.make({
             messages: nextCreatedMessages,
-            turns: input.state.turn,
+            steps: input.state.turn,
             usage: currentUsage
           }),
           workflowRunId,
-          turn: input.state.turn,
+          step: input.state.turn,
           eventSequence
         })
       }
@@ -497,7 +497,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
         awaitingRequests,
         model: runtime.config.model,
         createdMessages,
-        turn: input.turn,
+        step: input.turn,
         usage
       })
 
@@ -567,7 +567,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
                     // names the pause by it when it answers.
                     pauseId: durableAgentEventId({
                       streamId: workflowEventStreamId(eventRunId),
-                      turn: input.turn ?? 0,
+                      step: input.turn ?? 0,
                       eventSequence: sequence
                     }),
                     hookToken,
@@ -583,7 +583,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
                 writer,
                 event,
                 workflowRunId: eventRunId,
-                turn: input.turn ?? 0,
+                step: input.turn ?? 0,
                 eventSequence
               })
             ),
@@ -597,10 +597,8 @@ export async function runAgentWorkflowToolBatchStep(input: {
               )
             ),
             Effect.flatMap(() => {
-              if (Schema.is(AgentAwaitingInput)(event)) {
-                return Schema.decodeUnknownEffect(AgentAwaitingInput)(event).pipe(
-                  Effect.flatMap(decoded => Ref.set(awaitingInput, decoded))
-                )
+              if (Predicate.isTagged(event, 'AgentAwaitingInput')) {
+                return Ref.set(awaitingInput, event)
               }
 
               if (
@@ -716,7 +714,7 @@ export async function writeAgentWorkflowError(error: unknown) {
       encode: encodeAgentEvent,
       event: workflowErrorEvent(error),
       streamId: workflowErrorEventStreamId(workflowRunId),
-      turn: 0,
+      step: 0,
       state: makeDurableAgentEventSequencerState()
     }).pipe(
       Effect.asVoid,
@@ -840,7 +838,7 @@ export async function startWorkflowChildToolStep(input: {
           writer,
           event,
           workflowRunId: `${workflowRunId}:tool:${input.eventNamespace}`,
-          turn: input.turn ?? 0,
+          step: input.turn ?? 0,
           eventSequence
         })
 

@@ -16,8 +16,8 @@ import {
   ToolExecutionCompleted,
   ToolExecutionStarted,
   ToolInputEnd,
-  TurnEnd,
-  TurnStart,
+  StepEnd,
+  StepStart,
   makeSubagentRunId,
   zeroAgentUsage,
   AgentEvent
@@ -118,11 +118,11 @@ const startWorkflowStreamServer = async () => {
       'x-workflow-run-id': 'e2e-subagent-parallel-run'
     })
     writeEvent(response, AgentStart.make({}))
-    writeEvent(response, TurnStart.make({ turn: 1 }))
-    writeEvent(response, LLMStreamStart.make({ turn: 1 }))
+    writeEvent(response, StepStart.make({ step: 1 }))
+    writeEvent(response, LLMStreamStart.make({ step: 1 }))
     writeEvent(response, ToolInputEnd.make({ call: slowCall }))
     writeEvent(response, ToolInputEnd.make({ call: fastCall }))
-    writeEvent(response, LLMStreamEnd.make({ turn: 1 }))
+    writeEvent(response, LLMStreamEnd.make({ step: 1 }))
     writeEvent(
       response,
       AssistantMessageEvent.make({
@@ -177,12 +177,12 @@ const startWorkflowStreamServer = async () => {
           createdAtMs: endedAtMs
         })
       )
-      writeEvent(response, TurnEnd.make({ turn: 1, reason: 'tool_use' }))
+      writeEvent(response, StepEnd.make({ step: 1, reason: 'tool_use' }))
       writeEvent(
         response,
         AgentEnd.make({
           messages: [],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       )
@@ -206,7 +206,7 @@ const startWorkflowStreamServer = async () => {
   }
 }
 
-test('shows same-turn workflow subagents running concurrently', async ({ page }) => {
+test('shows same-step workflow subagents running concurrently', async ({ page }) => {
   const streamServer = await startWorkflowStreamServer()
 
   try {

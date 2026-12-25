@@ -4,11 +4,11 @@ Stateless provider-neutral LLM/tool loop.
 
 ## What it provides
 
-- `run` for executing model turns over a protocol transcript.
-- `runModelTurn` / `runToolBatch` for durable hosts that own the step boundary.
+- `run` for executing model steps over a protocol transcript.
+- `runModelStep` / `runToolBatch` for durable hosts that own the step boundary.
 - `LLMProvider`, `ToolExecutor`, `LoopConfig`, and `ContextTransformer` Effect service contracts.
 - `makeAgentLoopLayer` to merge those four services, `decorateLLMProvider` to intercept the
-  provider, and `collectModelTurn` / `collectModelTurnAttempt` to fold a model-turn stream.
+  provider, and `collectModelStep` / `collectModelStepAttempt` to fold a model-step stream.
 - Assistant text/reasoning/tool-call accumulation helpers.
 - HITL pauses for manual tool approvals and structured questions.
 - Typed loop errors.
@@ -25,11 +25,11 @@ The loop is four Effect Layers plus the stateless run functions:
 
 - Provide `LLMProvider`, `ToolExecutor`, `ContextTransformer`, and `LoopConfig` with
   `makeAgentLoopLayer`.
-- Run `run`, `runModelTurn`, or `runToolBatch` against that layer.
+- Run `run`, `runModelStep`, or `runToolBatch` against that layer.
 - Intercept by decorating a service (`decorateLLMProvider`), not by registering hooks.
-- Durable hosts fold each `runModelTurn` stream with `collectModelTurn` instead of embedding host
-  I/O in the kernel. `collectModelTurn` success still only finalizes `assistantMessage` from
-  `AssistantMessage` events. Use `collectModelTurnAttempt` when a failed stream must still yield
+- Durable hosts fold each `runModelStep` stream with `collectModelStep` instead of embedding host
+  I/O in the kernel. `collectModelStep` success still only finalizes `assistantMessage` from
+  `AssistantMessage` events. Use `collectModelStepAttempt` when a failed stream must still yield
   partial text/reasoning/completed calls (`partialAssistantMessage`) and distinguish `onEvent` sink
   errors from provider failures.
 - A provider stream that ends with zero `Done` events fails as `LLMError` `invalid_response` /
@@ -69,7 +69,7 @@ The loop is four Effect Layers plus the stateless run functions:
   call's streamed input and keepalives) reached the loop, `withProviderRetries` does not retry;
   before that, `connection_idle` is eligible for the loop's configured retry (Messages report usage
   at `message_start`, unless `withFirstEventDeadline` holds it back before the first output). Hosts
-  should retry the turn themselves on `connection_idle`. Put it closest to the provider, inside any
+  should retry the step themselves on `connection_idle`. Put it closest to the provider, inside any
   other decorator such as `withFirstEventDeadline`, which holds pre-output `Usage` back.
   `agentLoopErrorToAgentError` keeps `responseIssue` on the `AgentError`. `isLlmHeartbeat` is the
   one keepalive predicate: every "has the stream started" check uses it.

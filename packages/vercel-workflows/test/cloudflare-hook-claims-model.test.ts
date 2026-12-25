@@ -117,7 +117,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
 
     // `Step`, `Apply`: the returner creates its second hook and claims. Without the chain the index
     // would grant it now (`IndexRead`, `Reply`) and then the arriver too (`IndexDecide`, `Reply`).
-    // With it, the claim waits its turn.
+    // With it, the claim waits its step.
     reclaim()
     await waitFor(() => returnerObject.hookHeld(token))
     expect(await holderOf(token)).toBe(returner.runId)
@@ -437,7 +437,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
     })
 
     // `StartRead`, `StartRead`, `StartCreate`, `StartCreate`: with an await between its read and
-    // its create, the second call would read no run and fail on the insert. One turn each: the run
+    // its create, the second call would read no run and fail on the insert. One step each: the run
     // is created once, every caller answered.
     const answers = await Promise.all([
       stub.startNew(input([1])),
@@ -492,7 +492,7 @@ describe('the hook-claim model’s counterexamples, replayed on the code', () =>
   })
 
   // The same race in the alarm handler (`alarm`): it re-arms the step guard (`wake` -> `wakeAt`,
-  // through `waitUntil`) and then the earliest pending sleep in one turn. The wake-ups are
+  // through `waitUntil`) and then the earliest pending sleep in one step. The wake-ups are
   // `RunObject.tla`'s `Wakes`, whatever calls `armAlarm`.
   it('#469: the alarm handler re-arms the step guard, not the pending sleep', async () => {
     let release: () => void = () => undefined

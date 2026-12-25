@@ -1756,16 +1756,16 @@ const withConversationCacheBreakpoints = (
   )
 }
 
-/** Appends `LLMRequest.turnContext` after every breakpoint, merged into a trailing user turn. */
-const withTurnContext = (
+/** Appends `LLMRequest.stepContext` after every breakpoint, merged into a trailing user turn. */
+const withStepContext = (
   messages: ReadonlyArray<AnthropicMessage>,
-  turnContext: string | undefined
+  stepContext: string | undefined
 ): ReadonlyArray<AnthropicMessage> => {
-  if (turnContext === undefined || turnContext.length === 0) {
+  if (stepContext === undefined || stepContext.length === 0) {
     return messages
   }
 
-  const block: AnthropicTextBlock = { type: 'text', text: turnContext }
+  const block: AnthropicTextBlock = { type: 'text', text: stepContext }
   const last = messages.at(-1)
 
   if (last === undefined || last.role !== 'user') {
@@ -1843,14 +1843,14 @@ export const toAnthropicRequestBody = (
             : { type: 'text', text: request.systemPrompt, cache_control: cacheControl }
         ]
 
-    const messages = withTurnContext(
+    const messages = withStepContext(
       withConversationCacheBreakpoints(
         claudeCompatibility
           ? prependSystemPromptToFirstUserMessage(rawMessages, request.systemPrompt)
           : rawMessages,
         cacheControl
       ),
-      request.turnContext
+      request.stepContext
     )
 
     const outputConfig = yield* anthropicOutputConfig(request.reasoningEffort)

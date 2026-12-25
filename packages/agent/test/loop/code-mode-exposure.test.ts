@@ -16,7 +16,7 @@ import {
   ContextTransformer,
   LoopConfig,
   run,
-  runModelTurn,
+  runModelStep,
   runToolBatch,
   ToolExecutor,
   type LLMRequest
@@ -80,7 +80,7 @@ const completedResults = (events: ReadonlyArray<AgentEvent>) =>
   )
 
 describe('code mode exposure in the loop', () => {
-  it.effect('never sends codemode-only tools to providers across turns', () =>
+  it.effect('never sends codemode-only tools to providers across steps', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
       const executed: Array<string> = []
@@ -122,16 +122,16 @@ describe('code mode exposure in the loop', () => {
     })
   )
 
-  it.effect('omits codemode-only tools from single model turns', () =>
+  it.effect('omits codemode-only tools from single model steps', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 
-      yield* runModelTurn({
+      yield* runModelStep({
         messages: [UserMessage.make({ content: 'hello' })],
         systemPrompt: 'Be brief.',
         tools,
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(
         Stream.runDrain,
         Effect.provide(

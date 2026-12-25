@@ -1190,12 +1190,12 @@ export const toOpenAiRequestBody = (
     )
 
     // Volatile per-request context goes last so the cached prefix stays byte-identical.
-    const turnContextMessages: ReadonlyArray<OpenAiMessage> =
-      request.turnContext === undefined || request.turnContext.length === 0
+    const stepContextMessages: ReadonlyArray<OpenAiMessage> =
+      request.stepContext === undefined || request.stepContext.length === 0
         ? []
-        : [{ role: 'user', content: request.turnContext }]
+        : [{ role: 'user', content: request.stepContext }]
 
-    const messages = [systemMessage, ...requestMessages, ...turnContextMessages]
+    const messages = [systemMessage, ...requestMessages, ...stepContextMessages]
 
     const completionTokenLimit =
       config.completionTokenField === 'max_tokens'

@@ -187,7 +187,7 @@ describe('collectAgentEvents', () => {
         messages,
         httpClientLayer: makeHttpClientLayer(
           new Response(
-            encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+            encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
           ),
           requests
         )
@@ -226,12 +226,12 @@ describe('collectAgentEvents', () => {
 
     expect(Array.from(events)).toEqual([
       LLMStreamEnd.make({
-        turn: 1,
+        step: 1,
         usageUnavailable: true,
         eventId: 'workflow:run-1:1:4',
         streamId: 'workflow:run-1'
       }),
-      LLMStreamEnd.make({ turn: 2, eventId: 'workflow:run-1:2:9', streamId: 'workflow:run-1' })
+      LLMStreamEnd.make({ step: 2, eventId: 'workflow:run-1:2:9', streamId: 'workflow:run-1' })
     ])
   })
 
@@ -438,7 +438,7 @@ describe('collectAgentEvents', () => {
               headers: { 'x-workflow-run-id': 'run_1' }
             }),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -467,7 +467,7 @@ describe('collectAgentEvents', () => {
           [
             new Response(encodeEvents([AgentStart.make({})])),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -494,7 +494,7 @@ describe('collectAgentEvents', () => {
           [
             hangingEventResponse([AgentStart.make({})]),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -526,7 +526,7 @@ describe('collectAgentEvents', () => {
             clearInterval(heartbeats)
             controller.enqueue(
               encoder.encode(
-                `${encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])}\n`
+                `${encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])}\n`
               )
             )
             controller.close()
@@ -572,7 +572,7 @@ describe('collectAgentEvents', () => {
               })
             ),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -590,7 +590,7 @@ describe('collectAgentEvents', () => {
 
   it('reads blank lines as nothing but heartbeats', async () => {
     const body = `\n${encodeEvents([AgentStart.make({})])}\n\n\n${encodeEvents([
-      AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
     ])}\n\n`
 
     const events = await collectEventStream(
@@ -619,7 +619,7 @@ describe('collectAgentEvents', () => {
               headers: { 'x-workflow-run-id': 'run_1' }
             }),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -725,7 +725,7 @@ describe('collectAgentEvents', () => {
               headers: { 'x-workflow-stream-tail-index': '3' }
             }),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -764,7 +764,7 @@ describe('collectAgentEvents', () => {
             }),
             new Response(encodeEvents([LLMTextDelta.make({ text: 'still working' })])),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -802,7 +802,7 @@ describe('collectAgentEvents', () => {
               headers: { 'x-workflow-stream-tail-index': '3' }
             }),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -869,7 +869,7 @@ describe('collectAgentEvents', () => {
             // Heartbeats alone are no progress: the next poll keeps the same index.
             new Response('\n\n'),
             new Response(
-              encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+              encodeEvents([AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })])
             )
           ],
           requests
@@ -1118,7 +1118,7 @@ describe('collectAgentEvents', () => {
         })
       ],
       messages: [],
-      turns: 1,
+      steps: 1,
       usage: zeroAgentUsage
     })
 
@@ -1192,7 +1192,7 @@ describe('collectAgentEvents', () => {
       })
     ]
 
-    const terminal = AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+    const terminal = AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
     const messages = appendAgentMessage([], UserMessage.make({ content: 'Review document' }))
     const originalWebSocket = globalThis.WebSocket
 
@@ -1279,7 +1279,7 @@ describe('collectAgentEvents', () => {
       socket.emitMessage(
         AgentEnd.make({
           messages: [],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       )
@@ -1395,7 +1395,7 @@ describe('collectAgentEvents', () => {
 
       await waitForSent(socket)
 
-      socket.emitMessage(AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage }))
+      socket.emitMessage(AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage }))
       await eventsPromise
 
       expect(socket.sent).toEqual([

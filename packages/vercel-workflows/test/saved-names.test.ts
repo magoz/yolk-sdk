@@ -32,7 +32,7 @@ const savedBy = async (input: {
   readonly tools: ReadonlyArray<string>
   readonly awaitInput?: () => Promise<unknown>
   readonly closeStream?: () => Promise<void>
-  readonly limits?: Pick<VercelAgentWorkflowLoopConfig, 'maxTurns'>
+  readonly limits?: Pick<VercelAgentWorkflowLoopConfig, 'maxSteps'>
 }) => {
   const saved: Array<string> = []
   const model = [...input.model]
@@ -151,7 +151,7 @@ describe('workflow state saved names', () => {
     ],
     [
       'the limit',
-      { model: [modelResult], tools: [toolsResult], limits: { maxTurns: 1 } },
+      { model: [modelResult], tools: [toolsResult], limits: { maxSteps: 1 } },
       '{"maxTurns":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5},"_tag":"MaxTurnsExceeded"}'
     ]
   ])('returns the recorded result when %s ends the run', async (_, input, recorded) => {

@@ -818,7 +818,7 @@ describe('pool under the agent loop', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 4,
+                  maxSteps: 4,
                   maxRetries: 2,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 1
@@ -860,7 +860,7 @@ describe('pool under the agent loop', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 4,
+                  maxSteps: 4,
                   maxRetries: 3,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 1

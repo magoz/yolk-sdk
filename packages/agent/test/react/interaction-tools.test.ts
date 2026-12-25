@@ -143,7 +143,7 @@ describe('interaction chat projection', () => {
       AgentAwaitingInput.make({
         requests: [request],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     )
@@ -188,7 +188,7 @@ describe('interaction chat projection', () => {
             structuredContent: unknownResult.structuredContent
           })
         ],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     )

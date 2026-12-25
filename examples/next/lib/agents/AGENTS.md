@@ -10,9 +10,9 @@ App-owned provider/runtime glue over the domain-free `packages/*` agent stack.
   `/api/agent/realtime/*`, and one-shot voice `/api/agent/voice/{transcribe,speak}` routes.
 - Default text prompt says tools run in parallel and distinguishes durable user knowledge from
   storage sources.
-- Next text runtime has no durable transcript: client sends full protocol transcript each turn.
+- Next text runtime has no durable transcript: client sends full protocol transcript each step.
 - Workflow text runtime has durable execution/streaming; product transcript is still client-owned
-  per turn in v1.
+  per step in v1.
 - Cloudflare direct WS uses append-backed runtime. Missing env/bootstrap is explicit; no
   `/api/agent` fallback.
 - Route/runtime adapters choose package provider layers + tool modules explicitly; do not hide
@@ -86,7 +86,7 @@ App-owned provider/runtime glue over the domain-free `packages/*` agent stack.
 - Subagent types are `general` and `explore` in `workflow-runtime/text-response.ts`; children run
   non-HITL text tools without `question` or `subagent`, because nested HITL resume and recursive
   delegation are disabled in v1.
-- Subagent results include structured metadata for status, timing, model, ids, usage/turns, and
+- Subagent results include structured metadata for status, timing, model, ids, usage/steps, and
   typed failures. Workflow foreground tool results add child usage once; background status/wait
   observations do not re-charge it.
 - Parallel delegation requires multiple `subagent` calls in the same assistant turn;

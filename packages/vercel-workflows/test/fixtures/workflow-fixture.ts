@@ -15,7 +15,7 @@ export async function packageOwnedDirectiveWorkflow(input: FixtureInput): Promis
 
   await runVercelAgentWorkflow({
     input,
-    maxTurns: 4,
+    maxSteps: 4,
     runModelStep: packageModelStep,
     runToolBatchStep: packageToolBatchStep,
     closeStream: packageCloseStep,
@@ -32,7 +32,7 @@ export async function packageHitlDirectiveWorkflow(
 
   return await runVercelAgentWorkflow({
     input,
-    maxTurns: 4,
+    maxSteps: 4,
     runModelStep: packageHitlModelStep,
     runToolBatchStep: packageHitlToolBatchStep,
     awaitInput: async awaitingInput => {

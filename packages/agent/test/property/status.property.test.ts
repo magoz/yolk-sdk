@@ -20,7 +20,7 @@ import {
   ToolExecutionCompleted,
   ToolExecutionStarted,
   ToolResult,
-  TurnStart,
+  StepStart,
   UsageUpdate,
   agentStatusTreeFromEvents,
   idleAgentStatus,
@@ -35,7 +35,7 @@ import { propertyOptions } from './property-options'
 
 const EventKind = Schema.Literals([
   'start',
-  'turn',
+  'step',
   'stream_start',
   'stream_end',
   'delta',
@@ -66,7 +66,7 @@ const terminalKinds: ReadonlySet<EventKind> = new Set(['awaiting', 'end', 'error
 
 const workKinds: ReadonlySet<EventKind> = new Set([
   'start',
-  'turn',
+  'step',
   'stream_start',
   'tool_start',
   'compaction_start',
@@ -94,9 +94,9 @@ const toEvent = ({ kind, slot }: typeof EventCase.Type): AgentEvent =>
   Match.value(kind).pipe(
     Match.withReturnType<AgentEvent>(),
     Match.when('start', () => AgentStart.make({})),
-    Match.when('turn', () => TurnStart.make({ turn: 1 })),
-    Match.when('stream_start', () => LLMStreamStart.make({ turn: 1 })),
-    Match.when('stream_end', () => LLMStreamEnd.make({ turn: 1 })),
+    Match.when('step', () => StepStart.make({ step: 1 })),
+    Match.when('stream_start', () => LLMStreamStart.make({ step: 1 })),
+    Match.when('stream_end', () => LLMStreamEnd.make({ step: 1 })),
     Match.when('delta', () => LLMTextDelta.make({ text: 'x' })),
     Match.when('tool_start', () => ToolExecutionStarted.make({ call: call(slot) })),
     Match.when('tool_end', () =>
@@ -119,11 +119,11 @@ const toEvent = ({ kind, slot }: typeof EventCase.Type): AgentEvent =>
       AgentAwaitingInput.make({
         requests: [approval],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ),
-    Match.when('end', () => AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })),
+    Match.when('end', () => AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })),
     Match.when('error', () =>
       AgentError.make({ code: 'provider_error', message: 'failed', retryable: false })
     ),
@@ -263,7 +263,7 @@ describe('agent status property tests', () => {
 
       const done = nextAgentStatus(
         idleAgentStatus,
-        AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+        AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
       )
 
       expect(neutral.map(toEvent).reduce(nextAgentStatus, done)).toBe(done)

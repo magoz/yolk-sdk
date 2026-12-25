@@ -564,7 +564,7 @@ describe('runVercelAgentWorkflow', () => {
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
-      maxTurns: 2,
+      maxSteps: 2,
       toolBatchStepRetry: { maxAttempts: 2 },
       runModelStep: input =>
         step(() =>
@@ -618,7 +618,7 @@ describe('runVercelAgentWorkflow', () => {
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
-      maxTurns: 2,
+      maxSteps: 2,
       toolBatchStepRetry: { maxAttempts: 2 },
       runModelStep: input =>
         step(() => {
@@ -854,12 +854,12 @@ describe('runVercelAgentWorkflow', () => {
     expect(errors).toEqual([error])
   })
 
-  it('writes max-turn error when loop does not terminate', async () => {
+  it('writes max-step error when loop does not terminate', async () => {
     const errors: Array<unknown> = []
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
-      maxTurns: 2,
+      maxSteps: 2,
       runModelStep: input => step(() => toolModelResult(input)),
       runToolBatchStep: input => step(() => toolBatchResult(input)),
       closeStream: emptyStep,
@@ -873,19 +873,19 @@ describe('runVercelAgentWorkflow', () => {
     expect(result).toMatchObject({ maxTurns: 2 })
     expect(errors).toHaveLength(1)
     expect(errors[0]).toBeInstanceOf(Error)
-    expect(String(errors[0])).toContain('exceeded max turns: 2')
+    expect(String(errors[0])).toContain('exceeded max steps: 2')
   })
 
   it.each([
     [0, 1],
     [-1, 1],
     [1.9, 1]
-  ])('normalizes finite max turns (%s) to %s', async (configured, expectedTurns) => {
+  ])('normalizes finite max steps (%s) to %s', async (configured, expectedSteps) => {
     let modelTurns = 0
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
-      maxTurns: configured,
+      maxSteps: configured,
       runModelStep: input =>
         step(() => {
           modelTurns += 1
@@ -897,20 +897,20 @@ describe('runVercelAgentWorkflow', () => {
       writeError: emptyStep
     })
 
-    const expectedResultFields = { maxTurns: expectedTurns }
+    const expectedResultFields = { maxTurns: expectedSteps }
     expect(result._tag).toBe('MaxTurnsExceeded')
     expect(result).toMatchObject(expectedResultFields)
-    expect(modelTurns).toBe(expectedTurns)
+    expect(modelTurns).toBe(expectedSteps)
   })
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
-    'normalizes non-finite max turns (%s) to the default',
+    'normalizes non-finite max steps (%s) to the default',
     async configured => {
       let modelTurns = 0
 
       const result = await runWorkflow({
         input: { request: 'request-1', context: 'ctx-1' },
-        maxTurns: configured,
+        maxSteps: configured,
         runModelStep: input =>
           step(() => {
             modelTurns += 1

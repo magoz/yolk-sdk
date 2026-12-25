@@ -15,7 +15,7 @@ There is no `World`.
 | `@yolk-sdk/harness/driver`                | `src/driver.ts`                | `Driver` + `makeHarness`                                                                                                              |
 | `@yolk-sdk/harness/driver/memory`         | `src/driver/memory.ts`         | In-memory driver + harness layer for tests                                                                                            |
 | `@yolk-sdk/harness/driver/durable-object` | `src/driver/durable-object.ts` | Snapshot `RunStore` + driver for Durable Object storage                                                                               |
-| `@yolk-sdk/harness/outcome`               | `src/outcome.ts`               | `attemptModelTurn` / `attemptToolBatch` step outcomes (`Completed`, `AwaitingInput`, `Retry`, `Continue`, `RecoverFull`, `Compacted`) |
+| `@yolk-sdk/harness/outcome`               | `src/outcome.ts`               | `attemptModelStep` / `attemptToolBatch` step outcomes (`Completed`, `AwaitingInput`, `Retry`, `Continue`, `RecoverFull`, `Compacted`) |
 
 ## Boundaries
 
@@ -145,7 +145,7 @@ There is no `World`.
   blindly replay old generation strings. Persisted partial responses may be re-admitted only after
   protocol/host validation against the fresh park. Parked waits are not shutdown claims and are
   absent from the claim sweep.
-- `attemptModelTurn` classifies one `runModelTurn` invocation after that stream's
+- `attemptModelStep` classifies one `runModelStep` invocation after that stream's
   `LoopConfig.maxRetries` / provider retries. It does not add another retry loop. Hosts that own
   physical-attempt scheduling should use `maxRetries: 0` and no retry decorator. Incomplete streams
   (`LLMError.responseIssue === 'missing_done'`) recover as `RecoverFull` / `Continue` without
@@ -153,8 +153,8 @@ There is no `World`.
   `onEvent` sink errors, compact errors (including Abort), and admission Abort are never classified
   as provider `Retry`/`Continue`. `Continue` keeps partial text/reasoning (with its replay
   state)/completed calls without new message IDs and does not execute tools; replay state alone is
-  not output, so a turn that published only signed thinking recovers as `RecoverFull`. `Completed`
-  and `Continue` carry `ModelTurnResult.usageUnavailable` (`modelTurnResult` copies the result's
-  fields explicitly; a new `ModelTurnResult` field goes there too).
+  not output, so a step that published only signed thinking recovers as `RecoverFull`. `Completed`
+  and `Continue` carry `ModelStepResult.usageUnavailable` (`modelStepResult` copies the result's
+  fields explicitly; a new `ModelStepResult` field goes there too).
 - `attemptToolBatch` `Completed` continues when tools executed. Pending HITL fences the whole batch;
   `AwaitingInput` does not invent mixed executed siblings.

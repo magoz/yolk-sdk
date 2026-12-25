@@ -21,7 +21,7 @@ const tinyPng = Buffer.from(
 
 const agentResponse = [
   encodeEvent(AgentStart.make({})),
-  encodeEvent(AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage }))
+  encodeEvent(AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage }))
 ].join('\n')
 
 const capturedImageParts = (body: string) => {

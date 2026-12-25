@@ -26,7 +26,7 @@ Every variant is an Effect Schema class, so a status encodes to JSON with
 | `QuestionRequest`, `InputRequest`           | `question`   |
 | (reserved for logins and credentials)       | `auth`       |
 
-One pause can hold several requests (same-turn sibling calls). `agentBlockedKind` reports one kind
+One pause can hold several requests (same-step sibling calls). `agentBlockedKind` reports one kind
 for the batch, `auth` over `permission` over `question`; `hitlRequestBlockedKind` gives each
 request's own kind.
 
@@ -41,7 +41,7 @@ status = nextAgentStatus(status, event)
 
 | Event                                                               | Status                                    |
 | ------------------------------------------------------------------- | ----------------------------------------- |
-| `AgentStart`, `TurnStart`                                           | `Working(Busy)`                           |
+| `AgentStart`, `StepStart`                                           | `Working(Busy)`                           |
 | `LLMStreamStart`                                                    | `Working(Generating)`                     |
 | `ToolExecutionStarted` / `Completed`, `Accepted`, `Error`           | adds / removes a running tool             |
 | `CompactionStart` / `CompactionEnd`                                 | `Working(Compacting)` / `Busy`            |
@@ -49,7 +49,7 @@ status = nextAgentStatus(status, event)
 | `AgentAwaitingInput`                                                | `Blocked`                                 |
 | `AgentEnd`                                                          | `Done`                                    |
 | `AgentError` with code `aborted` and `abortReason` `user` (or none) | `Idle`                                    |
-| any other `AgentError`, including `system` and `max_turns` aborts   | `Failed`                                  |
+| any other `AgentError`, including `system` and `max_steps` aborts   | `Failed`                                  |
 
 Other events leave the status unchanged. Work events mean the run is working whatever came
 before, so a resumed durable stream leaves `Blocked` even when it does not replay `AgentStart`.
@@ -71,7 +71,7 @@ A host that keeps a chat projection and folds status itself gets the same fence 
 model step, a replayed start of a finished call, a pause whose every call is past its request).
 A pause naming some such calls comes back with only its pending requests. Folding every event
 instead would show `Blocked` with no card to answer. When the event's model step started before
-the projection's first event (a mid-turn snapshot rebuild) and names its turn (`executionTurn`),
+the projection's first event (a mid-step snapshot rebuild) and names its step (`executionStep`),
 the step also returns `missedStart`, the `LLMStreamStart` the projection applied first: fold it
 before `statusEvent`.
 

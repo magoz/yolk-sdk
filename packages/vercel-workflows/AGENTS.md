@@ -78,9 +78,9 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   `${stepId}:${attempt}:${crypto.randomUUID()}`, never `${stepId}:${attempt}` alone: Workflow 5.8
   speculative execution re-runs a discarded body under the same attempt; non-empty, trimmed, or
   sequencing throws). The sequencer appends it to the id and sets the event's `executionId` field
-  and `executionTurn` (its `turn`, a non-negative safe integer or sequencing throws; it must equal
-  the model call's `LLMStreamStart.turn`: clients that missed the start start the turn from it, and
-  a lower turn drops the execution as stale), both removed without it, and, on every event,
+  and `executionTurn` (its `step`, a non-negative safe integer or sequencing throws; it must equal
+  the model call's `LLMStreamStart.step`: clients that missed the start start the step from it, and
+  a lower step drops the execution as stale), both removed without it, and, on every event,
   `streamId` (so a terminal event closes its own run), which `@yolk-sdk/agent` clients route by;
   without it a re-execution's different answer reuses the first one's ids and de-dupe splices them.
   Host events (promoted user messages, the terminal event written after the commit) never carry it,
@@ -98,7 +98,7 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
 - Tool batch steps must return one `ToolResultMessage` per host call, including failed `isError`
   results, before the next model step.
 - Treat cancellation as host-observable state; do not assume Vercel preempts active steps.
-- Keep max-turn guard explicit and terminal.
+- Keep max-step guard explicit and terminal.
 - Model/tool/await-input step retries are opt-in; their default is `noWorkflowStepRetry`
   (`maxAttempts: 1`) because streamed retries replay chunks. `eventId` de-dupe alone never makes a
   retried model step safe; its live events need an `executionId`. The close step defaults to
@@ -123,7 +123,7 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
 - Contract tests live under `test/`.
 - Test-local rules live in `test/AGENTS.md`.
 - Cover no-tool completion, tool continuation, HITL await/resume, tool ordering, step failure, retry
-  policy, close failure, and max-turn guard.
+  policy, close failure, and max-step guard.
 - Run `pnpm --filter @yolk-sdk/vercel-workflows test:workflow` after touching package-owned
   directive fixtures.
 - Use fake step callbacks for pure contract tests; use `@workflow/vitest` for real directive

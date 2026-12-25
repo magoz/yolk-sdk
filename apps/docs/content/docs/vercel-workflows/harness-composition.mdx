@@ -3,7 +3,7 @@ title: Harness composition
 description: Compose a finalized model collector with Vercel Workflows, and why harness outcomes are not drop-in.
 ---
 
-Use this recipe when a durable Vercel Workflow should run one **finalized** model turn per step. The
+Use this recipe when a durable Vercel Workflow should run one **finalized** model step per Workflow step. The
 Next example already does that. `@yolk-sdk/harness/outcome` is an optional classification API for
 hosts that choose recovery policy explicitly. It is not the current Next Workflow implementation,
 not a line-reduction adapter, and not a Workflow Driver.
@@ -12,8 +12,8 @@ not a line-reduction adapter, and not a Workflow Driver.
 
 | Path                  | What it does                                                                                                        | Status             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| Finalized collector   | `collectModelTurn(runModelTurn(...))` inside a host `'use step'`, then `runVercelAgentWorkflow`                     | Current Next host  |
-| Optional outcome seam | `attemptModelTurn` / `attemptToolBatch` inside a host step, plus explicit recovery, checkpoint, and wire projection | Future host policy |
+| Finalized collector   | `collectModelStep(runModelStep(...))` inside a host `'use step'`, then `runVercelAgentWorkflow`                     | Current Next host  |
+| Optional outcome seam | `attemptModelStep` / `attemptToolBatch` inside a host step, plus explicit recovery, checkpoint, and wire projection | Future host policy |
 
 Do not mix them accidentally. Substituting harness outcomes into the current Next model step would
 change failure handling, tool admission, retry scheduling, and compaction, not merely wrap the same
@@ -55,28 +55,28 @@ export async function runHostModelStep(
 runHostModelStep.maxRetries = 0
 ```
 
-Inside that runtime step, fold one finalized turn with decoded cumulative usage. Fragment.
-`hostDecodeUsage`, `hostModelTurnConfig`, `hostWriteEvent`, and `hostLoopLayer` are host-owned:
+Inside that runtime step, fold one finalized model step with decoded cumulative usage. Fragment.
+`hostDecodeUsage`, `hostModelStepConfig`, `hostWriteEvent`, and `hostLoopLayer` are host-owned:
 
 ```ts
 import { Effect } from 'effect'
-import { collectModelTurn, runModelTurn } from '@yolk-sdk/agent/loop'
+import { collectModelStep, runModelStep } from '@yolk-sdk/agent/loop'
 
 const initialUsage = yield * hostDecodeUsage(input.state.usage)
 const { assistantMessage, toolCalls, usage, stopReason } =
   yield *
-  collectModelTurn(runModelTurn(hostModelTurnConfig), {
+  collectModelStep(runModelStep(hostModelStepConfig), {
     initialUsage,
     onEvent: hostWriteEvent
   }).pipe(Effect.provide(hostLoopLayer))
 ```
 
-`collectModelTurn` projects a successful collection to a finalized `ModelTurnResult` and re-fails
+`collectModelStep` projects a successful collection to a finalized `ModelStepResult` and re-fails
 unsuccessful collection outcomes. Partial output is not a continuation.
 
 The step must project **accumulated** wire state, not the new assistant message alone: prior
 `messages` and `createdMessages` plus the current assistant, cumulative `usage` (decoded
-`initialUsage` plus this turn), carried `eventSequence` after durable writes, and `done` from the
+`initialUsage` plus this step), carried `eventSequence` after durable writes, and `done` from the
 finalized stop reason. Decode those fields from the incoming step state; encode the next values onto
 the Workflow result. Protocol classes and Effects stay inside the step.
 
@@ -107,12 +107,12 @@ safe tool admission. See [Model step](./step-contracts#model-step).
 
 | Layer                                      | What it retries                                                                         |
 | ------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `@yolk-sdk/agent/loop` `runModelTurn`      | Retryable LLM errors inside one invocation (`LoopConfig.maxRetries`)                    |
+| `@yolk-sdk/agent/loop` `runModelStep`      | Retryable LLM errors inside one invocation (`LoopConfig.maxRetries`)                    |
 | Workflow step `maxRetries`                 | Platform re-execution of the whole step; Next streamed steps set `0`                    |
-| `attemptModelTurn` `Retry` / `RecoverFull` | Classification after the inner stream; the host must schedule the next physical attempt |
+| `attemptModelStep` `Retry` / `RecoverFull` | Classification after the inner stream; the host must schedule the next physical attempt |
 
 Incomplete `missing_done` streams are not retryable, so they do not consume the inner
-`runModelTurn` budget. `attemptModelTurn` classifies **one** `runModelTurn` invocation after that
+`runModelStep` budget. `attemptModelStep` classifies **one** `runModelStep` invocation after that
 stream's configured loop/provider retries. It does not add another retry loop. Hosts that own
 physical-attempt scheduling should pass `LoopConfig.maxRetries: 0` and skip retry decorators.
 Looping on `Retry` / `RecoverFull` inside the same Workflow step would stack scheduling on top of
@@ -120,17 +120,17 @@ retries the collector already ran. See [Retry policy](./step-contracts#retry-pol
 
 ## Continue is not tool execution
 
-`attemptModelTurn` may return `Continue` with partial text/reasoning and completed tool calls after
+`attemptModelStep` may return `Continue` with partial text/reasoning and completed tool calls after
 output has started. Harness continuation **does not execute those tools** and does not invent
 message IDs.
 
 Mapping `Continue.toolCalls` into a Workflow model result (`done: false` plus `toolCalls`) would
-dispatch tools from an incomplete model turn. If a host opts into `Continue`, it must keep those
-calls off the ordinary `runToolBatchStep` path until a later finalized turn.
+dispatch tools from an incomplete model step. If a host opts into `Continue`, it must keep those
+calls off the ordinary `runToolBatchStep` path until a later finalized step.
 
 ## Optional outcome seam
 
-You may call `attemptModelTurn` / `attemptToolBatch` **inside a host `'use step'`** only when that
+You may call `attemptModelStep` / `attemptToolBatch` **inside a host `'use step'`** only when that
 host also owns:
 
 - recovery scheduling (retry, continue without tools, or fail)
@@ -139,7 +139,7 @@ host also owns:
   `awaitingInput`)
 
 This is not current Next policy. Next keeps the finalized collector visible in the model step.
-Workflow loop state is transcript, usage, turn, sequence, and `done`. It is not a harness recovery
+Workflow loop state is transcript, usage, `turn` (the model step's number), sequence, and `done`. It is not a harness recovery
 checkpoint.
 
 Fragment. `hostPersistCompacted`, `hostScheduleRetry`, `hostLoopLayer`, and `hostCheckpoint` are
@@ -147,10 +147,10 @@ host-owned placeholders, not SDK exports. Keep this inside a `'use step'` functi
 
 ```ts
 import { Effect } from 'effect'
-import { attemptModelTurn } from '@yolk-sdk/harness/outcome'
+import { attemptModelStep } from '@yolk-sdk/harness/outcome'
 
 const outcome = await Effect.runPromise(
-  attemptModelTurn(hostModelTurnConfig, {
+  attemptModelStep(hostModelStepConfig, {
     onEvent: hostWriteEvent,
     overflowCompactionAttempt: hostCheckpoint.overflowCompactionAttempt,
     compact: hostCompact

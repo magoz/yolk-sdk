@@ -148,7 +148,7 @@ describe('background acceptance projection', () => {
 })
 
 // Replays intentionally carry no event IDs and conflicting names/arguments.
-it('preserves the whole accepted call across all active replays, end and a new turn', () => {
+it('preserves the whole accepted call across all active replays, end and a new step', () => {
   const changed = ToolCall.make({ ...call, name: 'replayed-name', params: { changed: true } })
 
   let reducerState = reduceAgentChatState(
@@ -202,8 +202,8 @@ it('preserves the whole accepted call across all active replays, end and a new t
   // part.
   for (const boundary of [
     undefined,
-    AgentEnd.make({ messages: transcript, turns: 1, usage: zeroAgentUsage }),
-    UserMessageEvent.make({ message: UserMessage.make({ content: 'next turn' }) })
+    AgentEnd.make({ messages: transcript, steps: 1, usage: zeroAgentUsage }),
+    UserMessageEvent.make({ message: UserMessage.make({ content: 'next step' }) })
   ]) {
     if (boundary !== undefined) apply(boundary)
 
@@ -235,7 +235,7 @@ it('preserves the whole accepted call across all active replays, end and a new t
 })
 
 it('keeps the accepted call after AgentStart, giving another call with its id a part of its own (#352)', () => {
-  // Before the run's first model turn, the model's events replay an earlier run's and the accepted
+  // Before the run's first model step, the model's events replay an earlier run's and the accepted
   // call's own start replays it: both stay fenced. A host event naming another call with the id
   // (a resumed run's tool batch) is that call's.
   const changed = ToolCall.make({ ...call, name: 'replayed-name', params: { changed: true } })
@@ -286,7 +286,7 @@ it('keeps the accepted call after AgentStart, giving another call with its id a 
 
 describe('a replay of the accepted call after a resumed call reused its id (#354)', () => {
   // The run ended with `work` handed to a background owner (the transcript acknowledges it). The
-  // next run resumes a call reusing the id; before its first model turn, replays without event ids
+  // next run resumes a call reusing the id; before its first model step, replays without event ids
   // of the accepted call's model events arrive. They fence the accepted call, not the resumed one.
   const resumedCall = ToolCall.make({ ...call, name: 'resumed', params: { other: true } })
 
@@ -297,7 +297,7 @@ describe('a replay of the accepted call after a resumed call reused its id (#354
 
   const events: ReadonlyArray<AgentEvent> = [
     accepted,
-    AgentEnd.make({ messages: acknowledgedMessages, turns: 1, usage: zeroAgentUsage }),
+    AgentEnd.make({ messages: acknowledgedMessages, steps: 1, usage: zeroAgentUsage }),
     AgentStart.make({ eventId: 'start-2' }),
     ToolExecutionStarted.make({ eventId: 'resumed-start', call: resumedCall }),
     ToolInputStart.make({ id: call.id, name: call.name }),
@@ -538,7 +538,7 @@ it('keeps the chat status when a replayed start reaches a settled call', () => {
       AgentStart.make({}),
       started,
       settle,
-      AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
     ].reduce(
       (state, event) => reduceAgentChatState(state, AgentChatAction.Event({ event })),
       initialAgentChatState

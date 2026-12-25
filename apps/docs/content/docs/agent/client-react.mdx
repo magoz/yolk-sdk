@@ -119,31 +119,31 @@ same rows in order. An empty assistant answer omitted live can count on rebuild,
 Rebuilding after edits or out-of-order insertions can also change ids.
 `stepAgentChatProjectionAll` reports `messageIdsChanged` when a batch changes the row ids.
 
-A retried or redelivered model step streams a second answer for the same turn. Events from a
+A retried or redelivered model step streams a second answer for the same step. Events from a
 model call can carry `executionId` and `streamId` (its run); the chat projection, the `useAgentChat`
-reducer and `reduceAgentEvents` route by them, per run and turn. When a newer execution of a turn
+reducer and `reduceAgentEvents` route by them, per run and step. When a newer execution of a step
 starts, the older one's output (streaming text, its assistant message, tool calls nothing acted on)
-is removed and its later events are dropped; a start for an older turn, or after its run's
+is removed and its later events are dropped; a start for an older step, or after its run's
 terminal event, is dropped.
-At `AgentEnd` and `AgentAwaitingInput`, each turn in which a newer execution superseded an older one
+At `AgentEnd` and `AgentAwaitingInput`, each step in which a newer execution superseded an older one
 shows the committed answer from the event's messages, with its tool calls' state; before that
-event, a non-final turn whose older execution committed shows the newer one. A turn retried after a
-user message and a client that connected mid-turn have
+event, a non-final step whose older execution committed shows the newer one. A step retried after a
+user message and a client that connected mid-step have
 [limits](../vercel-workflows#emit-replay-safe-stream-events). A model event whose execution this
-client never saw start but that names its turn (`executionTurn`) starts that turn first, as its
+client never saw start but that names its step (`executionStep`) starts that step first, as its
 `LLMStreamStart` would have, keeping the draft. Hosts folding status beside the projection fold
 `stepAgentChatProjection`'s `missedStart` before its `statusEvent`. Keep the projection's
-`executions` and `turnStart` with its `seenEventIds`, and reset `executions` to `[]` per run if
+`executions` and `stepStart` with its `seenEventIds`, and reset `executions` to `[]` per run if
 events carry no `streamId`. Events without `executionId` only discard output still streaming at the
 next `LLMStreamStart`.
 
-Providers can reuse tool call ids across turns. The chat projection and the `useAgentChat` reducer
-record where the latest model turn starts (`turnStart`), and a turn's tool events only match a
-call after it, so a later turn's call never changes an earlier turn's call with the same id. A
+Providers can reuse tool call ids across steps. The chat projection and the `useAgentChat` reducer
+record where the latest model step starts (`stepStart`), and a step's tool events only match a
+call after it, so a later step's call never changes an earlier step's call with the same id. A
 replayed or late request or tool-batch event updates the earlier part holding the same call (send
 the call as the model emitted it), and a replayed answer the part holding its request, also when
-the latest turn holds another call reusing the id: a replay of an earlier turn's pause leaves a
-later turn's pending card, and the status blocked on it, alone. An answer whose request no part
+the latest step holds another call reusing the id: a replay of an earlier step's pause leaves a
+later step's pending card, and the status blocked on it, alone. An answer whose request no part
 holds changes nothing when the call it reaches holds another request or already has its result (a
 stale answer), and a denial answers only a pending approval (or a call holding no request);
 `reduceAgentEvents` reads its runs the same way. A replayed request (or `AgentAwaitingInput`)
@@ -154,26 +154,26 @@ status beside the projection gets the same answer from `stepAgentChatProjection`
 running call stopped by an abort is asked again when the next run resumes it. A replayed start of
 the same call leaves a completed, accepted or errored call, and the status, alone. `AgentStart` and
 a local submit (or answer, regenerate, edit) mark a run start, so a resumed run's tool batch,
-which runs before the run's first model turn, acts on the paused call, or adds its own, never on an
-earlier turn's call reusing its id. Before any start is seen, and in `applyAgentEventToChatMessages`, a tool event matches the last message
+which runs before the run's first model step, acts on the paused call, or adds its own, never on an
+earlier step's call reusing its id. Before any start is seen, and in `applyAgentEventToChatMessages`, a tool event matches the last message
 holding the call (answers and added results update only that one). `reduceAgentEvents` scopes its
-tool runs the same way (`turnStart` on its state): a later turn's call reusing an id gets its own
-run, also when the id was an accepted background call's, so `toolRuns` can hold one run per turn
+tool runs the same way (`stepStart` on its state): a later step's call reusing an id gets its own
+run, also when the id was an accepted background call's, so `toolRuns` can hold one run per step
 for an id (the last is the latest). It follows the same request rule and status fence: a replayed
 request leaves a run already answered, cancelled, denied or finished alone (a running call is asked
 again), and a replayed pause blocks only on its pending requests.
 
 A completed or errored card keeps its result. A new start or request with different arguments gets
 its own card. `ToolInputStart` streams separately until `ToolInputEnd` identifies the call. If the
-turn already shows that call, the temporary card goes away. An `AssistantMessage` for the same call
+step already shows that call, the temporary card goes away. An `AssistantMessage` for the same call
 keeps the existing card's state. After a promoted steer, an empty answer leaves earlier output
 visible once.
 
 ### Repeated polls
 
-Keep `eventId` stable on redelivery and include `streamId`. After the model turn starts, a new
+Keep `eventId` stable on redelivery and include `streamId`. After the model step starts, a new
 `ToolExecutionStarted`, `ToolExecutionCompleted` or `ToolExecutionError` event id on that stream can
-identify a new poll before its model call arrives. This applies when the turn lacks the call id and
+identify a new poll before its model call arrives. This applies when the step lacks the call id and
 the earlier call is neither running nor accepted. A terminal event ends this window. In
 `reduceAgentEvents`, a `UserMessage` also ends it.
 
@@ -186,21 +186,21 @@ stream's card only by matching the full call or request.
 
 A host that keeps its own snapshot (stored messages, pending requests, accepted interaction
 receipts) rebuilds chat state with `buildAgentChatMessages`. Its `toolRuns` can hold runs of
-several turns for one call id (one per turn from `reduceAgentEvents`, or pending requests from
-`toolRunsFromHitlRequests` beside an earlier turn's receipt), so each run goes to one card, later
+several steps for one call id (one per step from `reduceAgentEvents`, or pending requests from
+`toolRunsFromHitlRequests` beside an earlier step's receipt), so each run goes to one card, later
 runs first, each card taking at most one. A run holding a call (its own or its request's) takes the
 last card holding the same call (id, name and arguments equal). A run holding no call (an input
 still streaming, an answer or denial without its request) that answers an earlier run's request
 takes that run's card (a later denial wins over the pending approval it denies), else the last card
 with its id that no run took (one without a result message first while the run still waits on
 its result: an input streaming, a submitted interaction). A card no run reaches shows its
-own result message: the result after it, never another turn's reusing the id (a result with no
+own result message: the result after it, never another step's reusing the id (a result with no
 card before it shows on its own).
 
 Give each run the call as the transcript holds it (`toolRunsFromHitlRequests` does, from the loop's
 requests). A run whose call equals no card's (arguments you normalized or re-serialized) falls back
 to the last card with its id and name that no run took and that has no result message, and shows
-nowhere when there is none; a different name is another turn's call.
+nowhere when there is none; a different name is another step's call.
 
 When the snapshot's run may resume (a HITL answer, a stopped run going on), mark a run start on the
 rebuilt state:
@@ -230,16 +230,16 @@ const client = markAgentRunStart({ ...initialAgentClientState, messages, toolRun
 ```
 
 The resumed run's `AgentStart` can lie before your stream cursor, and its tool batch runs before
-its first model turn. Without a start, the batch acts on the last card or run holding its call id,
-which can be an earlier turn's (client runs kept from earlier turns, or stored messages that lag the
+its first model step. Without a start, the batch acts on the last card or run holding its call id,
+which can be an earlier step's (client runs kept from earlier steps, or stored messages that lag the
 run). With the run start, it reaches the snapshot's cards and runs only as the same call or, for
-answers, the one holding their request, and adds its own otherwise. A snapshot taken mid-turn keeps
-working: that turn's later host events name calls in the snapshot's last message and find them as
-the same call. Its model events carrying `executionTurn` with their `executionId` (the
-vercel-workflows sequencer sets both) start the turn they name, as its missed `LLMStreamStart`
-would, so a reused id among them stays off earlier turns' calls. Model events without
-`executionTurn` before the next `LLMStreamStart` count as replays of an earlier run's, so a reused
-id among them can still reach an earlier turn's call, as without a start. A client that missed a
-run's `LLMStreamStart` otherwise (it connected mid-turn after a local submit, or an `AgentStart`
-replayed without `eventId` after the turn's start, whose replay its event id then dedupes) has the
+answers, the one holding their request, and adds its own otherwise. A snapshot taken mid-step keeps
+working: that step's later host events name calls in the snapshot's last message and find them as
+the same call. Its model events carrying `executionStep` with their `executionId` (the
+vercel-workflows sequencer sets both) start the step they name, as its missed `LLMStreamStart`
+would, so a reused id among them stays off earlier steps' calls. Model events without
+`executionStep` before the next `LLMStreamStart` count as replays of an earlier run's, so a reused
+id among them can still reach an earlier step's call, as without a start. A client that missed a
+run's `LLMStreamStart` otherwise (it connected mid-step after a local submit, or an `AgentStart`
+replayed without `eventId` after the step's start, whose replay its event id then dedupes) has the
 same limit for such events. The next `AgentStart` or `LLMStreamStart` replaces the run start.

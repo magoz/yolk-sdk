@@ -27,7 +27,7 @@ import { Array as Arr, Data, Equal, Match, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   agentEventToolCallIds,
-  disputedAgentTurns,
+  disputedAgentSteps,
   missedAgentExecutionStart,
   recordAgentExecutionEvent,
   routeAgentExecutionEvent,
@@ -147,8 +147,8 @@ export type AgentClientState = {
   readonly text: string
   readonly reasoning: string
   /**
-   * Tool runs in the order their calls appeared. Providers reuse call ids across turns, so a call
-   * id can have several runs (see `turnStart`); reading them by id, the last run is the latest.
+   * Tool runs in the order their calls appeared. Providers reuse call ids across steps, so a call
+   * id can have several runs (see `stepStart`); reading them by id, the last run is the latest.
    */
   readonly toolRuns: ReadonlyArray<AgentToolRun>
   readonly seenEventIds: ReadonlyArray<string>
@@ -158,65 +158,65 @@ export type AgentClientState = {
    */
   readonly executions?: AgentExecutions<AgentClientExecutionOutput>
   /**
-   * The latest model turn's start (`AgentClientTurnStart`); carry it with `seenEventIds` and
-   * `toolRuns`. `AgentStart` and a local submit set a run start (`runTurnStart`). Absent until a
+   * The latest model step's start (`AgentClientStepStart`); carry it with `seenEventIds` and
+   * `toolRuns`. `AgentStart` and a local submit set a run start (`runStepStart`). Absent until a
    * start is seen and in states built before it: lookup then spans all runs, so a repeated call
-   * can look like a replay of an earlier turn.
+   * can look like a replay of an earlier step.
    */
-  readonly turnStart?: AgentClientTurnStart
+  readonly stepStart?: AgentClientStepStart
 }
 
 /**
- * Where the latest turn's runs start in `toolRuns`: a model turn's start
- * (`AgentClientModelTurnStart`) or a run's (`AgentClientRunStart`). Providers reuse tool call ids
- * across turns, so a turn's events act on its own runs, from `firstRun` on.
+ * Where the latest step's runs start in `toolRuns`: a model step's start
+ * (`AgentClientModelStepStart`) or a run's (`AgentClientRunStart`). Providers reuse tool call ids
+ * across steps, so a step's events act on its own runs, from `firstRun` on.
  */
-export type AgentClientTurnStart = AgentClientModelTurnStart | AgentClientRunStart
+export type AgentClientStepStart = AgentClientModelStepStart | AgentClientRunStart
 
 /**
- * The start of the latest model turn the client state saw (its `LLMStreamStart`, with or without
+ * The start of the latest model step the client state saw (its `LLMStreamStart`, with or without
  * `executionId`). The model's events (input, provider results) act only on its runs, so a later
- * turn's call reusing an id gets a run of its own; host events (requests, the tool batch, answers)
+ * step's call reusing an id gets a run of its own; host events (requests, the tool batch, answers)
  * there first, else on the earlier run they replay (a replay without event id, or a batch event
- * after the next turn started): a request or batch event the last earlier run holding the same
+ * after the next step started): a request or batch event the last earlier run holding the same
  * call, an answer the last earlier run holding its request.
  */
-export type AgentClientModelTurnStart = {
+export type AgentClientModelStepStart = {
   /** The start's `streamId` (`''` when none). */
   readonly streamId: string
-  readonly turn: number
-  /** The index in `toolRuns` of the turn's first run; the runs before it are earlier turns'. */
+  readonly step: number
+  /** The index in `toolRuns` of the step's first run; the runs before it are earlier steps'. */
   readonly firstRun: number
   /**
-   * A terminal event or user message followed the start: a later start of the same turn number is
-   * a new turn (a run that numbers its turns afresh), not a retry of this one.
+   * A terminal event or user message followed the start: a later start of the same step number is
+   * a new step (a run that numbers its steps afresh), not a retry of this one.
    */
   readonly closed?: true
   readonly run?: undefined
   /**
-   * The starts of the earlier turns seen since `AgentStart` (oldest first; absent in states built
-   * before it), the run's start among them as turn `0`: each earlier turn's runs run from its
-   * `firstRun` up to the next start's, so a reconciled earlier turn (`AgentAwaitingInput`,
+   * The starts of the earlier steps seen since `AgentStart` (oldest first; absent in states built
+   * before it), the run's start among them as step `0`: each earlier step's runs run from its
+   * `firstRun` up to the next start's, so a reconciled earlier step (`AgentAwaitingInput`,
    * `AgentEnd`) only changes its own runs.
    */
-  readonly earlier?: ReadonlyArray<AgentClientEarlierTurnStart>
+  readonly earlier?: ReadonlyArray<AgentClientEarlierStepStart>
 }
 
 /**
- * A run's start (`AgentStart`, `submitAgentUserMessage`), before its first model turn: the runs
- * kept so far are earlier turns'. A resumed run's tool batch comes before its first model turn: its
+ * A run's start (`AgentStart`, `submitAgentUserMessage`), before its first model step: the runs
+ * kept so far are earlier steps'. A resumed run's tool batch comes before its first model step: its
  * host events reach those runs only as the same call or the request an answer answers, else add
- * runs of their own, so a provider's reused call id never lands on an earlier turn's call. The
+ * runs of their own, so a provider's reused call id never lands on an earlier step's call. The
  * model's events then replay an earlier run's (a run's own model output follows an
  * `LLMStreamStart`): they act on the runs before `firstRun` when one holds their id, else on the
  * run's own (a host that streams without `LLMStreamStart`). The run's first `LLMStreamStart` starts
- * a new turn (turn `0` in `earlier`).
+ * a new step (step `0` in `earlier`).
  */
 export type AgentClientRunStart = {
   /** The `AgentStart`'s `streamId` (`''` when none, and for a local submit). */
   readonly streamId: string
-  /** The loop numbers model turns from 1. */
-  readonly turn: 0
+  /** The loop numbers model steps from 1. */
+  readonly step: 0
   /** The index in `toolRuns` of the run's first run. */
   readonly firstRun: number
   readonly closed?: undefined
@@ -224,11 +224,11 @@ export type AgentClientRunStart = {
   readonly earlier?: undefined
 }
 
-/** An earlier turn's start (`AgentClientModelTurnStart.earlier`). */
-export type AgentClientEarlierTurnStart = {
+/** An earlier step's start (`AgentClientModelStepStart.earlier`). */
+export type AgentClientEarlierStepStart = {
   readonly streamId: string
-  readonly turn: number
-  /** The index in `toolRuns` of the turn's first run. */
+  readonly step: number
+  /** The index in `toolRuns` of the step's first run. */
   readonly firstRun: number
 }
 
@@ -324,40 +324,40 @@ const isRetainedToolRun = (run: AgentToolRun) =>
   Predicate.isTagged(run, 'InteractionSubmitted') ||
   (Predicate.isTagged(run, 'Executing') && run.interaction === true)
 
-/** The index of the latest turn's first run; `0` (every run) when no turn start is known. */
-const turnFirstRun = (state: AgentClientState) =>
-  state.turnStart === undefined
+/** The index of the latest step's first run; `0` (every run) when no step start is known. */
+const stepFirstRun = (state: AgentClientState) =>
+  state.stepStart === undefined
     ? 0
-    : Math.min(Math.max(state.turnStart.firstRun, 0), state.toolRuns.length)
+    : Math.min(Math.max(state.stepStart.firstRun, 0), state.toolRuns.length)
 
 /**
- * Whether a run at `index` is one the model's events about `callId` may act on: the latest turn's.
- * Before a run's first model turn (`AgentClientRunStart`), a model event replays an earlier run's,
+ * Whether a run at `index` is one the model's events about `callId` may act on: the latest step's.
+ * Before a run's first model step (`AgentClientRunStart`), a model event replays an earlier run's,
  * so the runs before the run's start come first when one holds the id; else the run's own (a host
  * that streams model events without `LLMStreamStart`). Never the resumed batch's run for an id an
  * earlier run holds.
  */
 const modelRunScope = (state: AgentClientState, callId: string): ((index: number) => boolean) => {
-  const from = turnFirstRun(state)
+  const from = stepFirstRun(state)
 
   const replays =
-    state.turnStart?.run === true &&
+    state.stepStart?.run === true &&
     state.toolRuns.some((run, index) => index < from && toolRunId(run) === callId)
 
   return replays ? index => index < from : index => index >= from
 }
 
 /**
- * Starts a run (`AgentClientRunStart`): earlier turns' starts are dropped (`AgentStart` and a
+ * Starts a run (`AgentClientRunStart`): earlier steps' starts are dropped (`AgentStart` and a
  * submit leave no model-stream run of them to reconcile).
  */
-const runTurnStart = (state: AgentClientState, streamId: string): AgentClientState => ({
+const runStepStart = (state: AgentClientState, streamId: string): AgentClientState => ({
   ...state,
-  turnStart: { streamId, turn: 0, firstRun: state.toolRuns.length, run: true }
+  stepStart: { streamId, step: 0, firstRun: state.toolRuns.length, run: true }
 })
 
 /**
- * Rewrites each run into none, itself or others, keeping the latest turn's start on the runs that
+ * Rewrites each run into none, itself or others, keeping the latest step's start on the runs that
  * came from its runs.
  */
 const flatMapToolRuns = (
@@ -373,25 +373,25 @@ const flatMapToolRuns = (
   if (unchanged) return state
 
   const toolRuns = rewritten.flat()
-  const turnStart = state.turnStart
+  const stepStart = state.stepStart
 
-  if (turnStart === undefined) return { ...state, toolRuns }
+  if (stepStart === undefined) return { ...state, toolRuns }
 
   // Where a run that was at `index` is now: after the runs the ones before it became.
   const moved = (index: number) =>
     rewritten.slice(0, Math.max(index, 0)).reduce((count, runs) => count + runs.length, 0)
 
-  const firstRun = moved(turnFirstRun(state))
+  const firstRun = moved(stepFirstRun(state))
 
-  return turnStart.earlier === undefined
-    ? { ...state, toolRuns, turnStart: { ...turnStart, firstRun } }
+  return stepStart.earlier === undefined
+    ? { ...state, toolRuns, stepStart: { ...stepStart, firstRun } }
     : {
         ...state,
         toolRuns,
-        turnStart: {
-          ...turnStart,
+        stepStart: {
+          ...stepStart,
           firstRun,
-          earlier: turnStart.earlier.map(start => ({ ...start, firstRun: moved(start.firstRun) }))
+          earlier: stepStart.earlier.map(start => ({ ...start, firstRun: moved(start.firstRun) }))
         }
       }
 }
@@ -549,12 +549,12 @@ const pendingApproval: ReplayedRun = run =>
   )
 
 /**
- * The run an event about a call acts on (`-1`: none): the last run of the latest turn holding the
- * call; else, for a host event (`replayed`), the last earlier run it replays. The latest turn's run
+ * The run an event about a call acts on (`-1`: none): the last run of the latest step holding the
+ * call; else, for a host event (`replayed`), the last earlier run it replays. The latest step's run
  * also gives way to that earlier run when it is known to be another call or to hold another request
- * (a replay without event id of an earlier turn's event, after a later turn reused the id). The
- * model's events (`replayed` absent) never act on an earlier turn's run: a later call reusing the
- * id is another (before a run's first model turn, an earlier run's first: `modelRunScope`).
+ * (a replay without event id of an earlier step's event, after a later step reused the id). The
+ * model's events (`replayed` absent) never act on an earlier step's run: a later call reusing the
+ * id is another (before a run's first model step, an earlier run's first: `modelRunScope`).
  */
 const toolRunIndex = (
   state: AgentClientState,
@@ -570,7 +570,7 @@ const toolRunIndex = (
     )
   }
 
-  const from = turnFirstRun(state)
+  const from = stepFirstRun(state)
 
   const index = findLastRunIndex(
     state.toolRuns,
@@ -590,9 +590,9 @@ const toolRunIndex = (
 }
 
 /**
- * Where an answer goes: the run it acts on, a new run in the latest turn (`-1`: the turn lacks the
+ * Where an answer goes: the run it acts on, a new run in the latest step (`-1`: the step lacks the
  * call and no earlier run holds its request, for example a resumed run's answer whose pending run
- * `AgentStart` dropped; an earlier turn's call reusing the id is another call), or none.
+ * `AgentStart` dropped; an earlier step's call reusing the id is another call), or none.
  */
 const answerRunIndex = (
   state: AgentClientState,
@@ -604,7 +604,7 @@ const answerRunIndex = (
 
   if (run === undefined) return Option.some(-1)
 
-  // The latest turn's run of the call holds another request, and no run holds this one: a stale
+  // The latest step's run of the call holds another request, and no run holds this one: a stale
   // answer (its request's run was never seen, for example after hydration) answers nothing here.
   return replayed(run) === false ? Option.none() : Option.some(index)
 }
@@ -665,7 +665,7 @@ const isFinishedToolRun = (run: AgentToolRun) =>
  * - a completed or errored call ignores a start of the same call (a replayed tool-batch event);
  * - a call past its request ignores a request for the same call (id, name and arguments equal).
  *   The loop asks for a call only until it settles: an invalid input re-pends the same request
- *   while the run still pends, a stopped run asks a running call again, and a later turn reusing
+ *   while the run still pends, a stopped run asks a running call again, and a later step reusing
  *   the id asks on its own run. So such a request, with or without event id, is a replay; a
  *   request naming another call with the id is that call's and applies, as does one reaching a
  *   run that does not know its call (an answer whose request was never seen).
@@ -687,7 +687,7 @@ const keepsToolRun = (current: AgentToolRun, run: AgentToolRun) => {
 }
 
 /**
- * Sets the run at `index`, or adds `run` to the latest turn (`-1`), unless the current run keeps
+ * Sets the run at `index`, or adds `run` to the latest step (`-1`), unless the current run keeps
  * its state (`keepsToolRun`).
  */
 const putToolRun = (
@@ -707,7 +707,7 @@ const putToolRun = (
   }
 }
 
-/** Sets the run of a call a model event acts on (in the latest turn), or adds it there. */
+/** Sets the run of a call a model event acts on (in the latest step), or adds it there. */
 const putModelToolRun = (state: AgentClientState, run: AgentToolRun) => {
   const id = toolRunId(run)
   const index = toolRunIndex(state, id, undefined)
@@ -738,11 +738,11 @@ const putModelToolRun = (state: AgentClientState, run: AgentToolRun) => {
   return putToolRun(state, index, run)
 }
 
-/** Sets the run of the call a request or tool-batch event names, or adds it to the latest turn. */
+/** Sets the run of the call a request or tool-batch event names, or adds it to the latest step. */
 const putHostToolRun = (state: AgentClientState, call: ToolCall, run: AgentToolRun) =>
   putToolRun(state, hostRunIndex(state, call), run)
 
-/** A completed call keeps its result when another call reuses its id, including within a turn. */
+/** A completed call keeps its result when another call reuses its id, including within a step. */
 const hostRunIndex = (state: AgentClientState, call: ToolCall, batch?: AgentEvent) => {
   const index = toolRunIndex(state, call.id, sameCall(call))
   const current = toolRunAt(state, index)
@@ -761,14 +761,14 @@ const hostRunIndex = (state: AgentClientState, call: ToolCall, batch?: AgentEven
     return -1
 
   // The event id is new (checked before routing). A batch can precede a repeated poll's input.
-  const turn = state.turnStart
+  const step = state.stepStart
 
   return batch?.eventId !== undefined &&
-    turn !== undefined &&
-    turn.streamId === batch.streamId &&
-    !turn.run &&
-    !turn.closed &&
-    index < turn.firstRun &&
+    step !== undefined &&
+    step.streamId === batch.streamId &&
+    !step.run &&
+    !step.closed &&
+    index < step.firstRun &&
     toolRunIndex(state, call.id, undefined) === -1
     ? -1
     : index
@@ -985,7 +985,7 @@ export const applyAgentEventWithOptions = (
     return state
   }
 
-  // A start this client missed (a mid-turn snapshot rebuild) is applied first, as it would have
+  // A start this client missed (a mid-step snapshot rebuild) is applied first, as it would have
   // been, except that it keeps the draft: a rebuilt draft is the missed execution's own output.
   const missed = missedAgentExecutionStart(state.executions ?? [], event)
 
@@ -1027,13 +1027,13 @@ const applyUnseenAgentEvent = (
     ? discardExecutionOutput(state, [...route.superseded].reverse(), event.streamId ?? '')
     : state
 
-  // The terminal's messages are the committed transcript; a turn that showed another execution's
+  // The terminal's messages are the committed transcript; a step that showed another execution's
   // answer also drops that execution's unacknowledged tool runs.
   const routed =
     Predicate.isTagged(event, 'AgentEnd') || Predicate.isTagged(event, 'AgentAwaitingInput')
       ? discardExecutionOutput(
           started,
-          disputedAgentTurns(executions, event).map(turn => turn.shown),
+          disputedAgentSteps(executions, event).map(step => step.shown),
           event.streamId
         )
       : started
@@ -1044,7 +1044,7 @@ const applyUnseenAgentEvent = (
       ? route.started
       : undefined
 
-  const applied = nextTurnStart(applyAgentEventRouted(routed, event, nowMs, origin), event, route)
+  const applied = nextStepStart(applyAgentEventRouted(routed, event, nowMs, origin), event, route)
   const before = Predicate.isTagged(route, 'Start') ? route.executions : executions
 
   const after = recordAgentExecutionEvent(
@@ -1058,26 +1058,26 @@ const applyUnseenAgentEvent = (
 }
 
 /**
- * The latest turn's start after an event: an `LLMStreamStart` (tagged or not) starts a turn whose
- * runs follow the current ones, unless it retries the latest turn (same stream and turn, no
+ * The latest step's start after an event: an `LLMStreamStart` (tagged or not) starts a step whose
+ * runs follow the current ones, unless it retries the latest step (same stream and step, no
  * terminal event or user message since), which keeps its start and runs; a terminal event or user
- * message closes the start to retries; `AgentStart` sets a run start (`runTurnStart`; a run's turns
+ * message closes the start to retries; `AgentStart` sets a run start (`runStepStart`; a run's steps
  * are numbered afresh).
  */
-const nextTurnStart = (
+const nextStepStart = (
   state: AgentClientState,
   event: AgentEvent,
   route: AgentExecutionRoute<AgentClientExecutionOutput>
 ): AgentClientState => {
-  if (Predicate.isTagged(event, 'AgentStart')) return runTurnStart(state, event.streamId ?? '')
+  if (Predicate.isTagged(event, 'AgentStart')) return runStepStart(state, event.streamId ?? '')
 
-  const latest = state.turnStart
+  const latest = state.stepStart
 
   if (isTerminalAgentEvent(event) || Predicate.isTagged(event, 'UserMessage')) {
-    // A run start already starts the run's first model turn afresh.
+    // A run start already starts the run's first model step afresh.
     return latest === undefined || latest.run === true || latest.closed === true
       ? state
-      : { ...state, turnStart: { ...latest, closed: true } }
+      : { ...state, stepStart: { ...latest, closed: true } }
   }
 
   if (!Predicate.isTagged(event, 'LLMStreamStart') || Predicate.isTagged(route, 'Owned')) {
@@ -1091,29 +1091,29 @@ const nextTurnStart = (
     latest.run !== true &&
     latest.closed !== true &&
     latest.streamId === streamId &&
-    latest.turn === event.turn
+    latest.step === event.step
 
   if (retried) return state
 
-  const started = { streamId, turn: event.turn, firstRun: state.toolRuns.length }
+  const started = { streamId, step: event.step, firstRun: state.toolRuns.length }
 
   return latest === undefined
-    ? { ...state, turnStart: started }
+    ? { ...state, stepStart: started }
     : {
         ...state,
-        turnStart: {
+        stepStart: {
           ...started,
           earlier: [
             ...(latest.earlier ?? []),
-            { streamId: latest.streamId, turn: latest.turn, firstRun: turnFirstRun(state) }
+            { streamId: latest.streamId, step: latest.step, firstRun: stepFirstRun(state) }
           ]
         }
       }
 }
 
 /**
- * What an execution's event produced: its `AssistantMessage`, and each tool run of its turn it
- * touched first, with the run it replaced (a provider can reuse a call id within a turn), so
+ * What an execution's event produced: its `AssistantMessage`, and each tool run of its step it
+ * touched first, with the run it replaced (a provider can reuse a call id within a step), so
  * removal can restore it.
  */
 const executionOutput = (
@@ -1128,7 +1128,7 @@ const executionOutput = (
     )
   )
 
-  // An execution's events are the model's: they act on the latest turn's runs only.
+  // An execution's events are the model's: they act on the latest step's runs only.
   const runs = agentEventToolCallIds(event).flatMap(callId => {
     if (touched.has(callId)) return []
 
@@ -1155,7 +1155,7 @@ const executionOutput = (
 
 /**
  * A superseded execution's output, or one the step did not commit, is provisional: its live
- * messages, and the tool runs of its turn it touched that no other event acknowledged and only the
+ * messages, and the tool runs of its step it touched that no other event acknowledged and only the
  * model's stream changed (restored to the run they replaced, else removed). `discarded` comes
  * latest first.
  */
@@ -1201,10 +1201,10 @@ const discardExecutionToolRuns = (
 
   if (priors.size === 0) return state
 
-  const inTurn = executionTurnRuns(state, execution.turn, streamId)
+  const inStep = executionStepRuns(state, execution.step, streamId)
 
   return flatMapToolRuns(state, (run, index) => {
-    const prior = inTurn(index) ? priors.get(toolRunId(run)) : undefined
+    const prior = inStep(index) ? priors.get(toolRunId(run)) : undefined
 
     // A run a host event set belongs to a later call that reused the id: it stays.
     return prior === undefined || !isModelToolRun(run) ? [run] : Option.toArray(prior)
@@ -1212,30 +1212,30 @@ const discardExecutionToolRuns = (
 }
 
 /**
- * The runs of an execution's turn (of the run `streamId`, any run when absent): the latest turn's
- * when it is the latest start's turn; an earlier turn's from its start up to the next start's;
- * every run when no start is known; none for an earlier turn whose start this state did not see.
+ * The runs of an execution's step (of the run `streamId`, any run when absent): the latest step's
+ * when it is the latest start's step; an earlier step's from its start up to the next start's;
+ * every run when no start is known; none for an earlier step whose start this state did not see.
  */
-const executionTurnRuns = (
+const executionStepRuns = (
   state: AgentClientState,
-  turn: number,
+  step: number,
   streamId: string | undefined
 ): ((index: number) => boolean) => {
-  const latest = state.turnStart
+  const latest = state.stepStart
 
   if (latest === undefined) return () => true
 
-  const from = turnFirstRun(state)
+  const from = stepFirstRun(state)
 
   const sameRun = (start: { readonly streamId: string }) =>
     streamId === undefined || start.streamId === streamId
 
-  if (latest.turn === turn && sameRun(latest)) return index => index >= from
+  if (latest.step === step && sameRun(latest)) return index => index >= from
 
   const earlier = latest.earlier ?? []
 
   const position = earlier.reduce(
-    (found, start, index) => (start.turn === turn && sameRun(start) ? index : found),
+    (found, start, index) => (start.step === step && sameRun(start) ? index : found),
     -1
   )
 
@@ -1325,9 +1325,9 @@ const eventForStatus = (applied: AgentClientState, event: AgentEvent): AgentEven
 /**
  * Whether an event that opens a run (input, a request, a start) replays a call the transcript
  * acknowledged (an accepted background call), and then which stale active runs to drop. With no
- * turn start known (for the model's events, also a run start), any such event about an
+ * step start known (for the model's events, also a run start), any such event about an
  * acknowledged id replays it. Otherwise the model's events and events about the call the latest
- * turn holds under the id are that turn's own call (providers reuse ids across turns); another host
+ * step holds under the id are that step's own call (providers reuse ids across steps); another host
  * event replays it when it names the call the transcript acknowledged.
  */
 const acknowledgedReplay = (
@@ -1344,16 +1344,16 @@ const acknowledgedReplay = (
 
   const call = hostEventToolCall(event)
 
-  // No model turn start seen: any event about the id replays it.
-  if (state.turnStart === undefined) {
+  // No model step start seen: any event about the id replays it.
+  if (state.stepStart === undefined) {
     return Option.some(run => toolRunId(run) === callId && isActiveToolRun(run))
   }
 
-  const from = turnFirstRun(state)
+  const from = stepFirstRun(state)
 
-  // A model event before a run's first model turn replays an earlier run's: it drops only the
+  // A model event before a run's first model step replays an earlier run's: it drops only the
   // earlier runs' stale active runs, never the resumed batch's.
-  if (call === undefined && state.turnStart.run === true) {
+  if (call === undefined && state.stepStart.run === true) {
     return Option.some(
       (run, index) => index < from && toolRunId(run) === callId && isActiveToolRun(run)
     )
@@ -1368,10 +1368,10 @@ const acknowledgedReplay = (
 
   const same = sameCall(call)
 
-  // The latest turn's run of this call (or one that does not say which call it is).
+  // The latest step's run of this call (or one that does not say which call it is).
   if (current !== undefined && same(current) !== false) return Option.none()
 
-  // An acknowledgement whose call the transcript lacks fences the id, as before turns were known.
+  // An acknowledgement whose call the transcript lacks fences the id, as before steps were known.
   const replays = acknowledged.some(held =>
     Option.match(held, { onNone: () => true, onSome: named => Equal.equals(named, call) })
   )
@@ -1449,7 +1449,7 @@ const discardUnfinishedStream = (state: AgentClientState): AgentClientState => {
     : { ...streamed, text: '', reasoning: '' }
 }
 
-/** Appends streamed input to the latest turn's run of the call. */
+/** Appends streamed input to the latest step's run of the call. */
 const appendToolInputDelta = (state: AgentClientState, id: string, delta: string) => {
   const inScope = modelRunScope(state, id)
 
@@ -1642,7 +1642,7 @@ const applyAgentEventUnchecked = (
         reasoning: ''
       })),
       // A note can arrive while the model streams (a subagent finishing meanwhile): it keeps the
-      // draft, and never bounds a turn the way a user message does.
+      // draft, and never bounds a step the way a user message does.
       Match.tag('NoteMessage', current => ({
         ...state,
         liveMessages: [...state.liveMessages, current.message]
@@ -1671,8 +1671,8 @@ const applyAgentEventUnchecked = (
         'LLMStreamEnd',
         'SubagentCompleted',
         'SubagentStarted',
-        'TurnEnd',
-        'TurnStart',
+        'StepEnd',
+        'StepStart',
         'UsageUpdate',
         () => state
       ),
@@ -1685,9 +1685,9 @@ export const submitAgentUserMessage = (
 ): AgentClientState =>
   withStatusTree(
     {
-      // A new stream starts: its event ids, executions and turns are its own (a run start, so a
-      // resumed tool batch without `AgentStart` still stays off earlier turns' calls).
-      ...runTurnStart(retainSettledToolRuns(state), ''),
+      // A new stream starts: its event ids, executions and steps are its own (a run start, so a
+      // resumed tool batch without `AgentStart` still stays off earlier steps' calls).
+      ...runStepStart(retainSettledToolRuns(state), ''),
       messages: appendAgentMessage(state.messages, message),
       liveMessages: [],
       text: '',
@@ -1701,18 +1701,18 @@ export const submitAgentUserMessage = (
 /**
  * Marks a run start after the state's runs (`AgentClientRunStart`: `firstRun` = `toolRuns.length`),
  * as `AgentStart` does, for a host that rebuilt client state from a snapshot (its `messages` and
- * `toolRuns`, for example `toolRunsFromHitlRequests` plus earlier turns' runs) whose run may
- * resume: the resumed run's tool batch, which runs before its first model turn and may come after
+ * `toolRuns`, for example `toolRunsFromHitlRequests` plus earlier steps' runs) whose run may
+ * resume: the resumed run's tool batch, which runs before its first model step and may come after
  * the snapshot's `AgentStart`, then reaches the snapshot's runs only as the same call (id, name and
  * arguments) or, for answers, the run holding their request, and adds a run of its own otherwise,
- * never landing on an earlier turn's run reusing its id. A snapshot taken mid-turn keeps working:
- * that turn's later host events for runs holding their call find them as the same call. Its later
- * model events carrying `executionTurn` start the turn they name (its missed `LLMStreamStart`);
+ * never landing on an earlier step's run reusing its id. A snapshot taken mid-step keeps working:
+ * that step's later host events for runs holding their call find them as the same call. Its later
+ * model events carrying `executionStep` start the step they name (its missed `LLMStreamStart`);
  * untagged ones (before the next `LLMStreamStart`) still act as replays of an earlier run's: a
- * reused id among them can reach an earlier turn's run. Pure; changes nothing else.
+ * reused id among them can reach an earlier step's run. Pure; changes nothing else.
  */
 export const markAgentRunStart = (state: AgentClientState): AgentClientState =>
-  runTurnStart(state, '')
+  runStepStart(state, '')
 
 /** Marks the run `Failed`, e.g. after a transport failure that produced no `AgentError` event. */
 export const markAgentError = (

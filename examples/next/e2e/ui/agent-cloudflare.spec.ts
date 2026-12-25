@@ -9,7 +9,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import { test, expect } from '../fixtures'
 
-type SocketTurnResult = {
+type SocketStepResult = {
   readonly snapshotRevision: number
   readonly snapshotMessageCount: number
   readonly text: string
@@ -23,7 +23,7 @@ type SocketAgentErrorResult = {
 
 const cloudflareAgentUrl = process.env.CLOUDFLARE_AGENT_URL ?? ''
 
-const turnTimeoutMs = 30_000
+const stepTimeoutMs = 30_000
 
 const webSocketUrl = (baseUrl: string, sessionId: string) => {
   const url = new URL(baseUrl)
@@ -52,8 +52,8 @@ class CloudflareAgentE2eError extends Error {
 const socketError = (message: string, cause?: unknown) =>
   new CloudflareAgentE2eError(message, { cause })
 
-const runSocketTurn = (url: string, input: string) =>
-  Effect.callback<SocketTurnResult, CloudflareAgentE2eError>(resume => {
+const runSocketStep = (url: string, input: string) =>
+  Effect.callback<SocketStepResult, CloudflareAgentE2eError>(resume => {
     const socket = new WebSocket(url)
     let snapshotRevision = 0
     let snapshotMessageCount = 0
@@ -64,9 +64,9 @@ const runSocketTurn = (url: string, input: string) =>
       done = true
       socket.close(1000, 'timeout')
       resume(Effect.fail(socketError('Timed out waiting for agent turn')))
-    }, turnTimeoutMs)
+    }, stepTimeoutMs)
 
-    const finish = (effect: Effect.Effect<SocketTurnResult, CloudflareAgentE2eError>) => {
+    const finish = (effect: Effect.Effect<SocketStepResult, CloudflareAgentE2eError>) => {
       if (done) {
         return
       }
@@ -136,7 +136,7 @@ const runSocketTurn = (url: string, input: string) =>
     })
   })
 
-const runSocketTurnWithExpectedRevision = (url: string, input: string, expectedRevision: number) =>
+const runSocketStepWithExpectedRevision = (url: string, input: string, expectedRevision: number) =>
   Effect.callback<SocketAgentErrorResult, CloudflareAgentE2eError>(resume => {
     const socket = new WebSocket(url)
     let snapshotRevision = 0
@@ -146,7 +146,7 @@ const runSocketTurnWithExpectedRevision = (url: string, input: string, expectedR
       done = true
       socket.close(1000, 'timeout')
       resume(Effect.fail(socketError('Timed out waiting for agent error')))
-    }, turnTimeoutMs)
+    }, stepTimeoutMs)
 
     const finish = (effect: Effect.Effect<SocketAgentErrorResult, CloudflareAgentE2eError>) => {
       if (done) {
@@ -220,8 +220,8 @@ const runSocketTurnWithExpectedRevision = (url: string, input: string, expectedR
     })
   })
 
-const runMalformedSocketTurn = (url: string, input: string) =>
-  Effect.callback<SocketTurnResult, CloudflareAgentE2eError>(resume => {
+const runMalformedSocketStep = (url: string, input: string) =>
+  Effect.callback<SocketStepResult, CloudflareAgentE2eError>(resume => {
     const socket = new WebSocket(url)
     let snapshotRevision = 0
     let snapshotMessageCount = 0
@@ -232,9 +232,9 @@ const runMalformedSocketTurn = (url: string, input: string) =>
       done = true
       socket.close(1000, 'timeout')
       resume(Effect.fail(socketError('Timed out waiting for malformed agent turn')))
-    }, turnTimeoutMs)
+    }, stepTimeoutMs)
 
-    const finish = (effect: Effect.Effect<SocketTurnResult, CloudflareAgentE2eError>) => {
+    const finish = (effect: Effect.Effect<SocketStepResult, CloudflareAgentE2eError>) => {
       if (done) {
         return
       }
@@ -307,7 +307,7 @@ const readSnapshot = (url: string) =>
       done = true
       socket.close(1000, 'timeout')
       resume(Effect.fail(socketError('Timed out waiting for snapshot')))
-    }, turnTimeoutMs)
+    }, stepTimeoutMs)
 
     const finish = (
       effect: Effect.Effect<
@@ -371,7 +371,7 @@ test('Cloudflare agent persists transcript across direct WebSocket reconnects', 
   test.skip(cloudflareAgentUrl === '', 'CLOUDFLARE_AGENT_URL required for Cloudflare agent E2E')
 
   const wsUrl = webSocketUrl(cloudflareAgentUrl, `e2e-cloudflare-${randomUUID()}`)
-  const first = await Effect.runPromise(runSocketTurn(wsUrl, 'alpha'))
+  const first = await Effect.runPromise(runSocketStep(wsUrl, 'alpha'))
 
   expect(first).toEqual({
     snapshotRevision: 0,
@@ -379,7 +379,7 @@ test('Cloudflare agent persists transcript across direct WebSocket reconnects', 
     text: 'faux-cloudflare: alpha'
   })
 
-  const second = await Effect.runPromise(runSocketTurn(wsUrl, 'beta'))
+  const second = await Effect.runPromise(runSocketStep(wsUrl, 'beta'))
 
   expect(second).toEqual({
     snapshotRevision: 3,
@@ -400,7 +400,7 @@ test('Cloudflare agent rejects stale direct WebSocket revisions', async () => {
   test.skip(cloudflareAgentUrl === '', 'CLOUDFLARE_AGENT_URL required for Cloudflare agent E2E')
 
   const wsUrl = webSocketUrl(cloudflareAgentUrl, `e2e-cloudflare-${randomUUID()}`)
-  const result = await Effect.runPromise(runSocketTurnWithExpectedRevision(wsUrl, 'stale', 999))
+  const result = await Effect.runPromise(runSocketStepWithExpectedRevision(wsUrl, 'stale', 999))
 
   expect(result).toEqual({
     snapshotRevision: 0,
@@ -414,7 +414,7 @@ test('Cloudflare agent treats malformed direct WebSocket text as user input', as
   test.skip(cloudflareAgentUrl === '', 'CLOUDFLARE_AGENT_URL required for Cloudflare agent E2E')
 
   const wsUrl = webSocketUrl(cloudflareAgentUrl, `e2e-cloudflare-${randomUUID()}`)
-  const result = await Effect.runPromise(runMalformedSocketTurn(wsUrl, 'raw fallback'))
+  const result = await Effect.runPromise(runMalformedSocketStep(wsUrl, 'raw fallback'))
 
   expect(result).toEqual({
     snapshotRevision: 0,

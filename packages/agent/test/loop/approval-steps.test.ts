@@ -1,7 +1,7 @@
 /**
- * Recorded answers are bound to the batch they answer. A fresh model turn never settles a gated
+ * Recorded answers are bound to the batch they answer. A fresh model step never settles a gated
  * call from an earlier approval (a provider may reuse call ids); answers consumed by a resumed
- * batch never reach a later model turn of the same run; `run({ resume })` overrides the implicit
+ * batch never reach a later model step of the same run; `run({ resume })` overrides the implicit
  * transcript-resume detection; a call is settled only by a result in its own result window.
  */
 import { Effect, Layer, Predicate, Stream } from 'effect'
@@ -102,7 +102,7 @@ const runWith = (
   )
 
 describe('answers bind the batch they answer', () => {
-  it.effect('a fresh model turn never settles a gated call from an earlier approval', () =>
+  it.effect('a fresh model step never settles a gated call from an earlier approval', () =>
     Effect.gen(function* () {
       // The provider reuses call_1, which an earlier batch approved.
       const events = yield* runWith(
@@ -137,9 +137,9 @@ describe('answers bind the batch they answer', () => {
     })
   )
 
-  it.effect('answers consumed by the resumed batch never reach a later turn of the run', () =>
+  it.effect('answers consumed by the resumed batch never reach a later step of the run', () =>
     Effect.gen(function* () {
-      // The resumed batch executes call_1; the next turn reuses call_1 for a new gated call.
+      // The resumed batch executes call_1; the next step reuses call_1 for a new gated call.
       const approvals = yield* runWith(
         {
           messages: [user, assistantCalls(deleteCall('call_1'))],
@@ -152,7 +152,7 @@ describe('answers bind the batch they answer', () => {
       expect(started(approvals)).toEqual(['call_1'])
       expect(awaitingOf(approvals)).toEqual(['approval:call_1'])
 
-      // A question answered on resume is asked again when a later turn reuses its id.
+      // A question answered on resume is asked again when a later step reuses its id.
       const questions = yield* runWith(
         {
           messages: [user, assistantCalls(questionCall)],
@@ -184,7 +184,7 @@ describe('answers bind the batch they answer', () => {
       expect(tags(fresh)).not.toContain('ToolApprovalGranted')
       expect(awaitingOf(fresh)).toEqual(['approval:call_1'])
 
-      // resume: true resumes the pending call without responses (no model turn first).
+      // resume: true resumes the pending call without responses (no model step first).
       const requests: Array<LLMRequest> = []
 
       const resumed = yield* runWith(
@@ -199,7 +199,7 @@ describe('answers bind the batch they answer', () => {
         toolCallId: 'call_1'
       })
 
-      // The default without responses: no resume; the model turn runs and nothing executes.
+      // The default without responses: no resume; the model step runs and nothing executes.
       const defaulted = yield* runWith(
         { messages: [user, assistantCalls(readCall('call_1'))], tools: [auto] },
         [Reply.text('done')]

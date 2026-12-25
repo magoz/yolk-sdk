@@ -11,7 +11,7 @@ import {
   ToolApprovalRequest,
   ToolCall,
   ToolResult,
-  TurnStart,
+  StepStart,
   UsageUpdate
 } from '@yolk-sdk/agent/protocol'
 import {
@@ -235,7 +235,7 @@ describe('subagent omission contract', () => {
       model: 'test-model',
       reasoningEffort: 'high',
       usage,
-      turns: 2,
+      steps: 2,
       status: 'error',
       requests,
       error,
@@ -434,8 +434,8 @@ describe('subagent omission contract', () => {
 
         return usage
       },
-      get turns() {
-        inputReads.push('turns')
+      get steps() {
+        inputReads.push('steps')
 
         return 3
       },
@@ -474,8 +474,8 @@ describe('subagent omission contract', () => {
       'reasoningEffort',
       'usage',
       'usage',
-      'turns',
-      'turns',
+      'steps',
+      'steps',
       'requests',
       'requests',
       'error',
@@ -721,18 +721,18 @@ describe('subagent omission contract', () => {
     })
     expect(Object.keys(summary)).toEqual(['status', 'text', 'error'])
     expect(Object.hasOwn(summary, 'usage')).toBe(false)
-    expect(Object.hasOwn(summary, 'turns')).toBe(false)
+    expect(Object.hasOwn(summary, 'steps')).toBe(false)
     expect(JSON.stringify(summary)).toBe(
       '{"status":"error","text":"Subagent failed: Subagent stream ended without a terminal event.","error":{"code":"invalid_response","message":"Subagent stream ended without a terminal event.","retryable":false}}'
     )
   })
 
-  it('keeps missing-terminal usage/turns identities and key order from frozen events', () => {
+  it('keeps missing-terminal usage/steps identities and key order from frozen events', () => {
     const usage = Object.freeze(AgentUsage.make({ input: { total: 12 }, output: { total: 3 } }))
 
     const summary = subagentResultFromEvents(
       Object.freeze([
-        TurnStart.make({ turn: 1 }),
+        StepStart.make({ step: 1 }),
         UsageUpdate.make({ usage }),
         UsageUpdate.make({
           usage: AgentUsage.make({ input: { total: 8 }, output: { total: 2 } })
@@ -740,9 +740,9 @@ describe('subagent omission contract', () => {
       ])
     )
 
-    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'turns', 'error'])
+    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'steps', 'error'])
     expect(summary.usage).toEqual(AgentUsage.make({ input: { total: 20 }, output: { total: 5 } }))
-    expect(summary.turns).toBe(1)
+    expect(summary.steps).toBe(1)
     expect(summary.error).toEqual({
       code: 'invalid_response',
       message: 'Subagent stream ended without a terminal event.',
@@ -786,7 +786,7 @@ describe('subagent omission contract', () => {
     })
 
     const summary = subagentResultFromEvents([
-      TurnStart.make({ turn: 2 }),
+      StepStart.make({ step: 2 }),
       UsageUpdate.make({
         usage: AgentUsage.make({ input: { total: 80 }, output: { total: 20 } })
       }),
@@ -794,7 +794,7 @@ describe('subagent omission contract', () => {
     ])
 
     expect(summary.status).toBe('error')
-    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'turns', 'error'])
+    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'steps', 'error'])
     expect(summary.error?.provider).toBe(provider)
     expect(Object.keys(summary.error ?? {})).toEqual(['code', 'message', 'retryable', 'provider'])
     expect(reads).toEqual(['message', 'message', 'provider', 'provider'])
@@ -829,12 +829,12 @@ describe('subagent omission contract', () => {
     expect(reads).toEqual(['provider'])
   })
 
-  it('keeps completed usage/turns identities and omits requests', () => {
+  it('keeps completed usage/steps identities and omits requests', () => {
     const usage = Object.freeze(AgentUsage.make({ input: { total: 4 }, output: { total: 1 } }))
 
     const terminal = AgentEnd.make({
       messages: [assistantMessage('Done.')],
-      turns: 1,
+      steps: 1,
       usage
     })
 
@@ -844,10 +844,10 @@ describe('subagent omission contract', () => {
       status: 'completed',
       text: 'Done.',
       usage,
-      turns: 1
+      steps: 1
     })
     expect(summary.usage).toBe(terminal.usage)
-    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'turns'])
+    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'steps'])
     expect(Object.hasOwn(summary, 'requests')).toBe(false)
   })
 
@@ -864,7 +864,7 @@ describe('subagent omission contract', () => {
     const terminal = AgentAwaitingInput.make({
       requests: [request],
       messages: [assistantMessage('I need approval.')],
-      turns: 2,
+      steps: 2,
       usage
     })
 
@@ -885,7 +885,7 @@ describe('subagent omission contract', () => {
     expect(summary.status).toBe('awaiting_input')
     expect(summary.requests).toBe(requests)
     expect(summary.usage).toBe(terminal.usage)
-    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'turns', 'requests'])
+    expect(Object.keys(summary)).toEqual(['status', 'text', 'usage', 'steps', 'requests'])
     expect(reads).toEqual(['requests'])
   })
 

@@ -31,7 +31,7 @@ export const AgentToolActivityCall = Schema.Struct({
 
 export type AgentToolActivityCall = typeof AgentToolActivityCall.Type
 
-/** Host tools are executing; same-turn siblings run together, in start order. */
+/** Host tools are executing; same-step siblings run together, in start order. */
 export class AgentRunningTools extends Schema.TaggedClass<AgentRunningTools>()('Tools', {
   calls: Schema.NonEmptyArray(AgentToolActivityCall)
 }) {}
@@ -197,13 +197,13 @@ const statusFromAgentError = (error: AgentError): AgentStatus =>
 
 /**
  * Applies one event to a run's status. Callers dedupe replayed events by `eventId`. Work events
- * (start, turn, stream, tool, compaction, retry) mean the run is working whatever the previous
+ * (start, step, stream, tool, compaction, retry) mean the run is working whatever the previous
  * status was, so a resumed durable stream recovers from `Blocked` even without `AgentStart`.
  */
 export const nextAgentStatus = (status: AgentStatus, event: AgentEvent): AgentStatus =>
   Match.value(event).pipe(
     Match.withReturnType<AgentStatus>(),
-    Match.tag('AgentStart', 'TurnStart', () => busy),
+    Match.tag('AgentStart', 'StepStart', () => busy),
     Match.tag('LLMStreamStart', () => generating),
     Match.tag('LLMStreamEnd', () =>
       Predicate.isTagged(activityOf(status), 'Generating') ? busy : status
@@ -237,7 +237,7 @@ export const nextAgentStatus = (status: AgentStatus, event: AgentEvent): AgentSt
     Match.tag('AgentError', statusFromAgentError),
     Match.tag(
       'UsageUpdate',
-      'TurnEnd',
+      'StepEnd',
       'UserMessage',
       'NoteMessage',
       'AssistantMessage',

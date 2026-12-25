@@ -16,7 +16,7 @@ export async function runAgentWorkflow(input: { request: unknown; context: unkno
 
   return await runVercelAgentWorkflow({
     input,
-    maxTurns: 64,
+    maxSteps: 64,
     runModelStep,
     runToolBatchStep,
     closeStream,
@@ -41,6 +41,9 @@ Keep provider calls, tool execution, persistence, telemetry, and Effect runtimes
 | `closeStream`      | `'use step'`                   | none                                                                                      | closes the writer only; `AgentEnd` is written before it by the final model step        |
 | `writeError`       | `'use step'`                   | unknown error                                                                             | writes safe final error and closes failure stream; best-effort, not retried            |
 
+In this state and in every step and run result, `turn` is the number of the model step and `turns` how
+many ran. The platform saves these objects as they are, so the fields keep the names stored runs have.
+
 ## Model step
 
 Fragment:
@@ -49,7 +52,7 @@ Fragment:
 async function runModelStep(input: VercelAgentWorkflowModelStepInput) {
   'use step'
 
-  return await runHostModelTurn(input.state)
+  return await runHostModelStep(input.state)
 }
 ```
 
@@ -62,11 +65,11 @@ Rules:
 - Put assistant/model-created messages in `createdMessages`.
 - With [host instructions](/docs/agent/loop-runtime#host-instructions) (for example the code mode
   catalog), append `instructionMessages(transcript, instructions)` from `@yolk-sdk/agent/loop`
-  before calling `runModelTurn`, and return them in `createdMessages` ahead of the assistant
-  message; `runModelTurn` does not accept `instructions`.
+  before calling `runModelStep`, and return them in `createdMessages` ahead of the assistant
+  message; `runModelStep` does not accept `instructions`.
 - Carry `eventSequence` if the model step wrote durable stream events.
 
-The Next example keeps that model result finalized: it folds `collectModelTurn(runModelTurn(...))`
+The Next example keeps that model result finalized: it folds `collectModelStep(runModelStep(...))`
 and does not promote a missing `Done` into a Workflow continuation. See
 [Harness composition](./harness-composition) for that recipe versus an optional
 `@yolk-sdk/harness/outcome` policy.
@@ -143,7 +146,7 @@ long `returnValue` poll inside a step. Effect, storage, and provider work remain
 Handle `outcome` before returning the loop's tool-batch result: `ready: true` may include
 `failures` and only partial ordered `results`. On rejection, dispatch stops and active siblings
 settle. Hosts map progress/failure into the loop's wire-safe result and never proceed to another
-model turn with unmatched calls.
+model step with unmatched calls.
 
 Hosts own admission, durable reservations/results, ownership checks, child HITL support, and Stop
 policy. Background acceptance is not child completion; see [Background subagents](../agent/tools-hitl#background-subagents).
@@ -180,7 +183,7 @@ with `VercelAgentWorkflowRunResult.Completed({ turns, state })` and siblings, or
 | `ToolBatchStepFailed` | tool batch step exhausted retries                         |
 | `AwaitInputFailed`    | final HITL hook/resume failure; unlike a successful pause |
 | `CloseStreamFailed`   | terminal model step succeeded but every close failed      |
-| `MaxTurnsExceeded`    | loop exceeded `maxTurns`                                  |
+| `MaxTurnsExceeded`    | loop exceeded `maxSteps`                                  |
 
 ## Retry policy
 
@@ -216,8 +219,8 @@ tool-batch step can still run again after a failure or crash, or concurrently wi
 execution. See
 [Tool steps run at least once](../integrations/vercel-workflow#tool-steps-run-at-least-once).
 
-`maxTurns` accepts positive integers. Finite values are floored and clamped to at least `1`; omitted
-or non-finite values use `defaultMaxWorkflowTurns`.
+`maxSteps` accepts positive integers. Finite values are floored and clamped to at least `1`; omitted
+or non-finite values use `defaultMaxWorkflowSteps`.
 
 `eventId` de-dupe alone does not make a retried streamed step safe: a retried model step streams a
 different answer from the same `eventSequence`. Give its live events an `executionId` per execution

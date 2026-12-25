@@ -218,7 +218,7 @@ const clientEvent = (kind: typeof clientEventKind.Type, index: number): AgentEve
       return AgentEnd.make({
         eventId: `event_${index}`,
         messages: [assistantMessage],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     case 'agentError':
@@ -405,7 +405,7 @@ const multiClientEvent = (
       return AgentEnd.make({
         eventId,
         messages: [assistantMessage],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     case 'agentError':

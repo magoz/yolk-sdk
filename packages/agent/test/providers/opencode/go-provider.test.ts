@@ -969,7 +969,7 @@ describe('OpenCode Go', () => {
                 Layer.mergeAll(
                   ContextTransformer.identity,
                   LoopConfig.layer({
-                    maxTurns: 5,
+                    maxSteps: 5,
                     maxRetries: 2,
                     retryBaseDelayMs: 0,
                     toolConcurrency: 1,

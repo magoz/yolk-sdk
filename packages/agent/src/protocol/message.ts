@@ -424,7 +424,7 @@ type PendingHostToolCall = {
 /**
  * Whether `message` may sit in the tool-result window of an assistant turn with host tool calls
  * (the messages right after it, until its calls have results): its tool results, and notes, which
- * arrive on their own time (a subagent finishing while the turn's tools run). Providers lower
+ * arrive on their own time (a subagent finishing while the step's tools run). Providers lower
  * such notes after the window (`providerTranscriptMessages`). Any other message ends the window.
  */
 export const staysInToolResultWindow = (message: AgentMessage) =>

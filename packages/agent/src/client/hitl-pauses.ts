@@ -6,7 +6,7 @@ import type { AgentEvent, HitlResponse } from '@yolk-sdk/agent/protocol'
  * Request id -> the pause that last asked for it: the `eventId` of the latest
  * `AgentAwaitingInput` holding that request. A durable HITL answer names this pause, because a
  * request id alone is ambiguous: a request pends again under the same id after an invalid answer,
- * and providers reuse tool call ids across turns. Persist it with `Schema.toCodecJson(HitlPauses)`
+ * and providers reuse tool call ids across steps. Persist it with `Schema.toCodecJson(HitlPauses)`
  * if you keep it across page loads.
  */
 export const HitlPauses = Schema.ReadonlyMap(Schema.String, Schema.String)

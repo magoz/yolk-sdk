@@ -18,7 +18,7 @@ const decodeActivation = Schema.decodeUnknownOption(ToolSearchActivation)
 /**
  * Tool names activated by `tool_search` results in the transcript. A result counts only when it
  * answers a `tool_search` call of the assistant message it follows (providers may reuse call ids
- * across turns, so ids are matched against the latest assistant message only), so other tool
+ * across steps, so ids are matched against the latest assistant message only), so other tool
  * results can never activate a tool.
  */
 export const activatedToolNames = (messages: ReadonlyArray<AgentMessage>): ReadonlySet<string> => {

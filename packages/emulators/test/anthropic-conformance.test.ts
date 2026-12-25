@@ -15,7 +15,7 @@ import {
   LLMProvider,
   LLMTextDelta,
   makeAgentLoopLayer,
-  runModelTurn,
+  runModelStep,
   type LLMEvent
 } from '@yolk-sdk/agent/loop'
 import { OAuthAccessToken } from '@yolk-sdk/agent/oauth'
@@ -576,15 +576,15 @@ describe('the Claude subscription provider (bearer) against the emulator', () =>
     })
   )
 
-  it.effect('a truncated stream fails the loop model turn as missing_done', () =>
+  it.effect('a truncated stream fails the loop model step as missing_done', () =>
     Effect.gen(function* () {
       const error = expectLlmError(
-        yield* runModelTurn({
+        yield* runModelStep({
           model: anthropicConformanceDefaultModels.plainText,
           systemPrompt: 'Reply in one short sentence.',
           messages: [UserMessage.make({ content: 'Say hello.' })],
           tools: [],
-          turn: 1
+          step: 1
         }).pipe(
           Stream.runDrain,
           Effect.provide(

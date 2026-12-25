@@ -15,7 +15,6 @@ import {
   type ToolDef,
   AgentReasoningEffort,
   DocumentPart,
-  LLMStreamEnd,
   ToolCall,
   ToolResult,
   TextPart,
@@ -871,10 +870,10 @@ const doneSignals = (events: Iterable<unknown>) =>
     event instanceof LLMDone ? [[event.stopReason, event.usageUnavailable]] : []
   )
 
-/** Each protocol `LLMStreamEnd`'s turn and whether it says the turn's usage never arrived. */
+/** Each protocol `LLMStreamEnd`'s step and whether it says the step's usage never arrived. */
 const streamEndSignals = (events: ReadonlyArray<AgentEvent>) =>
   events.flatMap(event =>
-    event instanceof LLMStreamEnd ? [[event.turn, event.usageUnavailable]] : []
+    Predicate.isTagged(event, 'LLMStreamEnd') ? [[event.step, event.usageUnavailable]] : []
   )
 
 describe('Vercel AI Gateway wire fixtures', () => {

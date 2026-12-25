@@ -45,7 +45,7 @@ describe('background subagent contract', () => {
       const tree = agentStatusTreeFromEvents([
         AgentStart.make({}),
         ...events,
-        AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+        AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
       ])
 
       expect(tree.root._tag).toBe('Done')

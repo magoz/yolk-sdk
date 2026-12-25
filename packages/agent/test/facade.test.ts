@@ -46,13 +46,13 @@ describe('@yolk-sdk/agent subpaths', () => {
       const config = yield* LoopConfig
       const store = yield* SessionEventStore
 
-      expect(config.maxTurns).toBeGreaterThan(0)
+      expect(config.maxSteps).toBeGreaterThan(0)
       expect(store).toBeDefined()
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           LoopConfig.layer({
-            maxTurns: 10,
+            maxSteps: 10,
             maxRetries: 1,
             retryBaseDelayMs: 10,
             toolConcurrency: 2

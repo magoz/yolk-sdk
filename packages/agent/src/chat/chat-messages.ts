@@ -410,7 +410,7 @@ type PairedToolResult = {
 
 /**
  * The tool call part each `ToolResult` message belongs to: the last part with its id before it
- * (providers reuse call ids across turns, so a result never reaches another turn's call, earlier
+ * (providers reuse call ids across steps, so a result never reaches another step's call, earlier
  * or later). A result with no part before it pairs with none and shows as its own message; a part
  * no result follows has none (several results: the last).
  */
@@ -449,14 +449,14 @@ const answersToolRun = (answer: AgentToolRun, run: AgentToolRun) => {
 
 /**
  * The run each tool call part shows. `toolRuns` can hold several runs for a reused call id
- * (`reduceAgentEvents`), and snapshot hosts pass runs of several turns (pending requests, accepted
+ * (`reduceAgentEvents`), and snapshot hosts pass runs of several steps (pending requests, accepted
  * interactions), so a run goes to one part, later runs first (the last run of a call is its
  * latest), each part taking at most one:
  *
  * - A run holding a call (`toolRunCall`: its own, or its request's) takes the last part holding the
  *   same call (id, name and arguments equal) no later run took; when no part holds it (arguments a
  *   host normalized), the last untaken part with its id and name and no result message, so a
- *   pending request is never hidden. A different name is another turn's call: it shows nowhere.
+ *   pending request is never hidden. A different name is another step's call: it shows nowhere.
  * - Then a run holding no call (an input still streaming, an answer or denial without its request)
  *   that answers an earlier run on a part (`answersToolRun`) replaces it there, as the later state
  *   of that call (unless a later answer already did); else it takes the last untaken part with its
@@ -945,8 +945,8 @@ const placedMessage = (message: AgentChatMessage): AgentChatMessage =>
 
 /**
  * The chat's trailing tool-batch messages (`isBatchOnlyMessage`), first to last
- * (package-internal): a batch delivered before the answer of a turn whose start the chat missed
- * is that turn's output, so the turn starts before it.
+ * (package-internal): a batch delivered before the answer of a step whose start the chat missed
+ * is that step's output, so the step starts before it.
  */
 export const trailingBatchMessages = (
   messages: ReadonlyArray<AgentChatMessage>
@@ -992,9 +992,9 @@ const noForeignMessages: ForeignMessages = new Set()
 
 /**
  * Where an event may match or place a tool call: from the index `from`, outside `foreign`. With
- * `replays`, a host event acting on a call the turn does not hold, or holds as another call reusing
- * the id (a replay of an earlier turn's event without event id, or a late tool-batch event after
- * the next turn started), acts on the earlier part it replays (`matchedToolCallIndex`) instead.
+ * `replays`, a host event acting on a call the step does not hold, or holds as another call reusing
+ * the id (a replay of an earlier step's event without event id, or a late tool-batch event after
+ * the next step started), acts on the earlier part it replays (`matchedToolCallIndex`) instead.
  */
 type ToolPartScope = {
   readonly freshBatch?: boolean
@@ -1003,15 +1003,15 @@ type ToolPartScope = {
   readonly replays: boolean
   /**
    * Where a model event looks for the call it places already shown (`placedTwinIndex`), when that
-   * is not `from`: with no model turn start known, after the last answer placed or user message
-   * (`twinsStart`), so a model turn never takes an earlier turn's card of the same call (a poll).
+   * is not `from`: with no model step start known, after the last answer placed or user message
+   * (`twinsStart`), so a model step never takes an earlier step's card of the same call (a poll).
    */
   readonly twinsFrom?: number
 }
 
 /**
  * The last index in `[from, end)` whose message satisfies `predicate` (`-1`: none). Scans back from
- * `end`, so a match near the chat's end (the current turn) costs only the messages after it.
+ * `end`, so a match near the chat's end (the current step) costs only the messages after it.
  */
 const findLastMessageIndex = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -1031,7 +1031,7 @@ const findLastMessageIndex = (
 /**
  * The index of the latest message with the id (`-1`: none, or `None`). The projection never repeats
  * an id, but a chat a host built or edited itself may: the search runs back from the end, where
- * the turn anchors it looks for are (each recorded as the chat's last message), so the latest
+ * the step anchors it looks for are (each recorded as the chat's last message), so the latest
  * message with the id wins.
  */
 const indexOfMessage = (messages: ReadonlyArray<AgentChatMessage>, id: Option.Option<string>) =>
@@ -1047,20 +1047,20 @@ const lastUserIndex = (messages: ReadonlyArray<AgentChatMessage>, end = messages
   findLastMessageIndex(messages, isUserMessage, 0, end)
 
 /**
- * Where the current model turn's output starts in the chat: after this message (none: the chat was
+ * Where the current model step's output starts in the chat: after this message (none: the chat was
  * empty when it started), or `undefined` when no start was seen.
  */
-export type ChatTurnAnchor = Option.Option<string> | undefined
+export type ChatStepAnchor = Option.Option<string> | undefined
 
 /**
- * The index of the first chat message a turn's tool events may match a call in (package-internal):
- * providers reuse call ids across turns, so a call is matched only after its turn's start, never in
- * an earlier turn. Without a known start (none seen, or its message is gone) every message, the
+ * The index of the first chat message a step's tool events may match a call in (package-internal):
+ * providers reuse call ids across steps, so a call is matched only after its step's start, never in
+ * an earlier step. Without a known start (none seen, or its message is gone) every message, the
  * last one holding the call winning, as replays of an earlier call without event ids expect.
  */
-export const turnStartIndex = (
+export const stepStartIndex = (
   messages: ReadonlyArray<AgentChatMessage>,
-  anchor: ChatTurnAnchor
+  anchor: ChatStepAnchor
 ) => {
   if (anchor === undefined) return 0
 
@@ -1196,13 +1196,13 @@ const lastToolCallPart = (
       )
 
 /**
- * The message an event acts on a call in: the last one of its turn (`scope`) holding the call;
+ * The message an event acts on a call in: the last one of its step (`scope`) holding the call;
  * else, for a host event that may replay one (`scope.replays`), the last earlier message holding
- * the part it replays (`replayed`: the same call, or the request an answer answers). The turn's
+ * the part it replays (`replayed`: the same call, or the request an answer answers). The step's
  * part also gives way to that earlier part when it is known to be another call or to hold another
- * request (a replay without event id of an earlier turn's event, after a later turn reused the
- * id), as the client's `toolRunIndex`. A later turn's call reusing the id is another call: the
- * turn then adds it, and an answer changes nothing.
+ * request (a replay without event id of an earlier step's event, after a later step reused the
+ * id), as the client's `toolRunIndex`. A later step's call reusing the id is another call: the
+ * step then adds it, and an answer changes nothing.
  */
 const matchedToolCallIndex = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -1246,44 +1246,44 @@ const matchedToolCallIndex = (
   return earlier === -1 ? index : earlier
 }
 
-/** The chat message an event of the turn that started after `anchor` matches a call in. */
-export const turnToolCallMessage = (
+/** The chat message an event of the step that started after `anchor` matches a call in. */
+export const stepToolCallMessage = (
   messages: ReadonlyArray<AgentChatMessage>,
   callId: string,
-  anchor: ChatTurnAnchor
+  anchor: ChatStepAnchor
 ): AgentChatMessage | undefined =>
   messages[
     toolCallMessageIndex(messages, callId, {
-      from: turnStartIndex(messages, anchor),
+      from: stepStartIndex(messages, anchor),
       foreign: noForeignMessages,
       replays: false
     })
   ]
 
 /**
- * The chat message a host event of the latest turn (started after `anchor`) acting on `call` (the
- * tool batch) updates: its turn's, else (the turn lacks the id, or holds another call with it) the
+ * The chat message a host event of the latest step (started after `anchor`) acting on `call` (the
+ * tool batch) updates: its step's, else (the step lacks the id, or holds another call with it) the
  * earlier one holding the same call it replays (`matchedToolCallIndex`).
  */
 export const hostToolCallMessage = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
-  anchor: ChatTurnAnchor
+  anchor: ChatStepAnchor
 ): AgentChatMessage | undefined =>
   messages[
     matchedToolCallIndex(
       messages,
       call.id,
-      { from: turnStartIndex(messages, anchor), foreign: noForeignMessages, replays: true },
+      { from: stepStartIndex(messages, anchor), foreign: noForeignMessages, replays: true },
       sameCall(call)
     )
   ]
 
 /**
- * Whether a turn that started after `anchor` is still the chat's latest: that message is still
+ * Whether a step that started after `anchor` is still the chat's latest: that message is still
  * there (or the chat was empty) and no user message followed it.
  */
-export const isLatestTurnAnchor = (
+export const isLatestStepAnchor = (
   messages: ReadonlyArray<AgentChatMessage>,
   anchor: Option.Option<string>
 ) => {
@@ -1594,7 +1594,7 @@ const appendToolCallPart = (
   scope: ToolPartScope
 ): ReadonlyArray<AgentChatMessage> => {
   // A host event's call joins a draft still streaming or a tool batch, never an answer placed: a
-  // call the answer did not place is another turn's (its batch delivered ahead of its answer).
+  // call the answer did not place is another step's (its batch delivered ahead of its answer).
   const index = Option.filter(
     lastAssistantIndex(messages, scope.foreign, scope.from),
     assistantIndex => {
@@ -1697,7 +1697,7 @@ const isFinishedToolState = (state: ChatToolState) =>
  * request ignores a request for the same call. The loop asks for a call only until it has a result
  * or an answer it used: an invalid input re-pends the same request while the part still pends (the
  * server emits `InputSubmitted` only for a valid payload, and the chat reducer never applies an
- * input or interaction answer locally), and a later turn reusing the id asks on its own part. So
+ * input or interaction answer locally), and a later step reusing the id asks on its own part. So
  * such a request, with or without event id, is a replay; a request or start naming another call
  * with the id is that call's and applies, on this part unless the tool batch ran this part's call
  * to its end: then it goes to a part of its own (`upsertToolCallPart`). Hosts never re-ask a call
@@ -1712,13 +1712,13 @@ const keepsToolState = (part: ToolCallPart, call: ToolCall, state: ChatToolState
   (isRequestToolState(state) && isPastRequestToolState(part.state) && sameCall(call)(part) === true)
 
 /**
- * Whether the call a tool-batch event names (`call`, of the latest turn started after `anchor`) is
+ * Whether the call a tool-batch event names (`call`, of the latest step started after `anchor`) is
  * already finished (`hostToolCallMessage`, `isFinishedToolState`): a start of it is a replay.
  */
 export const isFinishedToolCall = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
-  anchor: ChatTurnAnchor
+  anchor: ChatStepAnchor
 ) =>
   hostToolCallMessage(messages, call, anchor)?.parts.some(
     part =>
@@ -1728,13 +1728,13 @@ export const isFinishedToolCall = (
   ) === true
 
 /**
- * Whether the call a request names (`call`, of the latest turn started after `anchor`) is already
+ * Whether the call a request names (`call`, of the latest step started after `anchor`) is already
  * past its request (`hostToolCallMessage`): such a request is a replay and changes nothing.
  */
 export const isPastRequestToolCall = (
   messages: ReadonlyArray<AgentChatMessage>,
   call: ToolCall,
-  anchor: ChatTurnAnchor
+  anchor: ChatStepAnchor
 ) =>
   hostToolCallMessage(messages, call, anchor)?.parts.some(
     part =>
@@ -1757,12 +1757,12 @@ const keepsFinishedAgainstModel = (part: ToolCallPart, state: ChatToolState) =>
   isModelInputState(state) && isFinishedToolState(part.state)
 
 /**
- * Sets a call's state in its turn (`scope`), or adds the call there when the turn has none. A part
+ * Sets a call's state in its step (`scope`), or adds the call there when the step has none. A part
  * the tool batch ran to its end (completed, errored) holds its call: the model's tool input never
  * reopens it (`keepsFinishedAgainstModel`), and a host event naming another call with the id never
  * overwrites it (#449 review). When every part of the id in the matched message holds such a call,
  * the event goes to a part of its own (`appendToolCallPart`), so a provider reusing a call id
- * within a turn still shows its new call. An accepted part still waits for its result and keeps
+ * within a step still shows its new call. An accepted part still waits for its result and keeps
  * `keepsToolState`'s rule instead: it ignores open states, a replay of its start adding no part.
  */
 const upsertToolCallPart = (
@@ -1806,10 +1806,10 @@ const upsertToolCallPart = (
 }
 
 /**
- * A part holding `call` exactly (`Equal`) past its input: the call already shown in the turn, which
+ * A part holding `call` exactly (`Equal`) past its input: the call already shown in the step, which
  * a model event placing it again (a late delivery after its tool batch, an untagged retry) shares.
- * Within a model turn an equal call is the same call; a model polling a call in a later turn
- * places it in that turn.
+ * Within a model step an equal call is the same call; a model polling a call in a later step
+ * places it in that step.
  */
 const isPlacedTwin = (part: AgentChatPart, call: ToolCall) =>
   Predicate.isTagged(part, 'ToolCall') &&
@@ -1830,10 +1830,10 @@ const placedTwinIndex = (
   )
 
 /**
- * Where the current model turn's messages start when no start says so: after the chat's last user
+ * Where the current model step's messages start when no start says so: after the chat's last user
  * message or answer an `AssistantMessage` placed (an assistant message that is no tool batch,
- * `toolBatch`, and streams nothing). The current turn's tool batch and draft come after it
- * (package-internal). Scans back from the chat's end: it costs the current turn's messages.
+ * `toolBatch`, and streams nothing). The current step's tool batch and draft come after it
+ * (package-internal). Scans back from the chat's end: it costs the current step's messages.
  */
 export const twinsStart = (messages: ReadonlyArray<AgentChatMessage>) =>
   findLastMessageIndex(
@@ -2024,7 +2024,7 @@ const isHostToolState = (state: ChatToolState) =>
   !Predicate.isTagged(state, 'ProviderCompleted')
 
 /**
- * Puts an `AssistantMessage` in its turn (`scope`): an earlier turn's message is never replaced.
+ * Puts an `AssistantMessage` in its step (`scope`): an earlier step's message is never replaced.
  */
 const appendOrReplaceAssistantMessage = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -2128,7 +2128,7 @@ type GatheredTwins = {
 }
 
 /**
- * The calls an answer places that its turn already shows (#449): a part in `scope` holding the same
+ * The calls an answer places that its step already shows (#449): a part in `scope` holding the same
  * call (`isPlacedTwin`: its tool batch ran first, or an untagged retry placed it) outside the
  * answer's message moves into it with its state, so the answer shows the call (with its result) as
  * `buildAgentChatMessages` builds the stored run, and a message the part alone held goes. With no
@@ -2312,10 +2312,10 @@ const discardUnfinishedStream = (
 
 const toolPartKey = (messageId: string, callId: string) => JSON.stringify([messageId, callId])
 
-/** Where an execution's turn starts (`After`), or `undefined` when its output has none. */
-export const executionTurnAnchor = (
+/** Where an execution's step starts (`After`), or `undefined` when its output has none. */
+export const executionStepAnchor = (
   outputs: ReadonlyArray<AgentChatExecutionOutput>
-): ChatTurnAnchor =>
+): ChatStepAnchor =>
   outputs.flatMap(output => (Predicate.isTagged(output, 'After') ? [output.messageId] : []))[0]
 
 const createdMessageIds = (outputs: ReadonlyArray<AgentChatExecutionOutput>) =>
@@ -2324,7 +2324,7 @@ const createdMessageIds = (outputs: ReadonlyArray<AgentChatExecutionOutput>) =>
   )
 
 /**
- * The anchor of an execution's turn in `messages`: the index of the message its output follows
+ * The anchor of an execution's step in `messages`: the index of the message its output follows
  * (`-1`: the chat was empty), or `undefined` when its output has no `After` (states built before
  * it) or that message is gone.
  */
@@ -2332,7 +2332,7 @@ const anchorIndex = (
   messages: ReadonlyArray<AgentChatMessage>,
   outputs: ReadonlyArray<AgentChatExecutionOutput>
 ) => {
-  const after = executionTurnAnchor(outputs)
+  const after = executionStepAnchor(outputs)
 
   if (after === undefined) return undefined
 
@@ -2342,11 +2342,11 @@ const anchorIndex = (
 }
 
 /**
- * The index of the first message of an execution's turn: after its anchor; without one, after the
- * user message its turn answers (the last one before the first message it created; a user message
- * that followed the turn does not move it), else after the last user message.
+ * The index of the first message of an execution's step: after its anchor; without one, after the
+ * user message its step answers (the last one before the first message it created; a user message
+ * that followed the step does not move it), else after the last user message.
  */
-const turnOutputStart = (
+const stepOutputStart = (
   messages: ReadonlyArray<AgentChatMessage>,
   outputs: ReadonlyArray<AgentChatExecutionOutput>
 ) => {
@@ -2391,9 +2391,9 @@ const restoredMessage = (
 /**
  * Removes a model-step execution's provisional output: the text and reasoning of the chat messages
  * it created, and each tool part it touched whose call no other event acknowledged
- * (`unacknowledged`), restored to the part it replaced (providers reuse call ids across turns) or
- * else removed. Only its own parts are touched, and nothing up to the user message its turn
- * answers (`turnOutputStart`); a user message that followed the turn does not protect it. A
+ * (`unacknowledged`), restored to the part it replaced (providers reuse call ids across steps) or
+ * else removed. Only its own parts are touched, and nothing up to the user message its step
+ * answers (`stepOutputStart`); a user message that followed the step does not protect it. A
  * message left with no parts goes too.
  */
 export const discardChatExecutionOutput = (
@@ -2419,7 +2419,7 @@ export const discardChatExecutionOutput = (
     )
   )
 
-  const kept = lastUserIndex(messages, turnOutputStart(messages, outputs))
+  const kept = lastUserIndex(messages, stepOutputStart(messages, outputs))
 
   const tail = messages.slice(kept + 1).flatMap(current => {
     const message = restoredMessage(current, replaced.get(current.id), unacknowledged)
@@ -2479,15 +2479,15 @@ export const discardChatExecutionOutput = (
 }
 
 /**
- * Shows a turn's committed answer instead of the one its shown execution produced (`AgentEnd` /
- * `AgentAwaitingInput` messages, for a turn that ran more than once): removes the execution's
- * output, takes the part of each committed tool call from the turn's messages (keeping its state,
- * such as a completed call or a pending question), and puts the committed message where the turn
- * starts. The turn's messages are those after its anchor (`After`) through the last one before a
- * later turn started (`Until`; the chat's end while none did), so a later turn's call or committed
+ * Shows a step's committed answer instead of the one its shown execution produced (`AgentEnd` /
+ * `AgentAwaitingInput` messages, for a step that ran more than once): removes the execution's
+ * output, takes the part of each committed tool call from the step's messages (keeping its state,
+ * such as a completed call or a pending question), and puts the committed message where the step
+ * starts. The step's messages are those after its anchor (`After`) through the last one before a
+ * later step started (`Until`; the chat's end while none did), so a later step's call or committed
  * answer is never taken. A message left with no parts goes. Without its anchor (states built
- * before it, or a host removed that message) the turn starts after the user message it answers
- * (`turnOutputStart`) and the answer goes where the execution's first message was, else last.
+ * before it, or a host removed that message) the step starts after the user message it answers
+ * (`stepOutputStart`) and the answer goes where the execution's first message was, else last.
  */
 export const replaceWithCommittedAnswer = (
   messages: ReadonlyArray<AgentChatMessage>,
@@ -2496,7 +2496,7 @@ export const replaceWithCommittedAnswer = (
   answer: AssistantAgentMessage
 ): ReadonlyArray<AgentChatMessage> => {
   const anchor = anchorIndex(messages, outputs)
-  const start = turnOutputStart(messages, outputs)
+  const start = stepOutputStart(messages, outputs)
 
   const until = outputs.flatMap(output =>
     Predicate.isTagged(output, 'Until') ? [output.messageId] : []
@@ -2504,13 +2504,13 @@ export const replaceWithCommittedAnswer = (
 
   const untilIndex = until === undefined ? -1 : indexOfMessage(messages, until)
 
-  // A later turn's start that the chat no longer shows bounds nothing: the turn runs to the end.
+  // A later step's start that the chat no longer shows bounds nothing: the step runs to the end.
   const end =
     until === undefined || (Option.isSome(until) && untilIndex === -1)
       ? messages.length - 1
       : untilIndex
 
-  const turn = new Set(messages.slice(start, end + 1).map(message => message.id))
+  const step = new Set(messages.slice(start, end + 1).map(message => message.id))
   const position = new Map(messages.map((message, index) => [message.id, index]))
   const created = createdMessageIds(outputs)
 
@@ -2531,7 +2531,7 @@ export const replaceWithCommittedAnswer = (
   const states = new Map<string, ChatToolState>()
 
   const taken = discardChatExecutionOutput(messages, outputs, calls).flatMap(message => {
-    if (!turn.has(message.id)) return [message]
+    if (!step.has(message.id)) return [message]
 
     const parts = message.parts.filter(part => {
       if (
@@ -2762,10 +2762,10 @@ const appendRunMessagesIfEmpty = (
   // A promoted steer can be the last question even though this run's output is already visible.
   if (hasRunOutput) return messages
 
-  const turnFrom = lastUserIndex(messages) + 1
+  const stepFrom = lastUserIndex(messages) + 1
 
   const hasAssistantAfterLastUser =
-    findLastMessageIndex(messages, message => message.role === 'assistant', turnFrom) !== -1
+    findLastMessageIndex(messages, message => message.role === 'assistant', stepFrom) !== -1
 
   if (runMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
@@ -2782,7 +2782,7 @@ const appendRunMessagesIfEmpty = (
   const moved = new Set<number>()
   let anchor: number | undefined
 
-  for (let index = turnFrom; index < messages.length; index += 1) {
+  for (let index = stepFrom; index < messages.length; index += 1) {
     const message = messages[index]
 
     if (shownIndices.has(index)) {
@@ -2902,7 +2902,7 @@ export const appendProtocolMessage = (
         result.structuredContent.type === 'interaction_outcome'
 
       // The result settles the last message holding its call: a provider can reuse the id in
-      // several turns, and the latest is the one a hydrated or merged result answers.
+      // several steps, and the latest is the one a hydrated or merged result answers.
       if (
         (current.acceptance !== undefined || isInteractionOutcome) &&
         findLastMessageIndex(messages, existing => hasToolCall(existing, current.toolCallId)) !== -1
@@ -2950,8 +2950,8 @@ export const markChatError = (
  *
  * Prefer `applyAgentEventToChatProjection` for durable streams that can replay
  * or overlap. Append-only text and reasoning deltas are not idempotent here.
- * Without the projection's turn starts, tool events match the last message holding a call, so a
- * call id a provider reused can update an earlier turn's call. An answer reaching a call known not
+ * Without the projection's step starts, tool events match the last message holding a call, so a
+ * call id a provider reused can update an earlier step's call. An answer reaching a call known not
  * to be its own (another request, or a call with its result) changes nothing.
  */
 export const applyAgentEventToChatMessages = (
@@ -2961,8 +2961,8 @@ export const applyAgentEventToChatMessages = (
 ): ReadonlyArray<AgentChatMessage> =>
   applyExecutionEventToChatMessages(messages, event, options, {
     foreign: noForeignMessages,
-    turn: undefined,
-    modelTurn: undefined,
+    step: undefined,
+    modelStep: undefined,
     hasRunOutput: false,
     freshBatch: false,
     runOutput: undefined
@@ -2970,9 +2970,9 @@ export const applyAgentEventToChatMessages = (
 
 /**
  * What an event may change: the model's stream never a message in `foreign` (another model-step
- * execution's output, an earlier turn's answer kept for reconciling), and a tool call only in the
- * event's turn: host events after `turn`, the model's after `modelTurn` (providers reuse call ids
- * across turns). Before a run's first model turn (`AgentChatTurnStart.run`), `runOutput` holds the
+ * execution's output, an earlier step's answer kept for reconciling), and a tool call only in the
+ * event's step: host events after `step`, the model's after `modelStep` (providers reuse call ids
+ * across steps). Before a run's first model step (`AgentChatStepStart.run`), `runOutput` holds the
  * run's messages: a model tool event then replays an earlier run's and acts on a call before them
  * when one holds its id, else as usual (a host that streams without `LLMStreamStart`).
  */
@@ -2980,8 +2980,8 @@ type ChatEventScope = {
   readonly freshBatch: boolean
   readonly hasRunOutput: boolean
   readonly foreign: ForeignMessages
-  readonly turn: ChatTurnAnchor
-  readonly modelTurn: ChatTurnAnchor
+  readonly step: ChatStepAnchor
+  readonly modelStep: ChatStepAnchor
   readonly runOutput: ForeignMessages | undefined
 }
 
@@ -3001,7 +3001,7 @@ export const messagesAfterAnchor = (
 }
 
 /**
- * Applies one event of a turn (`scope`): its tool events match a call only in that turn, and its
+ * Applies one event of a step (`scope`): its tool events match a call only in that step, and its
  * stream's output never changes a message in `scope.foreign`, even through a call id a provider
  * reused; it goes to a message of its own.
  */
@@ -3017,20 +3017,20 @@ export const applyExecutionEventToChatMessages = (
   // Scopes are built only by the events that place tool calls (text deltas need none).
 
   // The model's stream never changes another execution's output; a host step acts on any call.
-  // With no model turn start known, a call is placed again only within the current turn's messages.
+  // With no model step start known, a call is placed again only within the current step's messages.
   const model = (): ToolPartScope =>
-    scope.modelTurn === undefined
+    scope.modelStep === undefined
       ? {
-          from: turnStartIndex(messages, scope.modelTurn),
+          from: stepStartIndex(messages, scope.modelStep),
           foreign,
           replays: false,
           twinsFrom: twinsStart(messages)
         }
-      : { from: turnStartIndex(messages, scope.modelTurn), foreign, replays: false }
+      : { from: stepStartIndex(messages, scope.modelStep), foreign, replays: false }
 
   // Requests, the tool batch and answers act on a call the model placed, maybe a replay of one.
   const hostScope = (): ToolPartScope => ({
-    from: turnStartIndex(messages, scope.turn),
+    from: stepStartIndex(messages, scope.step),
     foreign: noForeignMessages,
     freshBatch:
       scope.freshBatch &&
@@ -3040,7 +3040,7 @@ export const applyExecutionEventToChatMessages = (
     replays: true
   })
 
-  // Before a run's first model turn, a model tool event replays an earlier run's: a call before the
+  // Before a run's first model step, a model tool event replays an earlier run's: a call before the
   // run's messages comes first, never the resumed batch's call reusing its id.
   const replayScope = (
     callId: string
@@ -3069,7 +3069,7 @@ export const applyExecutionEventToChatMessages = (
       const part = lastToolCallPart(messages[replayed.index], call.id)
 
       // A replay of an earlier run's call it finished changes nothing (#449). A new call reusing
-      // the id shows in the model's turn once its input ends with other params; its input before
+      // the id shows in the model's step once its input ends with other params; its input before
       // then is not shown, as `ToolInputStart` names no params to tell it from a replay.
       if (part !== undefined && isFinishedToolState(part.state)) {
         return placed && !Equal.equals(part.call, call)
@@ -3332,8 +3332,8 @@ export const applyExecutionEventToChatMessages = (
         'LLMStreamEnd',
         'SubagentCompleted',
         'SubagentStarted',
-        'TurnEnd',
-        'TurnStart',
+        'StepEnd',
+        'StepStart',
         'UsageUpdate',
         () => messages
       ),

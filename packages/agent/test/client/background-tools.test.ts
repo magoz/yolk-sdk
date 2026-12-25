@@ -91,7 +91,7 @@ it('retains Accepted across AgentEnd, submit, start and error/abort cleanup', ()
 
   let next = applyAgentEvent(
     state,
-    AgentEnd.make({ messages: transcript, turns: 1, usage: zeroAgentUsage })
+    AgentEnd.make({ messages: transcript, steps: 1, usage: zeroAgentUsage })
   )
 
   for (const cleanup of [
@@ -135,7 +135,7 @@ it('keeps the run status when a replayed start reaches an acknowledged call', ()
 
   const done = applyAgentEvent(
     applyAgentEvent(applyAgentEvent(initialAgentClientState, started), accepted),
-    AgentEnd.make({ messages: transcript, turns: 1, usage: zeroAgentUsage })
+    AgentEnd.make({ messages: transcript, steps: 1, usage: zeroAgentUsage })
   )
 
   expect(done.status._tag).toBe('Done')

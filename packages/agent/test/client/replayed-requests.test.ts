@@ -52,7 +52,7 @@ import {
 
 // A request event (approval, question, input, interaction) for a call already past its request
 // (answered, cancelled, denied or finished) is a replay: the loop asks for a call only until it
-// settles, and a later turn reusing the id asks on its own run. A running call is not past it: a
+// settles, and a later step reusing the id asks on its own run. A running call is not past it: a
 // run that stopped while the call ran asks it again when it resumes.
 
 const deploy = ToolCall.make({ id: 'call_0', name: 'deploy', params: { env: 'prod' } })
@@ -272,12 +272,12 @@ const settles: ReadonlyArray<Settle> = [
 
 const tags = (state: AgentClientState) => state.toolRuns.map(run => run._tag)
 
-/** A turn whose model emits the call, then the call's request. */
-const asked = (kind: Kind, turn = 1) => {
+/** A step whose model emits the call, then the call's request. */
+const asked = (kind: Kind, step = 1) => {
   const ask = asks[kind]
 
   return [
-    LLMStreamStart.make({ eventId: eventId(), turn }),
+    LLMStreamStart.make({ eventId: eventId(), step }),
     ToolInputEnd.make({ eventId: eventId(), call: ask.call }),
     AssistantMessageEvent.make({
       eventId: eventId(),
@@ -302,8 +302,8 @@ describe('a replayed request after its call settled', () => {
       expect(replayed.toolRuns).toEqual(settled.toolRuns)
     })
 
-    it('keeps the run settled when no turn start was seen', () => {
-      // A state hydrated or built before turn tracking: the request matches the call by id.
+    it('keeps the run settled when no step start was seen', () => {
+      // A state hydrated or built before step tracking: the request matches the call by id.
       const settled = reduceAgentEvents([asks[kind].request(), ...events])
 
       expect(tags(settled)).toEqual([tag])
@@ -311,13 +311,13 @@ describe('a replayed request after its call settled', () => {
     })
   })
 
-  it("keeps an earlier turn's denied call when its request is replayed after a later turn", () => {
+  it("keeps an earlier step's denied call when its request is replayed after a later step", () => {
     const later = ToolCall.make({ id: 'call_0', name: 'weather', params: { city: 'Bergen' } })
 
     const settled = reduceAgentEvents([
       ...asked('approval'),
       ToolApprovalDenied.make({ eventId: eventId(), toolCallId: 'call_0', reason: 'No' }),
-      LLMStreamStart.make({ eventId: eventId(), turn: 2 }),
+      LLMStreamStart.make({ eventId: eventId(), step: 2 }),
       ToolInputEnd.make({ eventId: eventId(), call: later }),
       ran(later).started,
       ran(later).completed
@@ -491,7 +491,7 @@ describe('the run status for a replay', () => {
       AgentAwaitingInput.make({
         requests: [question],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     )
@@ -516,7 +516,7 @@ describe('the run status for a replay', () => {
         eventId: eventId(),
         requests: [question, pending],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])

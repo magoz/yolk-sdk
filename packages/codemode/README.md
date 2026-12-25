@@ -123,7 +123,7 @@ const program = Effect.gen(function* () {
   check (for example `({ tool }) => tool.def.name === 'classify'`; the call must still read). A
   predicate that throws refuses the call.
 - `runCodeModeScript({ executor, code, nested, parentCallId, ... })` runs a script outside a model
-  turn, for example a scheduled host check over `ResolvedToolSet.nestedExecutor({ parentCallId })`,
+  step, for example a scheduled host check over `ResolvedToolSet.nestedExecutor({ parentCallId })`,
   with the same dispatch, limits, store and hooks as the tool (which runs every script through it),
   and returns data: `ok`, `value`/`storeWrites` or `error`, `output`, `calls` (with `refusal`),
   `nestedCalls`, usage, `inputRequired`, `staged`, `timeoutMs`, `wallTimeMs`.
@@ -200,7 +200,7 @@ each staged call with the tool's `changePreview` from `@yolk-sdk/agent/tools`. S
 `makeCodeModeTool({ executor, catalog: 'instructions' })` keeps the `codemode` description invariant
 and delivers the catalog (every namespace with its tool count, listed tools within `inlineBudget`,
 `pinned` tools always) as a host instruction: pass `toolSet.instructions` to
-`RunConfig.instructions`, or, for durable hosts driving `runModelTurn`, append and persist
+`RunConfig.instructions`, or, for durable hosts driving `runModelStep`, append and persist
 `instructionMessages(transcript, toolSet.instructions)` from `@yolk-sdk/agent/loop` before each
 model step. A changed catalog is appended to the conversation, whole, instead of rewriting the
 cached request prefix. Hosts with their own compaction keep `latestInstructionMessages(...)` from

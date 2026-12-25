@@ -64,7 +64,7 @@ const note = NoteMessage.make({
 
 Senders: `NoteFromSubagent`, `NoteFromAgent`, `NoteFromParent`, `NoteFromSchedule`. Providers lower a
 note as a user-role turn holding one tag per kind (`<agent_message from="Home" session="session_2">`),
-after the tool results of a turn it arrived in. A note grants nothing: say so in your system prompt.
+after the tool results of a step it arrived in. A note grants nothing: say so in your system prompt.
 
 ## Send files and media
 
@@ -108,7 +108,7 @@ overflow-retry composition, native tool-result content, and bounded connector do
 Streams emit `AgentEvent` values such as:
 
 - `AgentStart`, `AgentEnd`, `AgentError`, `AgentRetry`
-- `TurnStart`, `TurnEnd`
+- `StepStart`, `StepEnd`
 - `LLMStreamStart`, `LLMTextDelta`, `LLMReasoningDelta`, `LLMStreamEnd`
 - `LLMReasoningReplay` (closes a reasoning block with opaque provider state for replay; UIs ignore it)
 - `ToolExecutionStarted`, `ToolExecutionCompleted`, `ToolExecutionError`
@@ -194,7 +194,7 @@ its request asked for (a streamed chat completion cut after its finish chunk, be
 `stream_options.include_usage` chunk; a streamed Responses `response.completed` without `usage`; a
 Codex stream without `response.completed`, or whose recovered `response.completed` has no `usage`
 that decodes; a Claude or native Messages stream whose
-`message_stop` came without a `message_delta` carrying an output count), the turn still completes,
+`message_stop` came without a `message_delta` carrying an output count), the step still completes,
 and that stream's `LLMStreamEnd` carries
 `usageUnavailable: true`. Its usage is then missing from the totals, or partial when the stream
 sent some `UsageUpdate`s first. Hosts decide how to account for it, for example:
@@ -240,5 +240,5 @@ provider's `LLMDone.usageUnavailable`, a classification without usage). It can b
 nested calls it records, dropped ones included.
 
 An accepted call is settled, not completed. Client and React projections preserve its original call
-and receipt across active-event replays (even without event IDs), turn cleanup, and transcript
+and receipt across active-event replays (even without event IDs), step cleanup, and transcript
 hydration. Persisted acceptance takes precedence over stale active client runs.

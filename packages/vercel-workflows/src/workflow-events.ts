@@ -10,8 +10,8 @@ export type DurableAgentEvent<Event extends object = object> = Event & {
   /** Set from `SequenceDurableAgentEventInput.executionId`; clients route live events by it. */
   readonly executionId?: string
   /**
-   * The step's `turn`, set with `executionId` (removed without it): clients that missed the
-   * execution's `LLMStreamStart` start its turn from it.
+   * The model step's number, set with `executionId` (removed without it): clients that missed the
+   * execution's `LLMStreamStart` start its step from it.
    */
   readonly executionTurn?: number
   /**
@@ -23,7 +23,7 @@ export type DurableAgentEvent<Event extends object = object> = Event & {
 
 export type DurableAgentEventIdInput = {
   readonly streamId: string
-  readonly turn: number
+  readonly step: number
   readonly eventSequence: number
   /** See `SequenceDurableAgentEventInput.executionId`. */
   readonly executionId?: string
@@ -40,18 +40,18 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
    */
   readonly streamId: string
   /**
-   * The model step's turn: it must equal the turn its model call streams (`LLMStreamStart.turn`,
-   * `runModelTurn`'s `turn`), because tagged events also carry it as `executionTurn`, which
-   * clients that missed the execution's `LLMStreamStart` start its turn from (a lower turn drops
+   * The model step's number: it must equal the one its model call streams (`LLMStreamStart.step`,
+   * `runModelStep`'s `step`), because tagged events also carry it, saved as `executionTurn`, which
+   * clients that missed the execution's `LLMStreamStart` start its step from (a lower step drops
    * the execution's events as stale). With `executionId` it must be a non-negative safe integer
    * (sequencing throws a `TypeError` otherwise).
    */
-  readonly turn: number
+  readonly step: number
   /**
    * Identifies one execution of a model step. It is appended to the id and set as the event's
-   * `executionId` field, with `turn` as its `executionTurn` (both removed without it), which
+   * `executionId` field, with `step` as its `executionTurn` (both removed without it), which
    * `@yolk-sdk/agent` clients route by, per run (the event's `streamId` field, set on every event)
-   * and turn. It and `streamId` must be non-empty without surrounding whitespace (clients reject
+   * and step. It and `streamId` must be non-empty without surrounding whitespace (clients reject
    * anything else); otherwise sequencing throws a `TypeError` (a defect in
    * `writeDurableAgentEvent`).
    *
@@ -144,8 +144,8 @@ export const makeDurableAgentEventSequencerState = (
 
 export const durableAgentEventId = (input: DurableAgentEventIdInput) =>
   input.executionId === undefined
-    ? `${input.streamId}:${input.turn}:${input.eventSequence}`
-    : `${input.streamId}:${input.turn}:${input.eventSequence}:${input.executionId}`
+    ? `${input.streamId}:${input.step}:${input.eventSequence}`
+    : `${input.streamId}:${input.step}:${input.eventSequence}:${input.executionId}`
 
 const isNonBlankTrimmed = (value: string) => value.length > 0 && value.trim() === value
 
@@ -172,15 +172,15 @@ export const sequenceDurableAgentEvent = <Event extends object>(
     throw new TypeError('streamId must be non-empty, without surrounding whitespace')
   }
 
-  if (input.executionId !== undefined && !(Number.isSafeInteger(input.turn) && input.turn >= 0)) {
-    throw new TypeError('turn must be a non-negative safe integer for a tagged event')
+  if (input.executionId !== undefined && !(Number.isSafeInteger(input.step) && input.step >= 0)) {
+    throw new TypeError('step must be a non-negative safe integer for a tagged event')
   }
 
   const event: SequencedDurableAgentEventFields = {
     ...input.event,
     eventId: durableAgentEventId({
       streamId: input.streamId,
-      turn: input.turn,
+      step: input.step,
       eventSequence,
       executionId: input.executionId
     })
@@ -197,7 +197,7 @@ export const sequenceDurableAgentEvent = <Event extends object>(
     delete event.executionTurn
   } else {
     event.executionId = input.executionId
-    event.executionTurn = input.turn
+    event.executionTurn = input.step
   }
 
   if (isNonBlankTrimmed(input.streamId)) {

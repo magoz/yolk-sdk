@@ -92,7 +92,7 @@ const build = (messages: ReadonlyArray<AgentMessage>) =>
   })
 
 describe('notes in the chat projection', () => {
-  it('builds note messages in the current turn, never as user messages', () => {
+  it('builds note messages in the current step, never as user messages', () => {
     const messages = build(transcript)
 
     expect(messages.map(message => message.role)).toEqual([
@@ -204,7 +204,7 @@ describe('notes in the chat projection', () => {
 
     const { projection: state } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
       UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
-      LLMStreamStart.make({ eventId: 's1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 's1', step: 1 }),
       ToolInputStart.make({ eventId: 'i1', id: 'call_9', name: 'search' }),
       NoteMessageEvent.make({ eventId: 'n1', message: note }),
       AgentRetry.make({
@@ -236,7 +236,7 @@ describe('notes in the chat projection', () => {
           note,
           AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'ok' })] })
         ],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])
@@ -276,7 +276,7 @@ describe('notes in the chat projection', () => {
       AgentEnd.make({
         eventId: 'e1',
         messages: [missed, delivered, answer],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])
@@ -315,7 +315,7 @@ describe('notes in the chat projection', () => {
       UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
       NoteMessageEvent.make({ eventId: 'n1', message: first }),
       NoteMessageEvent.make({ eventId: 'n2', message: second }),
-      AgentEnd.make({ eventId: 'e1', messages: [first, answer], turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ eventId: 'e1', messages: [first, answer], steps: 1, usage: zeroAgentUsage })
     ])
 
     expect(toAgentMessages(projection.chatMessages)).toEqual([
@@ -343,7 +343,7 @@ describe('notes in the chat projection', () => {
     const { projection } = stepAgentChatProjectionAll(makeAgentChatEventProjectionState(), [
       UserMessageEvent.make({ eventId: 'u1', message: UserMessage.make({ content: 'go' }) }),
       NoteMessageEvent.make({ eventId: 'n1', message: note }),
-      AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ eventId: 'e1', messages: terminal, steps: 1, usage: zeroAgentUsage })
     ])
 
     expect(toAgentMessages(projection.chatMessages)).toEqual([
@@ -377,7 +377,7 @@ describe('notes in the chat projection', () => {
     ]) {
       const { projection } = stepAgentChatProjectionAll(
         makeAgentChatEventProjectionState(hydrated),
-        [AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })]
+        [AgentEnd.make({ eventId: 'e1', messages: terminal, steps: 1, usage: zeroAgentUsage })]
       )
 
       expect(toAgentMessages(projection.chatMessages)).toEqual([owner, note, instruction, answer])
@@ -398,7 +398,7 @@ describe('notes in the chat projection', () => {
     const fold = (shown: ReadonlyArray<AgentMessage>, terminal: ReadonlyArray<AgentMessage>) =>
       toAgentMessages(
         stepAgentChatProjectionAll(makeAgentChatEventProjectionState(build(shown)), [
-          AgentEnd.make({ eventId: 'e1', messages: terminal, turns: 1, usage: zeroAgentUsage })
+          AgentEnd.make({ eventId: 'e1', messages: terminal, steps: 1, usage: zeroAgentUsage })
         ]).projection.chatMessages
       )
 
@@ -412,7 +412,7 @@ describe('notes in the chat projection', () => {
     expect(fold([owner, note, set], [note, answer, set])).toEqual([owner, note, answer, set])
   })
 
-  it('shows a shown note the terminal lacks in the turn of the note it followed', () => {
+  it('shows a shown note the terminal lacks in the step of the note it followed', () => {
     const first = NoteMessage.make({ from: subagentNote.from, content: 'A' })
     const second = NoteMessage.make({ from: subagentNote.from, content: 'B' })
     const missed = UserMessage.make({ content: 'missed' })
@@ -429,7 +429,7 @@ describe('notes in the chat projection', () => {
         AgentEnd.make({
           eventId: 'e1',
           messages: [missed, first, answer],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       ]

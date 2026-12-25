@@ -14,7 +14,7 @@ import {
   instructionMessages,
   LoopConfig,
   run,
-  runModelTurn,
+  runModelStep,
   ToolExecutor,
   type LLMRequest,
   type RunInstruction
@@ -140,29 +140,29 @@ describe('instructions in the loop', () => {
     })
   )
 
-  it.effect('sends the instructions a durable host appended to a single model turn', () =>
+  it.effect('sends the instructions a durable host appended to a single model step', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
       const recorded = instructionMessages([user], [catalog({ tools: 2 })])
 
       // type-only check that the config rejects `instructions`
       // @effect-diagnostics-next-line floatingEffect:off
-      runModelTurn({
+      runModelStep({
         messages: [user],
         systemPrompt: 'Be brief.',
         tools: [],
         // @ts-expect-error Durable hosts append `instructionMessages` themselves.
         instructions: [catalog({ tools: 2 })],
         model: 'faux',
-        turn: 1
+        step: 1
       })
 
-      yield* runModelTurn({
+      yield* runModelStep({
         messages: [user, ...recorded],
         systemPrompt: 'Be brief.',
         tools: [],
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(
         Stream.runDrain,
         Effect.provide(
@@ -176,7 +176,7 @@ describe('instructions in the loop', () => {
     })
   )
 
-  it.effect('keeps the instruction for later turns of the same run', () =>
+  it.effect('keeps the instruction for later steps of the same run', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 

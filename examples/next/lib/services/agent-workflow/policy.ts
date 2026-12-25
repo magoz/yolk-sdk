@@ -4,7 +4,7 @@ export const maxWorkflowChildren = 16
 
 export const workflowToolConcurrency = 4
 
-export const maxChildWorkflowTurns = 32
+export const maxChildWorkflowSteps = 32
 
 // Unconfirmed launches remain eligible for late self-admission, but must not strand waiters.
 export const childAdmissionWaitMs = 60_000

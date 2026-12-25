@@ -41,7 +41,7 @@ import {
   LLMToolCall,
   LoopConfig,
   run,
-  runModelTurn,
+  runModelStep,
   runToolBatch,
   ToolError,
   ToolExecutor,
@@ -120,13 +120,13 @@ describe('run', () => {
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
 
@@ -192,14 +192,14 @@ describe('run', () => {
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMReasoningDelta',
         'LLMTextDelta',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
       const assistant = assistantMessageFromEvents(events)
@@ -244,14 +244,14 @@ describe('run', () => {
       ).toBe('end_turn')
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMReasoningDelta',
         'LLMReasoningReplay',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
       expect(assistantMessageFromEvents(events).parts[0]).toMatchObject({
@@ -295,7 +295,7 @@ describe('run', () => {
       const events = Array.from(eventsOption.value)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta'
       ])
@@ -332,15 +332,15 @@ describe('run', () => {
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'ToolInputEnd',
         'LLMStreamEnd',
         'AssistantMessage',
         'ToolExecutionStarted',
         'ToolExecutionCompleted',
-        'TurnEnd',
-        'TurnStart',
+        'StepEnd',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMTextDelta',
@@ -349,16 +349,16 @@ describe('run', () => {
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
 
       const agentEnd = events.find(event => Predicate.isTagged(event, 'AgentEnd'))
-      expect(agentEnd).toMatchObject({ turns: 2 })
+      expect(agentEnd).toMatchObject({ steps: 2 })
     })
   )
 
-  it.effect('preserves structured tool metadata in events and the next-turn transcript', () =>
+  it.effect('preserves structured tool metadata in events and the next-step transcript', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 
@@ -414,11 +414,11 @@ describe('run', () => {
 
       expect(completed?.result.structuredContent).toBe(structuredContent)
 
-      const nextTurnResult = requests[1]?.messages.find(message =>
+      const nextStepResult = requests[1]?.messages.find(message =>
         Predicate.isTagged(message, 'ToolResult')
       )
 
-      expect(nextTurnResult).toMatchObject({
+      expect(nextStepResult).toMatchObject({
         toolCallId: 'call_1',
         content: 'Calendar page loaded.',
         structuredContent
@@ -455,13 +455,13 @@ describe('run', () => {
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'ToolInputEnd',
         'LLMStreamEnd',
         'AssistantMessage',
         'ToolApprovalRequested',
-        'TurnEnd',
+        'StepEnd',
         'AgentAwaitingInput'
       ])
       expect(
@@ -485,7 +485,7 @@ describe('run', () => {
       })
 
       // The answer resumes the paused call in the transcript (an answer never settles a call
-      // a new model turn produces: a provider may reuse call ids).
+      // a new model step produces: a provider may reuse call ids).
       const eventsChunk = yield* run({
         messages: [UserMessage.make({ content: 'what is the weather?' }), pausedWeatherCall],
         systemPrompt: 'Use tools when useful.',
@@ -699,14 +699,14 @@ describe('run', () => {
 
         expect(events.map(event => event._tag)).toEqual([
           'AgentStart',
-          'TurnStart',
+          'StepStart',
           'LLMStreamStart',
           'ToolInputStart',
           'ToolInputDelta',
           'ProviderToolResult',
           'LLMStreamEnd',
           'AssistantMessage',
-          'TurnEnd',
+          'StepEnd',
           'AgentEnd'
         ])
         expect(assistant.parts.map(part => part._tag)).toEqual([
@@ -743,7 +743,7 @@ describe('run', () => {
     })
   )
 
-  it.effect('fails when max turns is reached', () =>
+  it.effect('fails when max steps is reached', () =>
     Effect.gen(function* () {
       const result = yield* run({
         messages: [UserMessage.make({ content: 'loop' })],
@@ -764,7 +764,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 1,
+                  maxSteps: 1,
                   maxRetries: 2,
                   retryBaseDelayMs: 1000,
                   toolConcurrency: 4
@@ -965,7 +965,7 @@ describe('run', () => {
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'CompactionStart',
         'CompactionEnd',
@@ -973,7 +973,7 @@ describe('run', () => {
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
     })
@@ -1004,7 +1004,7 @@ describe('run', () => {
     })
   )
 
-  it.effect('retries retryable provider errors before failing the turn', () =>
+  it.effect('retries retryable provider errors before failing the step', () =>
     Effect.gen(function* () {
       let calls = 0
 
@@ -1042,7 +1042,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: 1,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 4
@@ -1120,7 +1120,7 @@ describe('run', () => {
                 Layer.mergeAll(
                   ContextTransformer.identity,
                   LoopConfig.layer({
-                    maxTurns: 500,
+                    maxSteps: 500,
                     maxRetries: 1,
                     retryBaseDelayMs: 0,
                     toolConcurrency: 4
@@ -1181,7 +1181,7 @@ describe('run', () => {
         })
       )
 
-    const turn = (
+    const step = (
       provider: Layer.Layer<LLMProvider>,
       settings: { readonly maxRetries: number; readonly firstEventTimeoutMs: number }
     ) =>
@@ -1201,7 +1201,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: settings.maxRetries,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 4,
@@ -1247,7 +1247,7 @@ describe('run', () => {
                 Layer.mergeAll(
                   ContextTransformer.identity,
                   LoopConfig.layer({
-                    maxTurns: 500,
+                    maxSteps: 500,
                     maxRetries: 2,
                     retryBaseDelayMs: 0,
                     toolConcurrency: 4
@@ -1274,7 +1274,7 @@ describe('run', () => {
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
-        const result = yield* turn(scripted([Stream.never], requests), {
+        const result = yield* step(scripted([Stream.never], requests), {
           maxRetries: 2,
           firstEventTimeoutMs: 50
         })
@@ -1292,12 +1292,12 @@ describe('run', () => {
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
-        const result = yield* turn(scripted([Stream.never, Stream.never], requests), {
+        const result = yield* step(scripted([Stream.never, Stream.never], requests), {
           maxRetries: 2,
           firstEventTimeoutMs: 50
         })
 
-        assert(Result.isFailure(result), 'Expected the turn to fail')
+        assert(Result.isFailure(result), 'Expected the step to fail')
         expect(requests).toHaveLength(2)
         expect(result.failure).toMatchObject({
           _tag: 'LLMError',
@@ -1314,7 +1314,7 @@ describe('run', () => {
       Effect.gen(function* () {
         const requests: Array<LLMRequest> = []
 
-        const result = yield* turn(scripted([Stream.never], requests), {
+        const result = yield* step(scripted([Stream.never], requests), {
           maxRetries: 0,
           firstEventTimeoutMs: 50
         })
@@ -1349,7 +1349,7 @@ describe('run', () => {
           })
         )
 
-        const result = yield* turn(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
+        const result = yield* step(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
 
         assert(Result.isSuccess(result), 'Expected the retry to answer')
         expect(requests).toHaveLength(2)
@@ -1382,7 +1382,7 @@ describe('run', () => {
           })
         )
 
-        const result = yield* turn(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
+        const result = yield* step(provider, { maxRetries: 2, firstEventTimeoutMs: 50 })
 
         assert(Result.isSuccess(result), 'Expected the slow stream to finish')
         expect(requests).toHaveLength(1)
@@ -1434,7 +1434,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: 1,
                   retryBaseDelayMs: 999,
                   toolConcurrency: 4
@@ -1491,7 +1491,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: 2,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 4
@@ -1551,7 +1551,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: 2,
                   retryBaseDelayMs: 0,
                   toolConcurrency: 4
@@ -1681,14 +1681,14 @@ describe('run', () => {
     })
   )
 
-  it.effect('runs one model turn without executing requested tools', () =>
+  it.effect('runs one model step without executing requested tools', () =>
     Effect.gen(function* () {
-      const eventsChunk = yield* runModelTurn({
+      const eventsChunk = yield* runModelStep({
         messages: [UserMessage.make({ content: 'what is the weather?' })],
         systemPrompt: 'Use tools when useful.',
         tools: [ToolDef.make({ name: 'weather', description: 'Get weather.', parameters: {} })],
         model: 'faux',
-        turn: 1
+        step: 1
       }).pipe(
         Stream.runCollect,
         Effect.provide(
@@ -1701,14 +1701,14 @@ describe('run', () => {
 
       const events = Array.from(eventsChunk)
       expect(events.map(event => event._tag)).toEqual([
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'ToolInputEnd',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd'
+        'StepEnd'
       ])
-      expect(events.find(event => Predicate.isTagged(event, 'TurnEnd'))).toMatchObject({
+      expect(events.find(event => Predicate.isTagged(event, 'StepEnd'))).toMatchObject({
         reason: 'tool_use'
       })
     })
@@ -1883,7 +1883,7 @@ describe('run', () => {
           })
         ],
         createdMessages: [created],
-        turn: 1
+        step: 1
       }).pipe(
         Stream.runCollect,
         Effect.provide(
@@ -1905,7 +1905,7 @@ describe('run', () => {
       expect(events.find(event => Predicate.isTagged(event, 'AgentAwaitingInput'))).toMatchObject({
         requests: [{ requestId: 'approval:call_1' }],
         messages: [created],
-        turns: 1
+        steps: 1
       })
     })
   )
@@ -1990,7 +1990,7 @@ describe('run', () => {
           Layer.mergeAll(
             executor,
             LoopConfig.layer({
-              maxTurns: 500,
+              maxSteps: 500,
               maxRetries: 2,
               retryBaseDelayMs: 1000,
               toolConcurrency: 2
@@ -2052,7 +2052,7 @@ describe('run', () => {
     })
   )
 
-  it.effect('starts same-turn subagents before waiting for completions', () =>
+  it.effect('starts same-step subagents before waiting for completions', () =>
     Effect.gen(function* () {
       const slow = ToolCall.make({
         id: 'call_slow_subagent',
@@ -2087,7 +2087,7 @@ describe('run', () => {
           Layer.mergeAll(
             executor,
             LoopConfig.layer({
-              maxTurns: 500,
+              maxSteps: 500,
               maxRetries: 2,
               retryBaseDelayMs: 1000,
               toolConcurrency: 2
@@ -2169,7 +2169,7 @@ describe('run', () => {
               Layer.mergeAll(
                 ContextTransformer.identity,
                 LoopConfig.layer({
-                  maxTurns: 500,
+                  maxSteps: 500,
                   maxRetries: 2,
                   retryBaseDelayMs: 1000,
                   toolConcurrency: 2

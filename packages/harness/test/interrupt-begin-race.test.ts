@@ -55,7 +55,7 @@ const autoYieldScenario = (options: {
 
         yield* driver.admit({ id: 'i1', runId: 'r', delivery: 'input', kind: 'input' })
 
-        for (let turn = 0; turn < options.yields; turn++) yield* Effect.yieldNow
+        for (let step = 0; step < options.yields; step++) yield* Effect.yieldNow
 
         const interrupting = yield* driver
           .interrupt('r', { reason: options.reason })

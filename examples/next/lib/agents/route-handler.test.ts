@@ -131,7 +131,7 @@ const noToolReasoningCapabilities = AgentModelCapabilities.make({
 })
 
 describe('makeAgentPostResponse', () => {
-  it.effect('returns ndjson agent events for a text-only turn', () =>
+  it.effect('returns ndjson agent events for a text-only step', () =>
     Effect.gen(function* () {
       const response = yield* makeAgentPostResponse(
         AgentRouteRequest.make({
@@ -148,13 +148,13 @@ describe('makeAgentPostResponse', () => {
       expect(response.headers.get('content-type')).toBe('application/x-ndjson; charset=utf-8')
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
     })
@@ -212,7 +212,7 @@ describe('makeAgentPostResponse', () => {
 
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'AgentError'
@@ -244,7 +244,7 @@ describe('makeAgentPostResponse', () => {
 
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'AgentError'
       ])
@@ -274,7 +274,7 @@ describe('makeAgentPostResponse', () => {
 
       expect(events.map(event => event._tag).slice(0, 10)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'ToolInputEnd',
         'LLMStreamEnd',
@@ -282,7 +282,7 @@ describe('makeAgentPostResponse', () => {
         'ToolExecutionStarted',
         'ToolExecutionError',
         'ToolExecutionCompleted',
-        'TurnEnd'
+        'StepEnd'
       ])
       expect(events[7]).toMatchObject({
         code: 'tool_timeout',
@@ -397,20 +397,20 @@ describe('makeAgentPostResponse', () => {
 
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'ToolInputEnd',
         'LLMStreamEnd',
         'AssistantMessage',
         'ToolExecutionStarted',
         'ToolExecutionCompleted',
-        'TurnEnd',
-        'TurnStart',
+        'StepEnd',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
       expect(requests.map(request => request.tools.map(tool => tool.name))).toEqual([

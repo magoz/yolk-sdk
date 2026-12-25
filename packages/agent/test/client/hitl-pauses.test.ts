@@ -38,7 +38,7 @@ const pauseRequests = (
 const pauseFields = (ids: readonly [string, ...string[]]) => ({
   requests: pauseRequests(ids),
   messages: [],
-  turns: 1,
+  steps: 1,
   usage: zeroAgentUsage
 })
 
@@ -86,7 +86,7 @@ describe('HITL pause naming', () => {
         eventId,
         requests: [question],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
 

@@ -16,15 +16,15 @@ import {
   SignedReasoningReplay,
   ToolCall,
   ToolDef,
-  TurnEnd,
+  StepEnd,
   UsageUpdate,
   UserMessage,
   type AgentEvent,
   type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import {
-  collectModelTurn,
-  collectModelTurnAttempt,
+  collectModelStep,
+  collectModelStepAttempt,
   LLMError,
   LLMProvider,
   LLMReasoningDelta,
@@ -34,12 +34,12 @@ import {
   LLMToolInputDelta,
   LLMToolInputStart,
   makeAgentLoopLayer,
-  runModelTurn
+  runModelStep
 } from '../../src/loop'
 import { LLMUsage } from '../../src/loop/llm-event'
 import { FauxProvider, Reply, type FauxResponse } from '../../src/loop/testing'
 
-const modelTurnLayer = (...responses: ReadonlyArray<FauxResponse>) =>
+const modelStepLayer = (...responses: ReadonlyArray<FauxResponse>) =>
   makeAgentLoopLayer({
     provider: FauxProvider.layer(...responses)
   })
@@ -80,18 +80,18 @@ const expectOriginalDefect = <E>(cause: Cause.Cause<E>, defect: unknown) => {
   expect(die.success.defect).toBe(defect)
 }
 
-describe('collectModelTurn', () => {
+describe('collectModelStep', () => {
   it.effect('folds a text reply', () =>
     Effect.gen(function* () {
-      const result = yield* collectModelTurn(
-        runModelTurn({
+      const result = yield* collectModelStep(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
-      ).pipe(Effect.provide(modelTurnLayer(Reply.text('ok'))))
+      ).pipe(Effect.provide(modelStepLayer(Reply.text('ok'))))
 
       expect(result.stopReason).toBe('stop')
       expect(result.toolCalls).toEqual([])
@@ -112,18 +112,18 @@ describe('collectModelTurn', () => {
         output: AgentOutputUsage.make({ total: 0 })
       })
 
-      const turn = (end: LLMStreamEnd) =>
-        collectModelTurn(
+      const step = (end: LLMStreamEnd) =>
+        collectModelStep(
           Stream.make(
-            LLMStreamStart.make({ turn: 1 }),
+            LLMStreamStart.make({ step: 1 }),
             UsageUpdate.make({ usage }),
             end,
-            TurnEnd.make({ turn: 1, reason: 'stop' })
+            StepEnd.make({ step: 1, reason: 'stop' })
           )
         )
 
-      const unreported = yield* turn(LLMStreamEnd.make({ turn: 1, usageUnavailable: true }))
-      const reported = yield* turn(LLMStreamEnd.make({ turn: 1 }))
+      const unreported = yield* step(LLMStreamEnd.make({ step: 1, usageUnavailable: true }))
+      const reported = yield* step(LLMStreamEnd.make({ step: 1 }))
 
       expect(unreported.usage).toEqual(usage)
       expect(unreported.usageUnavailable).toBe(true)
@@ -133,17 +133,17 @@ describe('collectModelTurn', () => {
 
   it.effect('folds a tool-call reply', () =>
     Effect.gen(function* () {
-      const result = yield* collectModelTurn(
-        runModelTurn({
+      const result = yield* collectModelStep(
+        runModelStep({
           messages: [UserMessage.make({ content: 'what is the weather?' })],
           systemPrompt: 'Use tools when useful.',
           tools: [ToolDef.make({ name: 'weather', description: 'Get weather.', parameters: {} })],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       ).pipe(
         Effect.provide(
-          modelTurnLayer(Reply.toolCall({ id: 'call_1', name: 'weather', params: {} }))
+          modelStepLayer(Reply.toolCall({ id: 'call_1', name: 'weather', params: {} }))
         )
       )
 
@@ -157,27 +157,27 @@ describe('collectModelTurn', () => {
     Effect.gen(function* () {
       const seen = yield* Ref.make<ReadonlyArray<string>>([])
 
-      const result = yield* collectModelTurn(
-        runModelTurn({
+      const result = yield* collectModelStep(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         }),
         {
           onEvent: (event: AgentEvent) => Ref.update(seen, tags => [...tags, event._tag])
         }
-      ).pipe(Effect.provide(modelTurnLayer(Reply.text('ok'))))
+      ).pipe(Effect.provide(modelStepLayer(Reply.text('ok'))))
 
       expect(yield* Ref.get(seen)).toEqual([
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'LLMTextDelta',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd'
+        'StepEnd'
       ])
       expect(result.stopReason).toBe('stop')
       expect(assistantContent(assistantMessageFromResult(result.assistantMessage))).toBe('ok')
@@ -191,18 +191,18 @@ describe('collectModelTurn', () => {
         output: AgentOutputUsage.make({ total: 1 })
       })
 
-      const result = yield* collectModelTurn(
-        runModelTurn({
+      const result = yield* collectModelStep(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         }),
         { initialUsage }
       ).pipe(
         Effect.provide(
-          modelTurnLayer({
+          modelStepLayer({
             events: [
               LLMUsage.make({
                 usage: AgentUsage.make({
@@ -227,7 +227,7 @@ describe('collectModelTurn', () => {
   )
 })
 
-describe('collectModelTurnAttempt', () => {
+describe('collectModelStepAttempt', () => {
   const loopLayer = makeAgentLoopLayer({
     provider: Layer.succeed(
       LLMProvider,
@@ -239,13 +239,13 @@ describe('collectModelTurnAttempt', () => {
 
   it.effect('preserves partial text and outputStarted on incomplete streams', () =>
     Effect.gen(function* () {
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       )
 
@@ -264,17 +264,17 @@ describe('collectModelTurnAttempt', () => {
     }).pipe(Effect.provide(loopLayer))
   )
 
-  // A call's streamed input is display only (the partial never holds it): a turn cut mid input is
+  // A call's streamed input is display only (the partial never holds it): a step cut mid input is
   // redone from scratch, never continued from an empty partial (#514's review).
   it.effect("does not count a call's streamed input alone as started output", () =>
     Effect.gen(function* () {
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       ).pipe(
         Effect.provide(
@@ -309,16 +309,16 @@ describe('collectModelTurnAttempt', () => {
         retryable: true
       })
 
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         }),
         { onEvent: () => Effect.fail(sinkError) }
-      ).pipe(Effect.provide(modelTurnLayer(Reply.text('ok'))))
+      ).pipe(Effect.provide(modelStepLayer(Reply.text('ok'))))
 
       expect(outcome._tag).toBe('SinkFailed')
 
@@ -329,13 +329,13 @@ describe('collectModelTurnAttempt', () => {
 
   it.effect('marks reasoning deltas as output started', () =>
     Effect.gen(function* () {
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       ).pipe(
         Effect.provide(
@@ -361,7 +361,7 @@ describe('collectModelTurnAttempt', () => {
     })
   )
 
-  it.effect('keeps reasoning replay state on the partial message of a failed turn', () =>
+  it.effect('keeps reasoning replay state on the partial message of a failed step', () =>
     Effect.gen(function* () {
       const signed = SignedReasoningReplay.make({ provider: 'anthropic_claude', signature: 'sig' })
 
@@ -372,14 +372,14 @@ describe('collectModelTurnAttempt', () => {
 
       const call = ToolCall.make({ id: 'call_1', name: 'lookup', params: {} })
 
-      // The stream ends without Done: the turn fails after a completed, signed tool-use block.
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      // The stream ends without Done: the step fails after a completed, signed tool-use block.
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       ).pipe(
         Effect.provide(
@@ -418,13 +418,13 @@ describe('collectModelTurnAttempt', () => {
       const replay = SignedReasoningReplay.make({ provider: 'anthropic_claude', signature: 'sig' })
 
       // Omitted thinking: only a signature arrived before the stream ended without Done.
-      const outcome = yield* collectModelTurnAttempt(
-        runModelTurn({
+      const outcome = yield* collectModelStepAttempt(
+        runModelStep({
           messages: [UserMessage.make({ content: 'hello' })],
           systemPrompt: 'Be brief.',
           tools: [],
           model: 'faux',
-          turn: 1
+          step: 1
         })
       ).pipe(
         Effect.provide(
@@ -447,7 +447,7 @@ describe('collectModelTurnAttempt', () => {
   it.effect('does not treat a forged sink tag as an onEvent failure', () =>
     Effect.gen(function* () {
       const forged = { _tag: 'CollectModelTurnSinkError', error: 'forged' }
-      const outcome = yield* collectModelTurnAttempt(Stream.fail(forged))
+      const outcome = yield* collectModelStepAttempt(Stream.fail(forged))
 
       expect(outcome._tag).toBe('StreamFailed')
 
@@ -466,7 +466,7 @@ describe('collectModelTurnAttempt', () => {
 
       const defect = new Error('sink defect')
 
-      const exit = yield* collectModelTurnAttempt(
+      const exit = yield* collectModelStepAttempt(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' })),
         {
           onEvent: () =>
@@ -494,7 +494,7 @@ describe('collectModelTurnAttempt', () => {
 
       const defect = new Error('upstream defect')
 
-      const exit = yield* collectModelTurnAttempt(
+      const exit = yield* collectModelStepAttempt(
         Stream.failCause(Cause.combine(annotatedFailCause(typed), Cause.die(defect)))
       ).pipe(Effect.exit)
 
@@ -516,7 +516,7 @@ describe('collectModelTurnAttempt', () => {
         retryable: true
       })
 
-      const exit = yield* collectModelTurnAttempt(
+      const exit = yield* collectModelStepAttempt(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' })),
         {
           onEvent: () =>
@@ -541,7 +541,7 @@ describe('collectModelTurnAttempt', () => {
         retryable: true
       })
 
-      const exit = yield* collectModelTurnAttempt(
+      const exit = yield* collectModelStepAttempt(
         Stream.failCause(Cause.combine(annotatedFailCause(typed), Cause.interrupt()))
       ).pipe(Effect.exit)
 
@@ -558,7 +558,7 @@ describe('collectModelTurnAttempt', () => {
     Effect.gen(function* () {
       const defect = new Error('pure sink defect')
 
-      const exit = yield* collectModelTurnAttempt(
+      const exit = yield* collectModelStepAttempt(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' })),
         {
           onEvent: () => Effect.die(defect)
@@ -577,7 +577,7 @@ describe('collectModelTurnAttempt', () => {
   it.effect('keeps pure upstream defects as defects', () =>
     Effect.gen(function* () {
       const defect = new Error('pure upstream defect')
-      const exit = yield* collectModelTurnAttempt(Stream.die(defect)).pipe(Effect.exit)
+      const exit = yield* collectModelStepAttempt(Stream.die(defect)).pipe(Effect.exit)
 
       expect(exit._tag).toBe('Failure')
 
@@ -589,10 +589,10 @@ describe('collectModelTurnAttempt', () => {
   )
 })
 
-describe('collectModelTurn legacy success', () => {
+describe('collectModelStep legacy success', () => {
   it.effect('does not invent assistantMessage from raw deltas', () =>
     Effect.gen(function* () {
-      const result = yield* collectModelTurn(
+      const result = yield* collectModelStep(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' }))
       )
 
@@ -611,7 +611,7 @@ describe('collectModelTurn legacy success', () => {
 
       const defect = new Error('legacy sink defect')
 
-      const exit = yield* collectModelTurn(
+      const exit = yield* collectModelStep(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' })),
         {
           onEvent: () =>
@@ -639,7 +639,7 @@ describe('collectModelTurn legacy success', () => {
 
       const defect = new Error('legacy upstream defect')
 
-      const exit = yield* collectModelTurn(
+      const exit = yield* collectModelStep(
         Stream.failCause(Cause.combine(annotatedFailCause(typed), Cause.die(defect)))
       ).pipe(Effect.exit)
 
@@ -661,7 +661,7 @@ describe('collectModelTurn legacy success', () => {
         retryable: true
       })
 
-      const exit = yield* collectModelTurn(
+      const exit = yield* collectModelStep(
         Stream.make(AgentLLMTextDelta.make({ text: 'partial' })),
         {
           onEvent: () =>
@@ -686,7 +686,7 @@ describe('collectModelTurn legacy success', () => {
         retryable: true
       })
 
-      const exit = yield* collectModelTurn(
+      const exit = yield* collectModelStep(
         Stream.failCause(Cause.combine(annotatedFailCause(typed), Cause.interrupt()))
       ).pipe(Effect.exit)
 
