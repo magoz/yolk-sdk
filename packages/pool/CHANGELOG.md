@@ -1,5 +1,18 @@
 # @yolk-sdk/pool
 
+## 0.1.0-canary.197
+
+### Patch Changes
+
+- 5cdb7d4: Advance in lockstep with the other packages: the step, turn and round names, optional field types, built types and plan review answers. No code changes in this package.
+- Updated dependencies [c1c5d56]
+- Updated dependencies [8f7d145]
+- Updated dependencies [77b4f86]
+- Updated dependencies [c363d6e]
+- Updated dependencies [c1c5d56]
+- Updated dependencies [5cdb7d4]
+  - @yolk-sdk/agent@0.1.0-canary.197
+
 ## 0.1.0-canary.196
 
 ### Patch Changes
