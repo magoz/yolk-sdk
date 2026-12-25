@@ -271,3 +271,8 @@ with the notice where code mode writes it; a script abandoned after saving its p
 the host plan id, with pauses too), and not when the plan store fails or times out, a review claimed
 the plan, or any other lookup guard rejects it (scope, integrity, id, a throwing or empty host plan
 id, no staging).
+
+The at-most-once claim, the fence and the listings are also modelled in TLA+
+(`packages/agent/src/tools/formal/StagedPlan.tla`), with its counterexamples replayed on the code
+(`packages/agent/test/tools/plan-model.test.ts`) and a model-based suite over generated deliveries,
+faults and crashes (`packages/agent/test/property/plan-apply.property.test.ts`).

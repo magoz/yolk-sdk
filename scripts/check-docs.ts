@@ -615,11 +615,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
   { doc: 'patterns/FORMAL_VERIFICATION.md', token: 'ToolLedger', reason: allowed.modelLayout },
   {
     doc: 'patterns/FORMAL_VERIFICATION.md',
-    token: 'packages/agent/src/tools/formal/',
-    reason: allowed.modelLayout
-  },
-  {
-    doc: 'patterns/FORMAL_VERIFICATION.md',
     token: 'tool-ledger.model.json',
     reason: allowed.modelLayout
   },

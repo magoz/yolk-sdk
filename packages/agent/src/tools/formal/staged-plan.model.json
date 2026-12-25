@@ -1,0 +1,39 @@
+{
+  "spec": "StagedPlan.tla",
+  "promise": "An approved staged plan is applied at most once, runs only the reviewed calls a person selected, and no answer says a call was not run, or the plan can still be reviewed, when that is not so.",
+  "covers": [
+    {
+      "path": "packages/agent/src/tools/plan.ts",
+      "sha256": "fb02d89956e3834068f63d209d646426229f66ea51d32a54d5eee1fbccc9dd24"
+    },
+    {
+      "path": "packages/agent/src/tools/plan-runtime.ts",
+      "sha256": "207e1a69cb62e53a82482d0351ea55238aa1aa76330b21b5cb39c4bb85adc653"
+    },
+    {
+      "path": "packages/agent/src/tools/ledger.ts",
+      "sha256": "8bfc58dcea5cc4db9f8090db1615f8f11f7b391f9eb429b1ab637a4fc21b1c0a"
+    }
+  ],
+  "checks": [
+    { "config": "StagedPlan.cfg" },
+    { "config": "StagedPlanNoLedger.cfg" },
+    { "config": "StagedPlanCallsUnledgered.cfg" },
+    { "config": "StagedPlanProofUnread.cfg" },
+    { "config": "StagedPlanOnlyFence.cfg" },
+    { "config": "StagedPlanOnlySame.cfg" },
+    { "config": "StagedPlanOnlyCallLedger.cfg" },
+    { "config": "StagedPlanDigestUnread.cfg" },
+    { "config": "StagedPlanPutOverwrites.cfg" },
+    { "config": "StagedPlanClaimUnconditional.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanSameRuns.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanNoCallLedger.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanNoFence.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanFenceTakenOver.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanScopeSplit.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanTwoAppliersList.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanMissingEntryTrusted.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanFenceSecond.cfg", "violates": "StillReviewable" },
+    { "config": "StagedPlanOverwritten.cfg", "violates": "OnlyApprovedRuns" }
+  ]
+}

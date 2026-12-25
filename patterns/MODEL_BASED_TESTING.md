@@ -122,6 +122,12 @@ chart shows and a diff hides. How: the package README, "State charts".
   bounding (input-required markers, staged plans, pauses and their notices kept over
   `maxResultBytes`, and named by a replay), with a coverage gate over each kind and how it was cut,
   and the counterexamples it found on the code before #312 and #327 replayed first.
+- `packages/agent/test/property/plan-apply.property.test.ts`: a model-based test of applying a
+  staged plan, with the states and invariants of its TLA+ model (`StagedPlan.tla`): up to two
+  reviews and five deliveries that stop before each port operation
+  (`packages/agent/test/tools/plan-deliveries.ts`), operations that fail before or after their
+  effect, held answers, crashes, interruptions and time, on hosts with a ledger, with one that
+  leaves the tool out, and without one, with a coverage gate.
 - `packages/agent/test/property/agent-loop-hitl.property.test.ts`: a model-based test of the agent
   loop's approvals and re-execution (`run`) against a model derived from `AGENT_HITL.md` and the
   CHANGELOG: steps from a pool of reused call ids, answers (exact, under another approval id, under

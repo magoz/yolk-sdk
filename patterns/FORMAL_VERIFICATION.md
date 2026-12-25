@@ -224,3 +224,21 @@ List each committed model here with its promise.
   - Each counterexample is replayed on the code in
     `packages/vercel-workflows/test/cloudflare-hook-claims-model.test.ts`, and each replay fails
     with its guard removed from the code.
+- **Staged tool plans** (`packages/agent/src/tools/formal/`,
+  [ADR 0005](../docs/adr/0005-staged-tool-plans.md)): `staged-plan.model.json` (`StagedPlan.tla`):
+  an approved plan is applied at most once, only as reviewed and selected, and no answer says a call
+  was not run, or the plan can still be reviewed, when that is not so. Two reviews of one plan, one
+  redelivered, with one store or external call that fails (before or after its effect) and one crash
+  or interruption, on hosts with and without a ledger.
+  - The plan's claim alone separates two reviews (`StagedPlanClaimUnconditional.cfg`). A redelivery
+    of one review is stopped by the receipt's claim, and, where a host breaks that, by the fence, by
+    the plan's claim answering `same`, or by the calls' own ledger entries, each enough by itself
+    (`StagedPlanOnlyFence.cfg`, `StagedPlanOnlySame.cfg`, `StagedPlanOnlyCallLedger.cfg`).
+  - The fence is what makes a redelivery's `not_run` true (`StagedPlanNoFence.cfg`), as long as an
+    ended lease is never taken over (`StagedPlanFenceTakenOver.cfg`) and every delivery uses one
+    ledger scope, the host's part (`StagedPlanScopeSplit.cfg`).
+  - It also stands for `executeInteractionTool` in `packages/agent/src/tools/registry.ts`, which the
+    manifest leaves out: most changes to that file are to other parts. Both tests below run it.
+  - Each counterexample is replayed on the code in `packages/agent/test/tools/plan-model.test.ts`,
+    and `packages/agent/test/property/plan-apply.property.test.ts` checks the code against the same
+    steps in generated orders.

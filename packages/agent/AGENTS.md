@@ -1429,7 +1429,13 @@ mode.
   `previewToolPlan`. Plan previews come from the tool's `changePreview` (see Tool change previews);
   `ok` entries keep `params` with `preview` or `previewError`, `status: 'error'` is only for keys
   outside the plan or tools no longer stageable.
-- Tests: `test/tools/plan.test.ts`.
+- `src/tools/formal/` models the claims, the fence and the listings in TLA+; editing `plan.ts`,
+  `plan-runtime.ts` or `ledger.ts` fails `pnpm models:check` until the model is re-checked
+  (`patterns/FORMAL_VERIFICATION.md`). It also stands for `executeInteractionTool` in `registry.ts`,
+  which no hash covers: re-check the model when its receipt steps change.
+- Tests: `test/tools/plan.test.ts`; `test/tools/plan-model.test.ts` (the model's counterexamples
+  replayed on the code) and `test/property/plan-apply.property.test.ts` (a model-based suite), both
+  on `test/tools/plan-deliveries.ts`, which stops real deliveries before each port operation.
 
 ## Input-required tool calls
 
