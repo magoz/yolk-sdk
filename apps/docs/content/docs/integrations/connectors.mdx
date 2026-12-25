@@ -407,16 +407,20 @@ immediate permanent deletion, not trash, and claims no backup erasure.
 | Original                  | To                                     | Cc with `replyAll: true`       |
 | ------------------------- | -------------------------------------- | ------------------------------ |
 | Received                  | its Reply-To, else its From            | its other To and Cc recipients |
-| Sent by the user          | its To recipients                      | its Cc recipients              |
-| Names nobody but the user | the user (its Reply-To, else its From) | none                           |
+| Sent by the user (`SENT`) | its To recipients                      | its Cc recipients              |
+| Leaves nobody to answer   | the user (its Reply-To, else its From) | none                           |
 
-- The user's own addresses (the account and its send-as aliases) are left out, and nobody is named
-  twice. A header that names only the user is passed over for the next one: a contact form that sends
-  as the user is answered at its Reply-To.
+- The user's own addresses (the account, its send-as aliases and their `+tag` forms) are left out, and
+  nobody is named twice. A header that names only the user is passed over for the next one.
+- A message From the user counts as sent by them only with Gmail's `SENT` label. A contact form that
+  sends as the user through another service is answered at its Reply-To. One that sends through the
+  user's own Gmail carries the label, so it is answered at its To recipients, if it has others.
+- Nothing is written when the send-as aliases cannot be read. After a failure whose
+  `underlying.outcome` is `unknown`, check the drafts before trying again.
 - A mailing list that sets Reply-To to itself gets the reply. Otherwise the reply goes to the person
   who wrote, and `replyAll` puts the list in Cc.
-- The output is `GmailDraftReplyOutput`: Gmail's draft `id` and `message`, plus the draft's
-  recipients in `to` and `cc`. To address someone else, pass changed lists to `gmail.draft_update`.
+- The output is `GmailDraftReplyOutput`: Gmail's draft `id`, its `message` when Gmail returns it, and
+  the draft's recipients in `to` and `cc`. To address someone else, pass changed lists to `gmail.draft_update`.
   That replaces the whole message and does not keep its reply headers.
 
 `fastmail.draft_reply` and `outlook.create_reply_draft` also answer the sender (or Reply-To). They

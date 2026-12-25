@@ -990,7 +990,10 @@
   to everyone is an explicit input named `replyAll` (today Gmail only; use the same name elsewhere).
   Gmail derives recipients in `replyRecipients`, shared by the action and `replyGmailDraftStreamed`,
   and reports them as the output's `to`/`cc`; `test/gmail-draft-reply-recipients.test.ts` runs every
-  case through both.
+  recipient and failure case through both. Read address headers only through
+  `src/google/gmail-addresses.ts`: a name may hold an address, a comma or a quote. Decode an
+  accepted draft write's answer after the submit step, so an unreadable one stays an unknown
+  outcome.
 - Gmail draft attachments (`attachments` on `draft_compose`/`draft_update`/`draft_reply`,
   `GmailDraftAttachment` `{ filename, mimeType, contentBase64 }`, at most 10, 25 MiB decoded total,
   35 MiB decoded MIME): with a non-empty list the body MIME is 7-bit `multipart/mixed` under the

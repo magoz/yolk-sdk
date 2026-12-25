@@ -283,7 +283,7 @@ describe('Gmail draft attachments', () => {
   )
 
   it.effect(
-    'derives reply headers and thread exactly as before, then uploads with attachments',
+    'derives the headers and thread of a reply to everyone, then uploads with attachments',
     () =>
       Effect.gen(function* () {
         const host = makeHost([
