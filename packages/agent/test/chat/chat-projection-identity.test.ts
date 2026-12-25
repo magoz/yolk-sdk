@@ -279,14 +279,14 @@ describe('chat projection identity', () => {
       readonly statusEvents: ReadonlyArray<AgentEvent>
     }>(
       (folded, event) => {
-        const step = stepAgentChatProjection(folded.projection, event)
+        const projected = stepAgentChatProjection(folded.projection, event)
 
         return {
-          projection: step.projection,
+          projection: projected.projection,
           statusEvents: [
             ...folded.statusEvents,
-            ...(step.missedStart === undefined ? [] : [step.missedStart]),
-            ...(step.statusEvent === undefined ? [] : [step.statusEvent])
+            ...(projected.missedStart === undefined ? [] : [projected.missedStart]),
+            ...(projected.statusEvent === undefined ? [] : [projected.statusEvent])
           ]
         }
       },

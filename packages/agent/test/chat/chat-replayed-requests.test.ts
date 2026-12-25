@@ -124,7 +124,7 @@ const result = ToolResult.make({ toolCallId, content: 'ok' })
 type Settle = {
   readonly name: string
   readonly state: ChatToolState['_tag']
-  readonly events: (eventId: (step: string) => string) => ReadonlyArray<AgentEvent>
+  readonly events: (eventId: (label: string) => string) => ReadonlyArray<AgentEvent>
 }
 
 type Kind = {
@@ -135,7 +135,7 @@ type Kind = {
   readonly settles: ReadonlyArray<Settle>
 }
 
-const ran = (call: ToolCall, eventId: (step: string) => string): ReadonlyArray<AgentEvent> => [
+const ran = (call: ToolCall, eventId: (label: string) => string): ReadonlyArray<AgentEvent> => [
   ToolExecutionStarted.make({ eventId: eventId('started'), call }),
   ToolExecutionCompleted.make({ eventId: eventId('completed'), call, result })
 ]
@@ -157,7 +157,7 @@ const approval = (): Kind => {
       source: 'user'
     })
 
-  const granted = (eventId: (step: string) => string) =>
+  const granted = (eventId: (label: string) => string) =>
     ToolApprovalGranted.make({
       eventId: eventId('granted'),
       toolCallId,
@@ -414,7 +414,7 @@ const replayEvent = (kind: Kind, replay: Replay): AgentEvent => {
 }
 
 const settledChats = (kind: Kind, settle: Settle, position: Position) => {
-  const eventId = (step: string) => `run:${step}`
+  const eventId = (label: string) => `run:${label}`
 
   const nextTurn: ReadonlyArray<AgentEvent> =
     position === 'in its turn'
@@ -590,7 +590,7 @@ describe('a request for a call still pending', () => {
       deploy.requested('run:request'),
       QuestionRequested.make({ eventId: 'run:question', request: unitRequest }),
       pause('run:pause'),
-      ...(deploy.settles[0]?.events(step => `run:${step}`) ?? [])
+      ...(deploy.settles[0]?.events(label => `run:${label}`) ?? [])
     ])
 
     expect(stateTags(answered)).toEqual(both(['Denied', 'QuestionRequested']))
@@ -746,7 +746,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
   const batchCases = kinds.flatMap(kind =>
     kind.settles.flatMap(settle =>
       settle
-        .events(step => `run:${step}`)
+        .events(label => `run:${label}`)
         .flatMap(batchReplay)
         .map(event => ({
           title: `${kind.name} ${settle.name}: ${event._tag}`,
@@ -776,7 +776,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
   const answerCases = [question(), input(), interaction()].flatMap(kind =>
     kind.settles.flatMap(settle =>
       settle
-        .events(step => `run:${step}`)
+        .events(label => `run:${label}`)
         .flatMap(answerReplay)
         .filter(() => settle.state !== 'Completed')
         .map(event => ({
@@ -811,7 +811,7 @@ describe("an earlier turn's event replayed after a later turn reused the call id
       .filter(settle => settle.state !== 'Completed')
       .flatMap(settle =>
         settle
-          .events(step => `run:${step}`)
+          .events(label => `run:${label}`)
           .flatMap(answerReplay)
           .map(event => ({ title: `${kind.name} ${settle.name}: ${event._tag}`, event }))
       )
@@ -1066,7 +1066,7 @@ describe('the request an answer reaches', () => {
   if (answeredSettle === undefined) throw new Error('expected an answered settle')
 
   const answeredQ1 = answeredSettle
-    .events(step => `run:${step}`)
+    .events(label => `run:${label}`)
     .flatMap(answerReplay)
     .at(0)
 
@@ -1203,7 +1203,7 @@ describe('the request an answer reaches', () => {
       state: 'Completed',
       events: [
         AssistantMessageEvent.make({ eventId: 'run:message-3', message: ask(deploy.call) }),
-        ...ran(deploy.call, step => `run:${step}-3`)
+        ...ran(deploy.call, label => `run:${label}-3`)
       ]
     },
     {

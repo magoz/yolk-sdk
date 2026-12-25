@@ -45,7 +45,7 @@ import {
 // (`agentStatusFromEvents`) must equal the reducer's after every event.
 
 type Track = {
-  readonly step: AgentChatEventProjectionState
+  readonly projected: AgentChatEventProjectionState
   readonly plain: AgentChatEventProjectionState
   readonly chat: AgentChatState
   /** Every event applied, as a host without the fence would fold them. */
@@ -56,7 +56,7 @@ type Track = {
 }
 
 const initialTrack: Track = {
-  step: makeAgentChatEventProjectionState(),
+  projected: makeAgentChatEventProjectionState(),
   plain: makeAgentChatEventProjectionState(),
   chat: initialAgentChatState,
   events: [],
@@ -65,18 +65,18 @@ const initialTrack: Track = {
 }
 
 const applyEvent = (track: Track, event: AgentEvent): Track => {
-  const step = stepAgentChatProjection(track.step, event)
+  const projected = stepAgentChatProjection(track.projected, event)
 
   return {
-    step: step.projection,
+    projected: projected.projection,
     plain: applyAgentEventToChatProjection(track.plain, event),
     chat: reduceAgentChatState(track.chat, AgentChatAction.Event({ event })),
     events: [...track.events, event],
     statusEvents:
-      step.statusEvent === undefined
+      projected.statusEvent === undefined
         ? track.statusEvents
-        : [...track.statusEvents, step.statusEvent],
-    last: step.statusEvent
+        : [...track.statusEvents, projected.statusEvent],
+    last: projected.statusEvent
   }
 }
 
@@ -85,8 +85,8 @@ const applyEvents = (track: Track, events: ReadonlyArray<AgentEvent>): Track =>
   events.reduce((current, event) => {
     const next = applyEvent(current, event)
 
-    expect(next.step).toEqual(next.plain)
-    expect(next.step.chatMessages).toEqual(next.chat.chatMessages)
+    expect(next.projected).toEqual(next.plain)
+    expect(next.projected.chatMessages).toEqual(next.chat.chatMessages)
     expect(agentStatusFromEvents(next.statusEvents)).toEqual(next.chat.status)
 
     expect(agentStatusTreeFromEvents(next.statusEvents)).toEqual({
@@ -177,7 +177,7 @@ describe('stepAgentChatProjection', () => {
     const replayed = applyEvents(settled, [pause([deployRequest])])
 
     expect(replayed.last).toBeUndefined()
-    expect(replayed.step.chatMessages).toEqual(settled.step.chatMessages)
+    expect(replayed.projected.chatMessages).toEqual(settled.projected.chatMessages)
     expect(agentStatusFromEvents(replayed.statusEvents)).toMatchObject({ _tag: 'Done' })
     // Folding every event, the replay included, blocks the run with no card to answer.
     expect(agentStatusFromEvents(replayed.events)).toMatchObject({ _tag: 'Blocked' })
@@ -235,7 +235,7 @@ describe('stepAgentChatProjection', () => {
 
     expect(blocked.last).toBe(paused)
     expect(blocked.chat.status).toMatchObject({ _tag: 'Blocked', kind: 'permission' })
-    expect(blocked.step.chatMessages.flatMap(message => message.parts)).toMatchObject([
+    expect(blocked.projected.chatMessages.flatMap(message => message.parts)).toMatchObject([
       { _tag: 'ToolCall', state: { _tag: 'ApprovalRequested' } }
     ])
   })
@@ -308,7 +308,7 @@ describe('stepAgentChatProjection', () => {
       const replayed = applyEvents(asked, [event])
 
       expect(replayed.last).toBe(folded ? event : undefined)
-      expect(replayed.step.chatMessages).toEqual(asked.step.chatMessages)
+      expect(replayed.projected.chatMessages).toEqual(asked.projected.chatMessages)
       expect(replayed.chat.status).toEqual(asked.chat.status)
       expect(agentStatusFromEvents(replayed.statusEvents)).toEqual(asked.chat.status)
     }
@@ -405,7 +405,7 @@ describe('stepAgentChatProjection', () => {
     expect(replayed.chat.status).toEqual(answered.chat.status)
 
     expect(
-      replayed.step.chatMessages.flatMap(message =>
+      replayed.projected.chatMessages.flatMap(message =>
         message.parts.flatMap(part => (Predicate.isTagged(part, 'ToolCall') ? [part.state] : []))
       )
     ).toMatchObject([{ _tag: 'QuestionAnswered' }])

@@ -654,7 +654,7 @@ const applyEdit = (
  * A model turn or an end while the last turn's calls wait for results runs that batch first, as the
  * loop does; the response is the second step's.
  */
-const step = (session: Session, command: ChatCommand): [Session, ChatResponse] => {
+const advance = (session: Session, command: ChatCommand): [Session, ChatResponse] => {
   const run = session.run
 
   if (
@@ -1270,7 +1270,7 @@ const replayChangesNothing = always<Session, ChatCommand, ChatResponse>(
 const chatFold = (exchanges: number): Model<Session, ChatCommand, ChatResponse, null> => ({
   initial: startSession(exchanges),
   step: (session, command) => {
-    const [state, response] = step(session, command)
+    const [state, response] = advance(session, command)
 
     return { state, response }
   },
@@ -1460,7 +1460,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
   // in the middle of a model turn too (`Stop` `midTurn`); this pins the shape #449 reported.
   it('#449: a stop in the middle of a model turn settles its draft', () => {
     const session = startSession(0)
-    const [running] = step(session, Ask.make({ seen: true }))
+    const [running] = advance(session, Ask.make({ seen: true }))
 
     if (!Predicate.isTagged(running.run, 'Running')) throw new Error('the run did not start')
 
@@ -1498,14 +1498,14 @@ describe('the chat fold, simulated (model-based testing)', () => {
   })
 
   it("#455: an end right after a promoted steer keeps the run's answer once", () => {
-    const [asked] = step(startSession(0), Ask.make({ seen: true }))
+    const [asked] = advance(startSession(0), Ask.make({ seen: true }))
 
-    const [answered] = step(
+    const [answered] = advance(
       asked,
       Turn.make({ calls: 'none', stream: false, attempts: 1, text: true, poll: false })
     )
 
-    const [steered] = step(answered, Steer.make({}))
+    const [steered] = advance(answered, Steer.make({}))
 
     if (!Predicate.isTagged(steered.run, 'Running')) throw new Error('the run did not start')
 
@@ -1526,15 +1526,15 @@ describe('the chat fold, simulated (model-based testing)', () => {
   })
 
   it('#455: a resumed batch that asks again after a promoted steer keeps its result on the call', () => {
-    const [asked] = step(startSession(0), Ask.make({ seen: true }))
+    const [asked] = advance(startSession(0), Ask.make({ seen: true }))
 
-    const [answered] = step(
+    const [answered] = advance(
       asked,
       Turn.make({ calls: 'both', stream: false, attempts: 1, text: true, poll: false })
     )
 
-    const [paused] = step(answered, Pause.make({}))
-    const [resumed] = step(paused, Resume.make({ stream: 'same' }))
+    const [paused] = advance(answered, Pause.make({}))
+    const [resumed] = advance(paused, Resume.make({ stream: 'same' }))
 
     if (!Predicate.isTagged(resumed.run, 'Running')) throw new Error('the run did not resume')
 
@@ -1600,16 +1600,16 @@ describe('the chat fold, simulated (model-based testing)', () => {
   })
 
   it("#457: a run seen only through its terminal clears an earlier stop's notice", () => {
-    const [asked] = step(startSession(0), Ask.make({ seen: true }))
-    const [stopped] = step(asked, Stop.make({ midTurn: false }))
+    const [asked] = advance(startSession(0), Ask.make({ seen: true }))
+    const [stopped] = advance(asked, Stop.make({ midTurn: false }))
     const askedUnseen = startRun(stopped, false, UserMessage.make({ content: 'ask again' }))
 
-    const [answered] = step(
+    const [answered] = advance(
       askedUnseen,
       Turn.make({ calls: 'none', stream: false, attempts: 1, text: true, poll: false })
     )
 
-    const [ended] = step(answered, End.make({}))
+    const [ended] = advance(answered, End.make({}))
 
     expect(ended.settledBy).toBe('AgentEnd')
     expect(invariant(ended)).toBeUndefined()

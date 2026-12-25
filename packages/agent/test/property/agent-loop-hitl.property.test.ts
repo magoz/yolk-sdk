@@ -499,7 +499,7 @@ const deliveredFlags = (deliveries: 1 | 2, before: State, after: State) =>
 
 type Stepped = { readonly state: State; readonly response: LoopResponse }
 
-const step = (state: State, command: LoopCommand): Stepped =>
+const advance = (state: State, command: LoopCommand): Stepped =>
   Match.valueTags(command, {
     Turn: ({ calls, next, deliveries }): Stepped => {
       // AGENT_HITL "UI rules": no new message while the run is blocked.
@@ -635,7 +635,7 @@ const modelInvariant = (state: State): string | undefined => {
 
 const loopModel: Model<State, LoopCommand, LoopResponse, Observation> = {
   initial,
-  step,
+  step: advance,
   observe: state => ({
     policy: state.policy,
     paused: state.pause ?? null,

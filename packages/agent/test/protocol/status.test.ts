@@ -170,7 +170,7 @@ describe('agent status', () => {
   })
 
   it('follows a run from start to done', () => {
-    const steps: ReadonlyArray<readonly [Parameters<typeof nextAgentStatus>[1], AgentStatus]> = [
+    const cases: ReadonlyArray<readonly [Parameters<typeof nextAgentStatus>[1], AgentStatus]> = [
       [AgentStart.make({}), busy],
       [TurnStart.make({ turn: 1 }), busy],
       [LLMStreamStart.make({ turn: 1 }), AgentWorking.make({ activity: AgentGenerating.make({}) })],
@@ -194,7 +194,7 @@ describe('agent status', () => {
       [end, AgentDone.make({})]
     ]
 
-    steps.reduce<AgentStatus>((status, [event, expected]) => {
+    cases.reduce<AgentStatus>((status, [event, expected]) => {
       const next = nextAgentStatus(status, event)
 
       expect(next).toEqual(expected)

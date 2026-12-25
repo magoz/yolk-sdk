@@ -145,14 +145,14 @@ const wholeChatExecutionOutput: ChatExecutionOutputRecorder = (
 const referenceReduce = (state: AgentChatState, action: AgentChatAction): AgentChatState => {
   if (!Predicate.isTagged(action, 'Event')) return reduceAgentChatState(state, action)
 
-  const step = stepAgentChatProjectionWith(
+  const stage = stepAgentChatProjectionWith(
     wholeChatExecutionOutput,
     state,
     action.event,
     action.nowMs === undefined ? {} : { nowMs: action.nowMs }
   )
 
-  return { ...Struct.omit(state, ['executions', 'turnStart']), ...step.projection }
+  return { ...Struct.omit(state, ['executions', 'turnStart']), ...stage.projection }
 }
 
 const between = (minimum: number, maximum: number) =>
@@ -208,7 +208,7 @@ const EditPlan = Schema.TaggedStruct('Edit', {
 const Script = Schema.Struct({
   /** History exchanges before the session (a question, a call with its result, an answer). */
   prefix: between(0, 40),
-  steps: Schema.Array(Schema.Union([RunPlan, EditPlan])).check(Schema.isMaxLength(6))
+  stages: Schema.Array(Schema.Union([RunPlan, EditPlan])).check(Schema.isMaxLength(6))
 })
 
 type Script = typeof Script.Type
@@ -234,23 +234,23 @@ const deliveredTurns = (script: Script): ReadonlyArray<DeliveredTurn> => {
   let ended = false
   let stream = 0
 
-  for (const step of script.steps) {
-    if (!Predicate.isTagged(step, 'Run')) continue
+  for (const stage of script.stages) {
+    if (!Predicate.isTagged(stage, 'Run')) continue
 
-    if (step.stream === 'new') {
+    if (stage.stream === 'new') {
       ended = false
       stream += 1
     }
 
     const unstartedAfterEnd: boolean =
-      step.stream === 'same' && ended && (step.opening === 'none' || step.opening === 'user')
+      stage.stream === 'same' && ended && (stage.opening === 'none' || stage.opening === 'user')
 
-    for (const [index, planned] of step.turns.entries()) {
-      const last = index === step.turns.length - 1
+    for (const [index, planned] of stage.turns.entries()) {
+      const last = index === stage.turns.length - 1
 
       turns.push({
         plan: loopTurn(planned, last),
-        paused: last && step.closing === 'pause',
+        paused: last && stage.closing === 'pause',
         unstartedAfterEnd,
         stream
       })
@@ -258,12 +258,12 @@ const deliveredTurns = (script: Script): ReadonlyArray<DeliveredTurn> => {
 
     // A run that ends ends the stream's last run; one that starts (`AgentStart`) begins another;
     // one whose start the chat missed stays the ended run's. A pause with no call ends too.
-    const lastCall = step.turns.at(-1)?.call
+    const lastCall = stage.turns.at(-1)?.call
 
     const closes =
-      step.closing === 'end' ||
-      step.closing === 'error' ||
-      (step.closing === 'pause' && (lastCall === undefined || lastCall === 'none'))
+      stage.closing === 'end' ||
+      stage.closing === 'error' ||
+      (stage.closing === 'pause' && (lastCall === undefined || lastCall === 'none'))
 
     ended = closes || (unstartedAfterEnd && ended)
   }
@@ -509,16 +509,16 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
         : { _tag: 'Event', event, ordinal, modelTurn }
     )
 
-  for (const step of script.steps) {
-    if (Predicate.isTagged(step, 'Edit')) {
-      planned.push({ _tag: 'Edit', edit: step.edit, pick: step.pick, ordinal })
+  for (const stage of script.stages) {
+    if (Predicate.isTagged(stage, 'Edit')) {
+      planned.push({ _tag: 'Edit', edit: stage.edit, pick: stage.pick, ordinal })
 
       continue
     }
 
     const runStart = planned.length
 
-    if (step.stream === 'new') {
+    if (stage.stream === 'new') {
       streams += 1
       streamId = `stream-${streams}`
       turn = 0
@@ -526,7 +526,7 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
     const host = () => ({ eventId: eventId(), streamId })
 
-    Match.value(step.opening).pipe(
+    Match.value(stage.opening).pipe(
       Match.when('user', () =>
         push(
           UserMessageEvent.make({
@@ -569,11 +569,11 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
     let lastCall: ToolCall | undefined
 
-    for (const [index, planned] of step.turns.entries()) {
+    for (const [index, planned] of stage.turns.entries()) {
       turn += 1
       ordinal += 1
 
-      const turnPlan = loopTurn(planned, index === step.turns.length - 1)
+      const turnPlan = loopTurn(planned, index === stage.turns.length - 1)
       const result = modelTurn(turnPlan, streamId, turn, eventId)
 
       for (const event of result.events) push(event, `${streamId}:${turn}`)
@@ -592,11 +592,11 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
     // A run's committed messages: each turn's answer, then its tool result (as the loop's
     // `createdMessages` are), so appended run messages pair results with their calls.
     const committed = answers.flatMap(answer => [
-      step.committed === 'first' ? answer.first : answer.last,
+      stage.committed === 'first' ? answer.first : answer.last,
       ...(answer.result === undefined ? [] : [answer.result])
     ])
 
-    Match.value(step.closing).pipe(
+    Match.value(stage.closing).pipe(
       Match.when('end', () =>
         push(AgentEnd.make({ ...host(), messages: committed, turns: turn, usage: zeroAgentUsage }))
       ),
@@ -640,7 +640,7 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
     )
 
     // A replay comes after the run's turns: its steps count from the last of them.
-    if (step.replay) {
+    if (stage.replay) {
       planned.push(
         ...planned
           .slice(runStart)
@@ -825,9 +825,9 @@ const foldBoth = (script: Script): Folded => {
   // The model turn of each delivered turn (`deliveredTurns` index), from the run's own events
   // (a replay's steps carry the last turn's ordinal).
   const turnKeys = new Map(
-    planned.flatMap(step =>
-      Predicate.isTagged(step, 'Event') && step.modelTurn !== undefined && step.replay !== true
-        ? [[step.ordinal, step.modelTurn] as const]
+    planned.flatMap(stage =>
+      Predicate.isTagged(stage, 'Event') && stage.modelTurn !== undefined && stage.replay !== true
+        ? [[stage.ordinal, stage.modelTurn] as const]
         : []
     )
   )
@@ -882,15 +882,15 @@ const foldBoth = (script: Script): Folded => {
   let reference = start
   const tags = new Set<string>()
 
-  for (const step of planned) {
-    const action = Predicate.isTagged(step, 'Event')
-      ? AgentChatAction.Event({ event: step.event, nowMs: 1 })
-      : editAction(production.chatMessages, step.edit, step.pick)
+  for (const stage of planned) {
+    const action = Predicate.isTagged(stage, 'Event')
+      ? AgentChatAction.Event({ event: stage.event, nowMs: 1 })
+      : editAction(production.chatMessages, stage.edit, stage.pick)
 
     if (action === undefined) continue
 
     // Whether this step settles the chat (a terminal event the fold applies), read before it.
-    const settled = Predicate.isTagged(step, 'Event') && settlesChat(production, step.event)
+    const settled = Predicate.isTagged(stage, 'Event') && settlesChat(production, stage.event)
 
     const prior = production.chatMessages
     const before = new Set(prior.map(message => message.id))
@@ -901,8 +901,8 @@ const foldBoth = (script: Script): Folded => {
     for (const message of production.chatMessages) {
       if (before.has(message.id)) continue
 
-      if (Predicate.isTagged(step, 'Event') && step.modelTurn !== undefined) {
-        modelTurns.set(message.id, step.modelTurn)
+      if (Predicate.isTagged(stage, 'Event') && stage.modelTurn !== undefined) {
+        modelTurns.set(message.id, stage.modelTurn)
       } else {
         modelTurns.delete(message.id)
       }
@@ -910,26 +910,26 @@ const foldBoth = (script: Script): Folded => {
 
     // An execution of the turn starting (its `LLMStreamStart`, or the first event of one the chat
     // never saw start) removes another execution's answer until it places its own.
-    if (Predicate.isTagged(step, 'Event') && step.modelTurn !== undefined) {
-      const executionId = 'executionId' in step.event ? step.event.executionId : undefined
+    if (Predicate.isTagged(stage, 'Event') && stage.modelTurn !== undefined) {
+      const executionId = 'executionId' in stage.event ? stage.event.executionId : undefined
       const fresh = executionId !== undefined && !executions.has(executionId)
 
       if (executionId !== undefined) executions.add(executionId)
 
-      if (fresh || Predicate.isTagged(step.event, 'LLMStreamStart')) placed.delete(step.modelTurn)
+      if (fresh || Predicate.isTagged(stage.event, 'LLMStreamStart')) placed.delete(stage.modelTurn)
     }
 
     // Only answers that changed a message count. Stale runs are deliberately dropped; this
     // check cannot distinguish them from a live answer silently dropped before placement.
     if (
-      Predicate.isTagged(step, 'Event') &&
-      step.modelTurn !== undefined &&
-      Predicate.isTagged(step.event, 'AssistantMessage') &&
+      Predicate.isTagged(stage, 'Event') &&
+      stage.modelTurn !== undefined &&
+      Predicate.isTagged(stage.event, 'AssistantMessage') &&
       production.chatMessages !== prior
     ) {
-      const turn = step.modelTurn
+      const turn = stage.modelTurn
 
-      const calls = step.event.message.parts.flatMap(part =>
+      const calls = stage.event.message.parts.flatMap(part =>
         Predicate.isTagged(part, 'HostToolCall') ? [part.call] : []
       )
 
@@ -947,14 +947,14 @@ const foldBoth = (script: Script): Folded => {
     }
 
     if (
-      Predicate.isTagged(step, 'Event') &&
-      step.modelTurn !== undefined &&
-      Predicate.isTagged(step.event, 'ToolExecutionCompleted')
+      Predicate.isTagged(stage, 'Event') &&
+      stage.modelTurn !== undefined &&
+      Predicate.isTagged(stage.event, 'ToolExecutionCompleted')
     ) {
-      completed.set(step.modelTurn, [...(completed.get(step.modelTurn) ?? []), step.event.call])
+      completed.set(stage.modelTurn, [...(completed.get(stage.modelTurn) ?? []), stage.event.call])
     }
 
-    if (Predicate.isTagged(step, 'Edit')) {
+    if (Predicate.isTagged(stage, 'Edit')) {
       for (const turn of editedModelTurns(
         prior,
         production.chatMessages,
@@ -990,7 +990,7 @@ const foldBoth = (script: Script): Folded => {
     })
 
     for (const turn of placed.keys()) {
-      if (isLostExempt(turn, step.ordinal)) placed.delete(turn)
+      if (isLostExempt(turn, stage.ordinal)) placed.delete(turn)
     }
 
     expect(
@@ -1050,7 +1050,7 @@ const turn = (overrides: Partial<TurnPlan> = {}): TurnPlan => ({
 
 const run = (
   overrides: Partial<Omit<typeof RunPlan.Type, '_tag'>> = {}
-): Script['steps'][number] => ({
+): Script['stages'][number] => ({
   _tag: 'Run',
   stream: 'new',
   opening: 'user',
@@ -1166,7 +1166,7 @@ describe('turn-scoped execution output', () => {
   it('keeps a call the tool batch finished before the model streamed it (#449)', () => {
     foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         {
           _tag: 'Run',
           stream: 'new',
@@ -1183,7 +1183,7 @@ describe('turn-scoped execution output', () => {
   it("keeps an earlier run's finished call a resumed run's first model events reuse (#449)", () => {
     foldBoth({
       prefix: 1,
-      steps: [
+      stages: [
         {
           _tag: 'Run',
           stream: 'same',
@@ -1201,7 +1201,7 @@ describe('turn-scoped execution output', () => {
   it('rolls a superseded execution back to one part per call beside its batch (#456)', () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [run({ turns: [turn({ attempts: 2, cut: 4, batch: 'midStream' })], closing: 'error' })]
+      stages: [run({ turns: [turn({ attempts: 2, cut: 4, batch: 'midStream' })], closing: 'error' })]
     })
 
     expect(cards(production)).toEqual(['call_0 Completed turn 1'])
@@ -1210,7 +1210,7 @@ describe('turn-scoped execution output', () => {
   it('shows a call once when an untagged execution streams it again late (#456)', () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({
           turns: [turn({ attempts: 2, late: true, untagged: true, batch: 'none' })],
           closing: 'none'
@@ -1224,7 +1224,7 @@ describe('turn-scoped execution output', () => {
   it("keeps a batch's result an answer took over when a retry removes that answer (#456)", () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({
           opening: 'agentStart',
           turns: [
@@ -1242,7 +1242,7 @@ describe('turn-scoped execution output', () => {
   it('starts a missed-start turn before the tool batch delivered ahead of its answer (#456)', () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [run({ turns: [turn({ missedStart: true, stream: false, batch: 'first' })] })]
+      stages: [run({ turns: [turn({ missedStart: true, stream: false, batch: 'first' })] })]
     })
 
     expect(cards(production)).toEqual(['call_0 Completed turn 1'])
@@ -1251,7 +1251,7 @@ describe('turn-scoped execution output', () => {
   it("keeps a finished call when a later turn's batch reuses its id (#456)", () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({
           turns: [
             turn({ call: 'call_1', stream: false, batch: 'first' }),
@@ -1267,7 +1267,7 @@ describe('turn-scoped execution output', () => {
   it('forgets the messages a delete removed, whose ids later messages take (#456)', () => {
     const { production } = foldBoth({
       prefix: 1,
-      steps: [
+      stages: [
         { _tag: 'Edit', edit: 'edit', pick: 0 },
         run({
           stream: 'new',
@@ -1298,7 +1298,7 @@ describe('turn-scoped execution output', () => {
     // takes the removed draft's id, which the turn's kept execution must no longer name.
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({
           stream: 'same',
           opening: 'none',
@@ -1321,7 +1321,7 @@ describe('turn-scoped execution output', () => {
     // its own, which the turn's answer takes over: turn 2's answer keeps its text and call.
     const { production } = foldBoth({
       prefix: 2,
-      steps: [
+      stages: [
         run({
           stream: 'same',
           opening: 'none',
@@ -1367,7 +1367,7 @@ describe('turn-scoped execution output', () => {
     // its card.
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({
           stream: 'same',
           opening: 'resume',
@@ -1385,7 +1385,7 @@ describe('turn-scoped execution output', () => {
   it('keeps both results when a tagged poll delivers its batch before its answer (#476)', () => {
     const script: Script = {
       prefix: 0,
-      steps: [
+      stages: [
         run({
           turns: [
             turn({ stream: false, text: false, poll: true, batch: 'after' }),
@@ -1410,7 +1410,7 @@ describe('turn-scoped execution output', () => {
   })
 
   it('keeps checking earlier answers of the same user turn after regeneration (#477)', () => {
-    const { production } = foldBoth({ prefix: 0, steps: [run({ turns: [turn(), turn()] })] })
+    const { production } = foldBoth({ prefix: 0, stages: [run({ turns: [turn(), turn()] })] })
     const before = production.chatMessages
     const modelTurns = new Map(before.slice(1).map((message, index) => [message.id, String(index)]))
 
@@ -1426,7 +1426,7 @@ describe('turn-scoped execution output', () => {
   it('keeps an early batch on a new stream off a stopped stream’s unfinished call', () => {
     const { production } = foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         run({ turns: [turn({ batch: 'none' })], closing: 'error' }),
         run({ stream: 'same', turns: [turn({ call: 'none' })] }),
         run({
@@ -1442,7 +1442,7 @@ describe('turn-scoped execution output', () => {
   it('keeps checking a settled early poll before a missed start (#478)', () => {
     const script: Script = {
       prefix: 0,
-      steps: [
+      stages: [
         run({
           turns: [
             turn({ poll: true }),
@@ -1465,7 +1465,7 @@ describe('turn-scoped execution output', () => {
     for (const batch of ['before', 'midStream'] as const) {
       const script: Script = {
         prefix: 0,
-        steps: [
+        stages: [
           run({ turns: [turn({ batch: 'none' })], closing: 'none' }),
           run({ stream: 'same', opening: 'none', turns: [turn({ missedStart: true, batch })] })
         ]
@@ -1482,7 +1482,7 @@ describe('turn-scoped execution output', () => {
   it('known limit: an early batch of a missed-start turn after an unfinished turn', () => {
     const script: Script = {
       prefix: 0,
-      steps: [
+      stages: [
         run({ turns: [turn({ stream: false, batch: 'none' })], closing: 'none' }),
         run({
           stream: 'same',
@@ -1506,7 +1506,7 @@ describe('turn-scoped execution output', () => {
   it('known limit: an untagged retry of a turn whose first start was missed', () => {
     const script: Script = {
       prefix: 0,
-      steps: [
+      stages: [
         run({
           opening: 'agentStart',
           turns: [
@@ -1537,7 +1537,7 @@ describe('turn-scoped execution output', () => {
   it('agrees when a delete edit removes the turn a later run streams into', () => {
     foldBoth({
       prefix: 0,
-      steps: [
+      stages: [
         {
           _tag: 'Run',
           stream: 'same',
@@ -1624,7 +1624,7 @@ describe('turn-scoped execution output', () => {
   it('agrees on a fixed session that records every output kind', () => {
     const { tags, production } = foldBoth({
       prefix: 30,
-      steps: [
+      stages: [
         {
           _tag: 'Run',
           stream: 'new',

@@ -668,12 +668,12 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       })
 
       // A host folding status beside the projection folds the missed start, then the event.
-      const step = stepAgentChatProjection(fromSnapshot(snapshot, true).projection, delta)
+      const projected = stepAgentChatProjection(fromSnapshot(snapshot, true).projection, delta)
 
-      expect(step.missedStart).toEqual(
+      expect(projected.missedStart).toEqual(
         LLMStreamStart.make({ turn: 2, executionId: 'step-2:1', streamId: 'run-1' })
       )
-      expect(step.statusEvent).toBe(delta)
+      expect(projected.statusEvent).toBe(delta)
 
       // A stale missed start moves nothing.
       const later = applyEvents(fromSnapshot(snapshot, true), [delta]).projection
