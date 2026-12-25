@@ -132,7 +132,7 @@ const goLayer = (protocol: OpenCodeGoProtocol) =>
 
 describe('prompt caching', () => {
   describe('Anthropic', () => {
-    it.effect('marks the last tool and both conversation ends, then appends turn context', () =>
+    it.effect('marks the last tool and both conversation ends, then appends step context', () =>
       Effect.gen(function* () {
         const body = yield* toAnthropicClaudeRequestBody(
           { ...baseRequest, stepContext: 'Now: 12:00' },
@@ -158,7 +158,7 @@ describe('prompt caching', () => {
             }
           ]
         })
-        // This request's end, then the volatile turn context after the breakpoint.
+        // This request's end, then the volatile step context after the breakpoint.
         expect(body.messages[4]).toEqual({
           role: 'user',
           content: [
@@ -195,7 +195,7 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('marks an assistant-ending conversation before the turn context', () =>
+    it.effect('marks an assistant-ending conversation before the step context', () =>
       Effect.gen(function* () {
         const body = yield* toAnthropicClaudeRequestBody(
           {
@@ -359,7 +359,7 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('Go Responses sends only the session header and appends turn context last', () =>
+    it.effect('Go Responses sends only the session header and appends step context last', () =>
       Effect.gen(function* () {
         const requests: Array<HttpClientRequest.HttpClientRequest> = []
 
@@ -481,7 +481,7 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('appends turn context as the final message', () =>
+    it.effect('appends step context as the final message', () =>
       Effect.gen(function* () {
         const requests: Array<HttpClientRequest.HttpClientRequest> = []
 

@@ -80,12 +80,12 @@ describe('durable workflow agent events', () => {
     expect(tagged.event.streamId).toBe('workflow:run-1')
 
     // A tagged event names its step, so the step must be one a client can start.
-    for (const turn of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    for (const step of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
       expect(() =>
         sequenceDurableAgentEvent({
           state: makeDurableAgentEventSequencerState(0),
           streamId: 'workflow:run-1',
-          step: turn,
+          step,
           executionId: 'step-1:1',
           event: { _tag: 'LLMTextDelta', text: 'hej' }
         })

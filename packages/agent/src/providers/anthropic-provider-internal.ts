@@ -1735,7 +1735,7 @@ const withMessageCacheControl = (
 /**
  * Marks the end of the conversation and the end of the previous request's conversation (the
  * message before the latest assistant turn). Each request then reads exactly what the previous
- * one wrote, even when one turn adds more blocks than Anthropic's 20-block lookback.
+ * one wrote, even when one step adds more blocks than Anthropic's 20-block lookback.
  */
 const withConversationCacheBreakpoints = (
   messages: ReadonlyArray<AnthropicMessage>,

@@ -1730,7 +1730,7 @@ describe('call ids reused across steps', () => {
             identity => AssistantMessageEvent.make({ ...identity, message: doneSearching }),
             'turn-3:message'
           ),
-          // A later untagged turn moves the latest start on; step 2 still ends where step 3 began.
+          // A later untagged step moves the latest start on; step 2 still ends where step 3 began.
           ...(laterSteps === 2 ? modelStep('plain', 'model-4:1', 4, thanks) : []),
           end('end', messages)
         ])

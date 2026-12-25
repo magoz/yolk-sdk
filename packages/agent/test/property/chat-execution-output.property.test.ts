@@ -74,7 +74,7 @@ import { propertyOptions } from './property-options'
 //
 // The fold also checks that each model step whose answer placed a call still shows a card holding
 // it (`lostCards`): a later step taking over an earlier step's card leaves one card where two are
-// due. Turns the projection loses today are exempt from their limit's turn on (`lostCardLimits`,
+// due. Steps the projection loses today are exempt from their limit's step on (`lostCardLimits`,
 // each pinned or filed); dropping `toolBatch` from `isBatchOnlyMessage` fails it.
 
 /**
@@ -273,7 +273,7 @@ const deliveredSteps = (script: Script): ReadonlyArray<DeliveredStep> => {
 
 /**
  * Known limits the one-card-per-call check (`chatInvariants`, per model step) would report: no
- * event tells the projection where the step starts. Each names the delivered turns it reaches
+ * event tells the projection where the step starts. Each names the delivered steps it reaches
  * (indices into `deliveredSteps`); the fold exempts only those model steps' messages from that
  * check, and checks every other invariant, and every other step, throughout. The pinned tests below
  * show today's chats.
@@ -347,7 +347,7 @@ const isUnfinishedStep = ({ plan, paused }: DeliveredStep) =>
 
 /**
  * Steps whose card the projection loses today, exempt from the check that each model step's call
- * still shows (`lostCards`), each pinned by a test below. Each names the exempt turns (indices into
+ * still shows (`lostCards`), each pinned by a test below. Each names the exempt steps (indices into
  * `deliveredSteps`) and the step from whose steps on they are exempt (`from`).
  */
 const lostCardLimits = [
@@ -380,7 +380,7 @@ const lostCardLimits = [
           continue
         }
 
-        // The steps it can reach: back over turns the chat never saw start, to the last it saw.
+        // The steps it can reach: back over steps the chat never saw start, to the last it saw.
         for (let at = index - 1; at >= 0; at -= 1) {
           const earlier = steps[at]
 
@@ -400,7 +400,7 @@ const lostCardLimits = [
   },
   {
     // Known limit (README, "Until a start is seen"): an untagged step whose start the chat never
-    // saw has no turn of its own, so its events act on the last message holding its call id or
+    // saw has no step of its own, so its events act on the last message holding its call id or
     // open for a call, any earlier step's (and its answer replaces that message). Exempt from its
     // first event on: it, and each earlier step making a call with its id or left open.
     name: 'an untagged step whose start the chat never saw',
@@ -1147,10 +1147,10 @@ describe('step-scoped execution output', () => {
         for (const batch of ['after', 'before', 'first', 'midStream', 'none']) {
           expect(
             lostChecked.get(batch) ?? 0,
-            `turns checked for lost cards, batch ${batch}`
+            `steps checked for lost cards, batch ${batch}`
           ).toBeGreaterThanOrEqual(25)
 
-          expect(checked.get(batch) ?? 0, `turns checked with batch ${batch}`).toBeGreaterThan(25)
+          expect(checked.get(batch) ?? 0, `steps checked with batch ${batch}`).toBeGreaterThan(25)
           expect(
             checked.get(`${batch} poll`) ?? 0,
             `polls checked, batch ${batch}`

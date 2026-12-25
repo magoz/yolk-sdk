@@ -84,8 +84,8 @@ import { propertyRuns, propertyTimeout } from './property-options'
  *   generated step sends, a stop in the middle of a model step among them, #449):
  *   `chatInvariants`, after every step. A stopped step's draft is the chat's own (the stop came
  *   before its answer, so no stored message holds it), and I6 sets it aside (`isAbortedDraft`).
- * - I2: delete, edit and regenerate leave every message before the target step as it was; delete
- *   removes exactly the target step, and the steps after it stay as they were.
+ * - I2: delete, edit and regenerate leave every message before the target turn as it was; delete
+ *   removes exactly the target turn, and the turns after it stay as they were.
  * - I5: replaying the run's events (same `eventId`s), its terminal among them or not, changes no
  *   message.
  * - I6: at `AgentEnd` and `AgentAwaitingInput`, the chat shows what `buildAgentChatMessages` shows
@@ -1064,7 +1064,7 @@ const withoutNotices = (messages: ReadonlyArray<AgentChatMessage>) => {
 /**
  * What a chat shows, for comparing a live fold with a chat built from stored messages. Dropped:
  * message and part ids, sequences, envelopes and timings (a built chat numbers from 0, a live one
- * from its events), and a run's error notice. Steps compare by position (the n-th turn id the chat
+ * from its events), and a run's error notice. Turns compare by position (the n-th turn id the chat
  * names). A call shows as
  * `done` with its result, `errored`, or `waiting`: a call asked a question, answered, running or
  * just called all wait for their result, and the stored transcript cannot tell those apart.

@@ -53,7 +53,7 @@ Caching only pays if the prefix is byte-stable. Hosts:
 
 - pass the session id as `cacheKey`; subagents, background children and compaction reuse the
   parent's key;
-- keep the system prompt and tool list stable within a session (no clock or per-turn data in the
+- keep the system prompt and tool list stable within a session (no clock or per-step data in the
   system prompt; deterministic tool order);
 - never rewrite earlier messages per request: fresh signed URLs, the current time and other
   per-request facts go in `stepContext`;
