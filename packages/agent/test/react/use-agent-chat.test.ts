@@ -536,7 +536,7 @@ describe('useAgentChat', () => {
       transport
     })
 
-    // A reconnect replays the run: the second copy of the pause is deduped by its eventId.
+    // A reconnect replays the turn: the second copy of the pause is deduped by its eventId.
     act(() => {
       hook.value.applyEvent(AgentStart.make({ eventId: 'run:0' }))
       hook.value.applyEvent(paused('run:4'))
