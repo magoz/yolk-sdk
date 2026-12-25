@@ -224,7 +224,7 @@ describe('Next child control steps without DB', () => {
         state: {
           request: null,
           createdMessages: [encodedMessage],
-          turn: 2,
+          step: 2,
           usage: await Effect.runPromise(Schema.encodeEffect(AgentUsage)(usage))
         }
       })
@@ -266,9 +266,9 @@ describe('Next child control steps without DB', () => {
       const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(ToolResult)(result))
       expect(decoded.structuredContent).toMatchObject({
         type: 'subagent_accepted',
-        parent_run_id: 'original-parent'
+        parent_turn_id: 'original-parent'
       })
-      expect(decoded.content).toContain('parent_run_id=original-parent')
+      expect(decoded.content).toContain('parent_turn_id=original-parent')
       expect(subagentUsageFromToolResult(decoded)).toBeUndefined()
     }
   })
@@ -279,7 +279,7 @@ describe('Next child control steps without DB', () => {
     const outcome = await runControl(
       persistChildTerminal(launch, {
         status: 'error',
-        state: { request: null, createdMessages: [], turn: 1 }
+        state: { request: null, createdMessages: [], step: 1 }
       })
     )
 
@@ -287,7 +287,7 @@ describe('Next child control steps without DB', () => {
     expect(result.isError).toBe(true)
     expect(result.structuredContent).toMatchObject({
       status: 'error',
-      subagent_run_id: 'subagent:call'
+      subagent_turn_id: 'subagent:call'
     })
   })
   it('commits exactly one result per original call in order and rejects partial/reordered batches', async () => {
@@ -458,7 +458,7 @@ describe('Next child control steps without DB', () => {
           ToolCall.make({
             id: 'status',
             name: 'subagent_status',
-            params: { tool_call_id: 'call', parent_run_id: 'original-parent' }
+            params: { tool_call_id: 'call', parent_turn_id: 'original-parent' }
           }),
           ToolCall.make({
             id: 'wait',

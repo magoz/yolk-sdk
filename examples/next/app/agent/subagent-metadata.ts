@@ -34,7 +34,7 @@ export const subagentMetadata = (call: ToolCall, structured: unknown) => {
   return {
     description: textField(structured, 'description') ?? textField(call.params, 'description'),
     subagentType: textField(structured, 'subagent_type') ?? textField(call.params, 'subagent_type'),
-    subagentTurnId: textField(structured, 'subagent_run_id'),
+    subagentTurnId: textField(structured, 'subagent_turn_id'),
     startedAtMs: finiteField(structured, 'started_at_ms'),
     endedAtMs: finiteField(structured, 'ended_at_ms'),
     durationMs: finiteField(structured, 'duration_ms'),

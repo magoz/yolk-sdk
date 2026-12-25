@@ -391,7 +391,7 @@ const provider = (child: boolean) =>
               ToolCall.make({
                 id: 'lookup',
                 name: 'subagent_status',
-                params: { tool_call_id: 'child-call', parent_run_id: previousParent }
+                params: { tool_call_id: 'child-call', parent_turn_id: previousParent }
               })
             ])
           : finished('Follow-up done')
@@ -1316,7 +1316,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
         output.find(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))
       ).toMatchObject({
         result: {
-          structuredContent: { type: 'subagent_observation', done: false, parent_run_id: parent }
+          structuredContent: { type: 'subagent_observation', done: false, parent_turn_id: parent }
         }
       })
       childGate.release()
@@ -1404,12 +1404,12 @@ describe('actual Next Workflow host with fake external boundaries', () => {
         )
       ).toMatchObject({
         result: {
-          content: expect.stringContaining(`tool_call_id=child-call parent_run_id=${parent}`),
+          content: expect.stringContaining(`tool_call_id=child-call parent_turn_id=${parent}`),
           structuredContent: {
             type: 'subagent_observation',
             done: false,
             workflow_run_id: childId(parent),
-            parent_run_id: parent,
+            parent_turn_id: parent,
             tool_call_id: 'child-call'
           }
         }
@@ -1427,7 +1427,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
         )
 
       expect(parentObservation?.content).toEqual(
-        expect.stringContaining(`tool_call_id=child-call parent_run_id=${parent}`)
+        expect.stringContaining(`tool_call_id=child-call parent_turn_id=${parent}`)
       )
       expect(sleepDurations).toHaveLength(31)
       expect(sleepDurations.slice(0, 5)).toEqual([1000, 5000, 15000, 30000, 30000])
@@ -1620,7 +1620,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     expect(inspection.status).toBe('completed')
     expect(inspection.streamClosed).toBe(true)
     expect(Predicate.isTagged(result, 'ModelStepFailed')).toBe(true)
-    expect(result).toMatchObject({ turn: 1 })
+    expect(result).toMatchObject({ step: 1 })
     expect(requests).toHaveLength(1)
     expect(workflowStarts).toBe(0)
     expect(childToolCalls).toBe(0)
@@ -1647,7 +1647,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
 
     expect(world.inspect(parent).status).toBe('completed')
     expect(Predicate.isTagged(result, 'ModelStepFailed')).toBe(true)
-    expect(result).toMatchObject({ turn: 1 })
+    expect(result).toMatchObject({ step: 1 })
     expect(requests).toHaveLength(1)
     expect(workflowStarts).toBe(0)
     expect(childToolCalls).toBe(0)
@@ -1711,7 +1711,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     expect(inspection.streamClosed).toBe(true)
     expect(Predicate.isTagged(result, 'Completed')).toBe(true)
     expect(result).toMatchObject({
-      turns: 2,
+      steps: 2,
       state: {
         messages: [
           UserMessage.make({ content: 'Parent private context' }),
@@ -1770,20 +1770,20 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     const sequenced = eventIds.flatMap(eventId => {
       if (eventId === undefined) return []
       const rest = eventId.slice(`workflow:${parent}:`.length)
-      const [turn, sequence] = rest.split(':')
-      const parsedTurn = Number(turn)
+      const [step, sequence] = rest.split(':')
+      const parsedStep = Number(step)
       const parsedSequence = Number(sequence)
 
-      return Number.isInteger(parsedTurn) && Number.isInteger(parsedSequence)
-        ? [{ turn: parsedTurn, sequence: parsedSequence }]
+      return Number.isInteger(parsedStep) && Number.isInteger(parsedSequence)
+        ? [{ step: parsedStep, sequence: parsedSequence }]
         : []
     })
 
-    const firstTurn = sequenced.filter(event => event.turn === 1).map(event => event.sequence)
-    const secondTurn = sequenced.filter(event => event.turn === 2).map(event => event.sequence)
-    expect(firstTurn.length).toBeGreaterThan(0)
-    expect(secondTurn.length).toBeGreaterThan(0)
-    expect(Math.max(...firstTurn)).toBeLessThan(Math.min(...secondTurn))
+    const firstStep = sequenced.filter(event => event.step === 1).map(event => event.sequence)
+    const secondStep = sequenced.filter(event => event.step === 2).map(event => event.sequence)
+    expect(firstStep.length).toBeGreaterThan(0)
+    expect(secondStep.length).toBeGreaterThan(0)
+    expect(Math.max(...firstStep)).toBeLessThan(Math.min(...secondStep))
   })
 })
 

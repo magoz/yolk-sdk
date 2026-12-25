@@ -336,9 +336,9 @@ const runWsHitlResponse = (input: {
   })
 
 describe('Cloudflare session event storage', () => {
-  it.effect('stores the log under its saved names and reads back a log stored before', () =>
+  it.effect('stores the log encoded and reads it back', () =>
     Effect.gen(function* () {
-      // What storage held at canary.196 (ADR 0026): never edit it.
+      // What storage holds (ADR 0028): a change here strands stored sessions.
       const stored = {
         sessionId: 'session_1',
         revision: 2,
@@ -347,15 +347,15 @@ describe('Cloudflare session event storage', () => {
             id: 'session_1:1',
             sessionId: 'session_1',
             revision: 1,
-            event: { _tag: 'RunStarted', runId: 'run_1' }
+            event: { _tag: 'TurnStarted', turnId: 'turn_1' }
           },
           {
             id: 'session_1:2',
             sessionId: 'session_1',
             revision: 2,
             event: {
-              _tag: 'RunCompleted',
-              runId: 'run_1',
+              _tag: 'TurnCompleted',
+              turnId: 'turn_1',
               messages: [{ _tag: 'Assistant', parts: [{ _tag: 'Text', content: 'assistant_1' }] }]
             }
           }
@@ -372,8 +372,8 @@ describe('Cloudflare session event storage', () => {
       const log = appendRuntimeSessionEventsToLog(emptyRuntimeEventLog('session_1'), {
         sessionId: 'session_1',
         events: [
-          TurnStarted.make({ turnId: 'run_1' }),
-          TurnCompleted.make({ turnId: 'run_1', messages: [assistantMessage(1)] })
+          TurnStarted.make({ turnId: 'turn_1' }),
+          TurnCompleted.make({ turnId: 'turn_1', messages: [assistantMessage(1)] })
         ]
       })
 

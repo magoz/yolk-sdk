@@ -52,11 +52,11 @@ export class WorkflowChildPreparationError extends Data.TaggedClass(
 
 const LookupParams = Schema.Struct({
   tool_call_id: Schema.String,
-  parent_run_id: Schema.optionalKey(
+  parent_turn_id: Schema.optionalKey(
     Schema.String.pipe(
       Schema.annotate({
         description:
-          'Original parent run from the accepted handle. Required when reading a child launched in an earlier conversation run.'
+          'Original parent turn from the accepted handle. Required when reading a child launched in an earlier turn.'
       })
     )
   )
@@ -196,7 +196,7 @@ const failureResult = (callId: string, message: string) =>
   ToolResult.make({ toolCallId: callId, content: message, isError: true })
 
 const withChildHandle = (message: string, callId: string, parentRunId?: string) =>
-  `${message}\nUse subagent_status or subagent_wait with tool_call_id=${callId}${parentRunId === undefined ? '' : ` parent_run_id=${parentRunId}`}.`
+  `${message}\nUse subagent_status or subagent_wait with tool_call_id=${callId}${parentRunId === undefined ? '' : ` parent_turn_id=${parentRunId}`}.`
 
 const controlFailureResult = (
   callId: string,
@@ -210,8 +210,8 @@ const controlFailureResult = (
     isError: true,
     structuredContent: {
       type: 'subagent_observation',
-      subagent_run_id: subagentToolTurnId(callId),
-      parent_run_id: parentRunId,
+      subagent_turn_id: subagentToolTurnId(callId),
+      parent_turn_id: parentRunId,
       tool_call_id: childCallId,
       done: false,
       workflow_run_id: null,
@@ -246,7 +246,7 @@ export const planWorkflowCall = (input: {
       return {
         type: 'lookup',
         child: {
-          parentRunId: params.success.parent_run_id ?? parentRunId,
+          parentRunId: params.success.parent_turn_id ?? parentRunId,
           userId: context.userId,
           callId: params.success.tool_call_id
         },
@@ -496,7 +496,7 @@ export const persistChildTerminal = (
         : yield* Schema.decodeUnknownEffect(AgentUsage)(terminal.state.usage)
 
     const summary = subagentResultFromEvents([
-      AgentEnd.make({ messages, usage, steps: terminal.state.turn })
+      AgentEnd.make({ messages, usage, steps: terminal.state.step })
     ])
 
     const result = makeSubagentToolResult({
@@ -511,7 +511,7 @@ export const persistChildTerminal = (
       status: terminal.status,
       output: terminal.status === 'completed' ? summary.text : 'Child workflow failed',
       usage,
-      steps: terminal.state.turn
+      steps: terminal.state.step
     })
 
     const encoded = yield* Schema.encodeEffect(ToolResult)(result)
@@ -624,8 +624,8 @@ export async function childToolResultStep(input: {
           isError: terminal?.isError,
           structuredContent: {
             type: 'subagent_observation',
-            subagent_run_id: subagentToolTurnId(input.callId),
-            parent_run_id: input.parentRunId ?? null,
+            subagent_turn_id: subagentToolTurnId(input.callId),
+            parent_turn_id: input.parentRunId ?? null,
             tool_call_id: input.childCallId ?? input.callId,
             done: outcomeKnown,
             workflow_run_id: input.child.workflowRunId,
