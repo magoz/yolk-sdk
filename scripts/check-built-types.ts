@@ -29,11 +29,15 @@ const Manifest = Schema.fromJsonString(
 )
 
 const decodeManifest = Schema.decodeUnknownSync(Manifest)
+
 const decodeTypes = Schema.decodeUnknownOption(Schema.Struct({ types: Schema.String }))
 
 const root = process.cwd()
+
 const packagesRoot = join(root, 'packages')
+
 const cacheDir = join(root, 'node_modules', '.cache', 'built-types')
+
 const compiler = join(root, 'node_modules', '@effect', 'tsgo', 'dist', 'effect-tsgo.cjs')
 
 /** Each published subpath with its declaration file. */
