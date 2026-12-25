@@ -64,8 +64,8 @@ Runtime-portable app tool modules consumed by Next, Workflow, voice, and Cloudfl
   files/documents, then `search_knowledge`, then `get_knowledge_context` to expand/continue nearby
   chunks.
 - `manage_skills` is Next/Workflow-only; it uses app DB skill adapters from route runtime wiring,
-  not Cloudflare bootstrap; UI refreshes slash commands after completed runs.
-- Text subagent execution also receives `sessionId`; subagent runs set `subagent: true` and
+  not Cloudflare bootstrap; UI refreshes slash commands after completed turns.
+- Text subagent execution also receives `sessionId`; subagent turns set `subagent: true` and
   intentionally omit `question`, generalized typed input tools, and `subagent` because the host does
   not support nested HITL resume or recursive delegation. `withoutInputTools` in
   `workflow-runtime/text-response.ts` strips input registrations even if one forgets its own

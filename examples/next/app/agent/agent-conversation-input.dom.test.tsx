@@ -65,7 +65,7 @@ const renderConversation = (
         showReasoning: true,
         actionsDisabled: false,
         hitlDisabled: false,
-        onDeleteTurn: noop,
+        onDeleteRound: noop,
         onEditUserMessage: noop,
         onRegenerateFrom: noop,
         onToolApprovalResponse: (_response: ToolApprovalResponse) => undefined,

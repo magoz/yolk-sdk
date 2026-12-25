@@ -222,7 +222,7 @@ should keep it current with the minimum Grok CLI version the proxy accepts.
 Grok requires `response.completed`: a stream that ends without it emits no `Done` and fails as
 non-retryable `invalid_response` with `providerCode: 'incomplete_stream'` and
 `responseIssue: 'missing_done'`, the loop's incomplete stream (earlier releases left
-`responseIssue` unset), so harness hosts continue or recover the step instead of failing the run.
+`responseIssue` unset), so harness hosts continue or recover the step instead of failing the turn.
 
 This adapter sends consumer OAuth credentials only to the xAI CLI proxy by default. It does not use
 `XAI_API_KEY` or `https://api.x.ai/v1`. OAuth helpers live in

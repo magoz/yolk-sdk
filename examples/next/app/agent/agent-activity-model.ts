@@ -142,12 +142,12 @@ export const activityItemFromAgentEvent = (event: AgentEvent): ActivityItemDraft
     })),
     Match.tag('SubagentStarted', current => ({
       title: `Subagent started: ${current.description}`,
-      detail: `${current.subagentType} · ${current.subagentRunId} · ${current.createdAtMs ?? 'no timestamp'}`,
+      detail: `${current.subagentType} · ${current.subagentTurnId} · ${current.createdAtMs ?? 'no timestamp'}`,
       tone: 'tool'
     })),
     Match.tag('SubagentCompleted', current => ({
       title: `Subagent ${current.status}: ${current.description}`,
-      detail: `${current.subagentType} · ${current.durationMs}ms · ${current.subagentRunId}`,
+      detail: `${current.subagentType} · ${current.durationMs}ms · ${current.subagentTurnId}`,
       tone: current.status === 'error' ? 'error' : 'success'
     })),
     Match.tag('StepEnd', current => ({

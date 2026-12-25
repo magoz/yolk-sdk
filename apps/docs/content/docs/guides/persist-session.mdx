@@ -3,7 +3,7 @@ title: Persist a session
 description: Use append-backed runtime requests when the server owns transcript state.
 ---
 
-Use append-backed runtime when a run must survive reconnects, browser reloads, or human-in-the-loop pauses.
+Use append-backed runtime when a turn must survive reconnects, browser reloads, or human-in-the-loop pauses.
 
 ## Implement a store
 
@@ -25,14 +25,14 @@ const events = runRuntime(
   {
     _tag: 'AppendInput',
     sessionId: 'session_123',
-    runId: 'run_123',
+    turnId: 'run_123',
     input: UserMessage.make({ content: 'Continue' })
   },
   runtimeConfig
 )
 ```
 
-The runtime appends input, starts the run, replays prior messages, streams events, and appends terminal run state.
+The runtime appends input, starts the turn, replays prior messages, streams events, and appends terminal turn state.
 
 ## Resume HITL
 
@@ -41,7 +41,7 @@ const events = runRuntime(
   {
     _tag: 'AppendHitlResponse',
     sessionId: 'session_123',
-    runId: 'run_124',
+    turnId: 'run_124',
     response
   },
   runtimeConfig

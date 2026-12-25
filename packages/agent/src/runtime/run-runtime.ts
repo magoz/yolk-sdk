@@ -18,8 +18,8 @@ import {
   type ContextTransformer,
   type LLMProvider,
   type LoopConfig,
-  type RunConfig,
-  type RunInstruction,
+  type TurnConfig,
+  type TurnInstruction,
   type ToolExecutor
 } from '@yolk-sdk/agent/loop'
 import { runtimeErrorToAgentError, SessionConflictError } from './error.ts'
@@ -28,10 +28,10 @@ import {
   InputAppended,
   replayRuntimeHitlResponses,
   replayRuntimeSessionEvents,
-  RunAwaitingInput,
-  RunCompleted,
-  RunFailed,
-  RunStarted,
+  TurnAwaitingInput,
+  TurnCompleted,
+  TurnFailed,
+  TurnStarted,
   SessionEventStore,
   type RuntimeSessionEventLog,
   type SessionEventStoreApi,
@@ -58,9 +58,9 @@ export type RuntimeConfig = {
   /** Forwarded as `LLMRequest.cacheKey`; typically the session id. */
   readonly cacheKey?: string
   /** Host instructions kept current in the conversation (ADR 0007), for example
-   * `ResolvedToolSet.instructions`; forwarded as `RunConfig.instructions`.
+   * `ResolvedToolSet.instructions`; forwarded as `TurnConfig.instructions`.
    */
-  readonly instructions?: ReadonlyArray<RunInstruction>
+  readonly instructions?: ReadonlyArray<TurnInstruction>
 }
 
 export type RuntimeRequest = Data.TaggedEnum<{
@@ -71,13 +71,13 @@ export type RuntimeRequest = Data.TaggedEnum<{
   readonly AppendInput: {
     readonly sessionId: string
     readonly input: AgentMessage
-    readonly runId: string
+    readonly turnId: string
     readonly expectedRevision?: SessionRevision
   }
   readonly AppendHitlResponse: {
     readonly sessionId: string
     readonly response: HitlResponse
-    readonly runId: string
+    readonly turnId: string
     readonly expectedRevision?: SessionRevision
   }
 }>
@@ -104,13 +104,13 @@ type RuntimeErrorUnion = RuntimeError | AgentLoopError
 const extractNewMessages = (event: AgentEvent) =>
   Predicate.isTagged(event, 'AgentEnd') ? event.messages : []
 
-type RunConfigFields = { -readonly [Key in keyof RunConfig]: RunConfig[Key] }
+type TurnConfigFields = { -readonly [Key in keyof TurnConfig]: TurnConfig[Key] }
 
-const runtimeRunConfig = (
+const runtimeTurnConfig = (
   config: RuntimeConfig,
   messages: ReadonlyArray<AgentMessage>
-): RunConfig => {
-  const runConfig: RunConfigFields = {
+): TurnConfig => {
+  const turnConfig: TurnConfigFields = {
     messages,
     systemPrompt: config.systemPrompt,
     tools: config.tools,
@@ -125,14 +125,14 @@ const runtimeRunConfig = (
   }
 
   if (config.cacheKey !== undefined) {
-    runConfig.cacheKey = config.cacheKey
+    turnConfig.cacheKey = config.cacheKey
   }
 
   if (config.instructions !== undefined) {
-    runConfig.instructions = config.instructions
+    turnConfig.instructions = config.instructions
   }
 
-  return runConfig
+  return turnConfig
 }
 
 const runAndCollectMessages = (
@@ -140,7 +140,7 @@ const runAndCollectMessages = (
   messages: ReadonlyArray<AgentMessage>,
   createdMessages: Ref.Ref<ReadonlyArray<AgentMessage>>
 ) =>
-  run(runtimeRunConfig(config, messages)).pipe(
+  run(runtimeTurnConfig(config, messages)).pipe(
     Stream.tap(event => {
       const newMessages = extractNewMessages(event)
 
@@ -179,19 +179,19 @@ const latestAwaitingRequests = (log: RuntimeSessionEventLog): ReadonlyArray<Hitl
     if (found !== undefined) return found
 
     return Match.value(stored.event).pipe(
-      Match.tag('RunAwaitingInput', awaiting => awaiting.requests),
-      Match.tag('RunCompleted', 'RunFailed', 'RunInterrupted', () => []),
-      Match.tag('HitlResponseAppended', 'InputAppended', 'RunStarted', () => undefined),
+      Match.tag('TurnAwaitingInput', awaiting => awaiting.requests),
+      Match.tag('TurnCompleted', 'TurnFailed', 'TurnInterrupted', () => []),
+      Match.tag('HitlResponseAppended', 'InputAppended', 'TurnStarted', () => undefined),
       Match.exhaustive
     )
   }, undefined) ?? []
 
 /**
  * The responses of the paused batch: those logged after the event that recorded the batch's
- * assistant message (the transcript's last assistant message: a pause ends the run right after
+ * assistant message (the transcript's last assistant message: a pause ends the turn right after
  * its batch). They include answers to earlier siblings of the batch (each answer resumes the same
  * batch until it settles), and never an answer to an earlier batch, even one settled inside the
- * same run without a run terminator, where a provider-reused call id would match it.
+ * same turn without a turn terminator, where a provider-reused call id would match it.
  */
 const pausedBatchResponses = (log: RuntimeSessionEventLog): ReadonlyArray<HitlResponse> => {
   const transcript = replayRuntimeSessionEvents(log.events)
@@ -270,7 +270,7 @@ const validateHitlResponse = (
   )
 }
 
-const appendRunFailed = (
+const appendTurnFailed = (
   store: SessionEventStoreApi,
   request: AppendInputRuntimeRequest | AppendHitlResponseRuntimeRequest,
   revision: SessionRevision,
@@ -279,7 +279,7 @@ const appendRunFailed = (
   store.append({
     sessionId: request.sessionId,
     expectedRevision: revision,
-    events: [RunFailed.make({ runId: request.runId, error: runtimeErrorToAgentError(error) })]
+    events: [TurnFailed.make({ turnId: request.turnId, error: runtimeErrorToAgentError(error) })]
   })
 
 const makeAppendInputRuntimeStream = (request: AppendInputRuntimeRequest, config: RuntimeConfig) =>
@@ -293,13 +293,13 @@ const makeAppendInputRuntimeStream = (request: AppendInputRuntimeRequest, config
         expectedRevision: request.expectedRevision ?? initialLog.revision,
         events: [
           InputAppended.make({ message: request.input }),
-          RunStarted.make({ runId: request.runId })
+          TurnStarted.make({ turnId: request.turnId })
         ]
       })
 
       const messages = [...replayRuntimeSessionEvents(initialLog.events), request.input]
 
-      return run(runtimeRunConfig(config, messages)).pipe(
+      return run(runtimeTurnConfig(config, messages)).pipe(
         Stream.tap(event =>
           Match.value(event).pipe(
             Match.tag('AgentEnd', end =>
@@ -307,7 +307,7 @@ const makeAppendInputRuntimeStream = (request: AppendInputRuntimeRequest, config
                 .append({
                   sessionId: request.sessionId,
                   expectedRevision: startedLog.revision,
-                  events: [RunCompleted.make({ runId: request.runId, messages: end.messages })]
+                  events: [TurnCompleted.make({ turnId: request.turnId, messages: end.messages })]
                 })
                 .pipe(Effect.asVoid)
             ),
@@ -317,8 +317,8 @@ const makeAppendInputRuntimeStream = (request: AppendInputRuntimeRequest, config
                   sessionId: request.sessionId,
                   expectedRevision: startedLog.revision,
                   events: [
-                    RunAwaitingInput.make({
-                      runId: request.runId,
+                    TurnAwaitingInput.make({
+                      turnId: request.turnId,
                       requests: awaiting.requests,
                       messages: awaiting.messages
                     })
@@ -331,23 +331,23 @@ const makeAppendInputRuntimeStream = (request: AppendInputRuntimeRequest, config
         ),
         Stream.catchTags({
           AbortError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           ContextTransformError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           FauxExhaustedError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           LLMError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           ToolError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             )
         })
@@ -370,7 +370,7 @@ const makeAppendHitlResponseRuntimeStream = (
         expectedRevision: request.expectedRevision ?? initialLog.revision,
         events: [
           HitlResponseAppended.make({ response: request.response }),
-          RunStarted.make({ runId: request.runId })
+          TurnStarted.make({ turnId: request.turnId })
         ]
       })
 
@@ -380,7 +380,7 @@ const makeAppendHitlResponseRuntimeStream = (
 
       // The pause being resumed binds its unanswered approval requests (see `prepareToolBatch`).
       const resumeConfig = {
-        ...runtimeRunConfig({ ...config, hitlResponses }, messages),
+        ...runtimeTurnConfig({ ...config, hitlResponses }, messages),
         awaitingRequests: latestAwaitingRequests(initialLog)
       }
 
@@ -392,7 +392,7 @@ const makeAppendHitlResponseRuntimeStream = (
                 .append({
                   sessionId: request.sessionId,
                   expectedRevision: startedLog.revision,
-                  events: [RunCompleted.make({ runId: request.runId, messages: end.messages })]
+                  events: [TurnCompleted.make({ turnId: request.turnId, messages: end.messages })]
                 })
                 .pipe(Effect.asVoid)
             ),
@@ -402,8 +402,8 @@ const makeAppendHitlResponseRuntimeStream = (
                   sessionId: request.sessionId,
                   expectedRevision: startedLog.revision,
                   events: [
-                    RunAwaitingInput.make({
-                      runId: request.runId,
+                    TurnAwaitingInput.make({
+                      turnId: request.turnId,
                       requests: awaiting.requests,
                       messages: awaiting.messages
                     })
@@ -416,23 +416,23 @@ const makeAppendHitlResponseRuntimeStream = (
         ),
         Stream.catchTags({
           AbortError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           ContextTransformError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           FauxExhaustedError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           LLMError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             ),
           ToolError: error =>
-            Stream.fromEffect(appendRunFailed(store, request, startedLog.revision, error)).pipe(
+            Stream.fromEffect(appendTurnFailed(store, request, startedLog.revision, error)).pipe(
               Stream.flatMap(() => Stream.fail(error))
             )
         })

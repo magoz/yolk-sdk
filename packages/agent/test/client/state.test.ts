@@ -114,7 +114,7 @@ describe('reduceAgentEvents', () => {
     ])
   })
 
-  it('keeps replayed durable user messages in live run state once', () => {
+  it('keeps replayed durable user messages in live turn state once', () => {
     const message = UserMessage.make({ content: 'steer the next step' })
     const event = UserMessageEvent.make({ eventId: 'workflow:1:steer:0', message })
     const state = reduceAgentEvents([AgentStart.make({}), event, event])

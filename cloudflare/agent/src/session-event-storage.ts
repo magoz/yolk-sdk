@@ -1,8 +1,8 @@
 import { Effect, Layer, Option, Schema } from 'effect'
 import {
   appendRuntimeSessionEventsToLog,
-  latestIncompleteRuntimeRun,
-  RunInterrupted,
+  latestIncompleteRuntimeTurn,
+  TurnInterrupted,
   RuntimeSessionEvent,
   SessionConflictError,
   SessionEventStore,
@@ -118,20 +118,20 @@ export const makeDurableObjectSessionEventStoreLayer = (
     })
   )
 
-export const interruptLatestIncompleteRun = (sessionId: string, storage: RuntimeEventLogStorage) =>
+export const interruptLatestIncompleteTurn = (sessionId: string, storage: RuntimeEventLogStorage) =>
   storage.get().pipe(
     Effect.flatMap(log =>
       Option.match(Option.fromNullishOr(log), {
         onNone: () => Effect.void,
         onSome: current =>
-          Option.match(latestIncompleteRuntimeRun(current.events), {
+          Option.match(latestIncompleteRuntimeTurn(current.events), {
             onNone: () => Effect.void,
-            onSome: activeRun =>
+            onSome: activeTurn =>
               storage.put(
                 appendRuntimeSessionEventsToLog(current, {
                   sessionId,
                   expectedRevision: current.revision,
-                  events: [RunInterrupted.make({ runId: activeRun.runId })]
+                  events: [TurnInterrupted.make({ turnId: activeTurn.turnId })]
                 })
               )
           })

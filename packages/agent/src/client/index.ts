@@ -11,7 +11,7 @@ export {
   isActiveToolRun,
   markAgentAborted,
   markAgentError,
-  markAgentRunStart,
+  markAgentTurnStart,
   reduceAgentEvents,
   submitAgentUserMessage,
   toolRunsFromHitlRequests
@@ -19,13 +19,13 @@ export {
 
 export { AgentExecutionsSchema } from './executions.ts'
 
-export type { AgentExecution, AgentExecutionRun, AgentExecutions } from './executions.ts'
+export type { AgentExecution, AgentExecutionTurn, AgentExecutions } from './executions.ts'
 
 export type {
   AgentClientState,
   AgentClientEarlierStepStart,
   AgentClientModelStepStart,
-  AgentClientRunStart,
+  AgentClientTurnStart,
   AgentClientStepStart,
   AgentToolRun,
   AgentTranscript,
@@ -34,11 +34,11 @@ export type {
 
 export {
   AgentTransportError,
-  agentRunEndpointWithStartIndex,
-  agentRunIdFromHeaders,
-  agentRunStreamStartIndexFromHeaders,
-  agentRunStreamTailIndexFromHeaders,
-  cancelAgentRun,
+  agentTurnEndpointWithStartIndex,
+  agentTurnIdFromHeaders,
+  agentTurnStreamStartIndexFromHeaders,
+  agentTurnStreamTailIndexFromHeaders,
+  cancelAgentTurn,
   collectAgentEvents,
   streamInputResponseEventStream,
   streamInteractionResponseEventStream,
@@ -46,18 +46,18 @@ export {
   streamCloudflareAgentEventStream,
   streamAgentEventStreamUntilTerminal,
   streamAgentEventStream,
-  streamAgentRunEventStreamUntilTerminal,
-  streamAgentRunEventStream,
-  streamAgentRunHitlResponseEventStreamUntilTerminal,
-  streamAgentRunHitlResponseEventStream,
+  streamAgentTurnEventStreamUntilTerminal,
+  streamAgentTurnEventStream,
+  streamAgentTurnHitlResponseEventStreamUntilTerminal,
+  streamAgentTurnHitlResponseEventStream,
   streamToolApprovalResponseEventStream
 } from './transport.ts'
 
 export type {
-  AgentRunContinuationOptions,
-  AgentRunIdleReconnectOptions,
+  AgentTurnContinuationOptions,
+  AgentTurnIdleReconnectOptions,
   AgentHttpResponseInfo,
-  CancelAgentRunRequest,
+  CancelAgentTurnRequest,
   SubmitInputResponseRequest,
   SubmitInteractionResponseRequest,
   SubmitQuestionResponseRequest,
@@ -65,9 +65,9 @@ export type {
   StreamAgentEventsRequest,
   StreamAgentEventsUntilTerminalRequest,
   StreamAgentEventHandler,
-  StreamAgentRunEventsRequest,
-  StreamAgentRunEventsUntilTerminalRequest,
-  StreamAgentRunHitlResponseEventsRequest,
-  StreamAgentRunHitlResponseEventsUntilTerminalRequest,
+  StreamAgentTurnEventsRequest,
+  StreamAgentTurnEventsUntilTerminalRequest,
+  StreamAgentTurnHitlResponseEventsRequest,
+  StreamAgentTurnHitlResponseEventsUntilTerminalRequest,
   StreamCloudflareAgentEventsRequest
 } from './transport.ts'

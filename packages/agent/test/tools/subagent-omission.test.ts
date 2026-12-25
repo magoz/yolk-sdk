@@ -21,7 +21,7 @@ import {
   resolveTools,
   subagentResultFromEvents,
   subagentToolName,
-  subagentToolRunId,
+  subagentToolTurnId,
   subagentUsageFromToolResult,
   type SubagentDefinition,
   type SubagentReasoningEffortDefinition,
@@ -151,7 +151,7 @@ describe('subagent omission contract', () => {
       output: 'Found docs.',
       subagentType: 'explore',
       description: 'Find docs',
-      subagentRunId: subagentToolRunId('call_1'),
+      subagentTurnId: subagentToolTurnId('call_1'),
       startedAtMs: 100,
       endedAtMs: 250,
       model: 'test-model'
@@ -229,7 +229,7 @@ describe('subagent omission contract', () => {
       output: 'Inspected context.',
       subagentType: 'general',
       description: 'Inspect context',
-      subagentRunId: subagentToolRunId('call_2'),
+      subagentTurnId: subagentToolTurnId('call_2'),
       startedAtMs: 100,
       endedAtMs: 200,
       model: 'test-model',
@@ -420,7 +420,7 @@ describe('subagent omission contract', () => {
       output: 'Logged.',
       subagentType: 'explore',
       description: 'Log getters',
-      subagentRunId: subagentToolRunId('call_getters'),
+      subagentTurnId: subagentToolTurnId('call_getters'),
       startedAtMs: 1,
       endedAtMs: 2,
       model: 'test-model',
@@ -617,7 +617,7 @@ describe('subagent omission contract', () => {
       output: 'Absent optionals.',
       subagentType: 'explore',
       description: 'Absent optionals',
-      subagentRunId: subagentToolRunId('call_absent'),
+      subagentTurnId: subagentToolTurnId('call_absent'),
       startedAtMs: 1,
       endedAtMs: 2,
       model: 'test-model',
@@ -661,7 +661,7 @@ describe('subagent omission contract', () => {
       output: 'Usage omitted.',
       subagentType: 'explore',
       description: 'Usage omitted',
-      subagentRunId: subagentToolRunId('call_usage_omitted'),
+      subagentTurnId: subagentToolTurnId('call_usage_omitted'),
       startedAtMs: 1,
       endedAtMs: 2,
       model: 'test-model',
@@ -673,7 +673,7 @@ describe('subagent omission contract', () => {
       output: 'Usage present.',
       subagentType: 'explore',
       description: 'Usage present',
-      subagentRunId: subagentToolRunId('call_usage_present'),
+      subagentTurnId: subagentToolTurnId('call_usage_present'),
       startedAtMs: 1,
       endedAtMs: 2,
       model: 'test-model',
@@ -918,8 +918,8 @@ describe('subagent omission contract', () => {
     const present = makeSubagentAcceptedToolResult({
       callId: 'call_accept_parent',
       workflowRunId: 'workflow_2',
-      get parentRunId() {
-        reads.push('parentRunId')
+      get parentTurnId() {
+        reads.push('parentTurnId')
 
         return 'parent_1'
       }
@@ -940,6 +940,6 @@ describe('subagent omission contract', () => {
     expect(JSON.stringify(presentContent)).toBe(
       '{"type":"subagent_accepted","status":"accepted","subagent_run_id":"subagent:call_accept_parent","workflow_run_id":"workflow_2","parent_run_id":"parent_1"}'
     )
-    expect(reads).toEqual(['parentRunId', 'parentRunId', 'parentRunId', 'parentRunId'])
+    expect(reads).toEqual(['parentTurnId', 'parentTurnId', 'parentTurnId', 'parentTurnId'])
   })
 })

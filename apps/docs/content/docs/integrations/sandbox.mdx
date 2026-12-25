@@ -39,7 +39,7 @@ import { makeSandboxToolModule } from '@yolk-sdk/sandbox/agent'
 
 const sandboxToolModule = await Effect.runPromise(
   makeSandboxToolModule({
-    workspaceDescription: 'Temporary workspace for this run.',
+    workspaceDescription: 'Temporary workspace for this turn.',
     previewPorts: [3000]
   }).pipe(Effect.provide(SandboxLayer))
 )

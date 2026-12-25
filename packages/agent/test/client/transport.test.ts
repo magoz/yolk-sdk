@@ -32,19 +32,19 @@ import {
   type AgentMessage
 } from '@yolk-sdk/agent/protocol'
 import {
-  agentRunEndpointWithStartIndex,
-  agentRunIdFromHeaders,
-  agentRunStreamStartIndexFromHeaders,
-  agentRunStreamTailIndexFromHeaders,
+  agentTurnEndpointWithStartIndex,
+  agentTurnIdFromHeaders,
+  agentTurnStreamStartIndexFromHeaders,
+  agentTurnStreamTailIndexFromHeaders,
   appendAgentMessage,
-  cancelAgentRun,
+  cancelAgentTurn,
   type AgentTranscript,
   collectAgentEvents,
   streamAgentEventStreamUntilTerminal,
-  streamAgentRunHitlResponseEventStreamUntilTerminal,
-  streamAgentRunEventStreamUntilTerminal,
-  streamAgentRunHitlResponseEventStream,
-  streamAgentRunEventStream,
+  streamAgentTurnHitlResponseEventStreamUntilTerminal,
+  streamAgentTurnEventStreamUntilTerminal,
+  streamAgentTurnHitlResponseEventStream,
+  streamAgentTurnEventStream,
   streamAgentEventStream,
   streamInteractionResponseEventStream,
   streamCloudflareAgentEventStream
@@ -254,11 +254,11 @@ describe('collectAgentEvents', () => {
   })
 
   it.each([
-    ['single run', streamAgentRunEventStream],
-    ['run until terminal', streamAgentRunEventStreamUntilTerminal],
+    ['single turn', streamAgentTurnEventStream],
+    ['run until terminal', streamAgentTurnEventStreamUntilTerminal],
     [
       'start until terminal',
-      (request: Parameters<typeof streamAgentRunEventStream>[0]) =>
+      (request: Parameters<typeof streamAgentTurnEventStream>[0]) =>
         streamAgentEventStreamUntilTerminal({
           ...request,
           sessionId: 'session_1',
@@ -267,12 +267,12 @@ describe('collectAgentEvents', () => {
     ],
     [
       'HITL until terminal',
-      (request: Parameters<typeof streamAgentRunEventStream>[0]) =>
-        streamAgentRunHitlResponseEventStreamUntilTerminal({ ...request, hitlResponses: [] })
+      (request: Parameters<typeof streamAgentTurnEventStream>[0]) =>
+        streamAgentTurnHitlResponseEventStreamUntilTerminal({ ...request, hitlResponses: [] })
     ]
   ] as const)(
     'reports a rejected response body for %s instead of hanging',
-    async (_, streamRun) => {
+    async (_, streamTurn) => {
       const requests: Array<CapturedRequest> = []
       let bodyController: ReadableStreamDefaultController<Uint8Array> | undefined
 
@@ -286,7 +286,7 @@ describe('collectAgentEvents', () => {
       )
 
       const events = Stream.toAsyncIterable(
-        streamRun({
+        streamTurn({
           endpoint: '/api/agent/run_1',
           httpClientLayer: makeHttpClientLayer(response, requests)
         })
@@ -323,9 +323,9 @@ describe('collectAgentEvents', () => {
           })
         ),
         Match.when('hitl', () =>
-          streamAgentRunHitlResponseEventStreamUntilTerminal({ ...request, hitlResponses: [] })
+          streamAgentTurnHitlResponseEventStreamUntilTerminal({ ...request, hitlResponses: [] })
         ),
-        Match.when('run', () => streamAgentRunEventStreamUntilTerminal(request)),
+        Match.when('run', () => streamAgentTurnEventStreamUntilTerminal(request)),
         Match.exhaustive
       )
 
@@ -360,13 +360,13 @@ describe('collectAgentEvents', () => {
     expect(Array.from(events)).toEqual(responseEvents)
   })
 
-  it('reports response headers and streams existing runs', async () => {
+  it('reports response headers and streams existing turns', async () => {
     const responseEvents = [AgentStart.make({})]
     const requests: Array<CapturedRequest> = []
     const responses: Array<Readonly<Record<string, string | undefined>>> = []
 
     const events = await collectEventStream(
-      streamAgentRunEventStream({
+      streamAgentTurnEventStream({
         endpoint: '/api/agent/workflow/run_1',
         onResponse: response => responses.push(response.headers),
         httpClientLayer: makeHttpClientLayer(
@@ -390,39 +390,39 @@ describe('collectAgentEvents', () => {
       'X-Workflow-Stream-Tail-Index': ' 41 '
     }
 
-    expect(agentRunIdFromHeaders(headers)).toBe('run_1')
-    expect(agentRunStreamTailIndexFromHeaders(headers)).toBe(41)
-    expect(agentRunStreamStartIndexFromHeaders(headers)).toBe(42)
-    expect(agentRunStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '-1' })).toBe(-1)
-    expect(agentRunStreamStartIndexFromHeaders({ 'x-workflow-stream-tail-index': '-1' })).toBe(0)
+    expect(agentTurnIdFromHeaders(headers)).toBe('run_1')
+    expect(agentTurnStreamTailIndexFromHeaders(headers)).toBe(41)
+    expect(agentTurnStreamStartIndexFromHeaders(headers)).toBe(42)
+    expect(agentTurnStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '-1' })).toBe(-1)
+    expect(agentTurnStreamStartIndexFromHeaders({ 'x-workflow-stream-tail-index': '-1' })).toBe(0)
     expect(
-      agentRunStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '41x' })
+      agentTurnStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '41x' })
     ).toBeUndefined()
     expect(
-      agentRunStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '1.5' })
+      agentTurnStreamTailIndexFromHeaders({ 'x-workflow-stream-tail-index': '1.5' })
     ).toBeUndefined()
-    expect(agentRunIdFromHeaders({ 'x-workflow-run-id': '   ' })).toBeUndefined()
-    expect(agentRunEndpointWithStartIndex('/api/agent/run_1', 42)).toBe(
+    expect(agentTurnIdFromHeaders({ 'x-workflow-run-id': '   ' })).toBeUndefined()
+    expect(agentTurnEndpointWithStartIndex('/api/agent/run_1', 42)).toBe(
       '/api/agent/run_1?startIndex=42'
     )
-    expect(agentRunEndpointWithStartIndex('/api/agent/run_1?debug=1', 42)).toBe(
+    expect(agentTurnEndpointWithStartIndex('/api/agent/run_1?debug=1', 42)).toBe(
       '/api/agent/run_1?debug=1&startIndex=42'
     )
-    expect(agentRunEndpointWithStartIndex('/api/agent/run_1?startIndex=4', 42)).toBe(
+    expect(agentTurnEndpointWithStartIndex('/api/agent/run_1?startIndex=4', 42)).toBe(
       '/api/agent/run_1?startIndex=42'
     )
-    expect(agentRunEndpointWithStartIndex('/api/agent/run_1#events', 42)).toBe(
+    expect(agentTurnEndpointWithStartIndex('/api/agent/run_1#events', 42)).toBe(
       '/api/agent/run_1?startIndex=42#events'
     )
-    expect(() => agentRunEndpointWithStartIndex('/api/agent/run_1', -1)).toThrow(
+    expect(() => agentTurnEndpointWithStartIndex('/api/agent/run_1', -1)).toThrow(
       'Invalid agent run stream start index'
     )
   })
 
-  it('continues newly started durable runs until a terminal event', async () => {
+  it('continues newly started durable turns until a terminal event', async () => {
     const messages = appendAgentMessage([], UserMessage.make({ content: 'hello' }))
     const requests: Array<CapturedRequest> = []
-    const runIds: Array<string> = []
+    const turnIds: Array<string> = []
     const seen: Array<string> = []
 
     const events = await collectEventStream(
@@ -430,7 +430,7 @@ describe('collectAgentEvents', () => {
         endpoint: '/api/agent',
         sessionId: 'session_1',
         messages,
-        onRunId: runId => runIds.push(runId),
+        onTurnId: turnId => turnIds.push(turnId),
         onEvent: event => seen.push(event._tag),
         httpClientLayer: makeHttpClientLayerFromResponses(
           [
@@ -451,16 +451,16 @@ describe('collectAgentEvents', () => {
       '/api/agent/run_1?startIndex=1'
     ])
     expect(requests.map(item => item.request.method)).toEqual(['POST', 'GET'])
-    expect(runIds).toEqual(['run_1'])
+    expect(turnIds).toEqual(['run_1'])
     expect(seen).toEqual(['AgentStart', 'AgentEnd'])
     expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
   })
 
-  it('continues existing durable runs from the requested start index', async () => {
+  it('continues existing durable turns from the requested start index', async () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunEventStreamUntilTerminal({
+      streamAgentTurnEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         startIndex: 4,
         httpClientLayer: makeHttpClientLayerFromResponses(
@@ -483,11 +483,11 @@ describe('collectAgentEvents', () => {
     expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
   })
 
-  it('reconnects idle existing durable runs from the emitted event count', async () => {
+  it('reconnects idle existing durable turns from the emitted event count', async () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunEventStreamUntilTerminal({
+      streamAgentTurnEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         idleReconnect: { idleTimeoutMs: 250, maxAttempts: 1 },
         httpClientLayer: makeHttpClientLayerFromResponses(
@@ -509,20 +509,20 @@ describe('collectAgentEvents', () => {
     expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
   })
 
-  it('keeps a quiet durable run connected while the server sends blank lines', async () => {
+  it('keeps a quiet durable turn connected while the server sends blank lines', async () => {
     const requests: Array<CapturedRequest> = []
     const encoder = new TextEncoder()
     let heartbeats: ReturnType<typeof setInterval> | undefined
-    let runEnd: ReturnType<typeof setTimeout> | undefined
+    let turnEnd: ReturnType<typeof setTimeout> | undefined
 
     // Quiet for three idle timeouts, with a blank line well inside each one. A reconnect would
     // find no second response configured.
-    const quietRun = new Response(
+    const quietTurn = new Response(
       new ReadableStream<Uint8Array>({
         start: controller => {
           controller.enqueue(encoder.encode(`\n${encodeEvents([AgentStart.make({})])}\n`))
           heartbeats = setInterval(() => controller.enqueue(encoder.encode('\n')), 50)
-          runEnd = setTimeout(() => {
+          turnEnd = setTimeout(() => {
             clearInterval(heartbeats)
             controller.enqueue(
               encoder.encode(
@@ -534,16 +534,16 @@ describe('collectAgentEvents', () => {
         },
         cancel: () => {
           clearInterval(heartbeats)
-          clearTimeout(runEnd)
+          clearTimeout(turnEnd)
         }
       })
     )
 
     const events = await collectEventStream(
-      streamAgentRunEventStreamUntilTerminal({
+      streamAgentTurnEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         idleReconnect: { idleTimeoutMs: 250, maxAttempts: 1 },
-        httpClientLayer: makeHttpClientLayerFromResponses([quietRun], requests)
+        httpClientLayer: makeHttpClientLayerFromResponses([quietTurn], requests)
       })
     )
 
@@ -556,7 +556,7 @@ describe('collectAgentEvents', () => {
     const counts: Array<number> = []
 
     const events = await collectEventStream(
-      streamAgentRunEventStreamUntilTerminal({
+      streamAgentTurnEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         idleReconnect: { idleTimeoutMs: 250, maxAttempts: 1 },
         onEvent: (_event, count) => counts.push(count),
@@ -594,7 +594,7 @@ describe('collectAgentEvents', () => {
     ])}\n\n`
 
     const events = await collectEventStream(
-      streamAgentRunEventStream({
+      streamAgentTurnEventStream({
         endpoint: '/api/agent/run_1',
         httpClientLayer: makeHttpClientLayer(new Response(body), [])
       })
@@ -603,7 +603,7 @@ describe('collectAgentEvents', () => {
     expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
   })
 
-  it('reconnects idle newly started durable runs by run id', async () => {
+  it('reconnects idle newly started durable turns by turn id', async () => {
     const messages = appendAgentMessage([], UserMessage.make({ content: 'hello' }))
     const requests: Array<CapturedRequest> = []
 
@@ -634,12 +634,12 @@ describe('collectAgentEvents', () => {
     expect(events.map(event => event._tag)).toEqual(['AgentStart', 'AgentEnd'])
   })
 
-  it('rejects negative durable run stream start indexes before request', async () => {
+  it('rejects negative durable turn stream start indexes before request', async () => {
     const requests: Array<CapturedRequest> = []
 
     await expect(
       collectEventStream(
-        streamAgentRunEventStream({
+        streamAgentTurnEventStream({
           endpoint: '/api/agent/run_1',
           startIndex: -2,
           httpClientLayer: makeHttpClientLayer(
@@ -656,12 +656,12 @@ describe('collectAgentEvents', () => {
     expect(requests).toEqual([])
   })
 
-  it('rejects negative durable run start indexes', async () => {
+  it('rejects negative durable turn start indexes', async () => {
     const requests: Array<CapturedRequest> = []
 
     await expect(
       collectEventStream(
-        streamAgentRunEventStreamUntilTerminal({
+        streamAgentTurnEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           startIndex: -2,
           httpClientLayer: makeHttpClientLayer(
@@ -678,7 +678,7 @@ describe('collectAgentEvents', () => {
     expect(requests).toEqual([])
   })
 
-  it('posts HITL responses to existing durable runs', async () => {
+  it('posts HITL responses to existing durable turns', async () => {
     const response = ToolApprovalResponse.make({
       requestId: 'approval:call_1',
       toolCallId: 'call_1',
@@ -689,7 +689,7 @@ describe('collectAgentEvents', () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunHitlResponseEventStream({
+      streamAgentTurnHitlResponseEventStream({
         endpoint: '/api/agent/run_1',
         hitlResponses: [response],
         httpClientLayer: makeHttpClientLayer(
@@ -716,7 +716,7 @@ describe('collectAgentEvents', () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunHitlResponseEventStreamUntilTerminal({
+      streamAgentTurnHitlResponseEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         hitlResponses: [response],
         httpClientLayer: makeHttpClientLayerFromResponses(
@@ -753,7 +753,7 @@ describe('collectAgentEvents', () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunHitlResponseEventStreamUntilTerminal({
+      streamAgentTurnHitlResponseEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1?tenant=a',
         hitlResponses: [response],
         pause: 'workflow:run_1:2&4',
@@ -792,7 +792,7 @@ describe('collectAgentEvents', () => {
     const requests: Array<CapturedRequest> = []
 
     await collectEventStream(
-      streamAgentRunHitlResponseEventStreamUntilTerminal({
+      streamAgentTurnHitlResponseEventStreamUntilTerminal({
         endpoint: '//agent.example.com:8443/api/agent/run_1',
         hitlResponses: [response],
         pause: 'p1',
@@ -814,7 +814,7 @@ describe('collectAgentEvents', () => {
       '//agent.example.com:8443/api/agent/run_1?pause=p1',
       '//agent.example.com:8443/api/agent/run_1?startIndex=5'
     ])
-    expect(agentRunEndpointWithStartIndex('//agent.example.com/run', 2)).toBe(
+    expect(agentTurnEndpointWithStartIndex('//agent.example.com/run', 2)).toBe(
       '//agent.example.com/run?startIndex=2'
     )
   })
@@ -824,7 +824,7 @@ describe('collectAgentEvents', () => {
 
     await expect(
       collectEventStream(
-        streamAgentRunHitlResponseEventStream({
+        streamAgentTurnHitlResponseEventStream({
           endpoint: '/api/agent/run_1',
           hitlResponses: [
             ToolApprovalResponse.make({
@@ -857,7 +857,7 @@ describe('collectAgentEvents', () => {
     const requests: Array<CapturedRequest> = []
 
     const events = await collectEventStream(
-      streamAgentRunHitlResponseEventStreamUntilTerminal({
+      streamAgentTurnHitlResponseEventStreamUntilTerminal({
         endpoint: '/api/agent/run_1',
         hitlResponses: [response],
         continuationLimit: 2,
@@ -893,7 +893,7 @@ describe('collectAgentEvents', () => {
 
     const eventsPromise = Effect.runPromiseExit(
       Stream.runDrain(
-        streamAgentRunEventStreamUntilTerminal({
+        streamAgentTurnEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           continuationLimit: 2,
           signal: controller.signal,
@@ -930,7 +930,7 @@ describe('collectAgentEvents', () => {
     }
   })
 
-  it('rejects non-terminal start responses without a durable run id', async () => {
+  it('rejects non-terminal start responses without a durable turn id', async () => {
     const messages = appendAgentMessage([], UserMessage.make({ content: 'hello' }))
     const requests: Array<CapturedRequest> = []
 
@@ -958,7 +958,7 @@ describe('collectAgentEvents', () => {
 
     await expect(
       collectEventStream(
-        streamAgentRunEventStreamUntilTerminal({
+        streamAgentTurnEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           continuationLimit: 1,
           httpClientLayer: makeHttpClientLayerFromResponses(
@@ -983,7 +983,7 @@ describe('collectAgentEvents', () => {
 
     await expect(
       collectEventStream(
-        streamAgentRunEventStreamUntilTerminal({
+        streamAgentTurnEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           continuationLimit: 1,
           httpClientLayer: makeHttpClientLayerFromResponses(
@@ -1012,7 +1012,7 @@ describe('collectAgentEvents', () => {
 
     await expect(
       collectEventStream(
-        streamAgentRunHitlResponseEventStreamUntilTerminal({
+        streamAgentTurnHitlResponseEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           hitlResponses: [response],
           httpClientLayer: makeHttpClientLayer(
@@ -1033,7 +1033,7 @@ describe('collectAgentEvents', () => {
 
     await expect(
       collectEventStream(
-        streamAgentRunEventStreamUntilTerminal({
+        streamAgentTurnEventStreamUntilTerminal({
           endpoint: '/api/agent/run_1',
           continuationLimit: 1.5,
           httpClientLayer: makeHttpClientLayer(
@@ -1050,11 +1050,11 @@ describe('collectAgentEvents', () => {
     expect(requests).toEqual([])
   })
 
-  it('cancels existing runs with DELETE', async () => {
+  it('cancels existing turns with DELETE', async () => {
     const requests: Array<CapturedRequest> = []
 
     await Effect.runPromise(
-      cancelAgentRun({
+      cancelAgentTurn({
         endpoint: '/api/agent/workflow/run_1',
         httpClientLayer: makeHttpClientLayer(new Response(''), requests)
       })

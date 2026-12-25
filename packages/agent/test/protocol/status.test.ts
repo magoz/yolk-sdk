@@ -51,7 +51,7 @@ import {
   hitlRequestBlockedKind,
   idleAgentStatus,
   initialAgentStatusTree,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   nextAgentStatus,
   reconcileAgentStatus,
   settleAgentStatusTree,
@@ -124,7 +124,7 @@ const result = (toolCallId: string) => ToolResult.make({ toolCallId, content: 'o
 const subagentStarted = (callId: string) =>
   SubagentStarted.make({
     parentToolCallId: callId,
-    subagentRunId: makeSubagentRunId(callId),
+    subagentTurnId: makeSubagentTurnId(callId),
     subagentType: 'research',
     description: 'Look it up',
     model: 'model'
@@ -133,7 +133,7 @@ const subagentStarted = (callId: string) =>
 const subagentCompleted = (callId: string, status: 'completed' | 'error', summary?: string) =>
   SubagentCompleted.make({
     parentToolCallId: callId,
-    subagentRunId: makeSubagentRunId(callId),
+    subagentTurnId: makeSubagentTurnId(callId),
     subagentType: 'research',
     description: 'Look it up',
     model: 'model',
@@ -147,7 +147,7 @@ const subagentEntry = (
   status: AgentStatus,
   background = false
 ): SubagentStatusEntry => ({
-  subagentRunId: makeSubagentRunId(callId),
+  subagentTurnId: makeSubagentTurnId(callId),
   parentToolCallId: callId,
   subagentType: 'research',
   description: 'Look it up',
@@ -169,7 +169,7 @@ describe('agent status', () => {
     expect(agentBlockedKind([input, question])).toBe('question')
   })
 
-  it('follows a run from start to done', () => {
+  it('follows a turn from start to done', () => {
     const cases: ReadonlyArray<readonly [Parameters<typeof nextAgentStatus>[1], AgentStatus]> = [
       [AgentStart.make({}), busy],
       [StepStart.make({ step: 1 }), busy],
@@ -309,17 +309,17 @@ describe('agent status', () => {
     expect(nextAgentStatus(done, LLMStreamEnd.make({ step: 1 }))).toBe(done)
   })
 
-  it('drops live statuses of runs the host proves are not active', () => {
+  it('drops live statuses of turns the host proves are not active', () => {
     const blocked = agentStatusFromEvents([awaiting([question])])
     const failed = AgentFailed.make({ message: 'x' })
 
-    expect(reconcileAgentStatus(busy, { runActive: false })).toEqual(idleAgentStatus)
-    expect(reconcileAgentStatus(blocked, { runActive: false })).toEqual(idleAgentStatus)
-    expect(reconcileAgentStatus(blocked, { runActive: true })).toBe(blocked)
-    expect(reconcileAgentStatus(AgentDone.make({}), { runActive: false })).toEqual(
+    expect(reconcileAgentStatus(busy, { turnActive: false })).toEqual(idleAgentStatus)
+    expect(reconcileAgentStatus(blocked, { turnActive: false })).toEqual(idleAgentStatus)
+    expect(reconcileAgentStatus(blocked, { turnActive: true })).toBe(blocked)
+    expect(reconcileAgentStatus(AgentDone.make({}), { turnActive: false })).toEqual(
       AgentDone.make({})
     )
-    expect(reconcileAgentStatus(failed, { runActive: false })).toBe(failed)
+    expect(reconcileAgentStatus(failed, { turnActive: false })).toBe(failed)
   })
 
   it.effect('round-trips statuses through JSON', () =>
@@ -388,7 +388,7 @@ describe('agent status tree', () => {
     expect(updated.subagents).toEqual([subagentEntry('s1', blocked, true)])
   })
 
-  it('idles live inline subagents when the run stops', () => {
+  it('idles live inline subagents when the turn stops', () => {
     const live = agentStatusTreeFromEvents([AgentStart.make({}), subagentStarted('s1')])
 
     const stopped = agentStatusTreeFromEvents(
@@ -407,7 +407,7 @@ describe('agent status tree', () => {
     ])
   })
 
-  it('drops subagents settled in earlier runs when a new run starts', () => {
+  it('drops subagents settled in earlier turns when a new turn starts', () => {
     const tree = withSubagentStatus(
       withSubagentStatus(initialAgentStatusTree, subagentEntry('old', AgentDone.make({}))),
       subagentEntry('bg', busy, true)

@@ -7,7 +7,7 @@ import {
   AgentUsage,
   contentText,
   isTerminalAgentEvent,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   ToolResult,
   type AgentErrorCode,
   type AgentEvent,
@@ -97,22 +97,22 @@ export type SubagentToolOptions<Context> = SubagentRuntimeSelectionOptions & {
   readonly execute: (input: SubagentExecutionInput<Context>) => Effect.Effect<ToolResult, ToolError>
 }
 
-export type SubagentRunError = {
+export type SubagentTurnError = {
   readonly code: AgentErrorCode
   readonly message: string
   readonly retryable: boolean
   readonly provider?: ProviderErrorInfo
 }
 
-export type SubagentRunStatus = 'completed' | 'awaiting_input' | 'error'
+export type SubagentTurnStatus = 'completed' | 'awaiting_input' | 'error'
 
-export type SubagentRunResult = {
-  readonly status: SubagentRunStatus
+export type SubagentTurnResult = {
+  readonly status: SubagentTurnStatus
   readonly text: string
   readonly usage?: AgentUsage
   readonly steps?: number
   readonly requests?: ReadonlyArray<HitlRequest>
-  readonly error?: SubagentRunError
+  readonly error?: SubagentTurnError
 }
 
 export type SubagentToolResultInput = {
@@ -120,16 +120,16 @@ export type SubagentToolResultInput = {
   readonly output: string
   readonly subagentType: string
   readonly description: string
-  readonly subagentRunId: string
+  readonly subagentTurnId: string
   readonly startedAtMs: number
   readonly endedAtMs: number
   readonly model: string
   readonly reasoningEffort?: AgentReasoningEffort
   readonly usage?: AgentUsage
   readonly steps?: number
-  readonly status?: SubagentRunStatus
+  readonly status?: SubagentTurnStatus
   readonly requests?: ReadonlyArray<HitlRequest>
-  readonly error?: SubagentRunError
+  readonly error?: SubagentTurnError
   readonly isError?: boolean
 }
 
@@ -175,20 +175,20 @@ type SubagentErrorMetadataFields = {
   provider?: SubagentProviderMetadataFields
 }
 
-type SubagentRunErrorFields = {
+type SubagentTurnErrorFields = {
   readonly code: AgentErrorCode
   readonly message: string
   readonly retryable: boolean
   provider?: ProviderErrorInfo
 }
 
-type SubagentRunResultFields = {
-  readonly status: SubagentRunStatus
+type SubagentTurnResultFields = {
+  readonly status: SubagentTurnStatus
   readonly text: string
   usage?: AgentUsage
   steps?: number
   requests?: ReadonlyArray<HitlRequest>
-  error?: SubagentRunErrorFields
+  error?: SubagentTurnErrorFields
 }
 
 type SubagentToolResultStructuredContentFields = {
@@ -198,7 +198,7 @@ type SubagentToolResultStructuredContentFields = {
   readonly started_at_ms: number
   readonly ended_at_ms: number
   readonly duration_ms: number
-  readonly status: SubagentRunStatus
+  readonly status: SubagentTurnStatus
   readonly model: string
   reasoning_effort?: AgentReasoningEffort
   usage?: SubagentUsageMetadataFields
@@ -410,7 +410,7 @@ export const makeSubagentToolRegistration = <Context>(
     description: subagentToolDescription(options),
     parameters: configuredSubagentToolParams(options),
     access: 'read',
-    // The child run calls a model.
+    // The child turn calls a model.
     invokesModel: true,
     isEnabled: options.isEnabled,
     invalidParamsMessage: error =>
@@ -470,7 +470,7 @@ export const makeNonRecursiveSubagentToolModule = <Context extends SubagentConte
 export const formatSubagentResult = (output: string) =>
   ['<subagent_result>', output, '</subagent_result>'].join('\n')
 
-export const subagentToolRunId = makeSubagentRunId
+export const subagentToolTurnId = makeSubagentTurnId
 
 const latestAssistantText = (messages: ReadonlyArray<AgentMessage>) => {
   const assistant = [...messages]
@@ -542,7 +542,7 @@ const subagentUsageMetadata = (usage: AgentUsage): SubagentUsageMetadataFields =
   output: subagentUsageOutputMetadata(usage)
 })
 
-const subagentErrorMetadata = (error: SubagentRunError): SubagentErrorMetadataFields => {
+const subagentErrorMetadata = (error: SubagentTurnError): SubagentErrorMetadataFields => {
   const metadata: SubagentErrorMetadataFields = {
     code: error.code,
     message: error.message,
@@ -619,7 +619,7 @@ const subagentAgentOutputUsageFromMetadata = (
 export const subagentUsageFromToolResult = (result: ToolResult): AgentUsage | undefined => {
   if (
     !Schema.is(SubagentStructuredUsage)(result.structuredContent) ||
-    result.structuredContent.subagent_run_id !== subagentToolRunId(result.toolCallId)
+    result.structuredContent.subagent_run_id !== subagentToolTurnId(result.toolCallId)
   ) {
     return undefined
   }
@@ -632,8 +632,8 @@ export const subagentUsageFromToolResult = (result: ToolResult): AgentUsage | un
   })
 }
 
-const subagentRunErrorFromAgentError = (error: SubagentRunError): SubagentRunErrorFields => {
-  const result: SubagentRunErrorFields = {
+const subagentTurnErrorFromAgentError = (error: SubagentTurnError): SubagentTurnErrorFields => {
+  const result: SubagentTurnErrorFields = {
     code: error.code,
     message: error.message,
     retryable: error.retryable
@@ -646,7 +646,7 @@ const subagentRunErrorFromAgentError = (error: SubagentRunError): SubagentRunErr
   return result
 }
 
-export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): SubagentRunResult => {
+export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): SubagentTurnResult => {
   const terminal = [...events].reverse().find(isTerminalAgentEvent)
   const usageUpdates = events.filter(event => Predicate.isTagged(event, 'UsageUpdate'))
 
@@ -664,7 +664,7 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
   if (terminal === undefined) {
     const message = 'Subagent stream ended without a terminal event.'
 
-    const result: SubagentRunResultFields = {
+    const result: SubagentTurnResultFields = {
       status: 'error',
       text: `Subagent failed: ${message}`
     }
@@ -687,7 +687,7 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
   }
 
   if (Predicate.isTagged(terminal, 'AgentError')) {
-    const result: SubagentRunResultFields = {
+    const result: SubagentTurnResultFields = {
       status: 'error',
       text: `Subagent failed: ${terminal.message}`
     }
@@ -700,14 +700,14 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
       result.steps = steps
     }
 
-    result.error = subagentRunErrorFromAgentError(terminal)
+    result.error = subagentTurnErrorFromAgentError(terminal)
 
     return result
   }
 
   const text = latestAssistantText(terminal.messages).trim()
 
-  const result: SubagentRunResultFields = {
+  const result: SubagentTurnResultFields = {
     status: Predicate.isTagged(terminal, 'AgentAwaitingInput') ? 'awaiting_input' : 'completed',
     text: text.length === 0 ? 'Subagent completed without a final text response.' : text,
     usage: terminal.usage,
@@ -726,10 +726,10 @@ export const subagentResultText = (events: ReadonlyArray<AgentEvent>) =>
 
 const subagentToolResultStructuredContent = (
   input: SubagentToolResultInput,
-  status: SubagentRunStatus
+  status: SubagentTurnStatus
 ): SubagentToolResultStructuredContentFields => {
   const structuredContent: SubagentToolResultStructuredContentFields = {
-    subagent_run_id: input.subagentRunId,
+    subagent_run_id: input.subagentTurnId,
     subagent_type: input.subagentType,
     description: input.description,
     started_at_ms: input.startedAtMs,
@@ -777,17 +777,17 @@ export const makeSubagentToolResult = (input: SubagentToolResultInput) => {
 const subagentAcceptedStructuredContent = (input: {
   readonly callId: string
   readonly workflowRunId: string
-  readonly parentRunId?: string
+  readonly parentTurnId?: string
 }): SubagentAcceptedStructuredContentFields => {
   const structuredContent: SubagentAcceptedStructuredContentFields = {
     type: 'subagent_accepted',
     status: 'accepted',
-    subagent_run_id: makeSubagentRunId(input.callId),
+    subagent_run_id: makeSubagentTurnId(input.callId),
     workflow_run_id: input.workflowRunId
   }
 
-  if (input.parentRunId !== undefined) {
-    structuredContent.parent_run_id = input.parentRunId
+  if (input.parentTurnId !== undefined) {
+    structuredContent.parent_run_id = input.parentTurnId
   }
 
   return structuredContent
@@ -799,10 +799,10 @@ const subagentAcceptedStructuredContent = (input: {
 export const makeSubagentAcceptedToolResult = (input: {
   readonly callId: string
   readonly workflowRunId: string
-  readonly parentRunId?: string
+  readonly parentTurnId?: string
 }) =>
   ToolResult.make({
     toolCallId: input.callId,
-    content: `Subagent accepted, not completed. Reference: tool_call_id=${input.callId}${input.parentRunId === undefined ? '' : ` and parent_run_id=${input.parentRunId}`}. Completion delivery and observation follow the host instructions.`,
+    content: `Subagent accepted, not completed. Reference: tool_call_id=${input.callId}${input.parentTurnId === undefined ? '' : ` and parent_run_id=${input.parentTurnId}`}. Completion delivery and observation follow the host instructions.`,
     structuredContent: subagentAcceptedStructuredContent(input)
   })

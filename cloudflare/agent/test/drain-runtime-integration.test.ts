@@ -28,11 +28,11 @@ import {
   appendRuntimeSessionEventsToLog,
   HitlResponseAppended,
   InputAppended,
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   replayRuntimeSessionEvents,
   runRuntime,
   RuntimeRequest,
-  RunStarted,
+  TurnStarted,
   SessionConflictError,
   type AppendHitlResponseRuntimeRequest,
   type AppendInputRuntimeRequest,
@@ -65,7 +65,7 @@ import { RunStore, type DurableRunStoreSnapshot } from '@yolk-sdk/harness/store'
 import { makeLiveDrain, StartResult } from '../src/drain-lifecycle.ts'
 import {
   emptyRuntimeEventLog,
-  interruptLatestIncompleteRun,
+  interruptLatestIncompleteTurn,
   loadRuntimeEventLogOrEmpty,
   makeRuntimeEventLogStorage,
   type RuntimeEventLogStorage,
@@ -132,10 +132,10 @@ const requireStoredEvent = (log: RuntimeSessionEventLog, tag: string) => {
   return stored
 }
 
-const runIds = (
+const turnIds = (
   log: RuntimeSessionEventLog,
-  tag: 'RunStarted' | 'RunCompleted' | 'RunInterrupted' | 'RunFailed'
-) => log.events.flatMap(stored => (stored.event._tag === tag ? [stored.event.runId] : []))
+  tag: 'TurnStarted' | 'TurnCompleted' | 'TurnInterrupted' | 'TurnFailed'
+) => log.events.flatMap(stored => (stored.event._tag === tag ? [stored.event.turnId] : []))
 
 const requireToolResult = (messages: ReadonlyArray<AgentMessage>) => {
   const result = messages.find(message => Predicate.isTagged(message, 'ToolResult'))
@@ -302,9 +302,9 @@ const withFreshHarness = <A, E, R>(
   )
 
 const waitingApprovalRequest = (log: RuntimeSessionEventLog): HitlRequest => {
-  const stored = requireStoredEvent(log, 'RunAwaitingInput')
+  const stored = requireStoredEvent(log, 'TurnAwaitingInput')
 
-  if (!Predicate.isTagged(stored.event, 'RunAwaitingInput')) {
+  if (!Predicate.isTagged(stored.event, 'TurnAwaitingInput')) {
     throw new Error('Expected RunAwaitingInput event payload')
   }
 
@@ -318,9 +318,9 @@ const waitingApprovalRequest = (log: RuntimeSessionEventLog): HitlRequest => {
 }
 
 const failedError = (log: RuntimeSessionEventLog) => {
-  const stored = requireStoredEvent(log, 'RunFailed')
+  const stored = requireStoredEvent(log, 'TurnFailed')
 
-  if (!Predicate.isTagged(stored.event, 'RunFailed')) {
+  if (!Predicate.isTagged(stored.event, 'TurnFailed')) {
     throw new Error('Expected RunFailed event payload')
   }
 
@@ -369,7 +369,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const paused = yield* runRuntime(
           RuntimeRequest.AppendInput({
             sessionId,
-            runId: 'input-start',
+            turnId: 'input-start',
             input: UserMessage.make({ content: 'draft' })
           }),
           config
@@ -403,7 +403,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const resumed = yield* runRuntime(
           RuntimeRequest.AppendHitlResponse({
             sessionId,
-            runId: 'input-resume',
+            turnId: 'input-resume',
             response: input.response,
             expectedRevision: input.expectedRevision
           }),
@@ -420,7 +420,7 @@ describe('Cloudflare drain-runtime composition', () => {
         const duplicate = yield* runRuntime(
           RuntimeRequest.AppendHitlResponse({
             sessionId,
-            runId: 'duplicate',
+            turnId: 'duplicate',
             response: input.response
           }),
           config
@@ -498,7 +498,7 @@ describe('Cloudflare drain-runtime composition', () => {
                 request: RuntimeRequest.AppendInput({
                   sessionId,
                   input: firstInput,
-                  runId: 'run_live_1'
+                  turnId: 'run_live_1'
                 }),
                 config: runtimeConfig,
                 runtimeLayer,
@@ -509,9 +509,9 @@ describe('Cloudflare drain-runtime composition', () => {
               yield* Deferred.await(providerEntered)
               const oldEpoch = yield* live.beginPrepare()
               const liveLog = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
-              expect(eventTags(liveLog)).toEqual(['InputAppended', 'RunStarted'])
+              expect(eventTags(liveLog)).toEqual(['InputAppended', 'TurnStarted'])
               expect(liveLog.revision).toBe(2)
-              expect(runIds(liveLog, 'RunStarted')).toEqual(['run_live_1'])
+              expect(turnIds(liveLog, 'TurnStarted')).toEqual(['run_live_1'])
               expect(replayRuntimeSessionEvents(liveLog.events)).toEqual([firstInput])
               expect(yield* store.isClaimed(sessionId)).toBe(true)
               expect(yield* driver.isActive(sessionId)).toBe(true)
@@ -531,7 +531,7 @@ describe('Cloudflare drain-runtime composition', () => {
                 .reconnect(
                   driver,
                   sessionId,
-                  interruptLatestIncompleteRun(sessionId, stores.events)
+                  interruptLatestIncompleteTurn(sessionId, stores.events)
                 )
                 .pipe(Effect.forkChild)
 
@@ -560,7 +560,7 @@ describe('Cloudflare drain-runtime composition', () => {
               expect(yield* Ref.get(executedTools)).toEqual([])
               expect(
                 eventTags(yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events))
-              ).toEqual(['InputAppended', 'RunStarted'])
+              ).toEqual(['InputAppended', 'TurnStarted'])
               expect(yield* store.isClaimed(sessionId)).toBe(true)
               expect(yield* driver.isActive(sessionId)).toBe(true)
 
@@ -576,12 +576,12 @@ describe('Cloudflare drain-runtime composition', () => {
               const finalized = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(eventTags(finalized)).toEqual([
                 'InputAppended',
-                'RunStarted',
-                'RunInterrupted'
+                'TurnStarted',
+                'TurnInterrupted'
               ])
               expect(finalized.revision).toBe(3)
-              expect(runIds(finalized, 'RunStarted')).toEqual(['run_live_1'])
-              expect(runIds(finalized, 'RunInterrupted')).toEqual(['run_live_1'])
+              expect(turnIds(finalized, 'TurnStarted')).toEqual(['run_live_1'])
+              expect(turnIds(finalized, 'TurnInterrupted')).toEqual(['run_live_1'])
               expect(replayRuntimeSessionEvents(finalized.events)).toEqual([firstInput])
               expect(yield* store.isClaimed(sessionId)).toBe(false)
               expect(yield* driver.isActive(sessionId)).toBe(false)
@@ -595,7 +595,7 @@ describe('Cloudflare drain-runtime composition', () => {
                 request: RuntimeRequest.AppendInput({
                   sessionId,
                   input: successorInput,
-                  runId: 'run_successor_1'
+                  turnId: 'run_successor_1'
                 }),
                 config: runtimeConfig,
                 runtimeLayer,
@@ -609,16 +609,16 @@ describe('Cloudflare drain-runtime composition', () => {
               const completed = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(eventTags(completed)).toEqual([
                 'InputAppended',
-                'RunStarted',
-                'RunInterrupted',
+                'TurnStarted',
+                'TurnInterrupted',
                 'InputAppended',
-                'RunStarted',
-                'RunCompleted'
+                'TurnStarted',
+                'TurnCompleted'
               ])
               expect(completed.revision).toBe(6)
-              expect(runIds(completed, 'RunStarted')).toEqual(['run_live_1', 'run_successor_1'])
-              expect(runIds(completed, 'RunInterrupted')).toEqual(['run_live_1'])
-              expect(runIds(completed, 'RunCompleted')).toEqual(['run_successor_1'])
+              expect(turnIds(completed, 'TurnStarted')).toEqual(['run_live_1', 'run_successor_1'])
+              expect(turnIds(completed, 'TurnInterrupted')).toEqual(['run_live_1'])
+              expect(turnIds(completed, 'TurnCompleted')).toEqual(['run_successor_1'])
               expect(replayRuntimeSessionEvents(completed.events)).toEqual([
                 firstInput,
                 successorInput,
@@ -651,7 +651,7 @@ describe('Cloudflare drain-runtime composition', () => {
             sessionId,
             events: [
               InputAppended.make({ message: orphanedInput }),
-              RunStarted.make({ runId: 'run_orphaned_1' })
+              TurnStarted.make({ turnId: 'run_orphaned_1' })
             ]
           })
         )
@@ -697,7 +697,7 @@ describe('Cloudflare drain-runtime composition', () => {
               expect(yield* driver.isActive(sessionId)).toBe(false)
               expect(
                 Option.isSome(
-                  latestIncompleteRuntimeRun(
+                  latestIncompleteRuntimeTurn(
                     (yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)).events
                   )
                 )
@@ -706,15 +706,15 @@ describe('Cloudflare drain-runtime composition', () => {
               yield* live.reconnect(
                 driver,
                 sessionId,
-                interruptLatestIncompleteRun(sessionId, stores.events)
+                interruptLatestIncompleteTurn(sessionId, stores.events)
               )
               const once = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
-              expect(eventTags(once)).toEqual(['InputAppended', 'RunStarted', 'RunInterrupted'])
+              expect(eventTags(once)).toEqual(['InputAppended', 'TurnStarted', 'TurnInterrupted'])
               expect(once.revision).toBe(3)
-              expect(runIds(once, 'RunStarted')).toEqual(['run_orphaned_1'])
-              expect(runIds(once, 'RunInterrupted')).toEqual(['run_orphaned_1'])
+              expect(turnIds(once, 'TurnStarted')).toEqual(['run_orphaned_1'])
+              expect(turnIds(once, 'TurnInterrupted')).toEqual(['run_orphaned_1'])
               expect(replayRuntimeSessionEvents(once.events)).toEqual([orphanedInput])
-              expect(Option.isNone(latestIncompleteRuntimeRun(once.events))).toBe(true)
+              expect(Option.isNone(latestIncompleteRuntimeTurn(once.events))).toBe(true)
               expect(yield* store.isClaimed(sessionId)).toBe(true)
               expect(yield* store.resumeCount(sessionId)).toBe(orphanResumeCount)
               expect(yield* driver.isActive(sessionId)).toBe(false)
@@ -727,7 +727,7 @@ describe('Cloudflare drain-runtime composition', () => {
               yield* live.reconnect(
                 driver,
                 sessionId,
-                interruptLatestIncompleteRun(sessionId, stores.events)
+                interruptLatestIncompleteTurn(sessionId, stores.events)
               )
               const again = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(again).toEqual(once)
@@ -742,7 +742,7 @@ describe('Cloudflare drain-runtime composition', () => {
                 request: RuntimeRequest.AppendInput({
                   sessionId,
                   input: nextInput,
-                  runId: 'run_explicit_1'
+                  turnId: 'run_explicit_1'
                 }),
                 config: runtimeConfig,
                 runtimeLayer,
@@ -755,16 +755,19 @@ describe('Cloudflare drain-runtime composition', () => {
               const completed = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(eventTags(completed)).toEqual([
                 'InputAppended',
-                'RunStarted',
-                'RunInterrupted',
+                'TurnStarted',
+                'TurnInterrupted',
                 'InputAppended',
-                'RunStarted',
-                'RunCompleted'
+                'TurnStarted',
+                'TurnCompleted'
               ])
               expect(completed.revision).toBe(6)
-              expect(runIds(completed, 'RunStarted')).toEqual(['run_orphaned_1', 'run_explicit_1'])
-              expect(runIds(completed, 'RunInterrupted')).toEqual(['run_orphaned_1'])
-              expect(runIds(completed, 'RunCompleted')).toEqual(['run_explicit_1'])
+              expect(turnIds(completed, 'TurnStarted')).toEqual([
+                'run_orphaned_1',
+                'run_explicit_1'
+              ])
+              expect(turnIds(completed, 'TurnInterrupted')).toEqual(['run_orphaned_1'])
+              expect(turnIds(completed, 'TurnCompleted')).toEqual(['run_explicit_1'])
               expect(replayRuntimeSessionEvents(completed.events)).toEqual([
                 orphanedInput,
                 nextInput,
@@ -831,7 +834,7 @@ describe('Cloudflare drain-runtime composition', () => {
                   request: RuntimeRequest.AppendInput({
                     sessionId,
                     input,
-                    runId: 'run_hitl_1'
+                    turnId: 'run_hitl_1'
                   }),
                   config: weatherConfig,
                   runtimeLayer,
@@ -843,15 +846,15 @@ describe('Cloudflare drain-runtime composition', () => {
                 const waiting = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
                 expect(eventTags(waiting)).toEqual([
                   'InputAppended',
-                  'RunStarted',
-                  'RunAwaitingInput'
+                  'TurnStarted',
+                  'TurnAwaitingInput'
                 ])
-                expect(runIds(waiting, 'RunStarted')).toEqual(['run_hitl_1'])
+                expect(turnIds(waiting, 'TurnStarted')).toEqual(['run_hitl_1'])
                 expect(replayRuntimeSessionEvents(waiting.events)).toEqual([
                   input,
                   weatherAssistant
                 ])
-                expect(Option.isNone(latestIncompleteRuntimeRun(waiting.events))).toBe(true)
+                expect(Option.isNone(latestIncompleteRuntimeTurn(waiting.events))).toBe(true)
                 expect(yield* store.isClaimed(sessionId)).toBe(false)
                 expect(yield* Ref.get(executedTools)).toEqual([])
               })
@@ -876,16 +879,16 @@ describe('Cloudflare drain-runtime composition', () => {
               yield* live.reconnect(
                 driver,
                 sessionId,
-                interruptLatestIncompleteRun(sessionId, stores.events)
+                interruptLatestIncompleteTurn(sessionId, stores.events)
               )
               const waiting = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(eventTags(waiting)).toEqual([
                 'InputAppended',
-                'RunStarted',
-                'RunAwaitingInput'
+                'TurnStarted',
+                'TurnAwaitingInput'
               ])
               expect(waiting.revision).toBe(3)
-              expect(Option.isNone(latestIncompleteRuntimeRun(waiting.events))).toBe(true)
+              expect(Option.isNone(latestIncompleteRuntimeTurn(waiting.events))).toBe(true)
               const snapshot = snapshotOf(waiting)
               expect(snapshot.revision).toBe(3)
               expect(snapshot.messages).toEqual([input, weatherAssistant])
@@ -917,7 +920,7 @@ describe('Cloudflare drain-runtime composition', () => {
 
               const expectRejectedHitl = (input: {
                 readonly socketId: string
-                readonly runId: string
+                readonly turnId: string
                 readonly response: ReturnType<typeof ToolApprovalResponse.make>
                 readonly expectedRevision: number
               }) =>
@@ -933,7 +936,7 @@ describe('Cloudflare drain-runtime composition', () => {
                     request: RuntimeRequest.AppendHitlResponse({
                       sessionId,
                       response: input.response,
-                      runId: input.runId,
+                      turnId: input.turnId,
                       expectedRevision: input.expectedRevision
                     }),
                     config: weatherConfig,
@@ -954,19 +957,19 @@ describe('Cloudflare drain-runtime composition', () => {
 
               yield* expectRejectedHitl({
                 socketId: 'sock_hitl_stale',
-                runId: 'run_hitl_stale',
+                turnId: 'run_hitl_stale',
                 response: matching,
                 expectedRevision: waiting.revision + 1
               })
               yield* expectRejectedHitl({
                 socketId: 'sock_hitl_wrong_call',
-                runId: 'run_hitl_wrong_call',
+                turnId: 'run_hitl_wrong_call',
                 response: wrongToolCall,
                 expectedRevision: waiting.revision
               })
               yield* expectRejectedHitl({
                 socketId: 'sock_hitl_wrong_request',
-                runId: 'run_hitl_wrong_request',
+                turnId: 'run_hitl_wrong_request',
                 response: wrongRequest,
                 expectedRevision: waiting.revision
               })
@@ -981,7 +984,7 @@ describe('Cloudflare drain-runtime composition', () => {
                 request: RuntimeRequest.AppendHitlResponse({
                   sessionId,
                   response: matching,
-                  runId: 'run_hitl_2',
+                  turnId: 'run_hitl_2',
                   expectedRevision: waiting.revision
                 }),
                 config: weatherConfig,
@@ -995,21 +998,21 @@ describe('Cloudflare drain-runtime composition', () => {
               const completed = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
               expect(eventTags(completed)).toEqual([
                 'InputAppended',
-                'RunStarted',
-                'RunAwaitingInput',
+                'TurnStarted',
+                'TurnAwaitingInput',
                 'HitlResponseAppended',
-                'RunStarted',
-                'RunCompleted'
+                'TurnStarted',
+                'TurnCompleted'
               ])
               expect(completed.revision).toBe(6)
-              expect(runIds(completed, 'RunStarted')).toEqual(['run_hitl_1', 'run_hitl_2'])
-              expect(runIds(completed, 'RunCompleted')).toEqual(['run_hitl_2'])
+              expect(turnIds(completed, 'TurnStarted')).toEqual(['run_hitl_1', 'run_hitl_2'])
+              expect(turnIds(completed, 'TurnCompleted')).toEqual(['run_hitl_2'])
               expect(requireStoredEvent(completed, 'HitlResponseAppended').event).toEqual(
                 HitlResponseAppended.make({ response: matching })
               )
-              const completedEvent = requireStoredEvent(completed, 'RunCompleted').event
+              const completedEvent = requireStoredEvent(completed, 'TurnCompleted').event
 
-              if (!Predicate.isTagged(completedEvent, 'RunCompleted')) {
+              if (!Predicate.isTagged(completedEvent, 'TurnCompleted')) {
                 throw new Error('Expected RunCompleted payload')
               }
 
@@ -1043,7 +1046,7 @@ describe('Cloudflare drain-runtime composition', () => {
     Effect.gen(function* () {
       const runMissingDone = (input: {
         readonly content: string
-        readonly runId: string
+        readonly turnId: string
         readonly socketId: string
         readonly script: ScriptedStep
         readonly expectPartial: boolean
@@ -1084,7 +1087,7 @@ describe('Cloudflare drain-runtime composition', () => {
                   request: RuntimeRequest.AppendInput({
                     sessionId,
                     input: userInput,
-                    runId: input.runId
+                    turnId: input.turnId
                   }),
                   config: runtimeConfig,
                   runtimeLayer,
@@ -1094,10 +1097,10 @@ describe('Cloudflare drain-runtime composition', () => {
 
                 expect(started._tag).toBe('Accepted')
                 const log = yield* loadRuntimeEventLogOrEmpty(sessionId, stores.events)
-                expect(eventTags(log)).toEqual(['InputAppended', 'RunStarted', 'RunFailed'])
+                expect(eventTags(log)).toEqual(['InputAppended', 'TurnStarted', 'TurnFailed'])
                 expect(log.revision).toBe(3)
-                expect(runIds(log, 'RunStarted')).toEqual([input.runId])
-                expect(runIds(log, 'RunFailed')).toEqual([input.runId])
+                expect(turnIds(log, 'TurnStarted')).toEqual([input.turnId])
+                expect(turnIds(log, 'TurnFailed')).toEqual([input.turnId])
                 expect(replayRuntimeSessionEvents(log.events)).toEqual([userInput])
                 const error = failedError(log)
                 expect(error.code).toBe('invalid_response')
@@ -1134,14 +1137,14 @@ describe('Cloudflare drain-runtime composition', () => {
 
       yield* runMissingDone({
         content: 'missing done before output',
-        runId: 'run_missing_before',
+        turnId: 'run_missing_before',
         socketId: 'sock_missing_before',
         script: () => Stream.empty,
         expectPartial: false
       })
       yield* runMissingDone({
         content: 'missing done after output',
-        runId: 'run_missing_after',
+        turnId: 'run_missing_after',
         socketId: 'sock_missing_after',
         script: () => Stream.fromIterable([LLMTextDelta.make({ text: 'partial' })]),
         expectPartial: true

@@ -18,7 +18,7 @@ import {
   ToolInputEnd,
   StepEnd,
   StepStart,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   zeroAgentUsage,
   AgentEvent
 } from '@yolk-sdk/agent/protocol'
@@ -66,7 +66,7 @@ const result = (
     output: `done ${call.id}`,
     subagentType: params.subagent_type,
     description: params.description,
-    subagentRunId: makeSubagentRunId(call.id),
+    subagentTurnId: makeSubagentTurnId(call.id),
     startedAtMs,
     endedAtMs,
     model: 'e2e-model'
@@ -139,7 +139,7 @@ const startWorkflowStreamServer = async () => {
       response,
       SubagentStarted.make({
         parentToolCallId: slowCall.id,
-        subagentRunId: makeSubagentRunId(slowCall.id),
+        subagentTurnId: makeSubagentTurnId(slowCall.id),
         subagentType: 'general',
         description: slowParams.description,
         model: 'e2e-model',
@@ -151,7 +151,7 @@ const startWorkflowStreamServer = async () => {
       response,
       SubagentStarted.make({
         parentToolCallId: fastCall.id,
-        subagentRunId: makeSubagentRunId(fastCall.id),
+        subagentTurnId: makeSubagentTurnId(fastCall.id),
         subagentType: 'general',
         description: fastParams.description,
         model: 'e2e-model',

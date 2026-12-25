@@ -32,7 +32,7 @@ import {
   LoopConfig,
   run,
   ToolExecutor,
-  type RunConfig
+  type TurnConfig
 } from '../../src/loop'
 import { FauxExhaustedError } from '../../src/loop/error.ts'
 import { LLMDone, LLMToolCall } from '../../src/loop/llm-event.ts'
@@ -51,7 +51,7 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * `run` over a faux provider and a ledgered executor: it stores the transcript, the pause it
  * resumes (`AgentAwaitingInput.requests`) and the answers recorded for the paused batch, and
  * scopes one in-memory tool ledger (`makeInMemoryToolLedgerStore`, through `executeLedgered`) per
- * model step, as the tools README asks ("one run, plus the model step when a provider can reuse
+ * model step, as the tools README asks ("one turn, plus the model step when a provider can reuse
  * call ids").
  *
  * The model is derived from the promise, not the code: `patterns/AGENT_HITL.md` ("Semantics":
@@ -79,7 +79,7 @@ import { propertyRuns, propertyTimeout } from './property-options'
  *   message holding its call.
  * - `one-result-in-window`: every call has at most one result in its result window, and exactly
  *   one unless it belongs to the paused batch.
- * - `awaiting-iff-pending`: a run ends with `AgentAwaitingInput` if and only if the stored
+ * - `awaiting-iff-pending`: a turn ends with `AgentAwaitingInput` if and only if the stored
  *   transcript has a pending call, and it asks only pending calls.
  *
  * Left out: questions, inputs and interactions (their own suites), a crash in the middle of a call
@@ -103,7 +103,7 @@ const pick = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 }))
  */
 const Calls = Schema.Literals(['call_0', 'call_1', 'both', 'repeat'])
 
-/** The calls of the model step after a batch settled within the same run. */
+/** The calls of the model step after a batch settled within the same turn. */
 const Next = Schema.Literals(['none', 'call_0', 'call_1', 'both'])
 
 /**
@@ -112,10 +112,10 @@ const Next = Schema.Literals(['none', 'call_0', 'call_1', 'both'])
  */
 const Deliveries = Schema.Literals([1, 2])
 
-/** The owner sends a message: a new run, whose first model step calls `calls`, then `next`. */
+/** The owner sends a message: a new turn, whose first model step calls `calls`, then `next`. */
 const Step = Schema.TaggedStruct('Step', { calls: Calls, next: Next, deliveries: Deliveries })
 
-/** The host resumes the paused run with the answers recorded for its batch. */
+/** The host resumes the paused turn with the answers recorded for its batch. */
 const Resume = Schema.TaggedStruct('Resume', { next: Next, deliveries: Deliveries })
 
 /**
@@ -208,7 +208,7 @@ type BatchView = {
 
 type Observation = {
   readonly policy: Policy
-  /** The calls the pause asks, or `null` when no run is paused. */
+  /** The calls the pause asks, or `null` when no turn is paused. */
   readonly paused: ReadonlyArray<string> | null
   /** Every tool batch of the stored transcript: its calls and its result window. */
   readonly batches: ReadonlyArray<BatchView>
@@ -245,7 +245,7 @@ type State = {
   readonly pause: ReadonlyArray<CallId> | undefined
   /** The answers recorded for the paused batch (cleared when it settles or stops). */
   readonly answers: ReadonlyArray<AnswerRecord>
-  /** Every answer ever recorded: a careless host passes them all to each new run. */
+  /** Every answer ever recorded: a careless host passes them all to each new turn. */
   readonly history: ReadonlyArray<AnswerRecord>
   readonly executions: Readonly<Record<string, number>>
   /** The case the last step reached, for the coverage gate. */
@@ -307,7 +307,7 @@ const executeIn = (
   return counts
 }
 
-type RunEnd = {
+type TurnEnd = {
   readonly state: State
   readonly paused: boolean
   readonly flags: ReadonlyArray<string>
@@ -315,14 +315,14 @@ type RunEnd = {
 
 /**
  * Fresh batches (new model steps), one per entry of `steps` while batches run: the current policy
- * decides every call, never a recorded answer (`passed`: the answers the run was given).
+ * decides every call, never a recorded answer (`passed`: the answers the turn was given).
  */
 const freshSteps = (
   state: State,
   steps: ReadonlyArray<ReadonlyArray<CallId>>,
   passed: ReadonlyArray<AnswerRecord>,
   flags: ReadonlyArray<string>
-): RunEnd => {
+): TurnEnd => {
   const [calls, ...rest] = steps
 
   if (calls === undefined || calls.length === 0) return { state, paused: false, flags }
@@ -331,7 +331,7 @@ const freshSteps = (
   const approved = calls.some(id => exactAnswer(passed, id)?.decision === 'approved')
   const reused = calls.some(id => state.batches.some(batch => batch.calls.includes(id)))
 
-  // A run given a denial of one of its call ids (any batch's), which a fresh batch never reads.
+  // A turn given a denial of one of its call ids (any batch's), which a fresh batch never reads.
   const deniedBefore = calls.some(id =>
     passed.some(answer => answer.toolCallId === id && answer.decision === 'denied')
   )
@@ -363,7 +363,7 @@ const freshSteps = (
 }
 
 /** The paused batch resumed (AGENT_HITL "Semantics"; the CHANGELOG entry of #200). */
-const resumeBatch = (state: State, next: ReadonlyArray<CallId>): RunEnd => {
+const resumeBatch = (state: State, next: ReadonlyArray<CallId>): TurnEnd => {
   const batch = state.batches.at(-1)
   const awaiting = state.pause ?? []
 
@@ -480,7 +480,7 @@ const reachedOrder = [
 const reachedOf = (flags: ReadonlyArray<string>, paused: boolean) =>
   reachedOrder.find(flag => flags.includes(flag)) ?? (paused ? 'paused' : 'idle')
 
-const runResponse = (end: RunEnd, resumed: boolean, before: State): LoopResponse => {
+const turnResponse = (end: TurnEnd, resumed: boolean, before: State): LoopResponse => {
   if (!end.paused) return { _tag: 'Ended' }
 
   const requests = end.state.pause ?? []
@@ -502,7 +502,7 @@ type Stepped = { readonly state: State; readonly response: LoopResponse }
 const advance = (state: State, command: LoopCommand): Stepped =>
   Match.valueTags(command, {
     Step: ({ calls, next, deliveries }): Stepped => {
-      // AGENT_HITL "UI rules": no new message while the run is blocked.
+      // AGENT_HITL "UI rules": no new message while the turn is blocked.
       if (state.pause !== undefined)
         return { state: { ...state, reached: 'blocked' }, response: { _tag: 'Blocked' } }
 
@@ -517,7 +517,7 @@ const advance = (state: State, command: LoopCommand): Stepped =>
 
       return {
         state: { ...end.state, answers: [], reached: reachedOf(flags, end.paused) },
-        response: runResponse(end, false, state)
+        response: turnResponse(end, false, state)
       }
     },
     Resume: ({ next, deliveries }): Stepped => {
@@ -529,7 +529,7 @@ const advance = (state: State, command: LoopCommand): Stepped =>
 
       return {
         state: { ...end.state, reached: reachedOf(flags, end.paused) },
-        response: runResponse(end, true, state)
+        response: turnResponse(end, true, state)
       }
     },
     Answer: ({ pick: index, decision, form }): Stepped => {
@@ -738,7 +738,7 @@ type Delivery = {
   readonly resumes: boolean
 }
 
-/** Events after the run's first model step starts: its fresh batches. */
+/** Events after the turn's first model step starts: its fresh batches. */
 const freshPart = (events: ReadonlyArray<AgentEvent>) => {
   const first = events.findIndex(event => Predicate.isTagged(event, 'StepStart'))
 
@@ -776,7 +776,7 @@ const loopDriver = (options: {
       return store
     }
 
-    /** `fresh-batch-settled-from-answers` and `denied-call-executed`, from a run's events. */
+    /** `fresh-batch-settled-from-answers` and `denied-call-executed`, from a turn's events. */
     const checkEvents = (
       events: ReadonlyArray<AgentEvent>,
       passed: ReadonlyArray<AnswerRecord>
@@ -799,7 +799,7 @@ const loopDriver = (options: {
     /** One delivery of a step: `run` over the scripted replies; its events. */
     const deliver = (delivery: Delivery, passed: ReadonlyArray<AnswerRecord>) =>
       Effect.gen(function* () {
-        // A batch's ledger scope is its step: the batches stored before the run, plus the model
+        // A batch's ledger scope is its step: the batches stored before the turn, plus the model
         // steps this delivery has asked so far (a resumed batch runs before any).
         const stored = delivery.messages.filter(isToolBatch).length
         let asked = 0
@@ -856,7 +856,7 @@ const loopDriver = (options: {
           LoopConfig.defaultLayer
         )
 
-        const config: RunConfig = {
+        const config: TurnConfig = {
           messages: delivery.messages,
           systemPrompt: 'Use tools.',
           tools: [toolDef(policy)],
@@ -932,7 +932,7 @@ const loopDriver = (options: {
 
         return {
           _tag: 'Unexpected',
-          message: `the run ended with ${terminal?._tag ?? 'no event'}`
+          message: `the turn ended with ${terminal?._tag ?? 'no event'}`
         } satisfies LoopResponse
       })
 
@@ -996,7 +996,7 @@ const loopDriver = (options: {
             deliveries,
             delivery: {
               messages: [...transcript, ...user],
-              // A careless host: every answer it ever recorded, to a fresh run.
+              // A careless host: every answer it ever recorded, to a fresh turn.
               hitlResponses: history.map(responseOf),
               replies: [
                 reply(
@@ -1195,10 +1195,10 @@ const coverageGate = {
  *   consent bypass") and on `1cc86e7^` (before #200): a later step reuses `call_0`, which the owner
  *   approved in an earlier batch. The fresh batch must ask; the old code settled it from the
  *   recorded approval and ran it unasked (`fresh-batch-settled-from-answers`).
- * - `nextStepBypass`, on `26e80034` and `1cc86e7^`: the same within one run, the resumed batch's
+ * - `nextStepBypass`, on `26e80034` and `1cc86e7^`: the same within one turn, the resumed batch's
  *   approval reaching the next model step's reused id.
  * - `denialAfterFlip`, on `1cc86e7^`: the owner denies, the host flips the tool to automatic, the
- *   run resumes. The denial must win; the old code read the policy first and ran the call
+ *   turn resumes. The denial must win; the old code read the policy first and ran the call
  *   (`denied-call-executed`).
  * - `otherIdDenialWins`, on the code before #472 (#471): an exact approval, then a denial under
  *   another approval id of the same call. The denial must win; the old code took the exact

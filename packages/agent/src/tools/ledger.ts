@@ -218,7 +218,7 @@ export type ToolLedgerPolicyInputFields = {
  * Default policy: every call that does not only read (its tool's access is not `read` and it is
  * not a `readCall`), plus the built-in `subagent` tool. A read-only call is safe to re-run, while a
  * ledgered one that crashed before recording its outcome would be refused on every retry as
- * possibly applied. A subagent call is `read` but runs a whole child run whose tool calls get
+ * possibly applied. A subagent call is `read` but runs a whole child turn whose tool calls get
  * fresh ids, so only ledgering the call itself keeps a re-executed step from running the child
  * (and its writes) again. Hosts with their own delegation tools add them through `isLedgered`,
  * for example `input => defaultToolLedgerPolicy(input) || input.call.name === 'delegate'`.

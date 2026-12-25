@@ -30,11 +30,19 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
-### Next canary: a model call is a step
+### Next canary: step, turn and round
 
-One model call used to be a turn in code. It is a step now, so that turn can mean the agent's whole
-response. **Saved and sent data does not change**: stored sessions, open tabs and running workflows
-keep working, and JSON keeps names such as `TurnStart` and `turns`.
+One word had two meanings and one thing had two names. In code now, a **step** is one model call and
+its tool calls (it was a turn), a **turn** is the agent's whole response (it was a run), and a
+**round** is a person's message with the turns that answer it (deleting one was `deleteChatTurn`).
+**Saved and sent data does not change**: stored sessions, open tabs and running workflows keep
+working, and JSON keeps names such as `TurnStart`, `runId` and `turnId`.
+
+Rename in this order: steps, then rounds, then turns. Some old names come back with another meaning.
+`turnId` was the round of a chat message and is now the turn of a session event;
+`AgentClientTurnStart` was the start of a step and is now the start of a turn.
+
+Steps:
 
 | Before                                                                                                                                                      | After                                                   |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -52,6 +60,37 @@ keep working, and JSON keeps names such as `TurnStart` and `turns`.
 | Workflow loop `maxTurns`, `defaultMaxWorkflowTurns`                                                                                                         | `maxSteps`, `defaultMaxWorkflowSteps`                   |
 | `turn` of `writeDurableAgentEvent`, `sequenceDurableAgentEvent`, `durableAgentEventId`                                                                      | `step`                                                  |
 
+Rounds:
+
+| Before                                                            | After                                                                |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `turnId` of a chat message                                        | `roundId`                                                            |
+| `deleteChatTurn`, `DeleteChatTurnResult`                          | `deleteChatRound`, `DeleteChatRoundResult`                           |
+| `deleteTurn` of `useAgentChat`, `AgentChatDeleteTurnResult`       | `deleteRound`, `AgentChatDeleteRoundResult`                          |
+| `AgentChatAction.DeleteTurn`, `TurnDeleted`, `turnStartMessageId` | `AgentChatAction.DeleteRound`, `RoundDeleted`, `roundStartMessageId` |
+
+Turns:
+
+| Before                                                                                                                               | After                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                    | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
+| `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                    | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
+| `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                      | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
+| `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and the `AgentRun` types of the client | the same with `AgentTurn`                                                                      |
+| `runEndpoint`, `onRunId`                                                                                                             | `turnEndpoint`, `onTurnId`                                                                     |
+| `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                       | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
+| `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                            | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
+| `AgentExecutionRun`, `isReleasedAgentExecutionRun`                                                                                   | `AgentExecutionTurn`, `isReleasedAgentExecutionTurn`                                           |
+| `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                             | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
+| `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                         | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
+| `runActive` of `reconcileAgentStatus`                                                                                                | `turnActive`                                                                                   |
+
+- Tool runs (`AgentToolRun`, `toolRuns`), the harness's `runId` and Workflow's run keep their names.
+  So do error texts (`Agent run aborted: max_turns`) and the names inside `structuredContent`
+  (`subagent_run_id`, `parent_run_id`).
+- The runtime session events, `SubagentStatusEntry`, `NoteFromSubagent`, `NoteReplyTo` and chat
+  messages now have other names in code than in JSON. Encode them through their Schema before you
+  save or send them, and decode what you read.
 - Workflow step inputs, step results and run results keep `turn`, `turns`, `maxTurns` and
   `MaxTurnsExceeded`, because the platform saves them as they are.
 - Protocol events are plain objects. Replace `event instanceof AgentEnd` with
@@ -60,8 +99,10 @@ keep working, and JSON keeps names such as `TurnStart` and `turns`.
   `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` now fails, and decoding a delta drops its
   `executionStep` without an error, so a client that joined mid-step can lose the step.
 - `sequenceDurableAgentEvent` takes the encoded event. A decoded one no longer type-checks.
-- Look for field names in strings the compiler does not check, such as `Omit<Input, 'turns'>` and
-  paths into stored JSON. The first need the new name, the second the old one.
+- Search for the old names after the compiler is content. It does not check strings, such as
+  `Omit<Input, 'turns'>` and paths into stored JSON (the first need the new name, the second the old
+  one), nor a field added to a spread in a conditional, such as
+  `id === undefined ? input : { ...input, parentRunId: id }`.
 
 ### Next canary: events are encoded before they are saved
 

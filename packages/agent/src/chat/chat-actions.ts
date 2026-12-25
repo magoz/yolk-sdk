@@ -18,15 +18,15 @@ export type AgentChatSubmitResult =
 
 export const AgentChatSubmitResult = Data.taggedEnum<AgentChatSubmitResult>()
 
-export type AgentChatDeleteTurnResult =
+export type AgentChatDeleteRoundResult =
   | {
       readonly _tag: 'Deleted'
-      readonly turnStartMessageId: string
+      readonly roundStartMessageId: string
       readonly deletedMessageIds: ReadonlyArray<string>
     }
   | { readonly _tag: 'Ignored' }
 
-export const AgentChatDeleteTurnResult = Data.taggedEnum<AgentChatDeleteTurnResult>()
+export const AgentChatDeleteRoundResult = Data.taggedEnum<AgentChatDeleteRoundResult>()
 
 export type AgentChatRegenerateResult =
   | {

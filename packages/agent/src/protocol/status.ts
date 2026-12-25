@@ -55,7 +55,7 @@ export const AgentActivity = Schema.Union([
 
 export type AgentActivity = typeof AgentActivity.Type
 
-/** At rest, waiting for the next instruction. Also the status after a person cancels a run. */
+/** At rest, waiting for the next instruction. Also the status after a person cancels a turn. */
 export class AgentIdle extends Schema.TaggedClass<AgentIdle>()('Idle', {}) {}
 
 export class AgentWorking extends Schema.TaggedClass<AgentWorking>()('Working', {
@@ -78,7 +78,7 @@ export class AgentFailed extends Schema.TaggedClass<AgentFailed>()('Failed', {
 }) {}
 
 /**
- * What an agent run is doing, in the vocabulary of the OSC 7501 Program Status Protocol: idle,
+ * What an agent turn is doing, in the vocabulary of the OSC 7501 Program Status Protocol: idle,
  * working, blocked on a person, done, or failed. Presentation (labels, badges, notifications,
  * seen/unseen) is host policy.
  */
@@ -94,20 +94,20 @@ export type AgentStatus = typeof AgentStatus.Type
 
 export const idleAgentStatus: AgentStatus = AgentIdle.make({})
 
-/** Status of one subagent run started by a `subagent` tool call of the parent run. */
+/** Status of one subagent turn started by a `subagent` tool call of the parent turn. */
 export const SubagentStatusEntry = Schema.Struct({
-  subagentRunId: Schema.String,
+  subagentTurnId: Schema.String,
   parentToolCallId: Schema.String,
   subagentType: Schema.String,
   description: Schema.String,
   /** The host accepted it as background work; its status comes from the host from then on. */
   background: Schema.Boolean,
   status: AgentStatus
-})
+}).pipe(Schema.encodeKeys({ subagentTurnId: 'subagentRunId' }))
 
 export type SubagentStatusEntry = typeof SubagentStatusEntry.Type
 
-/** A run's own status plus one entry per subagent, in start order. */
+/** A turn's own status plus one entry per subagent, in start order. */
 export const AgentStatusTree = Schema.Struct({
   root: AgentStatus,
   subagents: Schema.Array(SubagentStatusEntry)
@@ -196,8 +196,8 @@ const statusFromAgentError = (error: AgentError): AgentStatus =>
     : AgentFailed.make({ message: error.message, error })
 
 /**
- * Applies one event to a run's status. Callers dedupe replayed events by `eventId`. Work events
- * (start, step, stream, tool, compaction, retry) mean the run is working whatever the previous
+ * Applies one event to a turn's status. Callers dedupe replayed events by `eventId`. Work events
+ * (start, step, stream, tool, compaction, retry) mean the turn is working whatever the previous
  * status was, so a resumed durable stream recovers from `Blocked` even without `AgentStart`.
  */
 export const nextAgentStatus = (status: AgentStatus, event: AgentEvent): AgentStatus =>
@@ -268,13 +268,13 @@ export const agentStatusFromEvents = (
 
 /**
  * Applies OSC 7501's lifetime rule to a stored status: `Working` and `Blocked` only hold while the
- * run is alive, so they become `Idle` when the host proves it is not (lease cleared, platform run
+ * turn is alive, so they become `Idle` when the host proves it is not (lease cleared, platform run
  * terminal). `Done` and `Failed` survive until the host replaces them.
  */
 export const reconcileAgentStatus = (
   status: AgentStatus,
-  options: { readonly runActive: boolean }
-): AgentStatus => (!options.runActive && isAgentStatusLive(status) ? idleAgentStatus : status)
+  options: { readonly turnActive: boolean }
+): AgentStatus => (!options.turnActive && isAgentStatusLive(status) ? idleAgentStatus : status)
 
 const replaceSubagents = (
   tree: AgentStatusTree,
@@ -295,7 +295,7 @@ const withEntryStatus = (
   status: AgentStatus,
   background = entry.background
 ): SubagentStatusEntry => ({
-  subagentRunId: entry.subagentRunId,
+  subagentTurnId: entry.subagentTurnId,
   parentToolCallId: entry.parentToolCallId,
   subagentType: entry.subagentType,
   description: entry.description,
@@ -316,8 +316,8 @@ const upsertSubagent = (
   subagents: ReadonlyArray<SubagentStatusEntry>,
   entry: SubagentStatusEntry
 ): ReadonlyArray<SubagentStatusEntry> =>
-  subagents.some(current => current.subagentRunId === entry.subagentRunId)
-    ? subagents.map(current => (current.subagentRunId === entry.subagentRunId ? entry : current))
+  subagents.some(current => current.subagentTurnId === entry.subagentTurnId)
+    ? subagents.map(current => (current.subagentTurnId === entry.subagentTurnId ? entry : current))
     : [...subagents, entry]
 
 /** Inserts or replaces one subagent entry; hosts use it for background subagents they own. */
@@ -326,7 +326,7 @@ export const withSubagentStatus = (
   entry: SubagentStatusEntry
 ): AgentStatusTree => replaceSubagents(tree, upsertSubagent(tree.subagents, entry))
 
-/** A new run starts: the root works and subagents settled in earlier runs are dropped. */
+/** A new turn starts: the root works and subagents settled in earlier turns are dropped. */
 export const startAgentStatusTree = (
   tree: AgentStatusTree,
   root: AgentStatus = busy
@@ -337,7 +337,7 @@ export const startAgentStatusTree = (
 }
 
 /**
- * The run stopped with `root` (idle, done, or failed). Inline subagents cannot outlive it, so the
+ * The turn stopped with `root` (idle, done, or failed). Inline subagents cannot outlive it, so the
  * live ones become `Idle`; background subagents stay host-owned.
  */
 export const settleAgentStatusTree = (
@@ -371,7 +371,7 @@ const nextSubagents = (
     Match.withReturnType<ReadonlyArray<SubagentStatusEntry>>(),
     Match.tag('SubagentStarted', current =>
       upsertSubagent(subagents, {
-        subagentRunId: current.subagentRunId,
+        subagentTurnId: current.subagentTurnId,
         parentToolCallId: current.parentToolCallId,
         subagentType: current.subagentType,
         description: current.description,
@@ -382,7 +382,7 @@ const nextSubagents = (
     Match.tag('SubagentCompleted', current =>
       updateSubagent(
         subagents,
-        entry => entry.subagentRunId === current.subagentRunId,
+        entry => entry.subagentTurnId === current.subagentTurnId,
         entry => withEntryStatus(entry, subagentCompletedStatus(current.status, current.summary))
       )
     ),
@@ -405,7 +405,7 @@ const nextSubagents = (
     Match.orElse(() => subagents)
   )
 
-/** Applies one event to a run's status and its subagents' statuses. */
+/** Applies one event to a turn's status and its subagents' statuses. */
 export const nextAgentStatusTree = (tree: AgentStatusTree, event: AgentEvent): AgentStatusTree => {
   const root = nextAgentStatus(tree.root, event)
 

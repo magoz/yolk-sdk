@@ -174,18 +174,18 @@ leave the model with the change but without the rest. `render` therefore never s
 state, which makes a delta unrepresentable rather than a rule to remember; a changed catalog costs
 one full render (bounded by the inline budget), still appended after the cached prefix.
 
-**Delivery.** `RunInstruction` is `{ key, state, render(current) }`. Before each model request the
+**Delivery.** `TurnInstruction` is `{ key, state, render(current) }`. Before each model request the
 loop compares `state` with the latest recorded state of the key (canonical JSON): equal appends
 nothing; different appends one instruction message (the full render, or a removal notice once).
 States compare as JSON values independent of object key order (`interactionJsonEquals`). `run()`
-does it for `RunConfig.instructions` and returns the messages with its created messages; it never
+does it for `TurnConfig.instructions` and returns the messages with its created messages; it never
 emits a `UserMessage` event (not user input). Durable hosts driving `runModelStep` own their
 transcript: they append `instructionMessages(transcript, instructions)` themselves and persist them
 before the model step. `runModelStep` does not accept `instructions` (`ModelStepConfig`): a single
 step cannot report messages it appended, so they would be re-appended, unpersisted, on every step.
 
 **Registry.** A nested-access registration may declare `instruct` (like `describe`);
-`ResolvedToolSet.instructions` collects them for `RunConfig.instructions`. `instruct` without
+`ResolvedToolSet.instructions` collects them for `TurnConfig.instructions`. `instruct` without
 `nestedToolAccess` is `invalid_tool_exposure`; two instructions with one key are
 `duplicate_instruction` (each would find the other's message and append every turn).
 

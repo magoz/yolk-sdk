@@ -13,7 +13,7 @@ import {
   toolDiscovery,
   toolFileJsonSchemaDefinitions
 } from '@yolk-sdk/agent/protocol'
-import type { RunInstruction } from '@yolk-sdk/agent/loop'
+import type { TurnInstruction } from '@yolk-sdk/agent/loop'
 import type { NestedTool } from '@yolk-sdk/agent/tools'
 import type { CodeModeJsonSchema } from './executor.ts'
 
@@ -668,14 +668,14 @@ export const renderCodeModeCatalog = (summary: CodeModeCatalogSummary): string =
 
 /**
  * The host instruction of the code mode catalog: its state is the encoded summary, and its render
- * the full catalog (every change renders it whole, see `RunInstruction.render`) or a removal
+ * the full catalog (every change renders it whole, see `TurnInstruction.render`) or a removal
  * notice.
  */
 export const codeModeCatalogInstruction = (input: {
   readonly tools: ReadonlyArray<NestedTool>
   readonly staging?: CodeModeStagingDescription
   readonly inlineBudget?: number
-}): RunInstruction => {
+}): TurnInstruction => {
   const summary = summarizeCodeModeCatalog(input)
 
   return {

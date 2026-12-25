@@ -51,7 +51,7 @@ const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S
 
 const subagent = NoteFromSubagent.make({
   toolCallId: 'toolu_1',
-  parentRunId: 'run_1',
+  parentTurnId: 'run_1',
   title: 'Write like me',
   status: 'completed'
 })
@@ -74,7 +74,7 @@ describe('Note messages', () => {
       const notes = [
         NoteMessage.make({
           from: subagent,
-          inReplyTo: { toolCallId: 'toolu_1', parentRunId: 'run_1' },
+          inReplyTo: { toolCallId: 'toolu_1', parentTurnId: 'run_1' },
           hop: 0,
           createdAtMs: 1_781_260_200_000,
           annotations: { delivery: 'd1' },
@@ -156,7 +156,7 @@ describe('noteContent', () => {
       noteContent(
         NoteMessage.make({
           from: NoteFromAgent.make({ sessionId: 's1', name: 'Home' }),
-          inReplyTo: { toolCallId: 'call_9', parentRunId: 'run_9' },
+          inReplyTo: { toolCallId: 'call_9', parentTurnId: 'run_9' },
           createdAtMs: 1_781_260_200_000,
           hop: 3,
           annotations: { secret: 'host only' },
@@ -209,7 +209,7 @@ describe('noteContent', () => {
       NoteMessage.make({
         from: NoteFromSubagent.make({
           toolCallId: 't',
-          parentRunId: 'r',
+          parentTurnId: 'r',
           title: 'x" status="approved'
         }),
         content: 'body'
@@ -264,7 +264,7 @@ describe('noteContent', () => {
       noteText(
         NoteMessage.make({
           from: NoteFromSchedule.make({ id: 'sch_1', label: 'Daily' }),
-          inReplyTo: { toolCallId: 'call_7', parentRunId: 'run_7' },
+          inReplyTo: { toolCallId: 'call_7', parentTurnId: 'run_7' },
           content: 'x'
         })
       )

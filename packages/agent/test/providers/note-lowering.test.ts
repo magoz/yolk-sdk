@@ -34,7 +34,7 @@ const call = ToolCall.make({ id: 'call_1', name: 'search', params: { query: 'yol
 const subagentNote = NoteMessage.make({
   from: NoteFromSubagent.make({
     toolCallId: 'toolu_9',
-    parentRunId: 'run_1',
+    parentTurnId: 'run_1',
     title: 'Write "like" me',
     status: 'completed'
   }),

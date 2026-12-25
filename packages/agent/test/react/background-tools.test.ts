@@ -198,7 +198,7 @@ it('preserves the whole accepted call across all active replays, end and a new s
     })
   ]
 
-  // `AgentStart` (a run start) is covered below: host events naming another call get their own
+  // `AgentStart` (a turn start) is covered below: host events naming another call get their own
   // part.
   for (const boundary of [
     undefined,
@@ -235,9 +235,9 @@ it('preserves the whole accepted call across all active replays, end and a new s
 })
 
 it('keeps the accepted call after AgentStart, giving another call with its id a part of its own (#352)', () => {
-  // Before the run's first model step, the model's events replay an earlier run's and the accepted
-  // call's own start replays it: both stay fenced. A host event naming another call with the id
-  // (a resumed run's tool batch) is that call's.
+  // Before the turn's first model step, the model's events replay an earlier turn's and the
+  // accepted call's own start replays it: both stay fenced. A host event naming another call with
+  // the id (a resumed turn's tool batch) is that call's.
   const changed = ToolCall.make({ ...call, name: 'replayed-name', params: { changed: true } })
 
   const resumed = [AgentStart.make({}), started]
@@ -285,8 +285,8 @@ it('keeps the accepted call after AgentStart, giving another call with its id a 
 })
 
 describe('a replay of the accepted call after a resumed call reused its id (#354)', () => {
-  // The run ended with `work` handed to a background owner (the transcript acknowledges it). The
-  // next run resumes a call reusing the id; before its first model step, replays without event ids
+  // The turn ended with `work` handed to a background owner (the transcript acknowledges it). The
+  // next turn resumes a call reusing the id; before its first model step, replays without event ids
   // of the accepted call's model events arrive. They fence the accepted call, not the resumed one.
   const resumedCall = ToolCall.make({ ...call, name: 'resumed', params: { other: true } })
 

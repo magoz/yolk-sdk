@@ -293,7 +293,7 @@ describe('model-step executions', () => {
     expectBothChats(result, ['Checking', 'Done!'])
   })
 
-  it('drops an execution that starts after its run ended', () => {
+  it('drops an execution that starts after its turn ended', () => {
     const hello = answer('Hello')
 
     const result = project([
@@ -310,7 +310,7 @@ describe('model-step executions', () => {
     expectBothChats(result, ['Hello'])
   })
 
-  it("keeps a stopped run's answer when a later run reuses its step numbers", () => {
+  it("keeps a stopped turn's answer when a later turn reuses its step numbers", () => {
     const partial = answer('Partial answer')
 
     const result = project([
@@ -491,7 +491,7 @@ describe('model-step executions', () => {
     }
   )
 
-  it('fences a run by its terminal event even when no execution of it was seen', () => {
+  it('fences a turn by its terminal event even when no execution of it was seen', () => {
     const hello = answer('Hello')
 
     const replayed = project([end('end', [hello]), start(B, 1), delta(B, 'Sorry')])
@@ -531,7 +531,7 @@ describe('model-step executions', () => {
     expect(shown(result.chat).at(-1)).toBe('Sorry')
   })
 
-  it('starts a fresh run after AgentStart when a host reuses a stream id', () => {
+  it('starts a fresh turn after AgentStart when a host reuses a stream id', () => {
     const next = answer('New answer')
 
     const result = project([
@@ -1749,8 +1749,8 @@ describe('call ids reused across steps', () => {
 })
 
 describe('a start the client missed', () => {
-  const missed = (event: AgentEvent, runs: AgentExecutions<never> = []) =>
-    missedAgentExecutionStart(runs, event)
+  const missed = (event: AgentEvent, turns: AgentExecutions<never> = []) =>
+    missedAgentExecutionStart(turns, event)
 
   const named = { executionId: 'step-2:1', executionStep: 2, streamId: 'run-1' }
 

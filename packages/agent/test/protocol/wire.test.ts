@@ -315,7 +315,7 @@ describe('protocol wire schemas', () => {
         ProviderToolResult.make({ call, result }),
         SubagentStarted.make({
           parentToolCallId: call.id,
-          subagentRunId: 'subagent:call_1',
+          subagentTurnId: 'subagent:call_1',
           subagentType: 'general',
           description: 'inspect bug',
           model: 'gpt-test',
@@ -323,7 +323,7 @@ describe('protocol wire schemas', () => {
         }),
         SubagentCompleted.make({
           parentToolCallId: call.id,
-          subagentRunId: 'subagent:call_1',
+          subagentTurnId: 'subagent:call_1',
           subagentType: 'general',
           description: 'inspect bug',
           model: 'gpt-test',
@@ -588,7 +588,7 @@ describe('protocol wire schemas', () => {
       const invalidSubagentStatus = yield* decodeAgentEvent({
         _tag: 'SubagentCompleted',
         parentToolCallId: 'call_1',
-        subagentRunId: 'subagent_1',
+        subagentTurnId: 'subagent_1',
         subagentType: 'general',
         description: 'inspect',
         model: 'gpt-test',

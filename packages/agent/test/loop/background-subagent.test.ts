@@ -50,7 +50,7 @@ describe('background subagent contract', () => {
 
       expect(tree.root._tag).toBe('Done')
       expect(tree.subagents).toMatchObject([
-        { subagentRunId: 'subagent:child-call', background: true, status: { _tag: 'Working' } }
+        { subagentTurnId: 'subagent:child-call', background: true, status: { _tag: 'Working' } }
       ])
       expect(agentStatusTreeFromEvents([AgentStart.make({})], tree).subagents).toBe(tree.subagents)
     })
@@ -94,14 +94,14 @@ describe('background subagent contract', () => {
     'treats matching child observations as nonterminal and never charges nested usage',
     () =>
       Effect.gen(function* () {
-        for (const runId of ['subagent:child-call', 'subagent:unrelated']) {
+        for (const turnId of ['subagent:child-call', 'subagent:unrelated']) {
           const result = ToolResult.make({
             toolCallId: child.id,
             content: 'Execution outcome is not known',
             isError: true,
             structuredContent: {
               type: 'subagent_observation',
-              subagent_run_id: runId,
+              subagent_run_id: turnId,
               done: false,
               result: { usage: { input: { total: 12 }, output: { total: 4 } } }
             }
@@ -119,7 +119,7 @@ describe('background subagent contract', () => {
 
           expect(
             events.filter(event => Predicate.isTagged(event, 'SubagentCompleted'))
-          ).toHaveLength(runId === 'subagent:child-call' ? 0 : 1)
+          ).toHaveLength(turnId === 'subagent:child-call' ? 0 : 1)
           expect(
             events.filter(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))
           ).toHaveLength(1)

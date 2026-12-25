@@ -28,7 +28,7 @@ terminal surface, and hosts that ship one can encode a status themselves.
 | Mixed batch  | One kind per pause: `auth` over `permission` over `question`; each request keeps its own kind                                                      |
 | Cancel       | A person's cancel is `Idle` (OSC 7501); `system` and `max_steps` aborts are `Failed`                                                               |
 | Live         | `nextAgentStatus(status, event)`, the single event → status mapping                                                                                |
-| Stored       | Hosts persist the encoded status; `reconcileAgentStatus(stored, { runActive })` drops live statuses of dead runs                                   |
+| Stored       | Hosts persist the encoded status; `reconcileAgentStatus(stored, { turnActive })` drops live statuses of dead runs                                  |
 | Subagents    | `AgentStatusTree` = root + one entry per subagent; background entries are host-owned                                                               |
 | Client/React | `status: AgentStatus` and `subagents` replace `AgentRunStatus`, `error`, `errorInfo`, `retryInfo`                                                  |
 | Host-owned   | Seen/unread, labels, notifications and their rate limits, run liveness, terminal output                                                            |

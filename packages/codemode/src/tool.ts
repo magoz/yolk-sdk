@@ -106,7 +106,7 @@ export type MakeCodeModeToolOptions<Context> = {
    * description, which changes with the catalog. `instructions`: the description stays invariant
    * and the catalog (every namespace with its tool count, listed tools within `inlineBudget`) is
    * the resolution's `instructions` entry; hosts pass `ResolvedToolSet.instructions` to
-   * `RunConfig.instructions`, so a change is appended to the conversation instead of rewriting the
+   * `TurnConfig.instructions`, so a change is appended to the conversation instead of rewriting the
    * cached request prefix.
    */
   readonly catalog?: 'description' | 'instructions'

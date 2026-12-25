@@ -36,7 +36,7 @@ export function CreateTextKnowledgeForm() {
       <div>
         <h2 className="font-medium">Add knowledge</h2>
         <p className="text-sm text-muted-foreground">
-          Save durable context the agent can use. Pinned items load before each text run.
+          Save durable context the agent can use. Pinned items load before each text turn.
         </p>
       </div>
       <div className="grid gap-2">

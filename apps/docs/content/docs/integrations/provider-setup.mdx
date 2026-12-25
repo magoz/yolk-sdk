@@ -271,7 +271,7 @@ Set model capabilities in your request config so unsupported inputs fail before 
 ## Host responsibilities
 
 - Store and refresh API keys/OAuth tokens.
-- Choose provider/model per run.
+- Choose provider/model per turn.
 - Provide `HttpClient` and provider layer at the server boundary.
 - Keep raw provider errors and secrets out of protocol events.
 - Persist typed usage and safe `ProviderErrorInfo` if your app needs accounting.

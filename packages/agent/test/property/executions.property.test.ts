@@ -36,8 +36,8 @@ type Entry = {
 
 type State = { readonly ended: boolean; readonly entries: readonly Entry[] }
 
-// For one run the highest observed step owns the stream. An unseen attempt at that step
-// takes over, including when a resumed reader first sees a delta. A terminal seals the run.
+// For one turn the highest observed step owns the stream. An unseen attempt at that step
+// takes over, including when a resumed reader first sees a delta. A terminal seals the turn.
 const model: Model<State, Command, Response, State> = {
   initial: { ended: false, entries: [] },
   observe: state => state,
@@ -116,10 +116,14 @@ const driver: DriverFactory<Command, Response, State, never, never> = Effect.syn
         return { _tag: state.text.endsWith(text) ? 'Appended' : 'Ignored' }
       }),
     read: Effect.sync(() => ({
-      ended: state.executions?.some(run => run.ended) ?? false,
+      ended: state.executions?.some(turn => turn.ended) ?? false,
       entries:
-        state.executions?.flatMap(run =>
-          run.executions.map(({ executionId, step, status }) => ({ id: executionId, step, status }))
+        state.executions?.flatMap(turn =>
+          turn.executions.map(({ executionId, step, status }) => ({
+            id: executionId,
+            step,
+            status
+          }))
         ) ?? []
     }))
   }

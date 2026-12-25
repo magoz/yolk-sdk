@@ -34,7 +34,7 @@ import {
   UserMessage,
   UserMessageEvent,
   idleAgentStatus,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
 import { emptyHitlPauses, hitlPauseFor } from '../../src/client/hitl-pauses.ts'
@@ -188,7 +188,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-assistant',
-        turnId: 'turn-0',
+        roundId: 'turn-0',
         sequence: 0,
         role: 'assistant',
         parts: [
@@ -290,7 +290,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-user',
-        turnId: 'turn-0',
+        roundId: 'turn-0',
         sequence: 0,
         role: 'user',
         createdAtMs: 1781260200000,
@@ -377,7 +377,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-assistant',
-        turnId: 'turn-0',
+        roundId: 'turn-0',
         sequence: 0,
         role: 'assistant',
         parts: [
@@ -558,13 +558,13 @@ describe('agent chat core', () => {
     ).toBe(4)
   })
 
-  it('tracks subagent statuses and settles them when the person stops the run', () => {
+  it('tracks subagent statuses and settles them when the person stops the turn', () => {
     const started = [
       AgentStart.make({ eventId: 'e0' }),
       SubagentStarted.make({
         eventId: 'e1',
         parentToolCallId: 'call_s',
-        subagentRunId: makeSubagentRunId('call_s'),
+        subagentTurnId: makeSubagentTurnId('call_s'),
         subagentType: 'research',
         description: 'Look it up',
         model: 'model'
@@ -582,7 +582,7 @@ describe('agent chat core', () => {
     expect(stopped.subagents.map(entry => entry.status)).toEqual([idleAgentStatus])
   })
 
-  it('clears a failure when the transcript changes without a new run', () => {
+  it('clears a failure when the transcript changes without a new turn', () => {
     const failed = reduceAgentChatState(
       initialAgentChatState,
       AgentChatAction.Error({ message: 'network down' })

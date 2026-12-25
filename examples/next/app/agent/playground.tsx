@@ -23,10 +23,10 @@ import {
 } from '@yolk-sdk/agent/react'
 import {
   AgentTransportError,
-  cancelAgentRun,
+  cancelAgentTurn,
   streamAgentEventStreamUntilTerminal,
-  streamAgentRunEventStreamUntilTerminal,
-  streamAgentRunHitlResponseEventStreamUntilTerminal,
+  streamAgentTurnEventStreamUntilTerminal,
+  streamAgentTurnHitlResponseEventStreamUntilTerminal,
   streamCloudflareAgentEventStream
 } from '@yolk-sdk/agent/client'
 import {
@@ -525,7 +525,7 @@ export function AgentPlayground({
         }
 
         return Stream.toAsyncIterable(
-          streamAgentRunHitlResponseEventStreamUntilTerminal({
+          streamAgentTurnHitlResponseEventStreamUntilTerminal({
             endpoint: workflowRunEndpoint(workflowRunId),
             hitlResponses: [hitlResponse],
             // The pause it answers (`?pause=` on the POST): useAgentChat remembers it per request
@@ -549,7 +549,7 @@ export function AgentPlayground({
         streamAgentEventStreamUntilTerminal({
           ...request,
           endpoint: '/api/agent/workflow',
-          onRunId: runId => {
+          onTurnId: runId => {
             setWorkflowRunId(runId)
             recordActivity({ title: 'Workflow run started', detail: runId, tone: 'neutral' })
           }
@@ -649,7 +649,7 @@ export function AgentPlayground({
     submitToolApprovalResponse,
     submitQuestionResponse,
     submitInputResponse,
-    deleteTurn,
+    deleteRound,
     regenerateFrom,
     editUserMessage,
     stop,
@@ -801,7 +801,7 @@ export function AgentPlayground({
                 ...state.chatMessages,
                 {
                   id: 'draft-user',
-                  turnId: 'draft-user-turn',
+                  roundId: 'draft-user-turn',
                   sequence: -1,
                   role: 'user',
                   parts: [
@@ -898,23 +898,23 @@ export function AgentPlayground({
     [canSubmitContent, isCommandRendering, recordActivity, submitDisabled, submitMessage]
   )
 
-  const handleDeleteTurn = useCallback(
+  const handleDeleteRound = useCallback(
     (messageId: string) => {
       if (messageActionsDisabled) {
         return
       }
 
-      const result = deleteTurn(messageId)
+      const result = deleteRound(messageId)
 
       if (Predicate.isTagged(result, 'Deleted')) {
         recordActivity({
-          title: 'Turn deleted',
-          detail: result.turnStartMessageId,
+          title: 'Round deleted',
+          detail: result.roundStartMessageId,
           tone: 'neutral'
         })
       }
     },
-    [deleteTurn, messageActionsDisabled, recordActivity]
+    [deleteRound, messageActionsDisabled, recordActivity]
   )
 
   const handleRegenerateFrom = useCallback(
@@ -961,7 +961,7 @@ export function AgentPlayground({
     Effect.runPromise(
       Effect.promise(async () => {
         const events = Stream.toAsyncIterable(
-          streamAgentRunEventStreamUntilTerminal({
+          streamAgentTurnEventStreamUntilTerminal({
             endpoint,
             signal: abortController.signal
           })
@@ -1013,7 +1013,7 @@ export function AgentPlayground({
     const endpoint = workflowRunEndpoint(runId)
     recordActivity({ title: 'Workflow cancel requested', detail: runId, tone: 'neutral' })
 
-    Effect.runPromise(cancelAgentRun({ endpoint }))
+    Effect.runPromise(cancelAgentTurn({ endpoint }))
       .then(() => {
         recordActivity({ title: 'Workflow canceled', detail: runId, tone: 'success' })
       })
@@ -1260,7 +1260,7 @@ export function AgentPlayground({
             showReasoning={showReasoning}
             actionsDisabled={messageActionsDisabled}
             hitlDisabled={hitlActionsDisabled}
-            onDeleteTurn={handleDeleteTurn}
+            onDeleteRound={handleDeleteRound}
             onEditUserMessage={handleEditUserMessage}
             onRegenerateFrom={handleRegenerateFrom}
             onToolApprovalResponse={handleToolApprovalResponse}

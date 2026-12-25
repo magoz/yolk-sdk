@@ -26,7 +26,7 @@ Use client helpers for:
 
 - NDJSON event streams
 - terminal-event detection
-- durable run continuation headers
+- durable turn continuation headers
 - HITL response submission
 - abort/cancel flows
 - typed error/retry state
@@ -47,8 +47,8 @@ chat projection without React (for another UI framework, or a fold on a server):
   form (`seenEventIds`, a persistent `HashSet`, as an array of ids)
 - chat reducer and selectors
 - tagged constructors: `AgentChatPart`, `ChatToolState`, `AgentChatItem`, `ToolRunState`,
-  `DeleteChatTurnResult`, `EditChatUserMessageResult`, `RegenerateChatMessagesResult`,
-  `AgentChatAction`, and hook results (`AgentChatSubmitResult`, `AgentChatDeleteTurnResult`,
+  `DeleteChatRoundResult`, `EditChatUserMessageResult`, `RegenerateChatMessagesResult`,
+  `AgentChatAction`, and hook results (`AgentChatSubmitResult`, `AgentChatDeleteRoundResult`,
   `AgentChatRegenerateResult`, `AgentChatEditUserMessageResult`, `AgentChatHitlResponseResult`)
 - `ToolDurationKnown` / `ToolDurationUnknown` (`Schema.TaggedStruct`)
 
@@ -59,7 +59,7 @@ classes). Build parts with `AgentChatPart.Text({ id, content, state })` rather t
 constructors and returns the hook-result constructors. Duration descriptors use
 `Schema.TaggedStruct.make`.
 
-Client and chat state carry the run's `status` as an [`AgentStatus`](./status) plus `subagents`;
+Client and chat state carry the turn's `status` as an [`AgentStatus`](./status) plus `subagents`;
 failures and pending retries are statuses (`Failed`, `Working(Retrying)`), not separate fields.
 
 ## Name the pause an answer is for
@@ -81,8 +81,8 @@ const hitlResponse = request.hitlResponses?.[0]
 
 if (hitlResponse !== undefined) {
   return Stream.toAsyncIterable(
-    streamAgentRunHitlResponseEventStreamUntilTerminal({
-      endpoint: runEndpoint,
+    streamAgentTurnHitlResponseEventStreamUntilTerminal({
+      endpoint: turnEndpoint,
       hitlResponses: [hitlResponse],
       pause: request.pause, // sent as `?pause=<eventId>` on the POST, never on tail reads
       signal: request.signal
@@ -120,10 +120,10 @@ Rebuilding after edits or out-of-order insertions can also change ids.
 `stepAgentChatProjectionAll` reports `messageIdsChanged` when a batch changes the row ids.
 
 A retried or redelivered model step streams a second answer for the same step. Events from a
-model call can carry `executionId` and `streamId` (its run); the chat projection, the `useAgentChat`
-reducer and `reduceAgentEvents` route by them, per run and step. When a newer execution of a step
+model call can carry `executionId` and `streamId` (its turn); the chat projection, the `useAgentChat`
+reducer and `reduceAgentEvents` route by them, per turn and step. When a newer execution of a step
 starts, the older one's output (streaming text, its assistant message, tool calls nothing acted on)
-is removed and its later events are dropped; a start for an older step, or after its run's
+is removed and its later events are dropped; a start for an older step, or after its turn's
 terminal event, is dropped.
 At `AgentEnd` and `AgentAwaitingInput`, each step in which a newer execution superseded an older one
 shows the committed answer from the event's messages, with its tool calls' state; before that
@@ -133,7 +133,7 @@ user message and a client that connected mid-step have
 client never saw start but that names its step (`executionStep`) starts that step first, as its
 `LLMStreamStart` would have, keeping the draft. Hosts folding status beside the projection fold
 `stepAgentChatProjection`'s `missedStart` before its `statusEvent`. Keep the projection's
-`executions` and `stepStart` with its `seenEventIds`, and reset `executions` to `[]` per run if
+`executions` and `stepStart` with its `seenEventIds`, and reset `executions` to `[]` per turn if
 events carry no `streamId`. Events without `executionId` only discard output still streaming at the
 next `LLMStreamStart`.
 
@@ -151,10 +151,10 @@ never reopens a call already answered, cancelled, denied or finished, and the `u
 names only such calls (a pause naming some blocks only on its pending requests); a host folding
 status beside the projection gets the same answer from `stepAgentChatProjection`
 ([status](./status#from-live-events)). An invalid input answer re-pends a request that is still pending, and a
-running call stopped by an abort is asked again when the next run resumes it. A replayed start of
+running call stopped by an abort is asked again when the next turn resumes it. A replayed start of
 the same call leaves a completed, accepted or errored call, and the status, alone. `AgentStart` and
-a local submit (or answer, regenerate, edit) mark a run start, so a resumed run's tool batch,
-which runs before the run's first model step, acts on the paused call, or adds its own, never on an
+a local submit (or answer, regenerate, edit) mark a turn start, so a resumed turn's tool batch,
+which runs before the turn's first model step, acts on the paused call, or adds its own, never on an
 earlier step's call reusing its id. Before any start is seen, and in `applyAgentEventToChatMessages`, a tool event matches the last message
 holding the call (answers and added results update only that one). `reduceAgentEvents` scopes its
 tool runs the same way (`stepStart` on its state): a later step's call reusing an id gets its own
@@ -202,18 +202,18 @@ requests). A run whose call equals no card's (arguments you normalized or re-ser
 to the last card with its id and name that no run took and that has no result message, and shows
 nowhere when there is none; a different name is another step's call.
 
-When the snapshot's run may resume (a HITL answer, a stopped run going on), mark a run start on the
+When the snapshot's turn may resume (a HITL answer, a stopped turn going on), mark a turn start on the
 rebuilt state:
 
 ```ts
-import { initialAgentClientState, markAgentRunStart } from '@yolk-sdk/agent/client'
+import { initialAgentClientState, markAgentTurnStart } from '@yolk-sdk/agent/client'
 import {
   buildAgentChatMessages,
   makeAgentChatEventProjectionState,
-  markChatRunStart
+  markChatTurnStart
 } from '@yolk-sdk/agent/react'
 
-const projection = markChatRunStart(
+const projection = markChatTurnStart(
   makeAgentChatEventProjectionState(
     buildAgentChatMessages({
       messages,
@@ -226,20 +226,20 @@ const projection = markChatRunStart(
   )
 )
 
-const client = markAgentRunStart({ ...initialAgentClientState, messages, toolRuns })
+const client = markAgentTurnStart({ ...initialAgentClientState, messages, toolRuns })
 ```
 
-The resumed run's `AgentStart` can lie before your stream cursor, and its tool batch runs before
+The resumed turn's `AgentStart` can lie before your stream cursor, and its tool batch runs before
 its first model step. Without a start, the batch acts on the last card or run holding its call id,
 which can be an earlier step's (client runs kept from earlier steps, or stored messages that lag the
-run). With the run start, it reaches the snapshot's cards and runs only as the same call or, for
+turn). With the turn start, it reaches the snapshot's cards and runs only as the same call or, for
 answers, the one holding their request, and adds its own otherwise. A snapshot taken mid-step keeps
 working: that step's later host events name calls in the snapshot's last message and find them as
 the same call. Its model events carrying `executionStep` with their `executionId` (the
 vercel-workflows sequencer sets both) start the step they name, as its missed `LLMStreamStart`
 would, so a reused id among them stays off earlier steps' calls. Model events without
-`executionStep` before the next `LLMStreamStart` count as replays of an earlier run's, so a reused
+`executionStep` before the next `LLMStreamStart` count as replays of an earlier turn's, so a reused
 id among them can still reach an earlier step's call, as without a start. A client that missed a
-run's `LLMStreamStart` otherwise (it connected mid-step after a local submit, or an `AgentStart`
+turn's `LLMStreamStart` otherwise (it connected mid-step after a local submit, or an `AgentStart`
 replayed without `eventId` after the step's start, whose replay its event id then dedupes) has the
-same limit for such events. The next `AgentStart` or `LLMStreamStart` replaces the run start.
+same limit for such events. The next `AgentStart` or `LLMStreamStart` replaces the turn start.

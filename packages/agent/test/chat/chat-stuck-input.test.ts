@@ -166,7 +166,7 @@ const ran = (params: Record<string, string> = {}) => [
   })
 ]
 
-/** The chat `buildAgentChatMessages` builds from what the run stored. */
+/** The chat `buildAgentChatMessages` builds from what the turn stored. */
 const stored = (params: Record<string, string> = {}) =>
   buildAgentChatMessages({
     messages: [
@@ -194,7 +194,7 @@ const end = AgentEnd.make({ messages: [answer()], steps: 1, usage: zeroAgentUsag
 describe('the same call arriving after its tool batch (#449 review)', () => {
   const ask = UserMessageEvent.make({ message: UserMessage.make({ content: 'find it' }) })
 
-  it('keeps one finished card and folds as the stored run builds (batch first)', () => {
+  it('keeps one finished card and folds as the stored turn builds (batch first)', () => {
     const messages = fold([ask, ...ran(), ...streamed(), end])
 
     chatInvariants({ chatMessages: messages }, { settled: true })
@@ -276,8 +276,8 @@ describe('the same call arriving after its tool batch (#449 review)', () => {
   })
 })
 
-describe('before a run’s first model step (#449 review)', () => {
-  // A host without `LLMStreamStart`: the run's model events come before any model step starts.
+describe('before a turn’s first model step (#449 review)', () => {
+  // A host without `LLMStreamStart`: the turn's model events come before any model step starts.
   const earlier = (): AgentChatState => {
     const events: ReadonlyArray<AgentEvent> = [
       UserMessageEvent.make({ message: UserMessage.make({ content: 'find it' }) }),
@@ -466,10 +466,10 @@ describe('the fixes the #449 review found (#456)', () => {
 
     const userId = before.chatMessages[0]?.id ?? ''
 
-    const deleted = reduceAgentChatState(before, AgentChatAction.DeleteTurn({ messageId: userId }))
+    const deleted = reduceAgentChatState(before, AgentChatAction.DeleteRound({ messageId: userId }))
 
-    const named = (deleted.executions ?? []).flatMap(run =>
-      run.executions.flatMap(execution =>
+    const named = (deleted.executions ?? []).flatMap(turn =>
+      turn.executions.flatMap(execution =>
         execution.output.flatMap(output =>
           Predicate.isTagged(output, 'Message') || Predicate.isTagged(output, 'ToolPart')
             ? [output.messageId]
@@ -568,7 +568,7 @@ describe('model steps that poll the same call (#456 re-review)', () => {
     ])
   })
 
-  it("keeps an earlier step's card before a run's first model step (a run start, no LLMStreamStart)", () => {
+  it("keeps an earlier step's card before a turn's first model step (a turn start, no LLMStreamStart)", () => {
     const state = reduce([
       ask,
       AgentStart.make(host),

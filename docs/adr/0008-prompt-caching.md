@@ -15,7 +15,7 @@ rewriting the prefix.
 | Area          | Decision                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------------- |
 | Default       | Always on; no policy object. Markers and keys are cheap and providers ignore short prefixes |
-| Identity      | `LLMRequest.cacheKey` (host session id), set once on `RunConfig`/`RuntimeConfig`            |
+| Identity      | `LLMRequest.cacheKey` (host session id), set once on `TurnConfig`/`RuntimeConfig`           |
 | Volatile data | `LLMRequest.stepContext`: appended after the conversation, never in the transcript          |
 | Tool choice   | `LLMRequest.toolChoice: 'none'` forbids calls but keeps tool definitions                    |
 | Anthropic TTL | Provider config `promptCacheTtl: '5m' \| '1h'`, default `5m`                                |

@@ -78,7 +78,7 @@ describe('runtime prompt cache key', () => {
       RuntimeRequest.AppendInput({
         sessionId: 'session_cache',
         input: UserMessage.make({ content: 'hello' }),
-        runId: 'run_cache'
+        turnId: 'run_cache'
       }),
       { systemPrompt: 'Be brief.', tools: [], model: 'faux', cacheKey: 'conversation_key' }
     ).pipe(
@@ -102,7 +102,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input: UserMessage.make({ content: 'give me a word' }),
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect)
@@ -115,8 +115,8 @@ describe('input runtime persistence', () => {
       const pausedLog = yield* store.load('session_1')
       expect(pausedLog.events.map(stored => stored.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput'
+        'TurnStarted',
+        'TurnAwaitingInput'
       ])
       expect(firstRequests).toHaveLength(1)
 
@@ -124,7 +124,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_1',
           response: submitted('kind'),
-          runId: 'run_2',
+          turnId: 'run_2',
           expectedRevision: pausedLog.revision
         }),
         runtimeConfig
@@ -137,11 +137,11 @@ describe('input runtime persistence', () => {
       const resumedLog = yield* store.load('session_1')
       expect(resumedLog.events.map(stored => stored.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput',
+        'TurnStarted',
+        'TurnAwaitingInput',
         'HitlResponseAppended',
-        'RunStarted',
-        'RunCompleted'
+        'TurnStarted',
+        'TurnCompleted'
       ])
       expect(replayRuntimeHitlResponses(resumedLog.events)).toEqual([submitted('kind')])
       expect(firstRequests).toHaveLength(2)
@@ -172,7 +172,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_2',
           input: UserMessage.make({ content: 'give me a word' }),
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect)
@@ -183,7 +183,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_2',
           response: submitted('evil'),
-          runId: 'run_2'
+          turnId: 'run_2'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect)
@@ -196,7 +196,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_2',
           response: submitted('kind'),
-          runId: 'run_3'
+          turnId: 'run_3'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect)
@@ -235,7 +235,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_3',
           input: UserMessage.make({ content: 'give me a word' }),
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect)
@@ -254,7 +254,7 @@ describe('input runtime persistence', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_3',
           response: stale,
-          runId: 'run_2'
+          turnId: 'run_2'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect, Effect.result)

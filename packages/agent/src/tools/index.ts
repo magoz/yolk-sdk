@@ -234,7 +234,7 @@ export {
   subagentResultText,
   subagentToolName,
   subagentUsageFromToolResult,
-  subagentToolRunId
+  subagentToolTurnId
 } from './subagent.ts'
 
 export type {
@@ -285,9 +285,9 @@ export type {
   SubagentRuntimeSelectionOptions,
   SubagentContext,
   SubagentDefinition,
-  SubagentRunError,
-  SubagentRunResult,
-  SubagentRunStatus,
+  SubagentTurnError,
+  SubagentTurnResult,
+  SubagentTurnStatus,
   SubagentToolOptions,
   SubagentToolParams,
   SubagentToolResultInput

@@ -146,7 +146,7 @@ export type AgentChatNote = typeof AgentChatNoteSchema.Type
 
 const chatMessageFields = {
   id: Schema.String,
-  turnId: Schema.String,
+  roundId: Schema.String,
   sequence: Schema.Number,
   ...MessageEnvelopeSchema.fields,
   parts: Schema.Array(AgentChatPartSchema),
@@ -161,7 +161,7 @@ const chatMessageFields = {
 /**
  * A chat message: a user, assistant or system (tool result, error) message, or a note (ADR 0023)
  * from a subagent, another agent or a schedule, never the user, which always carries its sender
- * (`note`). Notes never start a chat turn (`turnId`); edit acts on user messages only.
+ * (`note`). Notes never start a round (`roundId`); edit acts on user messages only.
  */
 export const AgentChatMessageSchema = Schema.Union([
   Schema.Struct({
@@ -176,7 +176,7 @@ export const AgentChatMessageSchema = Schema.Union([
      * set by `buildAgentChatMessages`; not rendered.
      */
     toolBatch: Schema.optional(Schema.Literal(true))
-  }),
+  }).pipe(Schema.encodeKeys({ roundId: 'turnId' })),
   Schema.Struct({
     ...chatMessageFields,
     role: Schema.Literal('note'),
@@ -185,7 +185,7 @@ export const AgentChatMessageSchema = Schema.Union([
     /** Never set on a note: kept so every chat message reads the same fields. */
     interrupted: Schema.optional(Schema.Undefined),
     toolBatch: Schema.optional(Schema.Undefined)
-  })
+  }).pipe(Schema.encodeKeys({ roundId: 'turnId' }))
 ])
 
 export type AgentChatMessage = typeof AgentChatMessageSchema.Type
@@ -212,7 +212,7 @@ export const AgentChatExecutionOutputSchema = Schema.Union([
    */
   Schema.TaggedStruct('After', { messageId: Schema.Option(Schema.String) }),
   /**
-   * Where its step's output ends: this chat message was the last when a later step of its run
+   * Where its step's output ends: this chat message was the last when a later step of its turn
    * started (none: the chat was empty). Recorded on an execution kept for reconciling.
    */
   Schema.TaggedStruct('Until', { messageId: Schema.Option(Schema.String) })
@@ -227,33 +227,33 @@ export const AgentChatExecutionsSchema = AgentExecutionsSchema(AgentChatExecutio
 
 /**
  * The start of the latest model step a chat projection saw (its `LLMStreamStart`, tagged or not),
- * or of the run (`AgentStart`, the chat reducer's local submit/HITL/regenerate/edit:
- * `runStepStart`). Providers reuse tool call ids across steps, so the step's tool events match a
+ * or of the turn (`AgentStart`, the chat reducer's local submit/HITL/regenerate/edit:
+ * `turnStepStart`). Providers reuse tool call ids across steps, so the step's tool events match a
  * call only in the messages after `after`: the model's stream (its own execution's start, when
  * tagged) and host events (the tool batch, approvals, questions and their answers act on the latest
  * step's calls; on a miss, on the earlier part holding the same call or the request an answer
- * answers, as a resumed run's tool batch does before its first model step).
+ * answers, as a resumed turn's tool batch does before its first model step).
  */
 export const AgentChatStepStartSchema = Schema.Struct({
   /** The start's `streamId` (`''` when none). */
   streamId: Schema.String,
-  /** The `LLMStreamStart`'s step; `0` for a run start (the loop numbers model steps from 1). */
+  /** The `LLMStreamStart`'s step; `0` for a turn start (the loop numbers model steps from 1). */
   step: Schema.Number,
   /** The step's output follows this chat message (none: the chat was empty). */
   after: Schema.Option(Schema.String),
   /**
-   * A run start, before the run's first model step: it bounds host events. The model's tool events
-   * before the run's first `LLMStreamStart` replay an earlier run's (a run's own model output
-   * follows a start), so they act on a call before the run's messages when one holds their id, else
-   * as usual (`ChatEventScope.runOutput`). The run's first `LLMStreamStart` starts a new step,
-   * never retries this one.
+   * A turn start, before the turn's first model step: it bounds host events. The model's tool
+   * events before the turn's first `LLMStreamStart` replay an earlier turn's (a turn's own model
+   * output follows a start), so they act on a call before the turn's messages when one holds their
+   * id, else as usual (`ChatEventScope.turnOutput`). The turn's first `LLMStreamStart` starts a new
+   * step, never retries this one.
    */
-  run: Schema.optional(Schema.Literal(true)),
+  turn: Schema.optional(Schema.Literal(true)),
   /** A terminal closed the latest step. Late batches can only replay its calls. */
   closed: Schema.optional(Schema.Literal(true)),
-  /** This run has shown an answer or result, even if a promoted user message now follows it. */
-  hasRunOutput: Schema.optional(Schema.Literal(true))
-}).pipe(Schema.encodeKeys({ step: 'turn' }))
+  /** This turn has shown an answer or result, even if a promoted user message now follows it. */
+  hasTurnOutput: Schema.optional(Schema.Literal(true))
+}).pipe(Schema.encodeKeys({ step: 'turn', turn: 'run', hasTurnOutput: 'hasRunOutput' }))
 
 export type AgentChatStepStart = typeof AgentChatStepStartSchema.Type
 
@@ -290,9 +290,9 @@ export const AgentChatEventProjectionStateSchema = Schema.Struct(projectionField
 
 export type AgentChatEventProjectionState = typeof AgentChatEventProjectionStateSchema.Type
 
-/** The `useAgentChat` reducer's state (`reduceAgentChatState`): the projection plus run status. */
+/** The `useAgentChat` reducer's state (`reduceAgentChatState`): the projection plus turn status. */
 export const AgentChatStateSchema = Schema.Struct({
-  /** Run status; failures and pending retries live here (`Failed`, `Working(Retrying)`). */
+  /** Turn status; failures and pending retries live here (`Failed`, `Working(Retrying)`). */
   status: AgentStatus,
   subagents: Schema.Array(SubagentStatusEntry),
   sessionEvents: Schema.Array(AgentChatSessionEvent),

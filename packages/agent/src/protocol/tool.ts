@@ -367,7 +367,7 @@ export class ToolResult extends Schema.Class<ToolResult>('ToolResult')({
    * `toolResultMessageFromResult` drops it, so transcripts and providers never see it.
    */
   nestedCalls: Schema.optional(NestedToolCalls),
-  /** Summed usage reported by nested work. Not model-visible; the loop does not add it to run
+  /** Summed usage reported by nested work. Not model-visible; the loop does not add it to turn
    * usage (hosts decide, as for subagents).
    */
   usage: Schema.optional(AgentUsage),

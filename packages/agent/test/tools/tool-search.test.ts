@@ -219,7 +219,7 @@ describe('declared tool definitions', () => {
     expect(activatedToolNames(messages).size).toBe(0)
   })
 
-  it.effect('loads a tool between model requests of one run', () =>
+  it.effect('loads a tool between model requests of one turn', () =>
     Effect.gen(function* () {
       const toolSet = yield* resolveTools(modules, context)
       const requests: Array<LLMRequest> = []

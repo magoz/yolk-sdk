@@ -53,7 +53,7 @@ import {
   questionResponseStructuredContent,
   isSubagentAcceptedToolResult,
   isSubagentObservationToolResult,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   declaredToolDefs,
   providerToolDefs,
   ToolApprovalRequest,
@@ -106,16 +106,16 @@ import {
   ToolError
 } from './error.ts'
 import { isLlmHeartbeat, type LLMEvent } from './llm-event.ts'
-import { withInstructionMessages, type RunInstruction } from './instructions.ts'
+import { withInstructionMessages, type TurnInstruction } from './instructions.ts'
 import { ContextTransformer, type ContextTransformResult } from './services/context-transformer.ts'
 import { LLMProvider, type LLMRequest } from './services/llm-provider.ts'
 import { LoopConfig, type LoopConfigSettings } from './services/loop-config.ts'
 import { withLoopFirstEventDeadline } from './first-event-deadline.ts'
 import { ToolExecutor, unavailableToolExecutor } from './services/tool-executor.ts'
 
-export type AgentLoopRunId = string
+export type AgentLoopTurnId = string
 
-export type RunConfig = {
+export type TurnConfig = {
   readonly messages: ReadonlyArray<AgentMessage>
   readonly systemPrompt: string
   readonly tools: ReadonlyArray<ToolDef>
@@ -123,7 +123,7 @@ export type RunConfig = {
    * `ResolvedToolSet.instructions`: before each model request a changed one is appended as a
    * user-role instruction message, never rewriting earlier messages.
    */
-  readonly instructions?: ReadonlyArray<RunInstruction>
+  readonly instructions?: ReadonlyArray<TurnInstruction>
   readonly hitlResponses?: ReadonlyArray<HitlResponse>
   /** Server-side input validators by tool name (from ResolvedToolSet.inputs). */
   readonly inputs?: Readonly<Record<string, InputToolHandler>>
@@ -149,7 +149,7 @@ export type RunConfig = {
   readonly model: string
   readonly reasoningEffort?: AgentReasoningEffort
   readonly capabilities?: AgentModelCapabilities
-  /** Forwarded as `LLMRequest.cacheKey` on every model request of this run. */
+  /** Forwarded as `LLMRequest.cacheKey` on every model request of this turn. */
   readonly cacheKey?: string
 }
 
@@ -158,7 +158,7 @@ export type RunConfig = {
  * the step themselves (ADR 0007), so `instructions` is not accepted here: a step cannot report
  * messages it appended, and they would be re-appended, unpersisted, on every step.
  */
-export type ModelStepConfig = Omit<RunConfig, 'instructions'> & {
+export type ModelStepConfig = Omit<TurnConfig, 'instructions'> & {
   readonly instructions?: never
   readonly step: number
 }
@@ -195,7 +195,7 @@ export type ToolBatchConfig = {
 }
 
 type SubagentCallMetadata = {
-  readonly subagentRunId: string
+  readonly subagentTurnId: string
   readonly subagentType: string
   readonly description: string
 }
@@ -226,7 +226,7 @@ const subagentCallMetadata = (call: ToolCall): SubagentCallMetadata | undefined 
   }
 
   return {
-    subagentRunId: makeSubagentRunId(call.id),
+    subagentTurnId: makeSubagentTurnId(call.id),
     subagentType,
     description
   }
@@ -243,7 +243,7 @@ const subagentStartedEvent = (input: {
     ? undefined
     : SubagentStarted.make({
         parentToolCallId: input.call.id,
-        subagentRunId: metadata.subagentRunId,
+        subagentTurnId: metadata.subagentTurnId,
         subagentType: metadata.subagentType,
         description: metadata.description,
         model: input.model,
@@ -266,7 +266,7 @@ const subagentCompletedEvent = (input: {
     ? undefined
     : SubagentCompleted.make({
         parentToolCallId: input.call.id,
-        subagentRunId: metadata.subagentRunId,
+        subagentTurnId: metadata.subagentTurnId,
         subagentType: metadata.subagentType,
         description: metadata.description,
         model: input.model,
@@ -386,7 +386,7 @@ const contentPartsFromMessage = (message: AgentMessage) =>
   )
 
 const validateCapabilities = (
-  config: RunConfig,
+  config: TurnConfig,
   messages: ReadonlyArray<AgentMessage>
 ): Effect.Effect<void, LLMError> => {
   const capabilities = config.capabilities
@@ -450,7 +450,7 @@ const isLlmEvent = (event: LLMEvent | AgentEvent | AgentRetry): event is LLMEven
   )
 
 type StepStreamInput = {
-  readonly config: RunConfig
+  readonly config: TurnConfig
   readonly contextTransformer: {
     readonly transform: (
       messages: ReadonlyArray<AgentMessage>
@@ -1730,7 +1730,7 @@ const makeAfterLlmStream = (
       const prepared = yield* prepareToolBatch({
         tools: input.config.tools,
         // A new model step: approvals follow the current policy (a provider may reuse call ids).
-        // Answers reach only a run's first step; later steps get a config without them.
+        // Answers reach only a turn's first step; later steps get a config without them.
         resume: false,
         responses: input.config.hitlResponses ?? [],
         calls: completion.toolCalls,
@@ -1853,7 +1853,7 @@ type ProviderRequestFields = { -readonly [Key in keyof LLMRequest]: LLMRequest[K
  * deferred tools activated by `tool_search` results in it are declared (ADR 0007).
  */
 const providerRequest = (
-  config: RunConfig,
+  config: TurnConfig,
   messages: ReadonlyArray<AgentMessage>,
   transcript: ReadonlyArray<AgentMessage>
 ): LLMRequest => {
@@ -1952,12 +1952,12 @@ const makeModelOnlyLlmStream = (
  * The config of the model steps after a batch settled: answers and the pause are consumed by the
  * batch they settled and never reach a later step, where a provider may reuse a call id.
  */
-const withoutConsumedAnswers = (config: RunConfig): RunConfig =>
+const withoutConsumedAnswers = (config: TurnConfig): TurnConfig =>
   Struct.omit(config, ['hitlResponses', 'awaitingRequests', 'resume'])
 
 /**
  * Appends the instruction messages this model request needs (ADR 0007) to the step's messages and
- * to the run's created messages, so later steps and the host's persisted transcript see them.
+ * to the turn's created messages, so later steps and the host's persisted transcript see them.
  */
 const withStepInstructions = (input: StepStreamInput) =>
   Effect.gen(function* () {
@@ -2209,7 +2209,7 @@ export const runToolBatch = (
   )
 
 export const run = (
-  config: RunConfig
+  config: TurnConfig
 ): Stream.Stream<
   AgentEvent,
   AgentLoopError,

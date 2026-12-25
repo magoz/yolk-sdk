@@ -513,11 +513,11 @@ describe('client HITL property tests', () => {
       foldChatChecked([...events, ...events])
       const ids = toolRunIds(state.toolRuns)
       const activeRuns = state.toolRuns.filter(isActiveToolRun)
-      const terminalRuns = state.toolRuns.filter(isTerminalToolRun)
+      const terminalTurns = state.toolRuns.filter(isTerminalToolRun)
 
       expect(new Set(ids).size).toBe(ids.length)
       expect(activeRuns.length).toBeLessThanOrEqual(ids.length)
-      expect(terminalRuns.every(run => !isActiveToolRun(run))).toBe(true)
+      expect(terminalTurns.every(run => !isActiveToolRun(run))).toBe(true)
       expect(state.seenEventIds).toEqual(events.map(event => event.eventId))
     },
     propertyOptions

@@ -66,10 +66,10 @@ export const noteTagName = (note: NoteMessage) =>
 type NoteAttribute = readonly [name: string, value: string | undefined]
 
 const replyAttributes = (
-  reply: { readonly toolCallId: string; readonly parentRunId: string } | undefined
+  reply: { readonly toolCallId: string; readonly parentTurnId: string } | undefined
 ): ReadonlyArray<NoteAttribute> => [
   ['in_reply_to', reply?.toolCallId],
-  ['in_reply_to_run', reply?.parentRunId]
+  ['in_reply_to_run', reply?.parentTurnId]
 ]
 
 const kindAttributes = (note: NoteMessage): ReadonlyArray<NoteAttribute> =>

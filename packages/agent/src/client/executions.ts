@@ -17,13 +17,13 @@ import {
  * - `Live`: its events apply; what it produced stays provisional (`calls`, `output`, `answer`).
  * - `Superseded`: a newer execution of the same step started; its output was removed and its later
  *   events are dropped. It keeps its `answer`: the step may have committed it.
- * - `Settled`: a later step of its run or another run started, a terminal event, user message or
+ * - `Settled`: a later step of its turn or another turn started, a terminal event, user message or
  *   `AgentStart` arrived, or its start was stale; its output stays and its later events are
  *   dropped.
  *
  * A step with a superseded execution ran more than once, and its shown execution (the one that
  * superseded the last) may not be the one the step committed. That execution keeps `calls`,
- * `output` and `answer` once settled, until its run's terminal event shows the committed answer
+ * `output` and `answer` once settled, until its turn's terminal event shows the committed answer
  * (`disputedAgentSteps`); a superseded one keeps its `answer` until then. Any other settled
  * execution keeps only its identity.
  */
@@ -40,12 +40,12 @@ export type AgentExecution<Output> = {
 }
 
 /**
- * One run's executions, keyed by the events' `streamId` (`''` when they carry none). A run is
+ * One turn's executions, keyed by the events' `streamId` (`''` when they carry none). A turn is
  * closed only by terminal events: `AgentEnd` or `AgentError` end it (every later start is stale),
- * and `AgentAwaitingInput` closes its steps so far (a resumed run starts a higher step). An
- * `AgentStart` retires the run: a later start with the same `streamId` opens a fresh one.
+ * and `AgentAwaitingInput` closes its steps so far (a resumed turn starts a higher step). An
+ * `AgentStart` retires the turn: a later start with the same `streamId` opens a fresh one.
  */
-export type AgentExecutionRun<Output> = {
+export type AgentExecutionTurn<Output> = {
   readonly streamId: string
   readonly ended: boolean
   /** Steps up to this one are closed by `AgentAwaitingInput`; `0` when none. */
@@ -54,7 +54,7 @@ export type AgentExecutionRun<Output> = {
   readonly executions: ReadonlyArray<AgentExecution<Output>>
 }
 
-export type AgentExecutions<Output> = ReadonlyArray<AgentExecutionRun<Output>>
+export type AgentExecutions<Output> = ReadonlyArray<AgentExecutionTurn<Output>>
 
 /**
  * The Schema of `AgentExecutions<Output>` for a reducer's output Schema (the chat's
@@ -88,7 +88,7 @@ export type AgentExecutionRoute<Output> = Data.TaggedEnum<{
   /** The event belongs to a superseded or settled execution. */
   Drop: Record<never, never>
   /**
-   * A start in an ended run, or for a step its run already moved past or closed (a losing
+   * A start in an ended turn, or for a step its turn already moved past or closed (a losing
    * execution that started late): recorded as settled so its later events drop too.
    */
   Stale: { readonly executions: AgentExecutions<Output> }
@@ -127,8 +127,8 @@ const supersede = <Output>(execution: AgentExecution<Output>): AgentExecution<Ou
  * The execution a step shows when it ran more than once: the one that superseded the last
  * superseded execution of the step (a later one of the step started stale).
  */
-const shownExecution = <Output>(run: AgentExecutionRun<Output>, step: number) => {
-  const executions = run.executions.filter(execution => execution.step === step)
+const shownExecution = <Output>(turn: AgentExecutionTurn<Output>, step: number) => {
+  const executions = turn.executions.filter(execution => execution.step === step)
 
   const last = executions.reduce(
     (found, execution, index) => (execution.status === 'Superseded' ? index : found),
@@ -140,10 +140,10 @@ const shownExecution = <Output>(run: AgentExecutionRun<Output>, step: number) =>
 
 /** A live execution settles; the shown one of a step that ran more than once keeps its output. */
 const settle = <Output>(
-  run: AgentExecutionRun<Output>,
+  turn: AgentExecutionTurn<Output>,
   execution: AgentExecution<Output>
 ): AgentExecution<Output> =>
-  shownExecution(run, execution.step) === execution
+  shownExecution(turn, execution.step) === execution
     ? { ...execution, status: 'Settled' }
     : withStatus(execution, 'Settled')
 
@@ -151,20 +151,20 @@ const holdsReconcileData = <Output>(execution: AgentExecution<Output>) =>
   execution.status !== 'Live' &&
   (execution.calls.length > 0 || execution.output.length > 0 || execution.answer !== undefined)
 
-/** After its terminal event (or `AgentStart`), a run's executions keep only their identity. */
-const releaseRun = <Output>(run: AgentExecutionRun<Output>): AgentExecutionRun<Output> =>
-  run.executions.some(holdsReconcileData)
+/** After its terminal event (or `AgentStart`), a turn's executions keep only their identity. */
+const releaseTurn = <Output>(turn: AgentExecutionTurn<Output>): AgentExecutionTurn<Output> =>
+  turn.executions.some(holdsReconcileData)
     ? {
-        ...run,
-        executions: run.executions.map(execution =>
+        ...turn,
+        executions: turn.executions.map(execution =>
           execution.status === 'Live' || !holdsReconcileData(execution)
             ? execution
             : withStatus(execution, execution.status)
         )
       }
-    : run
+    : turn
 
-const openRun = <Output>(streamId: string): AgentExecutionRun<Output> => ({
+const openTurn = <Output>(streamId: string): AgentExecutionTurn<Output> => ({
   streamId,
   ended: false,
   closedThroughStep: 0,
@@ -174,16 +174,16 @@ const openRun = <Output>(streamId: string): AgentExecutionRun<Output> => ({
 
 /**
  * The execution with the id (`undefined`: the ledger never saw it). An id is recorded only when it
- * is unseen, so it names one entry; the search runs back from the latest run, which holds the live
- * executions, so a live event's lookup does not grow with the runs folded before it. Only a start
+ * is unseen, so it names one entry; the search runs back from the latest turn, which holds the live
+ * executions, so a live event's lookup does not grow with the turns folded before it. Only a start
  * of a new execution (once per model step) reads the whole ledger.
  */
 const findExecution = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   executionId: string
 ): AgentExecution<Output> | undefined => {
-  for (let runIndex = runs.length - 1; runIndex >= 0; runIndex -= 1) {
-    const executions = runs[runIndex]?.executions ?? []
+  for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
+    const executions = turns[turnIndex]?.executions ?? []
 
     for (let index = executions.length - 1; index >= 0; index -= 1) {
       const execution = executions[index]
@@ -196,50 +196,50 @@ const findExecution = <Output>(
 }
 
 /**
- * Whether a run can hold no execution data: an ended or retired run was released (its executions
+ * Whether a turn can hold no execution data: an ended or retired turn was released (its executions
  * keep only their identity) and settled, and nothing adds to it after (a later start in it is
  * stale; only live executions record output, calls or `Until`). Per-event work skips it, so it
- * does not grow with the runs folded before.
+ * does not grow with the turns folded before.
  */
-export const isReleasedAgentExecutionRun = <Output>(run: AgentExecutionRun<Output>) =>
-  run.ended || run.retired
+export const isReleasedAgentExecutionTurn = <Output>(turn: AgentExecutionTurn<Output>) =>
+  turn.ended || turn.retired
 
-/** The run's current (not retired) entry, appended when there is none. */
-const withCurrentRun = <Output>(
-  runs: AgentExecutions<Output>,
+/** The turn's current (not retired) entry, appended when there is none. */
+const withCurrentTurn = <Output>(
+  turns: AgentExecutions<Output>,
   streamId: string,
-  update: (run: AgentExecutionRun<Output>) => AgentExecutionRun<Output>
+  update: (turn: AgentExecutionTurn<Output>) => AgentExecutionTurn<Output>
 ): AgentExecutions<Output> => {
-  const index = runs.findIndex(run => run.streamId === streamId && !run.retired)
+  const index = turns.findIndex(turn => turn.streamId === streamId && !turn.retired)
 
   return index === -1
-    ? [...runs, update(openRun(streamId))]
-    : runs.map((run, i) => (i === index ? update(run) : run))
+    ? [...turns, update(openTurn(streamId))]
+    : turns.map((turn, i) => (i === index ? update(turn) : turn))
 }
 
-const settleRun = <Output>(run: AgentExecutionRun<Output>): AgentExecutionRun<Output> =>
-  run.executions.some(execution => execution.status === 'Live')
+const settleTurn = <Output>(turn: AgentExecutionTurn<Output>): AgentExecutionTurn<Output> =>
+  turn.executions.some(execution => execution.status === 'Live')
     ? {
-        ...run,
-        executions: run.executions.map(execution =>
-          execution.status === 'Live' ? settle(run, execution) : execution
+        ...turn,
+        executions: turn.executions.map(execution =>
+          execution.status === 'Live' ? settle(turn, execution) : execution
         )
       }
-    : run
+    : turn
 
-const settleLive = <Output>(runs: AgentExecutions<Output>): AgentExecutions<Output> =>
-  runs.map(settleRun)
+const settleLive = <Output>(turns: AgentExecutions<Output>): AgentExecutions<Output> =>
+  turns.map(settleTurn)
 
 /** Decides how a reducer treats an event, before applying it. */
 export const routeAgentExecutionEvent = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   event: AgentEvent
 ): AgentExecutionRoute<Output> => {
   const executionId = event.executionId
 
   if (executionId === undefined) return AgentExecutionRoute.Plain()
 
-  const known = findExecution(runs, executionId)
+  const known = findExecution(turns, executionId)
 
   if (known !== undefined) {
     return known.status === 'Live'
@@ -251,9 +251,9 @@ export const routeAgentExecutionEvent = <Output>(
 
   const streamId = event.streamId ?? ''
   const step = event.step
-  const run = runs.find(current => current.streamId === streamId && !current.retired)
-  const runExecutions = run?.executions ?? []
-  const latestStep = Math.max(0, ...runExecutions.map(execution => execution.step))
+  const turn = turns.find(current => current.streamId === streamId && !current.retired)
+  const turnExecutions = turn?.executions ?? []
+  const latestStep = Math.max(0, ...turnExecutions.map(execution => execution.step))
 
   const started: AgentExecution<Output> = {
     executionId,
@@ -263,29 +263,29 @@ export const routeAgentExecutionEvent = <Output>(
     output: []
   }
 
-  if (run !== undefined && (run.ended || step <= run.closedThroughStep || step < latestStep)) {
+  if (turn !== undefined && (turn.ended || step <= turn.closedThroughStep || step < latestStep)) {
     return AgentExecutionRoute.Stale({
-      executions: withCurrentRun(runs, streamId, current => ({
+      executions: withCurrentTurn(turns, streamId, current => ({
         ...current,
         executions: [...current.executions, withStatus(started, 'Settled')]
       }))
     })
   }
 
-  const superseded = runExecutions.filter(
+  const superseded = turnExecutions.filter(
     execution => execution.status === 'Live' && execution.step === step
   )
 
-  // Executions of earlier steps of this run, and every other run's, are settled; never later ones
+  // Executions of earlier steps of this turn, and every other turn's, are settled; never later ones
   // (a stale start never gets here).
-  const others = runs.map(current =>
-    current.streamId === streamId && !current.retired ? current : settleRun(current)
+  const others = turns.map(current =>
+    current.streamId === streamId && !current.retired ? current : settleTurn(current)
   )
 
   return AgentExecutionRoute.Start({
     superseded,
     started,
-    executions: withCurrentRun(others, streamId, current => ({
+    executions: withCurrentTurn(others, streamId, current => ({
       ...current,
       executions: [
         ...current.executions.map(execution =>
@@ -338,14 +338,14 @@ const followsModelStreamStart = (event: AgentEvent) =>
  * before it: the event names its execution's step (`executionStep`), and the ledger has never
  * seen that `executionId` (a client rebuilt from a snapshot resumes mid-step, past the start). It
  * carries no `eventId` (never deduped or remembered) and starts the step as the real start would:
- * stale in an ended run or for a step its run closed or moved past, superseding a live execution of
- * the same step, else a new step. `undefined` for a known execution (its start's `step` decides),
- * an event without `executionId` or `executionStep`, and any event a model call does not stream
- * after its start (`followsModelStreamStart`): an `LLMStreamStart` (its own `step` decides), a
- * `StepStart` (it comes before the start) and host events.
+ * stale in an ended turn or for a step its turn closed or moved past, superseding a live execution
+ * of the same step, else a new step. `undefined` for a known execution (its start's `step`
+ * decides), an event without `executionId` or `executionStep`, and any event a model call does not
+ * stream after its start (`followsModelStreamStart`): an `LLMStreamStart` (its own `step` decides),
+ * a `StepStart` (it comes before the start) and host events.
  */
 export const missedAgentExecutionStart = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   event: AgentEvent
 ): LLMStreamStart | undefined => {
   const { executionId, executionStep } = event
@@ -354,7 +354,7 @@ export const missedAgentExecutionStart = <Output>(
     executionId === undefined ||
     executionStep === undefined ||
     !followsModelStreamStart(event) ||
-    findExecution(runs, executionId) !== undefined
+    findExecution(turns, executionId) !== undefined
   ) {
     return undefined
   }
@@ -406,74 +406,74 @@ export const agentEventToolCallIds = (event: AgentEvent): ReadonlyArray<string> 
   )
 
 /**
- * The runs a terminal event closes: its own run, else (no `streamId`) every run still streaming or
- * holding a step to reconcile.
+ * The turns a terminal event closes: its own turn, else (no `streamId`) every turn still streaming
+ * or holding a step to reconcile.
  */
-const terminalRuns = <Output>(runs: AgentExecutions<Output>, event: AgentEvent) =>
+const terminalTurns = <Output>(turns: AgentExecutions<Output>, event: AgentEvent) =>
   event.streamId !== undefined
     ? [event.streamId]
-    : runs.flatMap(run =>
-        !run.retired &&
-        run.executions.some(
+    : turns.flatMap(turn =>
+        !turn.retired &&
+        turn.executions.some(
           execution => execution.status === 'Live' || holdsReconcileData(execution)
         )
-          ? [run.streamId]
+          ? [turn.streamId]
           : []
       )
 
-const latestRunStep = <Output>(run: AgentExecutionRun<Output>) =>
-  Math.max(0, ...run.executions.map(execution => execution.step))
+const latestTurnStep = <Output>(turn: AgentExecutionTurn<Output>) =>
+  Math.max(0, ...turn.executions.map(execution => execution.step))
 
-const closeRuns = <Output>(
-  runs: AgentExecutions<Output>,
+const closeTurns = <Output>(
+  turns: AgentExecutions<Output>,
   event: AgentEvent,
   closing: ReadonlyArray<string>
 ): AgentExecutions<Output> =>
   closing.reduce(
     (current, streamId) =>
-      withCurrentRun(current, streamId, run =>
+      withCurrentTurn(current, streamId, turn =>
         Predicate.isTagged(event, 'AgentAwaitingInput')
           ? {
-              ...run,
-              closedThroughStep: Math.max(run.closedThroughStep, event.steps, latestRunStep(run))
+              ...turn,
+              closedThroughStep: Math.max(turn.closedThroughStep, event.steps, latestTurnStep(turn))
             }
-          : { ...run, ended: true }
+          : { ...turn, ended: true }
       ),
-    runs
+    turns
   )
 
-const releaseRuns = <Output>(
-  runs: AgentExecutions<Output>,
+const releaseTurns = <Output>(
+  turns: AgentExecutions<Output>,
   closing: ReadonlyArray<string>
 ): AgentExecutions<Output> =>
-  runs.map(run => (!run.retired && closing.includes(run.streamId) ? releaseRun(run) : run))
+  turns.map(turn => (!turn.retired && closing.includes(turn.streamId) ? releaseTurn(turn) : turn))
 
 /**
- * `AgentStart` retires its run (no `streamId`: every run), so a reused `streamId` starts afresh.
+ * `AgentStart` retires its turn (no `streamId`: every turn), so a reused `streamId` starts afresh.
  */
-const retireRuns = <Output>(
-  runs: AgentExecutions<Output>,
+const retireTurns = <Output>(
+  turns: AgentExecutions<Output>,
   event: AgentEvent
 ): AgentExecutions<Output> =>
-  runs.map(run =>
-    !run.retired && (event.streamId === undefined || event.streamId === run.streamId)
-      ? releaseRun({ ...run, retired: true })
-      : run
+  turns.map(turn =>
+    !turn.retired && (event.streamId === undefined || event.streamId === turn.streamId)
+      ? releaseTurn({ ...turn, retired: true })
+      : turn
   )
 
 /**
  * A host event acts on the calls of a live execution, or of one kept for reconciling when it is of
- * its run's latest step (that step's tool batch). A kept earlier step's call is never acknowledged
+ * its turn's latest step (that step's tool batch). A kept earlier step's call is never acknowledged
  * by a later step's event about a call that reuses its id.
  */
 const acknowledges = <Output>(
-  run: AgentExecutionRun<Output>,
+  turn: AgentExecutionTurn<Output>,
   execution: AgentExecution<Output>,
   event: AgentEvent
 ) =>
   execution.status === 'Live' ||
-  ((event.streamId === undefined || event.streamId === run.streamId) &&
-    execution.step === latestRunStep(run))
+  ((event.streamId === undefined || event.streamId === turn.streamId) &&
+    execution.step === latestTurnStep(turn))
 
 /**
  * A dropped `AssistantMessage` of a superseded execution, or of the shown execution of a step that
@@ -481,43 +481,43 @@ const acknowledges = <Output>(
  * streaming after the newer one started).
  */
 const recordDroppedAnswer = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   event: AgentEvent
 ): AgentExecutions<Output> => {
-  if (!Predicate.isTagged(event, 'AssistantMessage')) return runs
+  if (!Predicate.isTagged(event, 'AssistantMessage')) return turns
 
-  const candidate = (run: AgentExecutionRun<Output>, execution: AgentExecution<Output>) =>
+  const candidate = (turn: AgentExecutionTurn<Output>, execution: AgentExecution<Output>) =>
     execution.executionId === event.executionId &&
-    !run.retired &&
-    !run.ended &&
-    execution.step > run.closedThroughStep &&
-    (execution.status === 'Superseded' || shownExecution(run, execution.step) === execution)
+    !turn.retired &&
+    !turn.ended &&
+    execution.step > turn.closedThroughStep &&
+    (execution.status === 'Superseded' || shownExecution(turn, execution.step) === execution)
 
-  return runs.some(run => run.executions.some(execution => candidate(run, execution)))
-    ? runs.map(run => ({
-        ...run,
-        executions: run.executions.map(execution =>
-          candidate(run, execution) ? { ...execution, answer: event.message } : execution
+  return turns.some(turn => turn.executions.some(execution => candidate(turn, execution)))
+    ? turns.map(turn => ({
+        ...turn,
+        executions: turn.executions.map(execution =>
+          candidate(turn, execution) ? { ...execution, answer: event.message } : execution
         )
       }))
-    : runs
+    : turns
 }
 
 /**
  * Bookkeeping after a reducer applied an event: an owned event adds its calls, output and answer
  * to its execution; any other event that refers to a call acknowledges it (a host step acted on
  * it, so it is no longer provisional). A terminal event, user message or `AgentStart` settles
- * every live execution; a terminal event also closes its run, and `AgentStart` retires it. Both
- * release what a run kept for reconciling its steps (`disputedAgentSteps` reads it first). A
+ * every live execution; a terminal event also closes its turn, and `AgentStart` retires it. Both
+ * release what a turn kept for reconciling its steps (`disputedAgentSteps` reads it first). A
  * dropped event records only a candidate answer.
  */
 export const recordAgentExecutionEvent = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   event: AgentEvent,
   route: AgentExecutionRoute<Output>,
   output: ReadonlyArray<Output>
 ): AgentExecutions<Output> => {
-  if (Predicate.isTagged(route, 'Drop')) return recordDroppedAnswer(runs, event)
+  if (Predicate.isTagged(route, 'Drop')) return recordDroppedAnswer(turns, event)
 
   const calls = agentEventToolCallIds(event)
   const owned = Predicate.isTagged(route, 'Owned') || Predicate.isTagged(route, 'Start')
@@ -526,14 +526,14 @@ export const recordAgentExecutionEvent = <Output>(
   const restart = Predicate.isTagged(event, 'AgentStart')
   const boundary = terminal || restart || Predicate.isTagged(event, 'UserMessage')
 
-  if (calls.length === 0 && output.length === 0 && answer === undefined && !boundary) return runs
+  if (calls.length === 0 && output.length === 0 && answer === undefined && !boundary) return turns
 
   const record = (
-    run: AgentExecutionRun<Output>,
+    turn: AgentExecutionTurn<Output>,
     execution: AgentExecution<Output>
   ): AgentExecution<Output> => {
     if (!owned) {
-      return acknowledges(run, execution, event) &&
+      return acknowledges(turn, execution, event) &&
         execution.calls.some(call => calls.includes(call))
         ? { ...execution, calls: execution.calls.filter(call => !calls.includes(call)) }
         : execution
@@ -552,23 +552,23 @@ export const recordAgentExecutionEvent = <Output>(
     return answer === undefined ? produced : { ...produced, answer }
   }
 
-  // A released run holds no live execution and no calls: it keeps its reference, as does every
-  // run and execution the event did not change.
-  const recorded = mapChanged(runs, run => {
-    if (isReleasedAgentExecutionRun(run)) return run
+  // A released turn holds no live execution and no calls: it keeps its reference, as does every
+  // turn and execution the event did not change.
+  const recorded = mapChanged(turns, turn => {
+    if (isReleasedAgentExecutionTurn(turn)) return turn
 
-    const executions = mapChanged(run.executions, execution => record(run, execution))
+    const executions = mapChanged(turn.executions, execution => record(turn, execution))
 
-    return executions === run.executions ? run : { ...run, executions }
+    return executions === turn.executions ? turn : { ...turn, executions }
   })
 
   if (!boundary) return recorded
 
-  const closing = terminal ? terminalRuns(recorded, event) : []
-  const settled = settleLive(terminal ? closeRuns(recorded, event, closing) : recorded)
-  const released = terminal ? releaseRuns(settled, closing) : settled
+  const closing = terminal ? terminalTurns(recorded, event) : []
+  const settled = settleLive(terminal ? closeTurns(recorded, event, closing) : recorded)
+  const released = terminal ? releaseTurns(settled, closing) : settled
 
-  return restart ? retireRuns(released, event) : released
+  return restart ? retireTurns(released, event) : released
 }
 
 /** `items` mapped, the same array when every item maps to itself. */
@@ -581,7 +581,7 @@ const mapChanged = <Item>(
   return mapped.every((item, index) => item === items[index]) ? items : mapped
 }
 
-/** A step of a run closed by a terminal event that shows an answer the step did not commit. */
+/** A step of a turn closed by a terminal event that shows an answer the step did not commit. */
 export type AgentDisputedStep<Output> = {
   /** The execution whose output the step shows. */
   readonly shown: AgentExecution<Output>
@@ -590,18 +590,18 @@ export type AgentDisputedStep<Output> = {
 }
 
 /**
- * At a terminal event that carries the run's committed messages (`AgentEnd`,
- * `AgentAwaitingInput`), every step of its run that ran more than once and shows an answer other
+ * At a terminal event that carries the turn's committed messages (`AgentEnd`,
+ * `AgentAwaitingInput`), every step of its turn that ran more than once and shows an answer other
  * than the committed one, latest step first. The committed answer is the step's execution answer
- * found among the messages; for the run's live (final) step, else the messages' last assistant
+ * found among the messages; for the turn's live (final) step, else the messages' last assistant
  * message. A step whose shown answer was committed, or whose committed answer is unknown, keeps
  * what it shows.
  */
 export const disputedAgentSteps = <Output>(
-  runs: AgentExecutions<Output>,
+  turns: AgentExecutions<Output>,
   event: AgentEnd | AgentAwaitingInput
 ): ReadonlyArray<AgentDisputedStep<Output>> => {
-  const closing = terminalRuns(runs, event)
+  const closing = terminalTurns(turns, event)
 
   const isCommitted = (answer: AssistantAgentMessage | undefined) =>
     answer !== undefined && event.messages.some(message => Equal.equals(message, answer))
@@ -610,13 +610,13 @@ export const disputedAgentSteps = <Output>(
     .flatMap(message => (Predicate.isTagged(message, 'Assistant') ? [message] : []))
     .at(-1)
 
-  return runs.flatMap(run => {
-    if (run.retired || !closing.includes(run.streamId)) return []
+  return turns.flatMap(turn => {
+    if (turn.retired || !closing.includes(turn.streamId)) return []
 
     const steps = [
       ...new Set(
-        run.executions.flatMap(execution =>
-          execution.status === 'Superseded' && execution.step > run.closedThroughStep
+        turn.executions.flatMap(execution =>
+          execution.status === 'Superseded' && execution.step > turn.closedThroughStep
             ? [execution.step]
             : []
         )
@@ -624,12 +624,12 @@ export const disputedAgentSteps = <Output>(
     ].sort((left, right) => right - left)
 
     return steps.flatMap(step => {
-      const shown = shownExecution(run, step)
+      const shown = shownExecution(turn, step)
 
       if (shown === undefined || isCommitted(shown.answer)) return []
 
       const committed =
-        run.executions.find(
+        turn.executions.find(
           execution =>
             execution.step === step &&
             execution.status === 'Superseded' &&

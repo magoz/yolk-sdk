@@ -659,7 +659,7 @@ describe('action-backed interaction tools in the loop', () => {
         const pending = yield* runRuntime(
           RuntimeRequest.AppendInput({
             sessionId: 'session',
-            runId: 'run-1',
+            turnId: 'run-1',
             input: UserMessage.make({ content: 'File this document' })
           }),
           config
@@ -670,7 +670,7 @@ describe('action-backed interaction tools in the loop', () => {
         const raw = yield* runRuntime(
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session',
-            runId: 'run-2',
+            turnId: 'run-2',
             response: submittedResponse('publish', editedData)
           }),
           config
@@ -687,7 +687,7 @@ describe('action-backed interaction tools in the loop', () => {
         const resumed = yield* runRuntime(
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session',
-            runId: 'run-3',
+            turnId: 'run-3',
             response: cancelledResponse
           }),
           config

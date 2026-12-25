@@ -13,7 +13,7 @@ import {
   DocumentPart,
   ImagePart,
   inlineBase64Source,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   ProviderErrorInfo,
   QuestionAnswer,
   QuestionResponse,
@@ -46,13 +46,13 @@ import {
   ToolError,
   ToolExecutor,
   type LLMRequest,
-  type RunConfig
+  type TurnConfig
 } from '../../src/loop'
 import { FauxProvider, Reply, TestToolExecutor } from '../../src/loop/testing'
 import {
   buildAgentChatMessages,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   stepAgentChatProjectionAll
 } from '@yolk-sdk/agent/chat'
 
@@ -134,7 +134,7 @@ describe('run', () => {
     })
   )
 
-  it.effect('forwards the run cache key on every model request and omits it when unset', () =>
+  it.effect('forwards the turn cache key on every model request and omits it when unset', () =>
     Effect.gen(function* () {
       const keyed: Array<LLMRequest> = []
       const unkeyed: Array<LLMRequest> = []
@@ -146,8 +146,8 @@ describe('run', () => {
         model: 'faux'
       }
 
-      const runWith = (requests: Array<LLMRequest>, runConfig: RunConfig) =>
-        run(runConfig).pipe(
+      const runWith = (requests: Array<LLMRequest>, turnConfig: TurnConfig) =>
+        run(turnConfig).pipe(
           Stream.runCollect,
           Effect.provide(
             Layer.mergeAll(
@@ -1139,7 +1139,7 @@ describe('run', () => {
       })
 
       const chat = stepAgentChatProjectionAll(
-        markChatRunStart(
+        markChatTurnStart(
           makeAgentChatEventProjectionState(
             buildAgentChatMessages({
               messages: [],
@@ -1817,7 +1817,7 @@ describe('run', () => {
     })
   )
 
-  it.effect('continues the agent run after a tool failure result', () =>
+  it.effect('continues the agent turn after a tool failure result', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 
@@ -2039,13 +2039,13 @@ describe('run', () => {
       ])
       expect(events[1]).toMatchObject({
         parentToolCallId: 'call_subagent',
-        subagentRunId: makeSubagentRunId(call.id),
+        subagentTurnId: makeSubagentTurnId(call.id),
         subagentType: 'general',
         description: 'inspect bug',
         model: 'gpt-test'
       })
       expect(events[3]).toMatchObject({
-        subagentRunId: makeSubagentRunId(call.id),
+        subagentTurnId: makeSubagentTurnId(call.id),
         status: 'completed',
         summary: 'done'
       })

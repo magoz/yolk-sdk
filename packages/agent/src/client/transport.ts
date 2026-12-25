@@ -69,7 +69,7 @@ export type StreamAgentEventsRequest = {
   readonly onResponse?: (response: AgentHttpResponseInfo) => void
 }
 
-export type StreamAgentRunEventsRequest = {
+export type StreamAgentTurnEventsRequest = {
   readonly endpoint: string
   readonly startIndex?: number
   readonly signal?: AbortSignal
@@ -77,7 +77,7 @@ export type StreamAgentRunEventsRequest = {
   readonly onResponse?: (response: AgentHttpResponseInfo) => void
 }
 
-export type StreamAgentRunHitlResponseEventsRequest = {
+export type StreamAgentTurnHitlResponseEventsRequest = {
   readonly endpoint: string
   readonly hitlResponses: ReadonlyArray<HitlResponse>
   /**
@@ -95,30 +95,30 @@ export type StreamAgentRunHitlResponseEventsRequest = {
 
 export type StreamAgentEventHandler = (event: AgentEventType, count: number) => void
 
-export type AgentRunIdleReconnectOptions = {
+export type AgentTurnIdleReconnectOptions = {
   readonly idleTimeoutMs: number
   readonly maxAttempts?: number
 }
 
-export type AgentRunContinuationOptions = {
+export type AgentTurnContinuationOptions = {
   readonly continuationLimit?: number
-  readonly idleReconnect?: AgentRunIdleReconnectOptions
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions
   readonly onEvent?: StreamAgentEventHandler
 }
 
 export type StreamAgentEventsUntilTerminalRequest = StreamAgentEventsRequest &
-  AgentRunContinuationOptions & {
-    readonly runEndpoint?: (runId: string) => string
-    readonly onRunId?: (runId: string) => void
+  AgentTurnContinuationOptions & {
+    readonly turnEndpoint?: (turnId: string) => string
+    readonly onTurnId?: (turnId: string) => void
   }
 
-export type StreamAgentRunEventsUntilTerminalRequest = StreamAgentRunEventsRequest &
-  AgentRunContinuationOptions
+export type StreamAgentTurnEventsUntilTerminalRequest = StreamAgentTurnEventsRequest &
+  AgentTurnContinuationOptions
 
-export type StreamAgentRunHitlResponseEventsUntilTerminalRequest =
-  StreamAgentRunHitlResponseEventsRequest & AgentRunContinuationOptions
+export type StreamAgentTurnHitlResponseEventsUntilTerminalRequest =
+  StreamAgentTurnHitlResponseEventsRequest & AgentTurnContinuationOptions
 
-export type CancelAgentRunRequest = {
+export type CancelAgentTurnRequest = {
   readonly endpoint: string
   readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
 }
@@ -155,7 +155,7 @@ export type StreamCloudflareAgentEventsRequest = {
 
 const defaultEndpoint = '/api/agent'
 
-const defaultRunContinuationLimit = 120
+const defaultTurnContinuationLimit = 120
 
 const defaultIdleReconnectMaxAttempts = 12
 
@@ -202,10 +202,10 @@ const parseSafeInteger = (raw: string) => {
   return Number.isSafeInteger(parsed) ? parsed : undefined
 }
 
-export const agentRunIdFromHeaders = (headers: Readonly<Record<string, string | undefined>>) =>
+export const agentTurnIdFromHeaders = (headers: Readonly<Record<string, string | undefined>>) =>
   nonEmptyHeaderValue(headers, 'x-workflow-run-id')
 
-export const agentRunStreamTailIndexFromHeaders = (
+export const agentTurnStreamTailIndexFromHeaders = (
   headers: Readonly<Record<string, string | undefined>>
 ) => {
   const raw = nonEmptyHeaderValue(headers, 'x-workflow-stream-tail-index')
@@ -217,18 +217,18 @@ export const agentRunStreamTailIndexFromHeaders = (
   return parsed !== undefined && parsed >= -1 ? parsed : undefined
 }
 
-export const agentRunStreamStartIndexFromHeaders = (
+export const agentTurnStreamStartIndexFromHeaders = (
   headers: Readonly<Record<string, string | undefined>>
 ) => {
-  const tailIndex = agentRunStreamTailIndexFromHeaders(headers)
+  const tailIndex = agentTurnStreamTailIndexFromHeaders(headers)
 
   return tailIndex === undefined ? undefined : tailIndex + 1
 }
 
-export const agentRunEndpointWithStartIndex = (endpoint: string, startIndex?: number) => {
+export const agentTurnEndpointWithStartIndex = (endpoint: string, startIndex?: number) => {
   if (startIndex === undefined) return endpoint
 
-  validateAgentRunStartIndex(startIndex)
+  validateAgentTurnStartIndex(startIndex)
 
   const parsed = parseEndpointOrThrow(endpoint)
   parsed.url.searchParams.set('startIndex', String(startIndex))
@@ -238,7 +238,7 @@ export const agentRunEndpointWithStartIndex = (endpoint: string, startIndex?: nu
 
 /**
  * How an endpoint was written, kept when the client adds a query parameter (`startIndex`,
- * `pause`) or a run id: absolute (`https://host/path`), network-path (`//host/path`, the page's
+ * `pause`) or a turn id: absolute (`https://host/path`), network-path (`//host/path`, the page's
  * scheme), path-absolute (`/path`), or path-relative (`path`, resolved against the root: `../x`
  * becomes `x`).
  */
@@ -251,7 +251,7 @@ type ParsedEndpoint = {
 
 const absoluteUrlPattern = /^[A-Za-z][A-Za-z\d+.-]*:/
 
-const invalidAgentRunEndpointError = (endpoint: string) =>
+const invalidAgentTurnEndpointError = (endpoint: string) =>
   new AgentTransportError({
     message: 'Invalid agent run endpoint',
     cause: endpoint
@@ -284,14 +284,14 @@ const parseEndpointOrThrow = (endpoint: string) => {
     return parsed
   }
 
-  throw invalidAgentRunEndpointError(endpoint)
+  throw invalidAgentTurnEndpointError(endpoint)
 }
 
 const parseEndpointEffect = (endpoint: string) => {
   const parsed = parseEndpoint(endpoint)
 
   return parsed === undefined
-    ? Effect.fail(invalidAgentRunEndpointError(endpoint))
+    ? Effect.fail(invalidAgentTurnEndpointError(endpoint))
     : Effect.succeed(parsed)
 }
 
@@ -319,21 +319,21 @@ const appendEncodedPathSegment = (endpoint: string, segment: string) => {
   return serializeEndpoint(parsed)
 }
 
-const defaultAgentRunEndpoint = (endpoint: string | undefined, runId: string) =>
-  appendEncodedPathSegment(endpoint ?? defaultEndpoint, runId)
+const defaultAgentTurnEndpoint = (endpoint: string | undefined, turnId: string) =>
+  appendEncodedPathSegment(endpoint ?? defaultEndpoint, turnId)
 
-const invalidAgentRunContinuationLimitError = (limit: number | undefined) =>
+const invalidAgentTurnContinuationLimitError = (limit: number | undefined) =>
   new AgentTransportError({
     message: 'Invalid agent run continuation limit',
     cause: limit
   })
 
-const agentRunContinuationLimitEffect = (limit: number | undefined) => {
-  if (limit === undefined) return Effect.succeed(defaultRunContinuationLimit)
+const agentTurnContinuationLimitEffect = (limit: number | undefined) => {
+  if (limit === undefined) return Effect.succeed(defaultTurnContinuationLimit)
 
   return Number.isSafeInteger(limit) && limit >= 0
     ? Effect.succeed(limit)
-    : Effect.fail(invalidAgentRunContinuationLimitError(limit))
+    : Effect.fail(invalidAgentTurnContinuationLimitError(limit))
 }
 
 const invalidIdleReconnectMaxAttemptsError = (limit: number | undefined) =>
@@ -350,7 +350,9 @@ const idleReconnectMaxAttemptsEffect = (limit: number | undefined) => {
     : Effect.fail(invalidIdleReconnectMaxAttemptsError(limit))
 }
 
-const validateAgentRunIdleReconnectEffect = (options: AgentRunIdleReconnectOptions | undefined) => {
+const validateAgentTurnIdleReconnectEffect = (
+  options: AgentTurnIdleReconnectOptions | undefined
+) => {
   if (options === undefined) return Effect.void
 
   if (!Number.isSafeInteger(options.idleTimeoutMs) || options.idleTimeoutMs <= 0) {
@@ -365,30 +367,30 @@ const validateAgentRunIdleReconnectEffect = (options: AgentRunIdleReconnectOptio
   return idleReconnectMaxAttemptsEffect(options.maxAttempts).pipe(Effect.asVoid)
 }
 
-const validateAgentRunStartIndex = (startIndex: number | undefined) => {
+const validateAgentTurnStartIndex = (startIndex: number | undefined) => {
   if (startIndex === undefined || (Number.isSafeInteger(startIndex) && startIndex >= 0)) {
     return
   }
 
-  throw invalidAgentRunStartIndexError(startIndex)
+  throw invalidAgentTurnStartIndexError(startIndex)
 }
 
-const invalidAgentRunStartIndexError = (startIndex: number | undefined) =>
+const invalidAgentTurnStartIndexError = (startIndex: number | undefined) =>
   new AgentTransportError({
     message: 'Invalid agent run stream start index',
     cause: startIndex
   })
 
-const validateAgentRunStartIndexEffect = (startIndex: number | undefined) =>
+const validateAgentTurnStartIndexEffect = (startIndex: number | undefined) =>
   startIndex === undefined || (Number.isSafeInteger(startIndex) && startIndex >= 0)
     ? Effect.void
-    : Effect.fail(invalidAgentRunStartIndexError(startIndex))
+    : Effect.fail(invalidAgentTurnStartIndexError(startIndex))
 
-const agentRunEndpointWithStartIndexEffect = (endpoint: string, startIndex: number | undefined) =>
+const agentTurnEndpointWithStartIndexEffect = (endpoint: string, startIndex: number | undefined) =>
   Effect.gen(function* () {
     if (startIndex === undefined) return endpoint
 
-    yield* validateAgentRunStartIndexEffect(startIndex)
+    yield* validateAgentTurnStartIndexEffect(startIndex)
 
     const parsed = yield* parseEndpointEffect(endpoint)
     parsed.url.searchParams.set('startIndex', String(startIndex))
@@ -396,7 +398,7 @@ const agentRunEndpointWithStartIndexEffect = (endpoint: string, startIndex: numb
     return serializeEndpoint(parsed)
   })
 
-const nextAgentRunStartIndex = (startIndex: number | undefined, count: number) =>
+const nextAgentTurnStartIndex = (startIndex: number | undefined, count: number) =>
   (startIndex ?? 0) + count
 
 const unknownToMessage = (error: Schema.SchemaError) =>
@@ -457,14 +459,14 @@ const encodeEventsRequest = (request: Schema.Schema.Type<typeof AgentHttpEventsR
     Effect.flatMap(made => encodeRequest(AgentHttpEventsRequest, made, eventsRequestFailure))
   )
 
-const runHitlResponseFailure = 'Could not serialize agent run HITL response'
+const turnHitlResponseFailure = 'Could not serialize agent run HITL response'
 
-const encodeRunHitlResponseRequest = (
+const encodeTurnHitlResponseRequest = (
   request: Schema.Schema.Type<typeof AgentHttpHitlResponseRequest>
 ) =>
-  makeRequest(AgentHttpHitlResponseRequest, request, runHitlResponseFailure).pipe(
+  makeRequest(AgentHttpHitlResponseRequest, request, turnHitlResponseFailure).pipe(
     Effect.flatMap(made =>
-      encodeRequest(AgentHttpHitlResponseRequest, made, runHitlResponseFailure)
+      encodeRequest(AgentHttpHitlResponseRequest, made, turnHitlResponseFailure)
     )
   )
 
@@ -626,18 +628,18 @@ const makeHttpRequest = (request: StreamAgentEventsRequest) =>
     )
   )
 
-const invalidAgentRunHitlPauseError = (pause: string) =>
+const invalidAgentTurnHitlPauseError = (pause: string) =>
   new AgentTransportError({
     message: 'Invalid agent run HITL pause',
     cause: pause
   })
 
 /** The HITL POST URL: `endpoint`, naming the answer's pause (`?pause=`) when one is given. */
-const agentRunHitlResponseEndpointEffect = (endpoint: string, pause: string | undefined) =>
+const agentTurnHitlResponseEndpointEffect = (endpoint: string, pause: string | undefined) =>
   Effect.gen(function* () {
     if (pause === undefined) return endpoint
 
-    if (pause.trim().length === 0) return yield* Effect.fail(invalidAgentRunHitlPauseError(pause))
+    if (pause.trim().length === 0) return yield* Effect.fail(invalidAgentTurnHitlPauseError(pause))
 
     const parsed = yield* parseEndpointEffect(endpoint)
     parsed.url.searchParams.set('pause', pause)
@@ -645,10 +647,10 @@ const agentRunHitlResponseEndpointEffect = (endpoint: string, pause: string | un
     return serializeEndpoint(parsed)
   })
 
-const makeHttpRunHitlResponseRequest = (request: StreamAgentRunHitlResponseEventsRequest) =>
+const makeHttpTurnHitlResponseRequest = (request: StreamAgentTurnHitlResponseEventsRequest) =>
   Effect.all([
-    agentRunHitlResponseEndpointEffect(request.endpoint, request.pause),
-    encodeRunHitlResponseRequest({ hitlResponses: request.hitlResponses })
+    agentTurnHitlResponseEndpointEffect(request.endpoint, request.pause),
+    encodeTurnHitlResponseRequest({ hitlResponses: request.hitlResponses })
   ]).pipe(
     Effect.map(([endpoint, body]) =>
       HttpClientRequest.post(endpoint).pipe(
@@ -688,9 +690,9 @@ const requestAgentResponse = (request: StreamAgentEventsRequest) =>
     )
   })
 
-const requestAgentRunResponse = (request: StreamAgentRunEventsRequest) =>
+const requestAgentTurnResponse = (request: StreamAgentTurnEventsRequest) =>
   Effect.gen(function* () {
-    const endpoint = yield* agentRunEndpointWithStartIndexEffect(
+    const endpoint = yield* agentTurnEndpointWithStartIndexEffect(
       request.endpoint,
       request.startIndex
     )
@@ -723,10 +725,10 @@ const requestAgentRunResponse = (request: StreamAgentRunEventsRequest) =>
     )
   })
 
-const requestAgentRunHitlResponse = (request: StreamAgentRunHitlResponseEventsRequest) =>
+const requestAgentTurnHitlResponse = (request: StreamAgentTurnHitlResponseEventsRequest) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const httpRequest = yield* makeHttpRunHitlResponseRequest(request)
+    const httpRequest = yield* makeHttpTurnHitlResponseRequest(request)
 
     const response = yield* client
       .execute(httpRequest)
@@ -750,7 +752,7 @@ const requestAgentRunHitlResponse = (request: StreamAgentRunHitlResponseEventsRe
     )
   })
 
-export const cancelAgentRun = (request: CancelAgentRunRequest) =>
+export const cancelAgentTurn = (request: CancelAgentTurnRequest) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
 
@@ -783,7 +785,7 @@ const responseToLineStream = (response: HttpClientResponse.HttpClientResponse) =
 /**
  * What an NDJSON agent response body carries. Besides events a server may send blank lines at any
  * time: a leading one commits the response headers before the first event (Next.js sends a streamed
- * response's headers only with its first body chunk), and periodic ones keep a quiet run's
+ * response's headers only with its first body chunk), and periodic ones keep a quiet turn's
  * connection alive. A blank line is no event, but it proves the connection is alive, so the idle
  * reconnect waits for silence rather than for the next event.
  */
@@ -942,21 +944,22 @@ const streamAgentSignals = <E>(
 const streamAgentEventSignals = (request: StreamAgentEventsRequest) =>
   streamAgentSignals(request, requestAgentResponse(request))
 
-const streamAgentRunEventSignals = (request: StreamAgentRunEventsRequest) =>
-  streamAgentSignals(request, requestAgentRunResponse(request))
+const streamAgentTurnEventSignals = (request: StreamAgentTurnEventsRequest) =>
+  streamAgentSignals(request, requestAgentTurnResponse(request))
 
-const streamAgentRunHitlResponseEventSignals = (request: StreamAgentRunHitlResponseEventsRequest) =>
-  streamAgentSignals(request, requestAgentRunHitlResponse(request))
+const streamAgentTurnHitlResponseEventSignals = (
+  request: StreamAgentTurnHitlResponseEventsRequest
+) => streamAgentSignals(request, requestAgentTurnHitlResponse(request))
 
 export const streamAgentEventStream = (request: StreamAgentEventsRequest) =>
   agentEvents(streamAgentEventSignals(request))
 
-export const streamAgentRunEventStream = (request: StreamAgentRunEventsRequest) =>
-  agentEvents(streamAgentRunEventSignals(request))
+export const streamAgentTurnEventStream = (request: StreamAgentTurnEventsRequest) =>
+  agentEvents(streamAgentTurnEventSignals(request))
 
-export const streamAgentRunHitlResponseEventStream = (
-  request: StreamAgentRunHitlResponseEventsRequest
-) => agentEvents(streamAgentRunHitlResponseEventSignals(request))
+export const streamAgentTurnHitlResponseEventStream = (
+  request: StreamAgentTurnHitlResponseEventsRequest
+) => agentEvents(streamAgentTurnHitlResponseEventSignals(request))
 
 export const streamToolApprovalResponseEventStream = (request: SubmitToolApprovalResponseRequest) =>
   streamAgentEventStream({ ...request, hitlResponses: [request.response] })
@@ -983,7 +986,7 @@ type AgentEventPullResult =
 
 const AgentEventPullResult = Data.taggedEnum<AgentEventPullResult>()
 
-type AgentRunContinuationInput = AgentRunContinuationOptions & {
+type AgentTurnContinuationInput = AgentTurnContinuationOptions & {
   readonly endpoint: string | undefined
   readonly startIndex: number | undefined
   readonly countOffset: number
@@ -993,25 +996,25 @@ type AgentRunContinuationInput = AgentRunContinuationOptions & {
   readonly onResponse?: (response: AgentHttpResponseInfo) => void
 }
 
-const missingAgentRunContinuationEndpointError = () =>
+const missingAgentTurnContinuationEndpointError = () =>
   new AgentTransportError({
     message: 'Agent run continuation failed: missing x-workflow-run-id',
     cause: 'missing_run_id'
   })
 
-const exhaustedAgentRunContinuationLimitError = (limit: number) =>
+const exhaustedAgentTurnContinuationLimitError = (limit: number) =>
   new AgentTransportError({
     message: 'Agent run continuation limit reached before a terminal event',
     cause: { limit }
   })
 
-const noProgressAgentRunContinuationError = (endpoint: string, startIndex: number | undefined) =>
+const noProgressAgentTurnContinuationError = (endpoint: string, startIndex: number | undefined) =>
   new AgentTransportError({
     message: 'Agent run continuation made no progress before a terminal event',
     cause: { endpoint, startIndex }
   })
 
-const noProgressAgentRunContinuationDelayMs = 250
+const noProgressAgentTurnContinuationDelayMs = 250
 
 const idleReconnectLimitReachedError = (limit: number) =>
   new AgentTransportError({
@@ -1019,19 +1022,19 @@ const idleReconnectLimitReachedError = (limit: number) =>
     cause: { limit }
   })
 
-const missingIdleReconnectRunEndpointError = () =>
+const missingIdleReconnectTurnEndpointError = () =>
   new AgentTransportError({
     message: 'Agent run idle reconnect failed: missing x-workflow-run-id',
     cause: 'missing_run_id'
   })
 
-const waitForAgentRunContinuationProgress = (signal: AbortSignal | undefined) => {
-  const sleep = Effect.sleep(`${noProgressAgentRunContinuationDelayMs} millis`)
+const waitForAgentTurnContinuationProgress = (signal: AbortSignal | undefined) => {
+  const sleep = Effect.sleep(`${noProgressAgentTurnContinuationDelayMs} millis`)
 
   return signal === undefined ? sleep : sleep.pipe(Effect.raceFirst(abortSignalEffect(signal)))
 }
 
-const missingAgentRunTailIndexError = () =>
+const missingAgentTurnTailIndexError = () =>
   new AgentTransportError({
     message: 'Agent run HITL response missing x-workflow-stream-tail-index',
     cause: 'missing_tail_index'
@@ -1039,7 +1042,7 @@ const missingAgentRunTailIndexError = () =>
 
 const pullAgentEventChunk = <A extends Iterable<AgentStreamSignal>>(
   pull: Pull.Pull<A, AgentTransportError, void, never>,
-  idleReconnect: AgentRunIdleReconnectOptions | undefined
+  idleReconnect: AgentTurnIdleReconnectOptions | undefined
 ) => {
   const pullEvents: Effect.Effect<AgentEventPullResult, AgentTransportError, never> =
     Pull.matchEffect(pull, {
@@ -1063,7 +1066,7 @@ const drainAgentEventStream = (input: {
   readonly queue: Queue.Enqueue<AgentEventType>
   readonly stream: Stream.Stream<AgentStreamSignal, AgentTransportError, never>
   readonly countOffset: number
-  readonly idleReconnect?: AgentRunIdleReconnectOptions
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions
   readonly onEvent?: StreamAgentEventHandler
 }): Effect.Effect<AgentEventChunkResult, AgentTransportError, Scope.Scope> =>
   Effect.gen(function* () {
@@ -1114,7 +1117,7 @@ const drainAgentEventStream = (input: {
     return yield* run({ count: 0, terminal: false }).pipe(Effect.ensuring(closeScope(scope)))
   })
 
-const streamAgentRunContinuationChunk = (input: {
+const streamAgentTurnContinuationChunk = (input: {
   readonly queue: Queue.Enqueue<AgentEventType>
   readonly endpoint: string
   readonly startIndex: number | undefined
@@ -1123,11 +1126,11 @@ const streamAgentRunContinuationChunk = (input: {
   readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
   readonly onResponse?: (response: AgentHttpResponseInfo) => void
   readonly onEvent?: StreamAgentEventHandler
-  readonly idleReconnect?: AgentRunIdleReconnectOptions
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions
 }): Effect.Effect<AgentEventChunkResult, AgentTransportError, Scope.Scope> =>
   drainAgentEventStream({
     queue: input.queue,
-    stream: streamAgentRunEventSignals({
+    stream: streamAgentTurnEventSignals({
       endpoint: input.endpoint,
       startIndex: input.startIndex,
       signal: input.signal,
@@ -1139,15 +1142,15 @@ const streamAgentRunContinuationChunk = (input: {
     onEvent: input.onEvent
   })
 
-const streamAgentRunContinuations = (
-  input: AgentRunContinuationInput,
+const streamAgentTurnContinuations = (
+  input: AgentTurnContinuationInput,
   queue: Queue.Enqueue<AgentEventType>
 ): Effect.Effect<void, AgentTransportError, Scope.Scope> =>
   Effect.gen(function* () {
     let totalCount = input.countOffset
     let terminal = input.terminal
     let startIndex = input.startIndex
-    const limit = yield* agentRunContinuationLimitEffect(input.continuationLimit)
+    const limit = yield* agentTurnContinuationLimitEffect(input.continuationLimit)
 
     const idleReconnectLimit =
       input.idleReconnect === undefined
@@ -1161,7 +1164,7 @@ const streamAgentRunContinuations = (
     }
 
     if (input.endpoint === undefined) {
-      return yield* Effect.fail(missingAgentRunContinuationEndpointError())
+      return yield* Effect.fail(missingAgentTurnContinuationEndpointError())
     }
 
     let continuation = 0
@@ -1170,7 +1173,7 @@ const streamAgentRunContinuations = (
       const endpoint = input.endpoint
       const chunkStartIndex = startIndex
 
-      const chunk = yield* streamAgentRunContinuationChunk({
+      const chunk = yield* streamAgentTurnContinuationChunk({
         queue,
         endpoint,
         startIndex: chunkStartIndex,
@@ -1187,7 +1190,7 @@ const streamAgentRunContinuations = (
           return yield* Effect.fail(idleReconnectLimitReachedError(idleReconnectLimit))
         }
 
-        startIndex = nextAgentRunStartIndex(chunkStartIndex, chunk.count)
+        startIndex = nextAgentTurnStartIndex(chunkStartIndex, chunk.count)
         totalCount += chunk.count
         idleReconnects += 1
         continue
@@ -1197,15 +1200,15 @@ const streamAgentRunContinuations = (
 
       if (chunk.count === 0 && !chunk.terminal) {
         if (continuation >= limit) {
-          return yield* Effect.fail(noProgressAgentRunContinuationError(endpoint, startIndex))
+          return yield* Effect.fail(noProgressAgentTurnContinuationError(endpoint, startIndex))
         }
 
-        yield* waitForAgentRunContinuationProgress(input.signal)
+        yield* waitForAgentTurnContinuationProgress(input.signal)
         continue
       }
 
       terminal = chunk.terminal
-      startIndex = nextAgentRunStartIndex(chunkStartIndex, chunk.count)
+      startIndex = nextAgentTurnStartIndex(chunkStartIndex, chunk.count)
       totalCount += chunk.count
 
       if (terminal) {
@@ -1213,7 +1216,7 @@ const streamAgentRunContinuations = (
       }
     }
 
-    return yield* Effect.fail(exhaustedAgentRunContinuationLimitError(limit))
+    return yield* Effect.fail(exhaustedAgentTurnContinuationLimitError(limit))
   })
 
 export const streamAgentEventStreamUntilTerminal = (
@@ -1221,9 +1224,9 @@ export const streamAgentEventStreamUntilTerminal = (
 ) => {
   return Stream.callback<AgentEventType, AgentTransportError>(queue =>
     Effect.gen(function* () {
-      yield* agentRunContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
-      yield* validateAgentRunIdleReconnectEffect(request.idleReconnect)
-      let runEndpoint: string | undefined
+      yield* agentTurnContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
+      yield* validateAgentTurnIdleReconnectEffect(request.idleReconnect)
+      let turnEndpoint: string | undefined
       let startIndex: number | undefined
 
       const firstChunk = yield* drainAgentEventStream({
@@ -1231,13 +1234,13 @@ export const streamAgentEventStreamUntilTerminal = (
         stream: streamAgentEventSignals({
           ...request,
           onResponse: response => {
-            startIndex = agentRunStreamStartIndexFromHeaders(response.headers)
-            const runId = agentRunIdFromHeaders(response.headers)
+            startIndex = agentTurnStreamStartIndexFromHeaders(response.headers)
+            const turnId = agentTurnIdFromHeaders(response.headers)
 
-            if (runId !== undefined) {
-              runEndpoint =
-                request.runEndpoint?.(runId) ?? defaultAgentRunEndpoint(request.endpoint, runId)
-              request.onRunId?.(runId)
+            if (turnId !== undefined) {
+              turnEndpoint =
+                request.turnEndpoint?.(turnId) ?? defaultAgentTurnEndpoint(request.endpoint, turnId)
+              request.onTurnId?.(turnId)
             }
 
             request.onResponse?.(response)
@@ -1248,14 +1251,14 @@ export const streamAgentEventStreamUntilTerminal = (
         onEvent: request.onEvent
       })
 
-      if (firstChunk.idle && runEndpoint === undefined) {
-        return yield* Effect.fail(missingIdleReconnectRunEndpointError())
+      if (firstChunk.idle && turnEndpoint === undefined) {
+        return yield* Effect.fail(missingIdleReconnectTurnEndpointError())
       }
 
-      yield* streamAgentRunContinuations(
+      yield* streamAgentTurnContinuations(
         {
-          endpoint: runEndpoint,
-          startIndex: nextAgentRunStartIndex(startIndex, firstChunk.count),
+          endpoint: turnEndpoint,
+          startIndex: nextAgentTurnStartIndex(startIndex, firstChunk.count),
           countOffset: firstChunk.count,
           terminal: firstChunk.terminal,
           continuationLimit: request.continuationLimit,
@@ -1276,16 +1279,16 @@ export const streamAgentEventStreamUntilTerminal = (
   )
 }
 
-export const streamAgentRunEventStreamUntilTerminal = (
-  request: StreamAgentRunEventsUntilTerminalRequest
+export const streamAgentTurnEventStreamUntilTerminal = (
+  request: StreamAgentTurnEventsUntilTerminalRequest
 ) => {
   return Stream.callback<AgentEventType, AgentTransportError>(queue =>
     Effect.gen(function* () {
-      yield* agentRunContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
-      yield* validateAgentRunIdleReconnectEffect(request.idleReconnect)
-      yield* validateAgentRunStartIndexEffect(request.startIndex)
+      yield* agentTurnContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
+      yield* validateAgentTurnIdleReconnectEffect(request.idleReconnect)
+      yield* validateAgentTurnStartIndexEffect(request.startIndex)
 
-      const firstChunk = yield* streamAgentRunContinuationChunk({
+      const firstChunk = yield* streamAgentTurnContinuationChunk({
         queue,
         endpoint: request.endpoint,
         startIndex: request.startIndex,
@@ -1297,10 +1300,10 @@ export const streamAgentRunEventStreamUntilTerminal = (
         onEvent: request.onEvent
       })
 
-      yield* streamAgentRunContinuations(
+      yield* streamAgentTurnContinuations(
         {
           endpoint: request.endpoint,
-          startIndex: nextAgentRunStartIndex(request.startIndex, firstChunk.count),
+          startIndex: nextAgentTurnStartIndex(request.startIndex, firstChunk.count),
           countOffset: firstChunk.count,
           terminal: firstChunk.terminal,
           continuationLimit: request.continuationLimit,
@@ -1321,17 +1324,17 @@ export const streamAgentRunEventStreamUntilTerminal = (
   )
 }
 
-const streamAgentRunHitlResponseInitialChunk = (
-  request: StreamAgentRunHitlResponseEventsUntilTerminalRequest,
+const streamAgentTurnHitlResponseInitialChunk = (
+  request: StreamAgentTurnHitlResponseEventsUntilTerminalRequest,
   queue: Queue.Enqueue<AgentEventType>,
   setStartIndex: (startIndex: number | undefined) => void
 ): Effect.Effect<AgentEventChunkResult, AgentTransportError, Scope.Scope> =>
   drainAgentEventStream({
     queue,
-    stream: streamAgentRunHitlResponseEventSignals({
+    stream: streamAgentTurnHitlResponseEventSignals({
       ...request,
       onResponse: response => {
-        setStartIndex(agentRunStreamStartIndexFromHeaders(response.headers))
+        setStartIndex(agentTurnStreamStartIndexFromHeaders(response.headers))
         request.onResponse?.(response)
       }
     }),
@@ -1340,16 +1343,16 @@ const streamAgentRunHitlResponseInitialChunk = (
     onEvent: request.onEvent
   })
 
-export const streamAgentRunHitlResponseEventStreamUntilTerminal = (
-  request: StreamAgentRunHitlResponseEventsUntilTerminalRequest
+export const streamAgentTurnHitlResponseEventStreamUntilTerminal = (
+  request: StreamAgentTurnHitlResponseEventsUntilTerminalRequest
 ) => {
   return Stream.callback<AgentEventType, AgentTransportError>(queue =>
     Effect.gen(function* () {
-      yield* agentRunContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
-      yield* validateAgentRunIdleReconnectEffect(request.idleReconnect)
+      yield* agentTurnContinuationLimitEffect(request.continuationLimit).pipe(Effect.asVoid)
+      yield* validateAgentTurnIdleReconnectEffect(request.idleReconnect)
       let startIndex: number | undefined
 
-      const firstChunk = yield* streamAgentRunHitlResponseInitialChunk(
+      const firstChunk = yield* streamAgentTurnHitlResponseInitialChunk(
         request,
         queue,
         nextStartIndex => {
@@ -1358,13 +1361,13 @@ export const streamAgentRunHitlResponseEventStreamUntilTerminal = (
       )
 
       if (!firstChunk.terminal && startIndex === undefined) {
-        return yield* Effect.fail(missingAgentRunTailIndexError())
+        return yield* Effect.fail(missingAgentTurnTailIndexError())
       }
 
-      yield* streamAgentRunContinuations(
+      yield* streamAgentTurnContinuations(
         {
           endpoint: request.endpoint,
-          startIndex: nextAgentRunStartIndex(startIndex, firstChunk.count),
+          startIndex: nextAgentTurnStartIndex(startIndex, firstChunk.count),
           countOffset: firstChunk.count,
           terminal: firstChunk.terminal,
           continuationLimit: request.continuationLimit,

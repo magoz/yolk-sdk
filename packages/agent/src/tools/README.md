@@ -160,21 +160,21 @@ import { classifyToolLedgerEntry, resolveTools, type ToolLedgerStore } from '@yo
 // Host-owned storage scoped to one Workflow run (sketch; `db` calls are host code returning
 // interruptible Effects, for example `Effect.tryPromise` passing the AbortSignal to the driver).
 // Leases use the database clock: `now() + leaseMs`, classified against `now()`.
-const makeRunToolLedger = (runId: string): ToolLedgerStore => ({
-  scope: runId,
+const makeTurnToolLedger = (turnId: string): ToolLedgerStore => ({
+  scope: turnId,
   // Atomic insert-if-absent; otherwise classify the stored entry without changing it.
   claim: request =>
-    db.claimToolCall(runId, request, (entry, dbNowMs) => classifyToolLedgerEntry(entry, dbNowMs)),
+    db.claimToolCall(turnId, request, (entry, dbNowMs) => classifyToolLedgerEntry(entry, dbNowMs)),
   // Extend the lease to now() + leaseMs while the entry has no outcome; never shorten it.
-  heartbeat: ({ key, leaseMs }) => db.extendLeaseIfClaimed(runId, key, leaseMs),
+  heartbeat: ({ key, leaseMs }) => db.extendLeaseIfClaimed(turnId, key, leaseMs),
   complete: ({ key, outcome, completedAtMs }) =>
-    db.completeOnce(runId, key, outcome, completedAtMs),
-  list: parentKey => db.listChildren(runId, parentKey)
+    db.completeOnce(turnId, key, outcome, completedAtMs),
+  list: parentKey => db.listChildren(turnId, parentKey)
 })
 
 const resolveStepTools = Effect.gen(function* () {
   return yield* resolveTools(modules, context, {
-    ledger: { store: makeRunToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
+    ledger: { store: makeTurnToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
   })
 })
 ```
@@ -197,7 +197,7 @@ const resolveStepTools = Effect.gen(function* () {
   JSON.
 - Keys are `call.id` and `<parentCallId>/<seq>` for nested calls. Call ids must be unique within a
   ledger scope: a reused id with the same arguments replays the earlier result. Scope the store so
-  keys cannot collide: one run, plus the model step when a provider can reuse call ids.
+  keys cannot collide: one turn, plus the model step when a provider can reuse call ids.
 - Executors receive `idempotencyKey` (`<scope>:<key>`), stable across re-executions; forward it to
   external APIs that deduplicate, for a crash between their commit and the ledger's `complete`.
 - One clock per store: `claim` and `heartbeat` get the lease length `leaseMs` (stores on their own
@@ -305,7 +305,7 @@ Use `makeNonRecursiveSubagentToolModule` for the top-level agent so nested subag
 ```ts
 import { Clock, Effect, Stream } from 'effect'
 import { run } from '@yolk-sdk/agent/loop'
-import { makeSubagentRunId, UserMessage } from '@yolk-sdk/agent/protocol'
+import { makeSubagentTurnId, UserMessage } from '@yolk-sdk/agent/protocol'
 import {
   makeNonRecursiveSubagentToolModule,
   makeSubagentToolResult,
@@ -334,7 +334,7 @@ const subagentToolModule = makeNonRecursiveSubagentToolModule<ToolContext>({
   execute: ({ call, context, params }) =>
     Effect.gen(function* () {
       const startedAtMs = yield* Clock.currentTimeMillis
-      const subagentRunId = makeSubagentRunId(call.id)
+      const subagentTurnId = makeSubagentTurnId(call.id)
       const model = params.model ?? 'gpt-5.5'
       const reasoningEffort = params.reasoning_effort ?? 'medium'
       const subagentToolSet = yield* resolveSubagentToolSet({
@@ -355,7 +355,7 @@ const subagentToolModule = makeNonRecursiveSubagentToolModule<ToolContext>({
         output: subagentResultText(Array.from(events)),
         subagentType: params.subagent_type,
         description: params.description,
-        subagentRunId,
+        subagentTurnId,
         startedAtMs,
         endedAtMs,
         model,

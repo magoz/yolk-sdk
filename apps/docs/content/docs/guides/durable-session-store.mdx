@@ -65,7 +65,7 @@ const events = runRuntime(
   {
     _tag: 'AppendInput',
     sessionId,
-    runId,
+    turnId,
     input: userMessage,
     expectedRevision
   },
@@ -73,7 +73,7 @@ const events = runRuntime(
 )
 ```
 
-The runtime loads the log, appends input/run events, streams the agent, then appends completed, awaiting-input, or failed run events.
+The runtime loads the log, appends input/run events, streams the agent, then appends completed, awaiting-input, or failed turn events.
 
 ## Resume HITL
 
@@ -82,7 +82,7 @@ const events = runRuntime(
   {
     _tag: 'AppendHitlResponse',
     sessionId,
-    runId,
+    turnId,
     response,
     expectedRevision
   },
@@ -94,12 +94,12 @@ Your route must verify the response matches a pending request for the authentica
 
 ## Recovery path
 
-On process restart, call `latestIncompleteRuntimeRun(log.events)`. If it returns a run, mark it interrupted or resume from your durable workflow/run system.
+On process restart, call `latestIncompleteRuntimeTurn(log.events)`. If it returns a turn, mark it interrupted or resume from your durable workflow/run system.
 
 ## Production notes
 
 - Use `expectedRevision` to reject stale writes.
 - Store event ids/revisions monotonically.
-- Persist terminal states before telling clients the run is settled.
+- Persist terminal states before telling clients the turn is settled.
 - Never trust client-provided tool definitions or pending HITL ids.
 - Keep app auth and session ownership outside the SDK store.

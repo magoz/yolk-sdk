@@ -5,19 +5,19 @@ import type { AgentChatMessage, AgentChatPart, ChatToolState } from '../src/chat
 
 /**
  * An edit can keep earlier model answers to the same user. A step whose batch moved into
- * another message has no row of its own: follow its card within that user turn instead.
+ * another message has no row of its own: follow its card within that round instead.
  */
 export const editedModelSteps = (
   before: ReadonlyArray<AgentChatMessage>,
   after: ReadonlyArray<AgentChatMessage>,
   modelSteps: ReadonlyMap<string, string>,
-  userTurns: ReadonlyMap<string, string>,
+  userRounds: ReadonlyMap<string, string>,
   placed: ReadonlyMap<string, ReadonlyArray<ToolCall>>
 ) => {
   const kept = new Set(after.map(message => message.id))
   const removed = new Set<string>()
 
-  for (const [step, userTurn] of userTurns) {
+  for (const [step, userRound] of userRounds) {
     const own = before.filter(message => modelSteps.get(message.id) === step)
 
     if (own.length > 0) {
@@ -26,7 +26,7 @@ export const editedModelSteps = (
     }
 
     const holds = (message: AgentChatMessage) =>
-      message.turnId === userTurn &&
+      message.roundId === userRound &&
       message.parts.some(
         part =>
           Predicate.isTagged(part, 'ToolCall') &&
@@ -34,7 +34,7 @@ export const editedModelSteps = (
       )
 
     if (
-      !after.some(message => message.turnId === userTurn) ||
+      !after.some(message => message.roundId === userRound) ||
       (before.some(holds) && !after.some(holds))
     )
       removed.add(step)
@@ -45,7 +45,7 @@ export const editedModelSteps = (
 
 /**
  * Whether folding `event` into `before` settles the chat, so no part may still be streaming after
- * it: a run's terminal event (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) the projection
+ * it: a turn's terminal event (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) the projection
  * applies, never a replay it skips by `eventId` (its state is the one before, which may stream).
  *
  * - `AgentError` settles as `AgentEnd` and `AgentAwaitingInput` do: all three end streaming text
@@ -87,7 +87,7 @@ const isStreamingPart = (part: AgentChatPart) =>
  *    result, never another call's.
  * 3. **No orphan results:** a tool result shown as its own system message has no call of the same
  *    step before it still waiting (`Called`) for that result.
- * 4. **One card per call:** no two tool parts of one turn (`turnId`) hold `Equal` calls (input
+ * 4. **One card per call:** no two tool parts of one round (`roundId`) hold `Equal` calls (input
  *    still streaming has no call yet and is skipped). A call that arrived late (its tool batch
  *    first) shares its finished part, never gets a second one (#449).
  * 5. **Settled:** with `settled: true` (pass `settlesChat(before, event)` for the event just
@@ -95,11 +95,12 @@ const isStreamingPart = (part: AgentChatPart) =>
  *    is still streaming, and no call is left `Called` while a finished part holds an `Equal`
  *    call (a stuck card beside its result, #449).
  *
- * A turn here is a user turn (`turnId`), unless `modelSteps` names the model step of the messages
- * (message id to a key; a fold that knows which model step created each message, as the property
- * generators do): then 4 and the stuck-card check of 5 compare only messages of one model step,
- * and skip messages it does not name. A model polling a call with a reused id repeats it in every
- * model step, and each poll shows a card of its own, so a fold with polls passes `modelSteps`.
+ * They are compared within a round (`roundId`), unless `modelSteps` names the model step of the
+ * messages (message id to a key; a fold that knows which model step created each message, as the
+ * property generators do): then 4 and the stuck-card check of 5 compare only messages of one model
+ * step, and skip messages it does not name. A model polling a call with a reused id repeats it in
+ * every model step, and each poll shows a card of its own, so a fold with polls passes
+ * `modelSteps`.
  *
  * Pass `distinctCalls: false` to skip 4 and the stuck-card check of 5 for a step a known limit
  * reaches (`knownLimits` in `chat-execution-output.property.test.ts`): no event tells the
@@ -146,7 +147,7 @@ export const chatInvariants = (
         .slice(0, index)
         .some(
           prior =>
-            prior.turnId === message.turnId &&
+            prior.roundId === message.roundId &&
             prior.parts.some(
               candidate =>
                 Predicate.isTagged(candidate, 'ToolCall') &&
@@ -160,9 +161,9 @@ export const chatInvariants = (
   }
 
   // The step each message's cards belong to: its model step when `modelSteps` names it, else none
-  // (skipped); without `modelSteps`, its user turn.
+  // (skipped); without `modelSteps`, its round.
   const stepOf = (message: AgentChatMessage) =>
-    options.modelSteps === undefined ? message.turnId : options.modelSteps.get(message.id)
+    options.modelSteps === undefined ? message.roundId : options.modelSteps.get(message.id)
 
   const calls = messages.flatMap(message => {
     const step = stepOf(message)

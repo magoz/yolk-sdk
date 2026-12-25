@@ -12,7 +12,7 @@ import * as HttpServerResponse from 'effect/http/HttpServerResponse'
 import { LLMDone, LLMProvider, LLMTextDelta, makeAgentLoopLayer } from '@yolk-sdk/agent/loop'
 import type { ToolExecutor } from '@yolk-sdk/agent/loop'
 import {
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   replayRuntimeSessionEvents,
   runRuntime,
   RuntimeRequest,
@@ -57,7 +57,7 @@ import { cloudflareRuntimeErrorToAgentError } from './cloudflare-error.ts'
 import { isCodexTokenFresh, makeCodexTokenBrokerRequest } from './codex-token-broker.ts'
 import { generatedSkillsetManifest } from './generated/skillset.ts'
 import {
-  interruptLatestIncompleteRun,
+  interruptLatestIncompleteTurn,
   loadRuntimeEventLogOrEmpty,
   makeRuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer,
@@ -481,7 +481,7 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
           readonly reasoningEffort?: AgentReasoningEffort
         },
         toRuntimeRequest: (
-          runId: string
+          turnId: string
         ) => AppendInputRuntimeRequest | AppendHitlResponseRuntimeRequest
       ) {
         const prepareEpoch = yield* live.beginPrepare()
@@ -493,9 +493,9 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
           return
         }
 
-        const activeRun = latestIncompleteRuntimeRun(loaded.success.events)
+        const activeTurn = latestIncompleteRuntimeTurn(loaded.success.events)
 
-        if (Option.isSome(activeRun) || (yield* driver.isActive(sessionId))) {
+        if (Option.isSome(activeTurn) || (yield* driver.isActive(sessionId))) {
           yield* sendConflict(socket)
 
           return
@@ -546,11 +546,11 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
         const message = input.message
         const expectedRevision = input.expectedRevision
 
-        return handleRuntimeAppend(socket, sessionId, socketId, input, runId =>
+        return handleRuntimeAppend(socket, sessionId, socketId, input, turnId =>
           RuntimeRequest.AppendInput({
             sessionId,
             input: message,
-            runId,
+            turnId,
             expectedRevision
           })
         )
@@ -570,11 +570,11 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
         const response = input.response
         const expectedRevision = input.expectedRevision
 
-        return handleRuntimeAppend(socket, sessionId, socketId, input, runId =>
+        return handleRuntimeAppend(socket, sessionId, socketId, input, turnId =>
           RuntimeRequest.AppendHitlResponse({
             sessionId,
             response,
-            runId,
+            turnId,
             expectedRevision
           })
         )
@@ -607,7 +607,7 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
           yield* live.reconnect(
             driver,
             sessionId,
-            interruptLatestIncompleteRun(sessionId, runtimeEventLogStorage)
+            interruptLatestIncompleteTurn(sessionId, runtimeEventLogStorage)
           )
           const log = yield* loadLogOrEmpty(sessionId)
           const messages = replayRuntimeSessionEvents(log.events)

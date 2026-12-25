@@ -17,7 +17,7 @@ import {
   runModelStep,
   ToolExecutor,
   type LLMRequest,
-  type RunInstruction
+  type TurnInstruction
 } from '../../src/loop'
 import { compactWindowMessages } from '../../src/compaction'
 import { applyAgentEventToChatProjection, makeAgentChatEventProjectionState } from '../../src/chat'
@@ -33,7 +33,7 @@ const echoExecutor = Layer.succeed(
   })
 )
 
-const catalog = (state: Schema.Json | undefined): RunInstruction => ({
+const catalog = (state: Schema.Json | undefined): TurnInstruction => ({
   key: 'catalog',
   state,
   render: current =>
@@ -176,7 +176,7 @@ describe('instructions in the loop', () => {
     })
   )
 
-  it.effect('keeps the instruction for later steps of the same run', () =>
+  it.effect('keeps the instruction for later steps of the same turn', () =>
     Effect.gen(function* () {
       const requests: Array<LLMRequest> = []
 

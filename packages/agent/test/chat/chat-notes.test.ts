@@ -53,11 +53,11 @@ const roundTrip = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S
 const subagentNote = NoteMessage.make({
   from: NoteFromSubagent.make({
     toolCallId: 'toolu_1',
-    parentRunId: 'run_1',
+    parentTurnId: 'run_1',
     title: 'Write like me',
     status: 'completed'
   }),
-  inReplyTo: { toolCallId: 'toolu_1', parentRunId: 'run_1' },
+  inReplyTo: { toolCallId: 'toolu_1', parentTurnId: 'run_1' },
   hop: 0,
   createdAtMs: 1_781_260_200_000,
   annotations: { delivery: 'd1' },
@@ -92,7 +92,7 @@ const build = (messages: ReadonlyArray<AgentMessage>) =>
   })
 
 describe('notes in the chat projection', () => {
-  it('builds note messages in the current turn, never as user messages', () => {
+  it('builds note messages in the current round, never as user messages', () => {
     const messages = build(transcript)
 
     expect(messages.map(message => message.role)).toEqual([
@@ -107,7 +107,7 @@ describe('notes in the chat projection', () => {
 
     expect(note).toMatchObject({
       role: 'note',
-      turnId: messages[0]?.turnId,
+      roundId: messages[0]?.roundId,
       createdAtMs: subagentNote.createdAtMs,
       annotations: { delivery: 'd1' },
       note: {
@@ -118,7 +118,7 @@ describe('notes in the chat projection', () => {
     })
 
     expect(note).not.toHaveProperty('author')
-    expect(messages[4]?.turnId).toBe(messages[0]?.turnId)
+    expect(messages[4]?.roundId).toBe(messages[0]?.roundId)
     expect(messages[3]).toMatchObject({ role: 'assistant', interrupted: { by: 'user' } })
   })
 
@@ -188,7 +188,7 @@ describe('notes in the chat projection', () => {
 
     // Before the live draft, which the tail rules must keep finding last.
     expect(next.map(message => message.role)).toEqual(['user', 'note', 'assistant'])
-    expect(next[1]?.turnId).toBe(owner[0]?.turnId)
+    expect(next[1]?.roundId).toBe(owner[0]?.roundId)
 
     const continued = applyAgentEventToChatMessages(next, LLMTextDelta.make({ text: ' it' }))
 
@@ -351,8 +351,8 @@ describe('notes in the chat projection', () => {
       ...terminal
     ])
 
-    expect(projection.chatMessages.map(message => message.turnId)).toEqual(
-      build([UserMessage.make({ content: 'go' }), ...terminal]).map(message => message.turnId)
+    expect(projection.chatMessages.map(message => message.roundId)).toEqual(
+      build([UserMessage.make({ content: 'go' }), ...terminal]).map(message => message.roundId)
     )
   })
 
@@ -412,7 +412,7 @@ describe('notes in the chat projection', () => {
     expect(fold([owner, note, set], [note, answer, set])).toEqual([owner, note, answer, set])
   })
 
-  it('shows a shown note the terminal lacks in the turn of the note it followed', () => {
+  it('shows a shown note the terminal lacks in the round of the note it followed', () => {
     const first = NoteMessage.make({ from: subagentNote.from, content: 'A' })
     const second = NoteMessage.make({ from: subagentNote.from, content: 'B' })
     const missed = UserMessage.make({ content: 'missed' })
@@ -447,7 +447,7 @@ describe('notes in the chat projection', () => {
         message.parts.some(part => Predicate.isTagged(part, 'Text') && part.content === 'B')
     )
 
-    expect(shownSecond?.turnId).toBe(shownFirst?.turnId)
+    expect(shownSecond?.roundId).toBe(shownFirst?.roundId)
     expect(toAgentMessages(projection.chatMessages).slice(-4)).toEqual([
       missed,
       first,
@@ -471,7 +471,7 @@ describe('notes in the chat projection', () => {
 
       const decoded = yield* Schema.decodeUnknownEffect(codec)({
         id: 'm',
-        turnId: 't',
+        roundId: 't',
         sequence: 0,
         role: 'note',
         parts: []

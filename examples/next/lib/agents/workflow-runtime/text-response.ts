@@ -13,10 +13,10 @@ import {
   makeSubagentToolResult,
   makeToolExecutorLayer,
   subagentResultFromEvents,
-  subagentToolRunId,
+  subagentToolTurnId,
   type SubagentDefinition,
-  type SubagentRunError,
-  type SubagentRunResult,
+  type SubagentTurnError,
+  type SubagentTurnResult,
   type SubagentToolResultInput,
   type ToolModule
 } from '@yolk-sdk/agent/tools'
@@ -147,7 +147,7 @@ const toolRegistryErrorToToolError = (error: { readonly message: string }) =>
 
 const unexpectedSubagentFailureMessage = 'Unexpected subagent failure'
 
-const subagentRunErrorFromUnknown = (error: unknown): SubagentRunError => {
+const subagentTurnErrorFromUnknown = (error: unknown): SubagentTurnError => {
   if (error instanceof ToolError) {
     return runtimeErrorToAgentError(error)
   }
@@ -169,13 +169,13 @@ type SubagentFailureToolResultInput = SubagentResultToolResultInput & {
 }
 
 type SubagentCompletedToolResultInput = SubagentResultToolResultInput & {
-  readonly result: SubagentRunResult
+  readonly result: SubagentTurnResult
 }
 
 type SubagentFailureRecoveryInput = Omit<SubagentFailureToolResultInput, 'endedAtMs' | 'error'>
 
 export const makeSubagentFailureToolResult = (input: SubagentFailureToolResultInput) => {
-  const error = subagentRunErrorFromUnknown(input.error)
+  const error = subagentTurnErrorFromUnknown(input.error)
 
   return makeSubagentToolResult({
     ...input,
@@ -511,7 +511,7 @@ export const makeAgentTextRuntime = (
           (({ call, context, params }) =>
             Effect.gen(function* () {
               const startedAtMs = yield* Clock.currentTimeMillis
-              const subagentRunId = subagentToolRunId(call.id)
+              const subagentTurnId = subagentToolTurnId(call.id)
 
               const reasoningEffort = input.reasoningEffort ?? baseConfig.reasoningEffort
 
@@ -560,7 +560,7 @@ export const makeAgentTextRuntime = (
                     callId: call.id,
                     subagentType: params.subagent_type,
                     description: params.description,
-                    subagentRunId,
+                    subagentTurnId,
                     startedAtMs,
                     endedAtMs,
                     model,
@@ -572,7 +572,7 @@ export const makeAgentTextRuntime = (
                   callId: call.id,
                   subagentType: params.subagent_type,
                   description: params.description,
-                  subagentRunId,
+                  subagentTurnId,
                   startedAtMs,
                   model,
                   reasoningEffort

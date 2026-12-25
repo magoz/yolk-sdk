@@ -138,7 +138,7 @@ export {
   hitlResponseEvent,
   isSubagentAcceptedToolResult,
   isSubagentObservationToolResult,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   ToolApprovalDenied,
   ToolApprovalGranted,
   ToolApprovalRequested,

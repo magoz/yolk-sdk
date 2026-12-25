@@ -27,9 +27,9 @@ request that ends on an assistant turn on Claude 4.6 and later.
 
 - `AgentMessage` gets a fourth member, `NoteMessage` (tag `Note`): content that reaches the agent
   from someone other than the owner or the agent itself. Fields: `from`, a tagged union of senders
-  (`Subagent { toolCallId, parentRunId, title, status? }`, `Agent { sessionId, name }`, `Parent`,
+  (`Subagent { toolCallId, parentTurnId, title, status? }`, `Agent { sessionId, name }`, `Parent`,
   `Schedule { id, label, createdBy?, outcome? }`; new kinds are added as members), `inReplyTo?`
-  (`{ toolCallId, parentRunId }`, display and lowering only, never a fence), `hop?` (a non-negative
+  (`{ toolCallId, parentTurnId }`, display and lowering only, never a fence), `hop?` (a non-negative
   integer the host counts agent-to-agent hops with), `content`, `createdAtMs?` and `annotations?`.
   `status` and `outcome` are the host's own words (`completed`, `matched`, …), not a Yolk
   vocabulary. No generic "host" kind until a concrete use needs one.

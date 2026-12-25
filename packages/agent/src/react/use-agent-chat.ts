@@ -26,7 +26,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import {
   AgentChatAction,
-  AgentChatDeleteTurnResult,
+  AgentChatDeleteRoundResult,
   AgentChatEditUserMessageResult,
   AgentChatHitlResponseResult,
   AgentChatRegenerateResult,
@@ -38,10 +38,10 @@ import {
   reduceAgentChatState
 } from '../chat/chat-core.ts'
 import {
-  DeleteChatTurnResult,
+  DeleteChatRoundResult,
   EditChatUserMessageResult,
   RegenerateChatMessagesResult,
-  deleteChatTurn,
+  deleteChatRound,
   editChatUserMessage,
   regenerateChatMessagesFrom,
   toAgentMessages
@@ -53,7 +53,7 @@ export type AgentChatTransportRequest = Omit<StreamAgentEventsRequest, 'signal'>
    * With `hitlResponses`: the pause the answer is for, the `eventId` of the latest
    * `AgentAwaitingInput` this chat applied that holds its request (`state.hitlPauses`). Absent when
    * no such pause carried an `eventId`. Durable transports send it with the answer, for example as
-   * `pause` on `streamAgentRunHitlResponseEventStreamUntilTerminal`; the default transport ignores
+   * `pause` on `streamAgentTurnHitlResponseEventStreamUntilTerminal`; the default transport ignores
    * it.
    */
   readonly pause?: string
@@ -258,22 +258,22 @@ export function useAgentChat({
     [canSubmitText, submitMessage]
   )
 
-  const deleteTurn = useCallback(
-    (messageId: string): AgentChatDeleteTurnResult => {
+  const deleteRound = useCallback(
+    (messageId: string): AgentChatDeleteRoundResult => {
       if (isRunning || isWaiting || abortControllerRef.current !== null) {
-        return AgentChatDeleteTurnResult.Ignored()
+        return AgentChatDeleteRoundResult.Ignored()
       }
 
-      const next = deleteChatTurn(state.chatMessages, messageId)
+      const next = deleteChatRound(state.chatMessages, messageId)
 
-      if (DeleteChatTurnResult.$is('NotFound')(next)) {
-        return AgentChatDeleteTurnResult.Ignored()
+      if (DeleteChatRoundResult.$is('NotFound')(next)) {
+        return AgentChatDeleteRoundResult.Ignored()
       }
 
-      dispatch(AgentChatAction.DeleteTurn({ messageId }))
+      dispatch(AgentChatAction.DeleteRound({ messageId }))
 
-      return AgentChatDeleteTurnResult.Deleted({
-        turnStartMessageId: next.turnStartMessageId,
+      return AgentChatDeleteRoundResult.Deleted({
+        roundStartMessageId: next.roundStartMessageId,
         deletedMessageIds: next.deletedMessageIds
       })
     },
@@ -434,7 +434,7 @@ export function useAgentChat({
     submitQuestionResponse,
     submitInputResponse,
     submitInteractionResponse,
-    deleteTurn,
+    deleteRound,
     regenerateFrom,
     editUserMessage,
     stop,

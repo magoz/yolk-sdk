@@ -54,7 +54,7 @@ type HostConversationEntry =
       readonly revision: number
       readonly seq: number
       readonly message: AgentMessage
-      readonly runId?: string
+      readonly turnId?: string
     }
   | {
       readonly kind: 'compaction'
@@ -62,7 +62,7 @@ type HostConversationEntry =
       readonly revision: number
       readonly seq: number
       readonly compaction: HostCompactionPayload
-      readonly runId?: string
+      readonly turnId?: string
     }
 
 type HostCompactionPayload =
@@ -85,7 +85,7 @@ type HostCompactionPayload =
 ```
 
 Production stores usually also keep a small session state row with the active revision, next sequence
-number, usage, active run id, and HITL state.
+number, usage, active turn id, and HITL state.
 
 ## Project messages for the model
 
@@ -248,7 +248,7 @@ const summarizeAndPersist = async (input: {
 ```
 
 `hostSummarizeCompaction` and `hostAppendCompaction` are app-owned. Your storage append should verify
-the active run id and expected sequence so a stale run cannot compact or append to a newer transcript.
+the active turn id and expected sequence so a stale turn cannot compact or append to a newer transcript.
 When a previous compaction exists, the summarizer must fold both its `summary` and `recent` text into
 the new summary before the leading synthetic checkpoint is dropped.
 
@@ -339,7 +339,7 @@ Optional inputs cover long-running steps:
 - `retainForStep: true` reuses the compacted messages if the same messages are sent again after a
   transient failure. Create one wrapper per step and run one stream at a time.
 - `onRejectedUsage` reports usage the provider streamed for the rejected request, so you can keep it
-  out of the context reading. Run totals already include it, so do not add it again.
+  out of the context reading. Turn totals already include it, so do not add it again.
 - `onRetry` runs before the retry. Supply it only if you can clear provisional tool input: the wrapper
   then also recovers after a tool call has started streaming.
 
@@ -389,7 +389,7 @@ overflow compaction retry per provider stream.
 - Project checkpoints only at model/provider boundaries.
 - Keep the latest instruction message of each key after the checkpoint when you use host
   instructions.
-- Guard compaction writes with active run id and expected sequence.
+- Guard compaction writes with active turn id and expected sequence.
 - Ignore failed compaction rows during projection.
 - Merge previous compactions by passing both `previousSummary` and `previousRecent`, then drop the
   leading checkpoint from the new summary input.

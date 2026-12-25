@@ -111,8 +111,8 @@ export type StoredToolPlan = {
 
 /**
  * Host-implemented storage of staged tool plans, scoped by the host to the conversation that
- * stages and reviews them (a review usually runs in a later step or run than the script, so the
- * scope must outlive one run). Every operation is keyed within `scope`.
+ * stages and reviews them (a review usually runs in a later step or turn than the script, so the
+ * scope must outlive one turn). Every operation is keyed within `scope`.
  *
  * - `put` inserts a plan once, keyed by `plan.id`, atomically: insert-or-compare in one statement
  *   or transaction (for example `INSERT ... ON CONFLICT DO NOTHING`, then read the stored digest).
@@ -222,7 +222,7 @@ export type ToolPlanOptions = {
   /**
    * The plan id of a staging (code mode) call; default the call id. Staged keys are
    * `<planId>/s<n>`. Return an id unique within the store's scope and stable for the same call
-   * across re-executions (a re-executed script must save the same id), for example the run, step,
+   * across re-executions (a re-executed script must save the same id), for example the turn, step,
    * and call id when provider call ids repeat across steps. Empty or untrimmed ids disable `stage`
    * for that call.
    */
