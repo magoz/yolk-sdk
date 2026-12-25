@@ -18,7 +18,7 @@ const events = streamAgentEventStreamUntilTerminal({
 })
 
 for await (const event of Stream.toAsyncIterable(events)) {
-  // update state or project into UI; to save it, encode it: Schema.encodeEffect(AgentEvent)(event)
+  // update state or project into UI; before you save it, run it through Schema.encodeEffect(AgentEvent)
 }
 ```
 
