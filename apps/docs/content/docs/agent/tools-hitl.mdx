@@ -1008,7 +1008,8 @@ const execute = input =>
 ```
 
 Acceptance completes the launch tool call, not the child. It emits no `SubagentCompleted` or child
-usage. Keep logical `subagent:<callId>` identity separate from the physical Workflow run id.
+usage. Keep logical `subagent:<callId>` identity separate from the host's own id
+of what runs the child (`hostRunId`, for example a Workflow run's).
 Hosts may deliver later findings automatically or expose their own authenticated observation tools;
 when observations are separate calls, use distinct tool-call ids rather than a second result for the
 original launch call. Do not charge the same child usage again.

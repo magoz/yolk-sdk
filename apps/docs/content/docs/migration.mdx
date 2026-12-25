@@ -143,7 +143,7 @@ around that output: take it out, convert the rest, put it back.
 
 - These keep their names, because they are not a step, turn or round of Yolk: the `x-workflow-run-id` header, the Cloudflare runtime's tables and keys, the harness's `runId`,
   tool runs, and voice turns.
-- If your host makes `subagent_observation` results itself, write `subagent_turn_id`, `parent_turn_id` and `host_run_id`. With the old key the loop takes the observation for the child's end. If your
+- If your host makes `subagent_observation` results itself, write `subagent_turn_id`, `parent_turn_id` and `host_run_id`. With the old `subagent_run_id` the loop takes the observation for the child's end. If your
   lookup tool takes a parent's id, an old acknowledgement in the transcript still tells the model to
   call it `parent_run_id`: refuse a key the tool does not take and name the ones it does, or the lookup
   runs without the parent and finds another child.
