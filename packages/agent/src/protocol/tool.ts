@@ -291,7 +291,7 @@ export type ToolLoading = typeof ToolLoading.Type
  */
 export type ToolExposure =
   | {
-      readonly callableBy?: 'all' | 'model'
+      readonly callableBy?: 'all' | 'model' | undefined
       readonly discovery?: never | undefined
       readonly loading?: ToolLoading
     }

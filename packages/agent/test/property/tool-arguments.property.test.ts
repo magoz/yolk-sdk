@@ -165,9 +165,10 @@ const sample = (
 
       return value
     }
-  }
 
-  return {}
+    default:
+      return {}
+  }
 }
 
 const makeSampler = (absent: Sampler['absent'], present: ReadonlyArray<boolean>): Sampler => {

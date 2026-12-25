@@ -159,7 +159,7 @@ const startWorkflowStreamServer = async () => {
       })
     )
 
-    completionsReleased.then(() => {
+    void completionsReleased.then(() => {
       const endedAtMs = Date.now()
       writeEvent(
         response,

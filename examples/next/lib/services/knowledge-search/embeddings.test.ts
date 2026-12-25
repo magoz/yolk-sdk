@@ -198,7 +198,7 @@ describe('OpenAI knowledge embeddings', () => {
         )
 
         if (!Result.isFailure(result)) {
-          expect.fail(`Expected invalid response indices ${indices} to fail`)
+          expect.fail(`Expected invalid response indices ${indices.join()} to fail`)
         }
 
         expect(Predicate.isTagged(result.failure, 'KnowledgeEmbeddingError')).toBe(true)

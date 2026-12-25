@@ -124,15 +124,6 @@ const makeOpenCodeGoProtocolLayer = (
             ...reasoningOptions
           })
         }
-
-        default:
-          return yield* Effect.fail(
-            new LLMError({
-              cause: 'validation_error',
-              message: 'Unsupported OpenCode Go protocol',
-              retryable: false
-            })
-          )
       }
     })
   )

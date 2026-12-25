@@ -2224,7 +2224,7 @@ describe('faults', () => {
         const responses = await pair
         const statuses = responses.map(response => response.status)
 
-        expect([...statuses].sort()).toEqual([200, 503])
+        expect([...statuses].sort((a, b) => a - b)).toEqual([200, 503])
 
         const applied = responses.find(response => response.status === 200)
 

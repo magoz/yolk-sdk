@@ -49,7 +49,7 @@ const echoTool = (
     description: `${name} tool`,
     parameters: LookupParams,
     access: 'read',
-    callableBy: options.callableBy ?? 'all',
+    callableBy: options.callableBy,
     approval: options.approval,
     isEnabled: options.isEnabled,
     execute: ({ call, context, params, nested }) => {

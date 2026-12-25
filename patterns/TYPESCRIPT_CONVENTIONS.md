@@ -266,7 +266,8 @@ This project uses strict TypeScript settings. Do not weaken them:
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
-    "exactOptionalPropertyTypes": true
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedSideEffectImports": true
   }
 }
 ```

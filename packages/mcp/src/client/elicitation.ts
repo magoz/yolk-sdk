@@ -292,7 +292,11 @@ const decodeElicitation = (server: string, key: string, raw: unknown) =>
 
     const params = yield* Schema.decodeUnknownEffect(FormElicitationParams)(request.params).pipe(
       Effect.catch(error =>
-        inputRequiredError(server, 'malformed', `${position} is not a form elicitation: ${error}`)
+        inputRequiredError(
+          server,
+          'malformed',
+          `${position} is not a form elicitation: ${String(error)}`
+        )
       )
     )
 
@@ -346,7 +350,11 @@ export const decodeMcpInputRequired = (input: {
 
     const payload = yield* Schema.decodeUnknownEffect(InputRequiredPayload)(input.raw).pipe(
       Effect.catch(error =>
-        inputRequiredError(input.server, 'malformed', `Invalid InputRequiredResult: ${error}`)
+        inputRequiredError(
+          input.server,
+          'malformed',
+          `Invalid InputRequiredResult: ${String(error)}`
+        )
       )
     )
 

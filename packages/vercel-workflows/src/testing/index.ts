@@ -383,7 +383,7 @@ const platformFatalError = (message: string, cause: unknown) => {
 const platformErrorMessage = async (value: unknown): Promise<string> => {
   if (Predicate.hasProperty(value, 'then') && Predicate.isFunction(value.then)) {
     try {
-      return `Promise rejection: ${await platformErrorMessage(await value)}`
+      return `Promise rejection: ${await platformErrorMessage(await Promise.resolve(value))}`
     } catch (rejection) {
       return `Promise rejection: ${await platformErrorMessage(rejection)}`
     }
@@ -894,7 +894,9 @@ export class TestWorkflowWorld {
             return run.returnValue as TResult
           }
 
-          throw run.runError ?? new TestWorkflowRunCancelledError(run.runId)
+          const error: unknown = run.runError ?? new TestWorkflowRunCancelledError(run.runId)
+
+          throw error
         })
       }
     }

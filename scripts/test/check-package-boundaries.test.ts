@@ -336,7 +336,11 @@ describe('classification core boundary', () => {
 
     const leak = violationsFor(root, 'packages/agent/src/classification/leak.ts')
 
-    expect(leak.map(violation => [violation.specifier, violation.forbidden]).sort()).toEqual([
+    expect(
+      leak
+        .map(violation => [violation.specifier, violation.forbidden])
+        .sort(([a = ''], [b = '']) => (a < b ? -1 : 1))
+    ).toEqual([
       ['../providers/vercel/ai-gateway-classifier.ts', '@yolk-sdk/agent/providers'],
       ['@yolk-sdk/agent/providers/vercel/ai-gateway-classifier', '@yolk-sdk/agent/providers'],
       ['node:fs', 'node:']

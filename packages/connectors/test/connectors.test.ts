@@ -741,9 +741,10 @@ describe('@yolk-sdk/connectors', () => {
 
       Object.setPrototypeOf(inherited, { leaked: 'nope' })
 
-      const sparse = { tags: ['first', 'second'] }
+      const sparse = { tags: new Array<string>(2) }
 
-      delete sparse.tags[0]
+      sparse.tags[1] = 'second'
+
       const nestedDate = { when: new Date('2020-01-01T00:00:00.000Z') }
       const nestedMap = { bag: new Map() }
       const nestedClass = { box: new Box() }

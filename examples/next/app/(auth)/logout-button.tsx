@@ -13,11 +13,11 @@ type LogoutButtonProps = Omit<ComponentProps<typeof Button>, 'tw'> & {
 export const LogoutButton = ({ className, asChild, ...props }: LogoutButtonProps) => {
   // const sendTelegram = useSendTelegram()
 
-  const handleLogout = async () => {
+  const handleLogout = () => {
     // const { data: session } = await authClient.getSession()
     // const email = session?.user.email ?? 'Unknown'
 
-    authClient.signOut({
+    void authClient.signOut({
       fetchOptions: {
         onSuccess: async () => {
           // sendTelegram(`🚪 User logged out: ${email}`)

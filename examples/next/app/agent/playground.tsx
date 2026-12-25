@@ -1108,7 +1108,7 @@ export function AgentPlayground({
         return
       }
 
-      processAttachmentFiles(files, attachments).then(processedAttachments => {
+      void processAttachmentFiles(files, attachments).then(processedAttachments => {
         const readyAttachments = Arr.filter(processedAttachments, isReadyAttachment)
         const failedAttachments = Arr.filter(processedAttachments, isFailedAttachment)
 
@@ -1162,7 +1162,7 @@ export function AgentPlayground({
             )
 
             setAttachments(remainingAttachments)
-            processAttachmentFiles([attachment.file], remainingAttachments).then(
+            void processAttachmentFiles([attachment.file], remainingAttachments).then(
               processedAttachments => {
                 setAttachments(current => [...current, ...processedAttachments])
 

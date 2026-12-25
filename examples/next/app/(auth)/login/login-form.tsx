@@ -16,7 +16,7 @@ export const LoginForm = () => {
   const [isProcessing, startTransition] = useTransition()
   const router = useRouter()
 
-  const handleLogin = async (e: FormEvent) => {
+  const handleLogin = (e: FormEvent) => {
     e.preventDefault()
     startTransition(async () => {
       setErrorMessage(null)
