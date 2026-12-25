@@ -706,7 +706,8 @@ const resolveHostTools = (context: HostContext) =>
 ```
 
 - The model calls `review_plan({ planId, planDigest })` with the values the script reported. Call
-  validation loads the plan from the store: present, in scope, digests matching, not yet applied.
+  validation loads the plan from the store: present, in scope, digests matching, not yet claimed by
+  a review.
 - Render the `tool_plan_review` kind with
   `previewStoredToolPlan({ toolSet, planId, planDigest, offset })`: one page of at most 50 calls,
   each with its staged `params` and the tool's [change preview](#preview-the-change) (`preview`,

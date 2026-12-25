@@ -120,6 +120,35 @@ above are in code only.
 - The client validates a request's messages and HITL responses before sending them. An invalid one
   fails with `AgentTransportError` instead of reaching your server.
 
+### Next canary: optional fields say when they take `undefined`
+
+An optional input that accepts `undefined` now has the type `field?: T | undefined`. This matters
+only if you compile with `exactOptionalPropertyTypes`: where you copy such a field into your own
+type, add `| undefined` there or leave the field out when it is not set.
+
+- `state.sessionEvents` of `useAgentChat` was `any` by mistake and is typed again, so code that uses
+  it may show type errors. `UseAgentChatResult` names what the hook returns.
+- `CodeModeCatalogSummary` rejects a namespace with `description: undefined`. Leave it out.
+- The compiler refuses an unknown `protocol` for OpenCode Go. It was an `LLMError` before.
+
+### Next canary: a plan review's answers speak of that review
+
+If your code or your tests match the text of a [staged plan](./agent/tools-hitl) review, update it.
+Prefer the `state` and call statuses in `structuredContent`, which keep their names.
+
+| Before                                                   | After                                                                                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Plan … was not applied: … Nothing was applied.`         | `This review of plan … applied nothing: …`                                                                                                  |
+| `The plan review could not be applied: …`                | `This review applied nothing: …`                                                                                                            |
+| `Applying plan …` at the start of an interrupted review  | `This review of plan …`                                                                                                                     |
+| `already reviewed and applied`                           | `already claimed by a review`                                                                                                               |
+| `The plan is unchanged and can still be applied`, always | that it can, only when a new read found the plan unclaimed; otherwise the reason it cannot, or `If no other review did` when the read fails |
+
+- An interrupted review lists the selected calls also when the plan cannot be read. Their `toolName`
+  is then `unknown tool`, unless the ledger names it.
+- `isLedgered` must be pure: given the same call, it answers the same. An interrupted review asks it
+  again.
+
 ### Canary.196: Fastmail refuses a future-dated draft without its schedule
 
 `fastmail.send_verified_message` compares the draft's `Date`. If you save drafts dated in the future,
