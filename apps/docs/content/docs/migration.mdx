@@ -102,11 +102,9 @@ around that output: take it out, convert the rest, put it back.
   the id `subagent:<call id>` of the call it answers, with `type: 'subagent_accepted'` and
   `status: 'accepted'`, with `type: 'subagent_observation'`, or with every field
   `makeSubagentToolResult` writes. If you gave that function an id of your own, the text it puts around
-  the answer (`<subagent_result>`) has to be there too. Everything else stays byte for byte, and so does
-  the result of a tool a provider ran.
+  the answer (`<subagent_result>`) has to be there too. Everything else stays byte for byte, and so does the result of a tool a provider ran, also where the chat shows it as a `ToolResult` part of an assistant message.
 - **Say so where it cannot tell.** The second argument, `{ isSubagentContent }`, gets the content and its
-  call's id: return `true` for a subagent's result it would miss (you changed the text, or added a
-  `type`), `false` for a tool's own output that looks like one, `undefined` for the rest. Afterwards,
+  call's id: return `true` for a subagent's result it would miss (you changed the text, or the tool ledger shortened it, or you added a `type`), `false` for a tool's own output that looks like one, `undefined` for the rest. Afterwards,
   search what you converted for `subagent_run_id`: each hit is a tool's own, or one to name.
 - **It cannot convert** your own columns and JSON paths (`event->>'runId'`, an index on `_tag`), or JSON
   you built yourself from Yolk's values.

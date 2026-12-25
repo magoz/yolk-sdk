@@ -32,9 +32,10 @@ release.
   finished result. Under an id the host chose, a finished result also needs the text Yolk puts
   around it. An observation's nested result follows the same rule. What does not meet it stays byte
   for byte, and a provider's own tool result is never looked at, because Yolk makes subagent results
-  for host calls only. A host that knows better says so per content (`isSubagentContent`: Yolk's, or
-  not); the conversion does not guess, because a wrong rename damages a tool's data and a missed one
-  can still be found.
+  for host calls only. In a chat its part looks like a host's, so the message's `role` decides: the
+  chat puts a host's result part in a `system` message, a provider's in the `assistant` message. A
+  host that knows better says so per content (`isSubagentContent`: Yolk's, or not); the conversion
+  does not guess, because a wrong rename damages a tool's data and a missed one can still be found.
 - What was saved keeps its content. Ids stay (`turn-0` stays the id of a stored round), and so does
   text a model read, such as `parent_run_id=…` in a subagent's acknowledgement.
 - What is saved or sent still goes through its Schema's encode, never a plain `JSON.stringify`: the
