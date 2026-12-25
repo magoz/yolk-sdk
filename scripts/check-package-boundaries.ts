@@ -324,6 +324,29 @@ const rules: ReadonlyArray<BoundaryRule> = [
     forbiddenImports: ['node:', '@vercel/sandbox', '@yolk-sdk/sandbox/vercel']
   },
   {
+    // The one-time conversion of saved names is for hosts' migrations: no code reads the old
+    // format (ADR 0028).
+    packageDir: 'packages/agent/src',
+    forbiddenImports: ['@yolk-sdk/agent/convert-saved-names'],
+    excludedDirs: ['packages/agent/src/convert-saved-names']
+  },
+  ...[
+    'packages/codemode/src',
+    'packages/files/src',
+    'packages/harness/src',
+    'packages/knowledge/src',
+    'packages/mcp/src',
+    'packages/pool/src',
+    'packages/sandbox/src',
+    'packages/vercel-workflows/src',
+    'cloudflare/agent/src',
+    'examples/next/app',
+    'examples/next/lib'
+  ].map(packageDir => ({
+    packageDir,
+    forbiddenImports: ['@yolk-sdk/agent/convert-saved-names']
+  })),
+  {
     // Agent never imports code mode: code mode builds on the agent tool contract.
     packageDir: 'packages/agent/src',
     forbiddenImports: ['@yolk-sdk/codemode']
