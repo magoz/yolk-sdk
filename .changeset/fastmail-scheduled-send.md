@@ -10,5 +10,5 @@ sent; after `fastmail_schedule_unconfirmed`, look in Scheduled and Sent and do n
 `fastmail.cancel_scheduled_send` stops a scheduled email and moves it back to Drafts.
 
 `fastmail.send_verified_message` now also refuses a draft dated in the future when
-`scheduledSendAt` is omitted. The typed outputs of the send actions include `sendAt` and
+`scheduledSendAt` is omitted, and any draft with a repeated or unreadable `Date` header. The typed outputs of the send actions include `sendAt` and
 `undoStatus`.
