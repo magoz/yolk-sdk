@@ -4,7 +4,7 @@
   "covers": [
     {
       "path": "packages/agent/src/tools/plan.ts",
-      "sha256": "58e3de0a20c124c7cb730ac53c0cdb0be9d2369f14c1c4117f0a545fd05878dc"
+      "sha256": "8e84c59aca09ea474f8fbdb6ddcf975d5a9b124b19e3c8cfe73cb0c243f2f3bd"
     },
     {
       "path": "packages/agent/src/tools/plan-runtime.ts",
@@ -16,11 +16,11 @@
     },
     {
       "path": "packages/agent/src/tools/registry.ts",
-      "sha256": "80ef2269a79359ea9284379cd95fd430086243066a4327c9efa40d1db1c2a206"
+      "sha256": "8b0653871a17fdcb54e9103ba3cfaa89f10cba657e1d7a398838ff0fc0d9f8dc"
     },
     {
       "path": "packages/agent/src/tools/ledger.ts",
-      "sha256": "c9f7437a41fe3f3fc6f50b64ed5848d6974986299ce2a4419d9edd5acc2cfd12"
+      "sha256": "ea998b7548d16c9caf64472dbf558cac8f11a33bc70cdd1969697523647b1945"
     }
   ],
   "checks": [
