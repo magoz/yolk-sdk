@@ -177,6 +177,21 @@ describe('convert saved names', () => {
     })
   )
 
+  // A converter that a value of another kind can enter by its keys would leave some of it old.
+  it.effect.each(recordings)('refuses $from in every other converter, or converts all of it', own =>
+    Effect.gen(function* () {
+      for (const value of yield* values(`canary-196/${own.from}`)) {
+        const expected = yield* Effect.fromResult(own.convert(value))
+
+        for (const other of recordings) {
+          const result = other.convert(value)
+
+          if (Result.isSuccess(result)) expect(result.success).toEqual(expected)
+        }
+      }
+    })
+  )
+
   it.effect.each(['chat-paused.json', 'chat-paused-before-executions.json'])(
     'continues the converted chat state %s',
     file =>
@@ -300,7 +315,11 @@ describe('what the conversion refuses', () => {
       {
         toolCallId: 'call_1',
         content: '',
-        structuredContent: { subagent_turn_id: 'subagent:call_1', subagent_type: 'research' }
+        structuredContent: {
+          type: 'subagent_accepted',
+          status: 'accepted',
+          subagent_turn_id: 'subagent:call_1'
+        }
       },
       'AlreadyNew $.structuredContent.subagent_turn_id'
     ],

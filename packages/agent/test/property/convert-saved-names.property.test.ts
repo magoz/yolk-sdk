@@ -39,7 +39,11 @@ import {
   ChatToolStateSchema
 } from '@yolk-sdk/agent/chat'
 import { RuntimeSessionEvent, TurnAwaitingInput } from '@yolk-sdk/agent/runtime'
-import { makeSubagentAcceptedToolResult, makeSubagentToolResult } from '@yolk-sdk/agent/tools'
+import {
+  formatSubagentResult,
+  makeSubagentAcceptedToolResult,
+  makeSubagentToolResult
+} from '@yolk-sdk/agent/tools'
 import {
   convertSavedAgentEvent,
   convertSavedAgentMessage,
@@ -54,7 +58,7 @@ import {
   convertSavedToolResult,
   type SavedNamesConversionError
 } from '@yolk-sdk/agent/convert-saved-names'
-import { isJsonObject, opaqueKeys, toOldNames } from '../saved-names/old-names.ts'
+import { foreignId, isJsonObject, opaqueKeys, toOldNames } from '../saved-names/old-names.ts'
 import { propertyOptions } from './property-options'
 
 /** Old and new names where they are not Yolk's: a conversion that goes by key alone changes it. */
@@ -73,7 +77,7 @@ const foreign: Schema.JsonObject = {
   nested: [{ turnId: 'theirs', parentRunId: 'theirs' }]
 }
 
-const content = (result: ToolResult): Schema.Json =>
+const content = (result: ToolResult): Schema.JsonObject =>
   JSON.parse(JSON.stringify(result.structuredContent))
 
 /** What a tool result's `structuredContent` can hold, by the call it answers. */
@@ -94,25 +98,34 @@ const structuredContents = (toolCallId: string): ReadonlyArray<Schema.Json> => {
 
   const own = content(finished(makeSubagentTurnId(toolCallId)))
 
+  const observation = {
+    type: 'subagent_observation',
+    subagent_turn_id: makeSubagentTurnId(toolCallId),
+    parent_turn_id: 'turn-1',
+    tool_call_id: 'call_0',
+    turns: 'the host’s own key'
+  }
+
   return [
     foreign,
     own,
     content(finished('an-id-the-host-chose')),
-    content(
-      makeSubagentAcceptedToolResult({
-        callId: 'call',
-        workflowRunId: 'workflow-run-1',
-        parentTurnId: 'turn-1'
-      })
-    ),
     {
-      type: 'subagent_observation',
-      subagent_turn_id: makeSubagentTurnId(toolCallId),
-      parent_turn_id: 'turn-1',
-      tool_call_id: 'call_0',
-      turns: 'the host’s own key',
-      result: { toolCallId: 'call', content: '12C', structuredContent: own }
+      ...content(
+        makeSubagentAcceptedToolResult({
+          callId: 'call',
+          workflowRunId: 'workflow-run-1',
+          parentTurnId: 'turn-1'
+        })
+      ),
+      subagent_turn_id: makeSubagentTurnId(toolCallId)
     },
+    { ...observation, result: { toolCallId, content: '12C', structuredContent: own } },
+    { ...observation, result: own },
+    // Look-alikes, each one thing short of Yolk's own.
+    { ...observation, subagent_turn_id: foreignId },
+    { ...own, subagent_turn_id: foreignId, model: null },
+    { ...observation, type: 'subagent_accepted', status: 'accepted', subagent_turn_id: foreignId },
     ['not', 'an', 'object']
   ]
 }
@@ -128,13 +141,14 @@ const withForeignJson = (value: Schema.Json, choice: number): Schema.Json => {
   if (!isJsonObject(value)) return value
 
   const toolCallId = value['toolCallId']
+  const contents = structuredContents(Predicate.isString(toolCallId) ? toolCallId : '')
+  const chosen = contents[choice % contents.length] ?? null
 
   const entries = Object.entries(value).map(([key, current], index) => {
-    if (key === 'structuredContent') {
-      const contents = structuredContents(Predicate.isString(toolCallId) ? toolCallId : '')
+    if (key === 'structuredContent') return [key, chosen]
 
-      return [key, contents[choice % contents.length] ?? null]
-    }
+    // What tells a finished result under an id of the host's own.
+    if (key === 'content' && 'structuredContent' in value) return [key, formatSubagentResult('12C')]
 
     if (key === 'instruction') return [key, current]
 

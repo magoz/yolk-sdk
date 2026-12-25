@@ -57,11 +57,27 @@ export const isJsonObject = (value: Schema.Json | undefined): value is Schema.Js
 
 const renamed = (keys: ReadonlyMap<string, string>, key: string) => keys.get(key) ?? key
 
+/** The start of every id the property test gives content that is not Yolk's. */
+export const foreignId = 'theirs'
+
+const isSubagentContent = (value: Schema.Json): value is Schema.JsonObject => {
+  const id = isJsonObject(value) ? value['subagent_turn_id'] : undefined
+
+  return Predicate.isString(id) && !id.startsWith(foreignId)
+}
+
+const isProviderResult = (value: Schema.JsonObject) =>
+  Predicate.isTagged(value, 'ProviderToolResult') || Predicate.isTagged(value, 'ProviderCompleted')
+
 const oldSubagentContent = (content: Schema.JsonObject): Schema.Json =>
   Object.fromEntries(
     Object.entries(content).map(([key, value]) => [
       renamed(oldSubagentKeys, key),
-      key === 'result' ? toOldNames(value) : value
+      key !== 'result'
+        ? value
+        : isSubagentContent(value)
+          ? oldSubagentContent(value)
+          : toOldNames(value)
     ])
   )
 
@@ -78,13 +94,11 @@ export const toOldNames = (value: Schema.Json): Schema.Json => {
 
       if (key === 'abortReason' && current === 'max_steps') return [key, 'max_turns']
 
+      // A provider's own tool result is never Yolk's.
+      if (key === 'result' && isProviderResult(value)) return [key, current]
+
       if (key === 'structuredContent') {
-        return [
-          key,
-          isJsonObject(current) && Predicate.isString(current['subagent_turn_id'])
-            ? oldSubagentContent(current)
-            : current
-        ]
+        return [key, isSubagentContent(current) ? oldSubagentContent(current) : current]
       }
 
       return [renamed(oldKeys, key), toOldNames(current)]

@@ -15,5 +15,6 @@ export {
   convertSavedRuntimeSessionEvent,
   convertSavedSubagentStatusEntry,
   convertSavedToolResult,
-  SavedNamesConversionError
+  SavedNamesConversionError,
+  type ConvertSavedOptions
 } from './convert.ts'

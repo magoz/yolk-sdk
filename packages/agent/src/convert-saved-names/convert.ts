@@ -1,4 +1,4 @@
-import { Data, Option, Predicate, Result } from 'effect'
+import { Data, Match, Predicate, Result } from 'effect'
 import * as Schema from 'effect/Schema'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import {
@@ -44,10 +44,23 @@ type Refusal = Pick<SavedNamesConversionError, 'reason' | 'path'>
 
 type Converted = Result.Result<Schema.Json, Refusal>
 
-/** Converts the value at `path`. */
-type Convert = (value: Schema.Json, path: string) => Converted
-
 type JsonObject = Schema.JsonObject
+
+export type ConvertSavedOptions = {
+  /**
+   * Says whose output a tool result's `structuredContent` is, where the host knows better than the
+   * conversion: `true` for a subagent result Yolk made, `false` for a tool's own output that looks
+   * like one, `undefined` to leave it to the conversion's own rule. `toolCallId` is the call the
+   * content answers. Asked about every object a host tool returned, a nested result included.
+   */
+  readonly isSubagentContent?: (
+    content: JsonObject,
+    toolCallId: string | undefined
+  ) => boolean | undefined
+}
+
+/** Converts the value at `path`. */
+type Convert = (value: Schema.Json, path: string, options: ConvertSavedOptions) => Converted
 
 const alreadyNew = (path: string): Converted => Result.fail({ reason: 'AlreadyNew', path })
 
@@ -80,7 +93,7 @@ const noNames: Names = {}
  */
 const object =
   (names: Names, fields: Fields = {}): Convert =>
-  (value, path) => {
+  (value, path, options) => {
     if (!isJsonObject(value)) return notRecognized(path)
 
     const isNewOnly = (key: string) =>
@@ -101,7 +114,7 @@ const object =
           name ?? key,
           convert === undefined || current === null
             ? current
-            : yield* convert(current, pathKey(path, key))
+            : yield* convert(current, pathKey(path, key), options)
         ])
       }
 
@@ -111,10 +124,10 @@ const object =
 
 const array =
   (convert: Convert): Convert =>
-  (value, path) => {
+  (value, path, options) => {
     if (!Array.isArray(value)) return notRecognized(path)
 
-    return Result.all(value.map((item, index) => convert(item, `${path}[${index}]`)))
+    return Result.all(value.map((item, index) => convert(item, `${path}[${index}]`, options)))
   }
 
 type Member = {
@@ -132,7 +145,7 @@ const retag =
 const tagged = (members: Readonly<Record<string, Member>>): Convert => {
   const newTags = new Set(Object.values(members).flatMap(({ tag }) => tag ?? []))
 
-  return (value, path) => {
+  return (value, path, options) => {
     const tag = isJsonObject(value) ? field(value, '_tag') : undefined
 
     if (!Predicate.isString(tag)) return notRecognized(path)
@@ -146,11 +159,11 @@ const tagged = (members: Readonly<Record<string, Member>>): Convert => {
     }
 
     const { tag: newTag, convert } = member
-    const converted = convert(value, path)
+    const converted = convert(value, path, options)
 
     return newTag === undefined
       ? converted
-      : Result.flatMap(converted, current => retag(newTag)(current, path))
+      : Result.flatMap(converted, current => retag(newTag)(current, path, options))
   }
 }
 
@@ -158,17 +171,23 @@ const unchanged: Convert = value => Result.succeed(value)
 
 const same: Member = { convert: unchanged }
 
-// Tool results: `structuredContent` is the tool's own, and only a subagent result's keys change.
+// Tool results. `structuredContent` is the tool's own. Only what Yolk made for a subagent changes,
+// and it is told apart by more than its keys (`subagentContentKind`).
 
-type SubagentContent = Data.TaggedEnum<{
-  Finished: Record<never, never>
-  Accepted: Record<never, never>
-  Observation: Record<never, never>
-}>
+type SubagentContentKind = 'Finished' | 'Accepted' | 'Observation'
 
-const SubagentContent = Data.taggedEnum<SubagentContent>()
+/** The keys that differ between the formats. */
+const contentKeys = {
+  old: { id: 'subagent_run_id', steps: 'turns' },
+  new: { id: 'subagent_turn_id', steps: 'steps' }
+} as const
 
-const isFinishedSubagent = Schema.is(
+type Format = keyof typeof contentKeys
+
+const optional = Schema.optional
+
+/** What `makeSubagentToolResult` always writes, and the types of what it may add. */
+const isFinishedContent = Schema.is(
   Schema.Struct({
     subagent_type: Schema.String,
     description: Schema.String,
@@ -176,36 +195,83 @@ const isFinishedSubagent = Schema.is(
     ended_at_ms: Schema.Number,
     duration_ms: Schema.Number,
     status: Schema.Literals(['completed', 'awaiting_input', 'error']),
-    model: Schema.String
+    model: Schema.String,
+    reasoning_effort: optional(Schema.String),
+    usage: optional(
+      Schema.Struct({
+        input: Schema.Struct({ total: Schema.Number }),
+        output: Schema.Struct({ total: Schema.Number })
+      })
+    ),
+    hitl_requests: optional(Schema.Array(Schema.Unknown)),
+    error: optional(
+      Schema.Struct({ code: Schema.String, message: Schema.String, retryable: Schema.Boolean })
+    )
   })
 )
 
+const isCompleteFinishedContent = (content: JsonObject, format: Format) => {
+  const steps = field(content, contentKeys[format].steps)
+
+  return (
+    isFinishedContent(content) &&
+    content.duration_ms === Math.max(0, content.ended_at_ms - content.started_at_ms) &&
+    (steps === undefined || Predicate.isNumber(steps))
+  )
+}
+
+/** The text `formatSubagentResult` puts around every finished result. */
+const isSubagentResultText = (content: Schema.Json | undefined) =>
+  Predicate.isString(content) &&
+  content.startsWith('<subagent_result>\n') &&
+  content.endsWith('\n</subagent_result>')
+
+type ContentOf = {
+  /** The calls whose subagent the content can be about. */
+  readonly calls: ReadonlyArray<string>
+  /** The text beside it, when it has one. */
+  readonly text: Schema.Json | undefined
+}
+
 /**
- * Whether a tool's output is one Yolk makes for a subagent, by what only Yolk writes: the two
- * `type`s, or a finished result under the id the call gives its subagent (`subagent:<call id>`) or,
- * where a host chose the id, with every field of one. Any other output is the tool's own, whatever
- * its keys are called.
+ * Whether Yolk made the content for a subagent, by what the SDK itself asks of one
+ * (`isSubagentAcceptedToolResult`, `isSubagentObservationToolResult`): the id of the call it
+ * answers (`subagent:<call id>`), with its `type`, or with every field of a finished result. A host
+ * can choose a finished result's id: then the text Yolk puts around the answer has to be there too.
+ * Anything else is a tool's own output, whatever its keys are called.
  */
-const subagentContent = (
+const subagentContentKind = (
   content: JsonObject,
-  toolCallId: Schema.Json | undefined,
-  idKey: 'subagent_run_id' | 'subagent_turn_id'
-): Option.Option<SubagentContent> => {
-  const id = field(content, idKey)
+  { calls, text }: ContentOf,
+  format: Format
+): SubagentContentKind | undefined => {
+  const id = field(content, contentKeys[format].id)
   const type = field(content, 'type')
 
-  if (!Predicate.isString(id)) return Option.none()
+  if (!Predicate.isString(id)) return undefined
 
-  if (type === 'subagent_accepted') return Option.some(SubagentContent.Accepted())
+  const isOwnId = calls.some(call => id === makeSubagentTurnId(call))
 
-  if (type === 'subagent_observation') return Option.some(SubagentContent.Observation())
+  if (type === 'subagent_accepted') {
+    return isOwnId && field(content, 'status') === 'accepted' ? 'Accepted' : undefined
+  }
 
-  const isOwnId = Predicate.isString(toolCallId) && id === makeSubagentTurnId(toolCallId)
+  if (type === 'subagent_observation') return isOwnId ? 'Observation' : undefined
 
-  return (isOwnId && Predicate.isString(field(content, 'subagent_type'))) ||
-    isFinishedSubagent(content)
-    ? Option.some(SubagentContent.Finished())
-    : Option.none()
+  return type === undefined &&
+    (isOwnId || isSubagentResultText(text)) &&
+    isCompleteFinishedContent(content, format)
+    ? 'Finished'
+    : undefined
+}
+
+/** The kind of content a host says is Yolk's: only its `type` is left to read. */
+const declaredKind = (content: JsonObject): SubagentContentKind => {
+  const type = field(content, 'type')
+
+  if (type === 'subagent_accepted') return 'Accepted'
+
+  return type === 'subagent_observation' ? 'Observation' : 'Finished'
 }
 
 const parentNames = {
@@ -213,41 +279,82 @@ const parentNames = {
   parent_run_id: 'parent_turn_id'
 } satisfies Names
 
-/** The child's own result inside an observation, when the host nested one. */
-const nestedResult: Convert = (value, path) =>
-  isJsonObject(value) && Predicate.isString(field(value, 'toolCallId'))
-    ? toolResult(value, path)
-    : Result.succeed(value)
+const stringField = (value: JsonObject, key: string) => {
+  const current = field(value, key)
 
-const convertSubagentContent = SubagentContent.$match({
-  Finished: () => object({ subagent_run_id: 'subagent_turn_id', turns: 'steps' }),
-  Accepted: () => object(parentNames),
-  Observation: () => object(parentNames, { result: nestedResult })
-})
+  return Predicate.isString(current) ? [current] : []
+}
 
-/** The `structuredContent` of the result of `toolCallId`. */
-const structuredContent =
-  (toolCallId: Schema.Json | undefined): Convert =>
-  (value, path) => {
+/**
+ * What an observation holds of the child: its whole tool result, or that result's
+ * `structuredContent` alone. The latter names no call, so it is the child's when its id is of the
+ * call observed (`tool_call_id`) or of this one.
+ */
+const observedResult =
+  (observation: JsonObject, calls: ReadonlyArray<string>): Convert =>
+  (value, path, options) => {
     if (!isJsonObject(value)) return Result.succeed(value)
 
-    if (Option.isSome(subagentContent(value, toolCallId, 'subagent_turn_id'))) {
-      return alreadyNew(pathKey(path, 'subagent_turn_id'))
-    }
-
-    return Option.match(subagentContent(value, toolCallId, 'subagent_run_id'), {
-      onNone: () => Result.succeed(value),
-      onSome: content => convertSubagentContent(content)(value, path)
-    })
+    return Predicate.isString(field(value, 'toolCallId'))
+      ? toolResult(value, path, options)
+      : structuredContent({
+          calls: [...stringField(observation, 'tool_call_id'), ...calls],
+          text: undefined
+        })(value, path, options)
   }
 
-/** Every shape that holds a tool's result: a `ToolResult`, its message, its chat part. */
-const toolResult: Convert = (value, path) =>
+const convertKind = (
+  kind: SubagentContentKind,
+  content: JsonObject,
+  calls: ReadonlyArray<string>
+): Convert =>
+  Match.value(kind).pipe(
+    Match.when('Finished', () => object({ subagent_run_id: 'subagent_turn_id', turns: 'steps' })),
+    Match.when('Accepted', () => object(parentNames)),
+    Match.when('Observation', () =>
+      object(parentNames, { result: observedResult(content, calls) })
+    ),
+    Match.exhaustive
+  )
+
+const structuredContent =
+  (of: ContentOf): Convert =>
+  (value, path, options) => {
+    if (!isJsonObject(value)) return Result.succeed(value)
+
+    const declared = options.isSubagentContent?.(value, of.calls[0])
+
+    if (declared === false) return Result.succeed(value)
+
+    if (declared === true && !Object.hasOwn(value, contentKeys.old.id)) {
+      return Object.hasOwn(value, contentKeys.new.id)
+        ? alreadyNew(pathKey(path, contentKeys.new.id))
+        : notRecognized(path)
+    }
+
+    if (declared === undefined && subagentContentKind(value, of, 'new') !== undefined) {
+      return alreadyNew(pathKey(path, contentKeys.new.id))
+    }
+
+    const kind = declared === true ? declaredKind(value) : subagentContentKind(value, of, 'old')
+
+    return kind === undefined
+      ? Result.succeed(value)
+      : convertKind(kind, value, of.calls)(value, path, options)
+  }
+
+/**
+ * Every shape that holds a host tool's result: a `ToolResult`, its message, its chat part. Never a
+ * provider's own tool result: Yolk makes subagent results for host calls only.
+ */
+const toolResult: Convert = (value, path, options) =>
   isJsonObject(value)
-    ? object(noNames, { structuredContent: structuredContent(field(value, 'toolCallId')) })(
-        value,
-        path
-      )
+    ? object(noNames, {
+        structuredContent: structuredContent({
+          calls: stringField(value, 'toolCallId'),
+          text: field(value, 'content')
+        })
+      })(value, path, options)
     : notRecognized(path)
 
 // Messages.
@@ -263,17 +370,10 @@ const noteFrom = tagged({
 
 const noteFields = { from: noteFrom, inReplyTo: object(replyNames) } satisfies Fields
 
-const assistantPart = tagged({
-  Text: same,
-  Reasoning: same,
-  HostToolCall: same,
-  ProviderToolCall: same,
-  ProviderToolResult: { convert: object(noNames, { result: toolResult }) }
-})
-
 const message = tagged({
   User: same,
-  Assistant: { convert: object(noNames, { parts: array(assistantPart) }) },
+  // Its only tool results are a provider's own.
+  Assistant: same,
   ToolResult: { convert: toolResult },
   Note: { convert: object(noNames, noteFields) }
 })
@@ -342,7 +442,7 @@ const agentEvent = tagged({
   ToolExecutionAccepted: resultEvent,
   ToolExecutionCompleted: resultEvent,
   ToolExecutionError: plainEvent,
-  ProviderToolResult: resultEvent,
+  ProviderToolResult: plainEvent,
   SubagentStarted: subagentEvent,
   SubagentCompleted: subagentEvent
 })
@@ -425,7 +525,7 @@ const toolState = tagged({
   Completed: settledTool,
   Accepted: settledTool,
   Errored: same,
-  ProviderCompleted: settledTool
+  ProviderCompleted: same
 })
 
 const chatPart = tagged({
@@ -436,10 +536,24 @@ const chatPart = tagged({
   Error: same
 })
 
-const chatMessage = object(
-  { turnId: 'roundId' },
-  { parts: array(chatPart), note: object(noNames, noteFields) }
-)
+const chatMessageNames = { turnId: 'roundId' } satisfies Names
+
+const chatMessageFields = { parts: array(chatPart) } satisfies Fields
+
+const chatNoteMessage = object(chatMessageNames, {
+  ...chatMessageFields,
+  note: object(noNames, noteFields)
+})
+
+const otherChatMessage = object(chatMessageNames, chatMessageFields)
+
+/** Only a `note` message holds a note: a `note` beside another role is the host's own key. */
+const chatMessage: Convert = (value, path, options) =>
+  (isJsonObject(value) && field(value, 'role') === 'note' ? chatNoteMessage : otherChatMessage)(
+    value,
+    path,
+    options
+  )
 
 const option = (convert: Convert) =>
   tagged({ None: same, Some: { convert: object(noNames, { value: convert }) } })
@@ -456,9 +570,7 @@ const executions = array(
   object(
     { closedThroughTurn: 'closedThroughStep' },
     {
-      executions: array(
-        object({ turn: 'step' }, { output: array(executionOutput), answer: message })
-      )
+      executions: array(object({ turn: 'step' }, { output: array(executionOutput) }))
     }
   )
 )
@@ -474,13 +586,30 @@ const projectionFields = {
   turnStart: stepStart
 } satisfies Fields
 
-const chatProjection = object(projectionNames, projectionFields)
-
-const chatState = object(projectionNames, {
-  ...projectionFields,
+/** What a chat state has beside its projection, and holds names of its own. */
+const stateFields = {
   status: agentStatus,
   subagents: array(subagentStatusEntry),
   sessionEvents: array(chatSessionEvent)
+} satisfies Fields
+
+/**
+ * A chat state is a projection too, by its keys. Taken for one, its own fields would keep their old
+ * names, so it is refused.
+ */
+const chatProjection: Convert = (value, path, options) => {
+  const stateKey = isJsonObject(value)
+    ? Object.keys(stateFields).find(key => Object.hasOwn(value, key))
+    : undefined
+
+  return stateKey === undefined
+    ? object(projectionNames, projectionFields)(value, path, options)
+    : notRecognized(pathKey(path, stateKey))
+}
+
+const chatState = object(projectionNames, {
+  ...projectionFields,
+  ...stateFields
 })
 
 // What hosts call.
@@ -507,10 +636,13 @@ const conversion = <S extends Schema.Constraint & { readonly DecodingServices: n
 
   const refuse = (refusal: Refusal) => new SavedNamesConversionError({ expected, ...refusal })
 
-  return (saved: unknown): Result.Result<Schema.Json, SavedNamesConversionError> => {
+  return (
+    saved: unknown,
+    options: ConvertSavedOptions = {}
+  ): Result.Result<Schema.Json, SavedNamesConversionError> => {
     if (!isJson(saved)) return Result.fail(refuse({ reason: 'NotRecognized', path: '$' }))
 
-    return convert(saved, '$').pipe(
+    return convert(saved, '$', options).pipe(
       Result.flatMap(converted =>
         decode(converted).pipe(
           Result.map(() => converted),
@@ -533,7 +665,8 @@ export const convertSavedAgentMessage = conversion('AgentMessage', message, Agen
 
 /**
  * A `ToolResult` a host saved by itself, such as the `result` of a tool ledger's outcome. Only the
- * `structuredContent` of a subagent's result changes; any other tool's output stays as it is.
+ * `structuredContent` of a subagent's result changes; any other tool's output stays as it is
+ * (`ConvertSavedOptions` for what the conversion cannot tell).
  */
 export const convertSavedToolResult = conversion('ToolResult', toolResult, ToolResult)
 
@@ -561,7 +694,11 @@ export const convertSavedChatMessage = conversion(
 /** An `AgentChatState`, as `Schema.toCodecJson(AgentChatStateSchema)` wrote it. */
 export const convertSavedChatState = conversion('AgentChatState', chatState, AgentChatStateSchema)
 
-/** An `AgentChatEventProjectionState`, as its `Schema.toCodecJson` wrote it. */
+/**
+ * An `AgentChatEventProjectionState`, as its `Schema.toCodecJson` wrote it. Refuses a whole chat
+ * state, and a projection saved in one object with a `status`, `subagents` or `sessionEvents`:
+ * convert those apart.
+ */
 export const convertSavedChatProjection = conversion(
   'AgentChatEventProjectionState',
   chatProjection,
