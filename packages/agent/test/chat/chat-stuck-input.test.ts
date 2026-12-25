@@ -189,7 +189,7 @@ const streamed = (params: Record<string, string> = {}) => [
   AssistantMessageEvent.make({ message: answer(params) })
 ]
 
-const end = AgentEnd.make({ messages: [answer()], turns: 1, usage: zeroAgentUsage })
+const end = AgentEnd.make({ messages: [answer()], steps: 1, usage: zeroAgentUsage })
 
 describe('the same call arriving after its tool batch (#449 review)', () => {
   const ask = UserMessageEvent.make({ message: UserMessage.make({ content: 'find it' }) })
@@ -227,19 +227,19 @@ describe('the same call arriving after its tool batch (#449 review)', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it('folds the same when its events are tagged (the turn starts before the batch)', () => {
-    const ids = { executionId: 'stream:1:1', executionTurn: 1, streamId: 'stream' }
+  it('folds the same when its events are tagged (the step starts before the batch)', () => {
+    const ids = { executionId: 'stream:1:1', executionStep: 1, streamId: 'stream' }
 
     const events: ReadonlyArray<AgentEvent> = [
       UserMessageEvent.make({ ...ids, message: UserMessage.make({ content: 'find it' }) }),
       AgentStart.make({ streamId: 'stream' }),
-      LLMStreamStart.make({ ...ids, turn: 1 }),
+      LLMStreamStart.make({ ...ids, step: 1 }),
       ...ran().map(event => ({ ...event, streamId: 'stream' })),
       LLMTextDelta.make({ ...ids, text: 'looking' }),
       ToolInputStart.make({ ...ids, id: 'call_0', name: 'search' }),
       ToolInputEnd.make({ ...ids, call: call() }),
       AssistantMessageEvent.make({ ...ids, message: answer() }),
-      AgentEnd.make({ streamId: 'stream', messages: [answer()], turns: 1, usage: zeroAgentUsage })
+      AgentEnd.make({ streamId: 'stream', messages: [answer()], steps: 1, usage: zeroAgentUsage })
     ]
 
     const state = events.reduce(
@@ -276,14 +276,14 @@ describe('the same call arriving after its tool batch (#449 review)', () => {
   })
 })
 
-describe('before a run’s first model turn (#449 review)', () => {
-  // A host without `LLMStreamStart`: the run's model events come before any model turn starts.
+describe('before a run’s first model step (#449 review)', () => {
+  // A host without `LLMStreamStart`: the run's model events come before any model step starts.
   const earlier = (): AgentChatState => {
     const events: ReadonlyArray<AgentEvent> = [
       UserMessageEvent.make({ message: UserMessage.make({ content: 'find it' }) }),
       AssistantMessageEvent.make({ message: answer() }),
       ...ran(),
-      AgentEnd.make({ messages: [answer()], turns: 1, usage: zeroAgentUsage }),
+      AgentEnd.make({ messages: [answer()], steps: 1, usage: zeroAgentUsage }),
       UserMessageEvent.make({ message: UserMessage.make({ content: 'again' }) }),
       AgentStart.make({})
     ]
@@ -368,7 +368,7 @@ describe('terminals keep the cards still waiting (#449 review)', () => {
       AgentAwaitingInput.make({
         requests: [request],
         messages: [answer()],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     )
@@ -383,7 +383,7 @@ describe('terminals keep the cards still waiting (#449 review)', () => {
 describe('the fixes the #449 review found (#456)', () => {
   const tagged = (attempt: number) => ({
     executionId: `stream:1:${attempt}`,
-    executionTurn: 1,
+    executionStep: 1,
     streamId: 'stream'
   })
 
@@ -402,20 +402,20 @@ describe('the fixes the #449 review found (#456)', () => {
     // own beside the finished one; the retry's start rolls that execution back.
     const state = reduce([
       ask,
-      LLMStreamStart.make({ ...tagged(1), turn: 1 }),
+      LLMStreamStart.make({ ...tagged(1), step: 1 }),
       LLMTextDelta.make({ ...tagged(1), text: 'looking' }),
       ...ran().map(event => ({ ...event, ...host })),
       ToolInputStart.make({ ...tagged(1), id: 'call_0', name: 'search' }),
-      LLMStreamStart.make({ ...tagged(2), turn: 1 })
+      LLMStreamStart.make({ ...tagged(2), step: 1 })
     ])
 
     chatInvariants(state)
     expect(callStates(state.chatMessages).map(({ state: tag }) => tag)).toEqual(['Completed'])
   })
 
-  it('shows a call once when an untagged retry of its turn places it again', () => {
+  it('shows a call once when an untagged retry of its step places it again', () => {
     const attempt = (text: string) => [
-      LLMStreamStart.make({ ...host, turn: 1 }),
+      LLMStreamStart.make({ ...host, step: 1 }),
       LLMTextDelta.make({ ...host, text }),
       ToolInputStart.make({ ...host, id: 'call_0', name: 'search' }),
       ToolInputEnd.make({ ...host, call: call() }),
@@ -428,7 +428,7 @@ describe('the fixes the #449 review found (#456)', () => {
     expect(callStates(state.chatMessages).map(({ state: tag }) => tag)).toEqual(['Called'])
   })
 
-  it('starts a turn whose start it missed before the tool batch delivered ahead of its answer', () => {
+  it('starts a step whose start it missed before the tool batch delivered ahead of its answer', () => {
     const state = reduce([
       ask,
       AgentStart.make(host),
@@ -456,12 +456,12 @@ describe('the fixes the #449 review found (#456)', () => {
     chatInvariants({ chatMessages: messages })
   })
 
-  it('a delete forgets the messages it removed: the turn start and executions name none', () => {
+  it('a delete forgets the messages it removed: the step start and executions name none', () => {
     const before = reduce([
       ask,
-      LLMStreamStart.make({ ...tagged(1), turn: 1 }),
+      LLMStreamStart.make({ ...tagged(1), step: 1 }),
       AssistantMessageEvent.make({ ...tagged(1), message: answer() }),
-      LLMStreamStart.make({ ...tagged(2), turn: 1 })
+      LLMStreamStart.make({ ...tagged(2), step: 1 })
     ])
 
     const userId = before.chatMessages[0]?.id ?? ''
@@ -482,16 +482,16 @@ describe('the fixes the #449 review found (#456)', () => {
 
     expect(deleted.chatMessages).toEqual([])
     expect(named).toEqual([])
-    expect(deleted.turnStart?.after).toEqual(Option.none())
+    expect(deleted.stepStart?.after).toEqual(Option.none())
   })
 })
 
-describe('model turns that poll the same call (#456 re-review)', () => {
+describe('model steps that poll the same call (#456 re-review)', () => {
   const host = { streamId: 'stream' }
 
-  const tagged = (turn: number) => ({
-    executionId: `stream:${turn}:1`,
-    executionTurn: turn,
+  const tagged = (step: number) => ({
+    executionId: `stream:${step}:1`,
+    executionStep: step,
     streamId: 'stream'
   })
 
@@ -520,13 +520,13 @@ describe('model turns that poll the same call (#456 re-review)', () => {
   const states = (messages: ReadonlyArray<AgentChatMessage>) =>
     callStates(messages).map(({ messageId, state }) => [messageId, state])
 
-  it("keeps each untagged turn's card when call-only answers poll the same call", () => {
+  it("keeps each untagged step's card when call-only answers poll the same call", () => {
     const state = reduce([
       ask,
-      LLMStreamStart.make({ ...host, turn: 1 }),
+      LLMStreamStart.make({ ...host, step: 1 }),
       AssistantMessageEvent.make({ ...host, message: callOnly }),
       ...polled(host),
-      LLMStreamStart.make({ ...host, turn: 2 }),
+      LLMStreamStart.make({ ...host, step: 2 }),
       AssistantMessageEvent.make({ ...host, message: callOnly })
     ])
 
@@ -537,10 +537,10 @@ describe('model turns that poll the same call (#456 re-review)', () => {
     ])
   })
 
-  it("keeps the earlier turn's card when a turn whose start was missed polls the same call", () => {
+  it("keeps the earlier step's card when a step whose start was missed polls the same call", () => {
     const state = reduce([
       ask,
-      LLMStreamStart.make({ ...tagged(1), turn: 1 }),
+      LLMStreamStart.make({ ...tagged(1), step: 1 }),
       AssistantMessageEvent.make({ ...tagged(1), message: callOnly }),
       ...polled(host),
       AssistantMessageEvent.make({ ...tagged(2), message: callOnly })
@@ -552,7 +552,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
     ])
   })
 
-  it("keeps an earlier step's card when the turn start is unknown (no projection)", () => {
+  it("keeps an earlier step's card when the step start is unknown (no projection)", () => {
     const messages = fold([
       UserMessageEvent.make({ message: UserMessage.make({ content: 'wait' }) }),
       AssistantMessageEvent.make({ message: callOnly }),
@@ -568,7 +568,7 @@ describe('model turns that poll the same call (#456 re-review)', () => {
     ])
   })
 
-  it("keeps an earlier step's card before a run's first model turn (a run start, no LLMStreamStart)", () => {
+  it("keeps an earlier step's card before a run's first model step (a run start, no LLMStreamStart)", () => {
     const state = reduce([
       ask,
       AgentStart.make(host),

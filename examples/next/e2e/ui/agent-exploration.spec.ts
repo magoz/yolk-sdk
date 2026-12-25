@@ -125,7 +125,7 @@ test('generated sends, Stops and transport failures preserve the transcript', as
         const events = [
           AgentStart.make({}),
           AssistantMessageEvent.make({ message }),
-          AgentEnd.make({ messages: [message], turns: 1, usage: zeroAgentUsage })
+          AgentEnd.make({ messages: [message], steps: 1, usage: zeroAgentUsage })
         ]
 
         await route.fulfill({

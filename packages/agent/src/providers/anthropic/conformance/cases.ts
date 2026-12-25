@@ -443,10 +443,10 @@ export const anthropicMessagesMaxTokensCase: AnthropicConformanceCase = defineCo
       userRequest(settings.models.plainText, 'Count from 1 to 100, separated by commas.')
     )
 
-    yield* expectEqual(doneReasons(events), [], 'expected no Done for a truncated turn')
+    yield* expectEqual(doneReasons(events), [], 'expected no Done for a truncated step')
 
     if (Result.isSuccess(result)) {
-      return yield* expectConformance(false, 'expected a max_tokens failure, the turn completed', {
+      return yield* expectConformance(false, 'expected a max_tokens failure, the step completed', {
         actual: tagsOf(events)
       })
     }

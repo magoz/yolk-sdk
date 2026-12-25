@@ -90,6 +90,13 @@ describe('agentLoopErrorToAgentError', () => {
       abortReason: 'user'
     })
 
+    expect(agentLoopErrorToAgentError(new AbortError({ reason: 'max_steps' }))).toMatchObject({
+      code: 'aborted',
+      message: 'Agent run aborted: max_turns',
+      retryable: false,
+      abortReason: 'max_steps'
+    })
+
     expect(
       agentLoopErrorToAgentError(new FauxExhaustedError({ message: 'no more faux responses' }))
     ).toMatchObject({

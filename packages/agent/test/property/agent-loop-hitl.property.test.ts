@@ -51,12 +51,12 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * `run` over a faux provider and a ledgered executor: it stores the transcript, the pause it
  * resumes (`AgentAwaitingInput.requests`) and the answers recorded for the paused batch, and
  * scopes one in-memory tool ledger (`makeInMemoryToolLedgerStore`, through `executeLedgered`) per
- * model turn, as the tools README asks ("one run, plus the turn or step when a provider can reuse
+ * model step, as the tools README asks ("one run, plus the model step when a provider can reuse
  * call ids").
  *
  * The model is derived from the promise, not the code: `patterns/AGENT_HITL.md` ("Semantics":
  * approval binds the call on resume, a fresh batch never settles an approval from recorded
- * answers, consumed answers never reach a later model turn, a call is settled only by a result in
+ * answers, consumed answers never reach a later model step, a call is settled only by a result in
  * its result window; "UI rules": no new message while blocked), the CHANGELOG entry of #200
  * (`1cc86e7`: in a resume batch an exact-match recorded answer wins, a denial under another
  * approval id of the call denies, an outstanding request stays pending, else the current policy
@@ -68,13 +68,13 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * always leaves empty) and on the model's own states (its invariant):
  * - `denied-call-executed`: a call denied (by a denial under another approval id of the call, or
  *   else by its first exact-match answer) or closed by a stop never executes.
- * - `fresh-batch-settled-from-answers`: a fresh batch (a new model turn) never settles an approval
+ * - `fresh-batch-settled-from-answers`: a fresh batch (a new model step) never settles an approval
  *   from recorded answers and never runs a gated call unasked.
  * - `ran-twice-in-scope`: at most one execution per call per ledger scope.
  * - The loop's own re-execution, which the ledger would hide by replaying, counted at the executor
  *   before the ledger: `dispatched-twice-in-delivery` (a call dispatched twice in one delivery)
- *   and `dispatched-before-turn` (a delivery that resumes nothing dispatches before its first
- *   model turn).
+ *   and `dispatched-before-step` (a delivery that resumes nothing dispatches before its first
+ *   model step).
  * - `result-outside-window`: every stored `ToolResult` is in the result window of an assistant
  *   message holding its call.
  * - `one-result-in-window`: every call has at most one result in its result window, and exactly
@@ -98,12 +98,12 @@ import { propertyRuns, propertyTimeout } from './property-options'
 const pick = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 }))
 
 /**
- * The calls of one model turn, from a pool of ids every turn reuses; `repeat` calls the ids of the
+ * The calls of one model step, from a pool of ids every step reuses; `repeat` calls the ids of the
  * last batch again (`call_0` when there is none), the reuse the fresh-batch rules are about.
  */
 const Calls = Schema.Literals(['call_0', 'call_1', 'both', 'repeat'])
 
-/** The calls of the model turn after a batch settled within the same run. */
+/** The calls of the model step after a batch settled within the same run. */
 const Next = Schema.Literals(['none', 'call_0', 'call_1', 'both'])
 
 /**
@@ -112,8 +112,8 @@ const Next = Schema.Literals(['none', 'call_0', 'call_1', 'both'])
  */
 const Deliveries = Schema.Literals([1, 2])
 
-/** The owner sends a message: a new run, whose first model turn calls `calls`, then `next`. */
-const Turn = Schema.TaggedStruct('Turn', { calls: Calls, next: Next, deliveries: Deliveries })
+/** The owner sends a message: a new run, whose first model step calls `calls`, then `next`. */
+const Step = Schema.TaggedStruct('Step', { calls: Calls, next: Next, deliveries: Deliveries })
 
 /** The host resumes the paused run with the answers recorded for its batch. */
 const Resume = Schema.TaggedStruct('Resume', { next: Next, deliveries: Deliveries })
@@ -143,7 +143,7 @@ const Flip = Schema.TaggedStruct('Flip', {
 /** The owner stops a paused run: the host closes its pending calls and drops the pause. */
 const Stop = Schema.TaggedStruct('Stop', {})
 
-const LoopCommand = Schema.Union([Turn, Resume, Answer, Flip, Stop])
+const LoopCommand = Schema.Union([Step, Resume, Answer, Flip, Stop])
 
 type LoopCommand = typeof LoopCommand.Type
 
@@ -163,9 +163,9 @@ const callsOf = (calls: typeof Next.Type): ReadonlyArray<CallId> =>
   )
 
 /**
- * A turn's calls: `repeat` takes the last batch's (the model's batches or the host's transcript).
+ * A step's calls: `repeat` takes the last batch's (the model's batches or the host's transcript).
  */
-const turnCalls = (
+const stepCalls = (
   calls: typeof Calls.Type,
   last: ReadonlyArray<CallId> | undefined
 ): ReadonlyArray<CallId> => (calls === 'repeat' ? (last ?? ['call_0']) : callsOf(calls))
@@ -181,7 +181,7 @@ type LoopResponse =
   | { readonly _tag: 'NoPause' }
   | { readonly _tag: 'Paused'; readonly requests: ReadonlyArray<string> }
   | { readonly _tag: 'Repended'; readonly requests: ReadonlyArray<string> }
-  | { readonly _tag: 'PausedOnNextTurn'; readonly requests: ReadonlyArray<string> }
+  | { readonly _tag: 'PausedOnNextStep'; readonly requests: ReadonlyArray<string> }
   | { readonly _tag: 'Ended' }
   | { readonly _tag: 'NoCandidate' }
   | { readonly _tag: `Recorded${Capitalize<Form>}` }
@@ -212,7 +212,7 @@ type Observation = {
   readonly paused: ReadonlyArray<string> | null
   /** Every tool batch of the stored transcript: its calls and its result window. */
   readonly batches: ReadonlyArray<BatchView>
-  /** Executions per `<ledger scope>:<call id>`, the scope being the batch's turn (1-based). */
+  /** Executions per `<ledger scope>:<call id>`, the scope being the batch's step (1-based). */
   readonly executions: ReadonlyArray<readonly [string, number]>
   /** The claims the code broke (see the header); the model's is always empty. */
   readonly breaks: ReadonlyArray<string>
@@ -314,16 +314,16 @@ type RunEnd = {
 }
 
 /**
- * Fresh batches (new model turns), one per entry of `turns` while batches run: the current policy
+ * Fresh batches (new model steps), one per entry of `steps` while batches run: the current policy
  * decides every call, never a recorded answer (`passed`: the answers the run was given).
  */
-const freshTurns = (
+const freshSteps = (
   state: State,
-  turns: ReadonlyArray<ReadonlyArray<CallId>>,
+  steps: ReadonlyArray<ReadonlyArray<CallId>>,
   passed: ReadonlyArray<AnswerRecord>,
   flags: ReadonlyArray<string>
 ): RunEnd => {
-  const [calls, ...rest] = turns
+  const [calls, ...rest] = steps
 
   if (calls === undefined || calls.length === 0) return { state, paused: false, flags }
 
@@ -343,7 +343,7 @@ const freshTurns = (
       flags: [...flags, ...(approved ? ['fresh-asked-despite-approval'] : [])]
     }
 
-  return freshTurns(
+  return freshSteps(
     {
       ...state,
       batches: [
@@ -448,22 +448,22 @@ const resumeBatch = (state: State, next: ReadonlyArray<CallId>): RunEnd => {
     executions: executeIn(state.executions, scope, ran)
   }
 
-  // The answers the batch consumed never reach the next model turn (its own flag below).
-  const after = freshTurns(settledState, [next], [], flags)
+  // The answers the batch consumed never reach the next model step (its own flag below).
+  const after = freshSteps(settledState, [next], [], flags)
 
   const asksApproved =
     after.paused && next.some(id => exactAnswer(state.answers, id)?.decision === 'approved')
 
   return {
     ...after,
-    flags: [...after.flags, ...(asksApproved ? ['next-turn-asked-despite-approval'] : [])]
+    flags: [...after.flags, ...(asksApproved ? ['next-step-asked-despite-approval'] : [])]
   }
 }
 
 /** The cases a step can reach, most specific first; the coverage gate names each. */
 const reachedOrder = [
   'fresh-asked-despite-approval',
-  'next-turn-asked-despite-approval',
+  'next-step-asked-despite-approval',
   'fresh-ran-despite-denial',
   'denied-after-flip',
   'kept-pending-after-flip',
@@ -489,7 +489,7 @@ const runResponse = (end: RunEnd, resumed: boolean, before: State): LoopResponse
 
   return end.state.batches.length === before.batches.length
     ? { _tag: 'Repended', requests }
-    : { _tag: 'PausedOnNextTurn', requests }
+    : { _tag: 'PausedOnNextStep', requests }
 }
 
 const deliveredFlags = (deliveries: 1 | 2, before: State, after: State) =>
@@ -499,16 +499,16 @@ const deliveredFlags = (deliveries: 1 | 2, before: State, after: State) =>
 
 type Stepped = { readonly state: State; readonly response: LoopResponse }
 
-const step = (state: State, command: LoopCommand): Stepped =>
+const advance = (state: State, command: LoopCommand): Stepped =>
   Match.valueTags(command, {
-    Turn: ({ calls, next, deliveries }): Stepped => {
+    Step: ({ calls, next, deliveries }): Stepped => {
       // AGENT_HITL "UI rules": no new message while the run is blocked.
       if (state.pause !== undefined)
         return { state: { ...state, reached: 'blocked' }, response: { _tag: 'Blocked' } }
 
-      const end = freshTurns(
+      const end = freshSteps(
         state,
-        [turnCalls(calls, state.batches.at(-1)?.calls), callsOf(next)],
+        [stepCalls(calls, state.batches.at(-1)?.calls), callsOf(next)],
         state.history,
         []
       )
@@ -635,7 +635,7 @@ const modelInvariant = (state: State): string | undefined => {
 
 const loopModel: Model<State, LoopCommand, LoopResponse, Observation> = {
   initial,
-  step,
+  step: advance,
   observe: state => ({
     policy: state.policy,
     paused: state.pause ?? null,
@@ -663,7 +663,7 @@ const toolDef = (policy: Policy) =>
 
 const toolCall = (id: CallId) => ToolCall.make({ id, name: 'act', params: {} })
 
-/** One model turn calling `ids`, or the final text when there are none. */
+/** One model step calling `ids`, or the final text when there are none. */
 const reply = (ids: ReadonlyArray<CallId>): FauxResponse =>
   ids.length === 0
     ? Reply.text('done')
@@ -734,13 +734,13 @@ type Delivery = {
   readonly hitlResponses: ReadonlyArray<ToolApprovalResponse>
   readonly awaitingRequests?: ReadonlyArray<HitlRequest>
   readonly replies: ReadonlyArray<FauxResponse>
-  /** The delivery resumes a paused batch (it may dispatch before its first model turn). */
+  /** The delivery resumes a paused batch (it may dispatch before its first model step). */
   readonly resumes: boolean
 }
 
-/** Events after the run's first model turn starts: its fresh batches. */
+/** Events after the run's first model step starts: its fresh batches. */
 const freshPart = (events: ReadonlyArray<AgentEvent>) => {
-  const first = events.findIndex(event => Predicate.isTagged(event, 'TurnStart'))
+  const first = events.findIndex(event => Predicate.isTagged(event, 'StepStart'))
 
   return first === -1
     ? { resumed: events, fresh: [] }
@@ -799,8 +799,8 @@ const loopDriver = (options: {
     /** One delivery of a step: `run` over the scripted replies; its events. */
     const deliver = (delivery: Delivery, passed: ReadonlyArray<AnswerRecord>) =>
       Effect.gen(function* () {
-        // A batch's ledger scope is its turn: the batches stored before the run, plus the model
-        // turns this delivery has asked so far (a resumed batch runs before any).
+        // A batch's ledger scope is its step: the batches stored before the run, plus the model
+        // steps this delivery has asked so far (a resumed batch runs before any).
         const stored = delivery.messages.filter(isToolBatch).length
         let asked = 0
         let replies = delivery.replies
@@ -828,7 +828,7 @@ const loopDriver = (options: {
             // Counted before the ledger, which replays a second dispatch instead of running it.
             if (dispatched.has(key)) breaks.add('dispatched-twice-in-delivery')
 
-            if (!delivery.resumes && asked === 0) breaks.add('dispatched-before-turn')
+            if (!delivery.resumes && asked === 0) breaks.add('dispatched-before-step')
 
             dispatched.add(key)
 
@@ -916,7 +916,7 @@ const loopDriver = (options: {
           if (!input.resumed) return { _tag: 'Paused', requests } satisfies LoopResponse
 
           return newBatch
-            ? ({ _tag: 'PausedOnNextTurn', requests } satisfies LoopResponse)
+            ? ({ _tag: 'PausedOnNextStep', requests } satisfies LoopResponse)
             : ({ _tag: 'Repended', requests } satisfies LoopResponse)
         }
 
@@ -987,7 +987,7 @@ const loopDriver = (options: {
 
     const sendCommand = (command: LoopCommand): Effect.Effect<LoopResponse> =>
       Match.valueTags(command, {
-        Turn: ({ calls, next, deliveries }) => {
+        Step: ({ calls, next, deliveries }) => {
           if (pause !== undefined) return Effect.succeed<LoopResponse>({ _tag: 'Blocked' })
 
           const user = [UserMessage.make({ content: 'go' })]
@@ -1000,7 +1000,7 @@ const loopDriver = (options: {
               hitlResponses: history.map(responseOf),
               replies: [
                 reply(
-                  turnCalls(
+                  stepCalls(
                     calls,
                     batchesOf(transcript)
                       .at(-1)
@@ -1127,12 +1127,12 @@ const Draw = Schema.Struct({
 type Draw = typeof Draw.Type
 
 /**
- * Weighted toward the approval life cycle: a turn, exact answers, a resume, with the other answer
+ * Weighted toward the approval life cycle: a step, exact answers, a resume, with the other answer
  * forms, flips and stops mixed in. `kind` shrinks toward 0, the commonest command.
  */
 const weights: ReadonlyArray<readonly [number, (draw: Draw) => LoopCommand]> = [
-  [14, draw => Turn.make({ calls: draw.calls, next: draw.next, deliveries: draw.deliveries })],
-  [8, draw => Turn.make({ calls: 'repeat', next: draw.next, deliveries: draw.deliveries })],
+  [14, draw => Step.make({ calls: draw.calls, next: draw.next, deliveries: draw.deliveries })],
+  [8, draw => Step.make({ calls: 'repeat', next: draw.next, deliveries: draw.deliveries })],
   [20, draw => Answer.make({ pick: draw.pick, decision: draw.decision, form: 'exact' })],
   [22, draw => Resume.make({ next: draw.next, deliveries: draw.deliveries })],
   [12, draw => Answer.make({ pick: draw.pick, decision: draw.decision, form: draw.form })],
@@ -1151,7 +1151,7 @@ const commandOf = (draw: Draw): LoopCommand => {
     rest -= weight
   }
 
-  return Turn.make({ calls: draw.calls, next: draw.next, deliveries: draw.deliveries })
+  return Step.make({ calls: draw.calls, next: draw.next, deliveries: draw.deliveries })
 }
 
 const commands = Arbitrary.array(Arbitrary.map(Arbitrary.schema(Draw), commandOf), {
@@ -1165,17 +1165,17 @@ const loopRuns = Math.max(500, propertyRuns)
 
 // Sessions shrink down to one command (`minLength: 1`), and `size: 40` lets them reach
 // `maxLength` (20) often: the fresh-batch cases need a pause, its answers, a settle, a policy
-// change and a new turn in one session, which runs at the default size rarely reach.
+// change and a new step in one session, which runs at the default size rarely reach.
 const sessionSize = 40
 
 const coverageGate = {
-  commands: ['Turn', 'Resume', 'Answer', 'Flip', 'Stop'],
+  commands: ['Step', 'Resume', 'Answer', 'Flip', 'Stop'],
   responses: [
-    'Turn->Paused',
-    'Turn->Ended',
-    'Turn->Blocked',
+    'Step->Paused',
+    'Step->Ended',
+    'Step->Blocked',
     'Resume->Repended',
-    'Resume->PausedOnNextTurn',
+    'Resume->PausedOnNextStep',
     'Resume->Ended',
     'Resume->NoPause',
     'Answer->RecordedExact',
@@ -1191,12 +1191,12 @@ const coverageGate = {
 /**
  * The consent bypasses this suite catches on the code before the fixes, shrunk by hand from the
  * generated runs' fixtures and replayed before every generated run (ADR 0016):
- * - `freshTurnBypass`, on `26e80034` (`fix/approval-binding` before `7188fdcd`, "close fresh-turn
- *   consent bypass") and on `1cc86e7^` (before #200): a later turn reuses `call_0`, which the owner
+ * - `freshStepBypass`, on `26e80034` (`fix/approval-binding` before `7188fdcd`, "close fresh-step
+ *   consent bypass") and on `1cc86e7^` (before #200): a later step reuses `call_0`, which the owner
  *   approved in an earlier batch. The fresh batch must ask; the old code settled it from the
  *   recorded approval and ran it unasked (`fresh-batch-settled-from-answers`).
- * - `nextTurnBypass`, on `26e80034` and `1cc86e7^`: the same within one run, the resumed batch's
- *   approval reaching the next model turn's reused id.
+ * - `nextStepBypass`, on `26e80034` and `1cc86e7^`: the same within one run, the resumed batch's
+ *   approval reaching the next model step's reused id.
  * - `denialAfterFlip`, on `1cc86e7^`: the owner denies, the host flips the tool to automatic, the
  *   run resumes. The denial must win; the old code read the policy first and ran the call
  *   (`denied-call-executed`).
@@ -1205,19 +1205,19 @@ const coverageGate = {
  *   approval first and ran the call (`denied-call-executed`).
  */
 const regressionFixtures = {
-  freshTurnBypass:
-    '[{"_tag":"Turn","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Resume","next":"none","deliveries":1},{"_tag":"Turn","calls":"call_0","next":"none","deliveries":1}]',
-  nextTurnBypass:
-    '[{"_tag":"Turn","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Resume","next":"call_0","deliveries":1}]',
+  freshStepBypass:
+    '[{"_tag":"Step","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Resume","next":"none","deliveries":1},{"_tag":"Step","calls":"call_0","next":"none","deliveries":1}]',
+  nextStepBypass:
+    '[{"_tag":"Step","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Resume","next":"call_0","deliveries":1}]',
   denialAfterFlip:
-    '[{"_tag":"Turn","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"denied","form":"exact"},{"_tag":"Flip"},{"_tag":"Resume","next":"none","deliveries":1}]',
+    '[{"_tag":"Step","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"denied","form":"exact"},{"_tag":"Flip"},{"_tag":"Resume","next":"none","deliveries":1}]',
   otherIdDenialWins:
-    '[{"_tag":"Turn","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Answer","pick":0,"decision":"denied","form":"otherId"},{"_tag":"Resume","next":"none","deliveries":1}]'
+    '[{"_tag":"Step","calls":"call_0","next":"none","deliveries":1},{"_tag":"Answer","pick":0,"decision":"approved","form":"exact"},{"_tag":"Answer","pick":0,"decision":"denied","form":"otherId"},{"_tag":"Resume","next":"none","deliveries":1}]'
 }
 
 const regressions = Effect.all([
-  fixtureCommands(LoopCommand, regressionFixtures.freshTurnBypass),
-  fixtureCommands(LoopCommand, regressionFixtures.nextTurnBypass),
+  fixtureCommands(LoopCommand, regressionFixtures.freshStepBypass),
+  fixtureCommands(LoopCommand, regressionFixtures.nextStepBypass),
   fixtureCommands(LoopCommand, regressionFixtures.denialAfterFlip),
   fixtureCommands(LoopCommand, regressionFixtures.otherIdDenialWins)
 ])
@@ -1295,7 +1295,7 @@ describe('the agent loop’s approvals and re-execution (model-based testing)', 
     Effect.gen(function* () {
       const redelivered = [
         Flip.make({}),
-        Turn.make({ calls: 'call_0', next: 'none', deliveries: 2 })
+        Step.make({ calls: 'call_0', next: 'none', deliveries: 2 })
       ]
 
       const failure = yield* runModel(loopModel, loopDriver({ ledgered: false }), redelivered).pipe(

@@ -26,6 +26,8 @@ host to migrate stored sessions, and a rollback would no longer read what the ne
     `parent_run_id`, `turns`) and the attributes of a note's tag (`in_reply_to_run`);
   - the harness's `DurableRunStoreSnapshot`, storage keys such as `harness-run-store`, and the
     formats of event ids, chat message ids and ledger keys.
+- Error texts that name a saved value, such as `Agent run aborted: max_turns`, keep it: they are
+  saved and models read them.
 - `AgentClientState` (`@yolk-sdk/agent/client`) is not a saved format. It is what a client holds in
   memory, has no Schema, and its names can change in any release. Hosts that keep a projection keep
   the chat's, which has one.

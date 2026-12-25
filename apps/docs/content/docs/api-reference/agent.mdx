@@ -113,20 +113,20 @@ immutable receipt storage and host-owned rendering. `InteractionSubmitted` is no
 
 `LLMDone.providerStopReason` is an optional string. The loop forwards it to the protocol event
 `LLMStreamEnd.providerStopReason` for [diagnostics](../agent/protocol#provider-stop-reasons).
-`ModelTurnResult.stopReason` stays normalized.
+`ModelStepResult.stopReason` stays normalized.
 
 | Export                                                                              | Purpose                                                                                                                                                     |
 | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run`                                                                               | stateless agent loop, returns `Stream<AgentEvent>`                                                                                                          |
-| `runModelTurn`, `runToolBatch`                                                      | lower-level model/tool-turn primitives                                                                                                                      |
-| `RunInstruction`, `instructionMessages`                                             | host instructions (`RunConfig.instructions`); durable `runModelTurn` hosts append `instructionMessages` themselves                                          |
+| `runModelStep`, `runToolBatch`                                                      | lower-level model step and tool batch primitives                                                                                                            |
+| `RunInstruction`, `instructionMessages`                                             | host instructions (`RunConfig.instructions`); durable `runModelStep` hosts append `instructionMessages` themselves                                          |
 | `makeAgentLoopLayer`                                                                | merge provider plus optional tools/transformer/config layers                                                                                                |
 | `decorateLLMProvider`                                                               | wrap an existing `LLMProvider` service                                                                                                                      |
-| `collectModelTurn`                                                                  | success-only fold of a model-turn stream to `ModelTurnResult`                                                                                               |
-| `collectModelTurnAttempt`                                                           | `Collected` / `StreamFailed` / `SinkFailed` with `ModelTurnCollection`                                                                                      |
-| `ModelTurnResult`                                                                   | finalized `{ assistantMessage, toolCalls, usage, stopReason, usageUnavailable? }`                                                                           |
-| `ModelTurnCollection`                                                               | result plus `outputStarted` and `partialAssistantMessage`                                                                                                   |
-| `CollectModelTurnAttemptResult`                                                     | collector tagged union                                                                                                                                      |
+| `collectModelStep`                                                                  | success-only fold of a model-step stream to `ModelStepResult`                                                                                               |
+| `collectModelStepAttempt`                                                           | `Collected` / `StreamFailed` / `SinkFailed` with `ModelStepCollection`                                                                                      |
+| `ModelStepResult`                                                                   | finalized `{ assistantMessage, toolCalls, usage, stopReason, usageUnavailable? }`                                                                           |
+| `ModelStepCollection`                                                               | result plus `outputStarted` and `partialAssistantMessage`                                                                                                   |
+| `CollectModelStepAttemptResult`                                                     | collector tagged union                                                                                                                                      |
 | `LLMProvider`                                                                       | provider service contract                                                                                                                                   |
 | `ToolExecutor`                                                                      | host tool execution service; `ToolExecutor.unavailable` is the omitted-tools default                                                                        |
 | `ContextTransformer`                                                                | host context compaction/injection service                                                                                                                   |
@@ -174,7 +174,7 @@ so pending approval requests carry `preview` or `previewError`.
 
 Any `pendingRequests` fence **all** dispatch, even when `callsToExecute` is nonempty. Hosts carry
 HITL state through pause/resume, preserve synthetic results, and merge executed results by original
-index before the next model turn. The helper computes the preflight; the host enforces the fence.
+index before the next model step. The helper computes the preflight; the host enforces the fence.
 
 For action-backed tools, also pass `interactions` and the freshly loaded `interactionReceipts`
 map. Preparation never reads receipts, claims or executes; interaction call validators may read
@@ -300,7 +300,7 @@ package `tool_search` tool when any tool is deferred (`{ toolSearch: false }` op
 collects `instruct` hooks in `ResolvedToolSet.instructions`.
 `ResolvedToolSet.nestedExecutor({ parentCallId })` returns the `NestedToolExecutor` a
 nested-access registration gets, bound to a host id instead of a tool call (no staging), for
-scripts the host runs itself ([Run a script outside a model turn](../integrations/code-mode#run-a-script-outside-a-model-turn)).
+scripts the host runs itself ([Run a script outside a model step](../integrations/code-mode#run-a-script-outside-a-model-step)).
 
 Typed-input helpers: `makeInputTool` keeps original call/response validators server-side;
 `makeInputToolModule` packages the registration as a module. `makeInputToolDef` creates only a
@@ -332,8 +332,8 @@ Configure `models` and `reasoningEfforts` on a subagent tool module to expose va
 `model` and `reasoning_effort` parameters to the parent agent. Omission means the host should
 inherit its current runtime setting. Hosts remain responsible for provider credentials, capability
 checks, constructing the selected child runtime, and context/tool-result budgeting. Pass effective
-runtime metadata to `makeSubagentToolResult`; optional `reasoningEffort`, `usage`, `turns`, and typed
-`error` fields are added to structured result metadata.
+runtime metadata to `makeSubagentToolResult`; optional `reasoningEffort`, `usage`, `steps`, and typed
+`error` fields are added to structured result metadata, where `steps` is saved as `turns`.
 
 The public subagent types are:
 
@@ -400,7 +400,7 @@ type SubagentRunResult = {
   readonly status: SubagentRunStatus
   readonly text: string
   readonly usage?: AgentUsage
-  readonly turns?: number
+  readonly steps?: number
   readonly requests?: ReadonlyArray<HitlRequest>
   readonly error?: SubagentRunError
 }
@@ -416,7 +416,7 @@ type SubagentToolResultInput = {
   readonly model: string
   readonly reasoningEffort?: AgentReasoningEffort
   readonly usage?: AgentUsage
-  readonly turns?: number
+  readonly steps?: number
   readonly status?: SubagentRunStatus
   readonly requests?: ReadonlyArray<HitlRequest>
   readonly error?: SubagentRunError
@@ -449,7 +449,7 @@ Selections outside the configured enums, empty required strings, and unknown sub
 model-visible validation results before host execution. Their structured error reason is
 `validation`. The host `execute` callback may fail with `ToolError`. `makeSubagentToolResult` includes
 optional fields only when provided. `subagentResultFromEvents` extracts terminal text and
-usage/turns from `AgentEnd` or `AgentAwaitingInput`, preserves awaiting HITL requests/status, or
+usage/steps from `AgentEnd` or `AgentAwaitingInput`, preserves awaiting HITL requests/status, or
 returns typed `AgentError` metadata. `subagentResultText` remains the compatibility text-only helper. Use
 `subagentUsageFromToolResult` to recover child usage from a structured result for cumulative host
 accounting.
@@ -510,8 +510,8 @@ helpers. Hosts own auth, pending-request matching, and server validation.
 `@yolk-sdk/agent/react` exports `useAgentChat` and re-exports `@yolk-sdk/agent/chat`, the chat
 projection without React.
 
-Treat generated message and part ids as opaque. When saving a projection, keep `turnStart` intact.
-Its `AgentChatTurnStart` value can include `closed` (the turn ended) and `hasRunOutput` (the run
+Treat generated message and part ids as opaque. When saving a projection, keep `stepStart` intact.
+Its `AgentChatStepStart` value can include `closed` (the step ended) and `hasRunOutput` (the run
 already showed an answer or result). Both flags are optional.
 
 | Export                                                                                                                                | Purpose                                                         |
@@ -751,7 +751,7 @@ Provider output limits are host-owned where supported:
   requires integer `AI_GATEWAY_MAX_COMPLETION_TOKENS`.
 
 Provider prompt caching is always on. `LLMRequest.cacheKey` (set it once as `cacheKey` on
-`RunConfig` or `RuntimeConfig`) routes a conversation to its cached prefix, `LLMRequest.turnContext`
+`RunConfig` or `RuntimeConfig`) routes a conversation to its cached prefix, `LLMRequest.stepContext`
 carries per-request text after the conversation, and `LLMRequest.toolChoice: 'none'` forbids tool
 calls while keeping the definitions. `AnthropicClaudeProviderConfig.promptCacheTtl` (`'5m'` default
 or `'1h'`) sets the Claude cache lifetime; `OpenAiProviderConfig.cacheKeyHeaders` opts a generic

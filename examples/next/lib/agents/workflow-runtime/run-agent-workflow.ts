@@ -8,7 +8,7 @@ import {
   type VercelAgentWorkflowToolBatchStepResult
 } from '@yolk-sdk/vercel-workflows'
 import {
-  maxChildWorkflowTurns,
+  maxChildWorkflowSteps,
   maxChildObservationReads,
   childObservationDelayMs,
   workflowToolConcurrency
@@ -239,7 +239,7 @@ export async function runChildAgentWorkflow(input: ChildLaunch) {
 
   const terminal = await runVercelAgentWorkflow({
     input: admitted,
-    maxTurns: maxChildWorkflowTurns,
+    maxSteps: maxChildWorkflowSteps,
     runModelStep: runAgentWorkflowModelStep,
     runToolBatchStep: runAgentWorkflowToolBatchStep,
     closeStream: closeAgentWorkflowStream,

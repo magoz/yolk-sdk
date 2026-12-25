@@ -105,12 +105,12 @@ chart shows and a diff hides. How: the package README, "State charts".
 - `packages/model-testing/test/register-fixture.ts`: a toy register with plantable bugs.
 - `packages/model-testing/test/queue-fixture.ts`: a toy outbox whose code chooses each outcome.
 - `packages/agent/test/property/chat-fold.property.test.ts`: a simulation test of the chat
-  projection's event fold against the transcript a host stores (ask, steer, turns with reused call
-  ids, results, pause, resume, end, stop, a stop in the middle of a model turn, replay, delete,
+  projection's event fold against the transcript a host stores (ask, steer, steps with reused call
+  ids, results, pause, resume, end, stop, a stop in the middle of a model step, replay, delete,
   edit, regenerate), with a coverage gate and the counterexamples it found on the code before #448
   replayed first. The generator and pinned regressions cover a terminal right after an unanswered
   promoted steer (#455), a terminal-only run after a stopped one (#457), and a stop in the middle of
-  a model turn (#449).
+  a model step (#449).
 - `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
   ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
   failing heartbeats; a duplicate claiming at any moment), with a property that a running call
@@ -124,7 +124,7 @@ chart shows and a diff hides. How: the package README, "State charts".
   and the counterexamples it found on the code before #312 and #327 replayed first.
 - `packages/agent/test/property/agent-loop-hitl.property.test.ts`: a model-based test of the agent
   loop's approvals and re-execution (`run`) against a model derived from `AGENT_HITL.md` and the
-  CHANGELOG: turns from a pool of reused call ids, answers (exact, under another approval id, under
-  the wrong call, stale), policy flips, resumes, redelivered steps on a ledger scoped per turn, and
+  CHANGELOG: steps from a pool of reused call ids, answers (exact, under another approval id, under
+  the wrong call, stale), policy flips, resumes, redelivered steps on a ledger scoped per step, and
   stops, with a coverage gate and the consent bypasses it found on the code before #200, `7188fdcd`
   and #472 replayed first.

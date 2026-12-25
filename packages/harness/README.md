@@ -259,17 +259,17 @@ is owned by `@yolk-sdk/harness/coordinator` and re-exported from `@yolk-sdk/harn
 
 ## Step outcomes
 
-`attemptModelTurn` classifies **one `runModelTurn` invocation** after that stream's configured
+`attemptModelStep` classifies **one `runModelStep` invocation** after that stream's configured
 loop/provider retries. It does not add another retry loop or persist. Hosts that schedule physical
 attempts themselves should pass `LoopConfig.maxRetries: 0` and skip retry decorators.
 
 `attemptToolBatch` sets `needsContinuation` when the batch executed calls (the next step is a model
-turn). `runToolBatch` fences all execution when any HITL request is pending, so `AwaitingInput` does
+step). `runToolBatch` fences all execution when any HITL request is pending, so `AwaitingInput` does
 not carry executed sibling calls.
 
 | Owner                                         | What it retries                                                                                                    |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `@yolk-sdk/agent/loop` `run` / `runModelTurn` | Generic retryable LLM errors (`LoopConfig.maxRetries`) inside the invocation                                       |
+| `@yolk-sdk/agent/loop` `run` / `runModelStep` | Generic retryable LLM errors (`LoopConfig.maxRetries`) inside the invocation                                       |
 | `makeContextOverflowRetryProvider`            | In-process overflow, silent compact-and-retry **once per provider stream**, and only before published output       |
 | Harness `Compacted`                           | Durable persist-then-retry. Host stores compacted messages plus `overflowCompactionAttempt` and re-enters the step |
 
@@ -288,4 +288,4 @@ text/reasoning/completed calls (reasoning keeps its replay state; replay state a
 Content-filter and other nonretryable provider terminals stay failed. `onEvent` sink errors and
 compact/Abort errors are not classified as provider failures. `Continue` does not invent message IDs
 or execute tools. `Completed` and `Continue` carry `usageUnavailable: true` when the model stream
-ended without its usage report (`ModelTurnResult.usageUnavailable`).
+ended without its usage report (`ModelStepResult.usageUnavailable`).

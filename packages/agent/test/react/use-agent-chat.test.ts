@@ -98,7 +98,7 @@ const renderUseAgentChat = (options: Parameters<typeof useAgentChat>[0]) => {
 const agentEnd = (content: string) =>
   AgentEnd.make({
     messages: [AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content })] })],
-    turns: 1,
+    steps: 1,
     usage: zeroAgentUsage
   })
 
@@ -132,7 +132,7 @@ const siblingPauses = () => {
   ]
 
   const secondPending: readonly [ToolApprovalRequest] = [approvalOf(callB)]
-  const pauseFields = { messages: [assistant], turns: 1, usage: zeroAgentUsage }
+  const pauseFields = { messages: [assistant], steps: 1, usage: zeroAgentUsage }
   const first = AgentAwaitingInput.make({ eventId: 'run:4', requests: bothPending, ...pauseFields })
 
   const second = AgentAwaitingInput.make({
@@ -350,7 +350,7 @@ describe('useAgentChat', () => {
         yield AgentAwaitingInput.make({
           requests: [approvalRequest],
           messages: [assistant],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
 
@@ -411,7 +411,7 @@ describe('useAgentChat', () => {
         eventId,
         requests: [approvalRequest],
         messages: [assistant],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
 
@@ -518,7 +518,7 @@ describe('useAgentChat', () => {
     const pauseFields = {
       requests: pauseRequests,
       messages: [assistant],
-      turns: 1,
+      steps: 1,
       usage: zeroAgentUsage
     }
 

@@ -3,7 +3,7 @@
 Status: accepted.
 
 An agent should be able to write one short script that calls several tools, filters or aggregates
-their results, and returns only what matters, instead of spending one model turn per tool call and
+their results, and returns only what matters, instead of spending one model step per tool call and
 echoing every intermediate result into the conversation. Add a code mode tool to Yolk: the model
 writes JavaScript, a confined sandbox runs it, and the script reaches the outside world only through
 the host's resolved tools.
@@ -22,7 +22,7 @@ the host's resolved tools.
 - Hosts with many connectors advertise every tool schema on every model step. A fully connected 10x
   session exposes 100+ tools (Notion, Outlook, email, Todoist, Dropbox, OneDrive, Fortnox, and
   more), and speldosa adds about 50 generated connector tools to roughly 28 curated ones.
-- Paginated, bulk, and aggregate work costs one model turn per call. In Vercel Workflow each turn is
+- Paginated, bulk, and aggregate work costs one model step per call. In Vercel Workflow each step is
   a model step plus a tool step: two function invocations, queue hops, durable events, and the
   growing context resent. Large results are truncated rather than filtered, so the model reads
   bounded slices of data it only needed to summarize.
@@ -41,7 +41,7 @@ the host's resolved tools.
 | Fail-closed rule | Approval, input, interaction, and background tools never run from code mode, whatever their `callableBy` says.                                                                      |
 | Approvals        | Never inside scripts. Gated writes are staged and reviewed once ([ADR 0005](0005-staged-tool-plans.md)).                                                                            |
 | Re-execution     | A host-supplied durable tool ledger runs each ledgered call (top-level and nested) at most once per key.                                                                            |
-| Host-run scripts | `runCodeModeScript` runs a script outside a model turn over `ResolvedToolSet.nestedExecutor`; the code mode tool runs every script through it.                                      |
+| Host-run scripts | `runCodeModeScript` runs a script outside a model step over `ResolvedToolSet.nestedExecutor`; the code mode tool runs every script through it.                                      |
 
 ## Engine
 
@@ -72,7 +72,7 @@ tracing then included pi's worker file and `quickjs.wasm` automatically.
 Accept these pi limitations:
 
 - About 80–190 ms per script on Vercel, because every execution starts a worker and VM. This is
-  small next to one Workflow turn.
+  small next to one Workflow model step.
 - The worker is created with `workerData` only, so it inherits a copy of `process.env`. Scripts
   cannot reach it (no `process` exists in the VM). Ask upstream for a worker-options hook.
 - The VM's clock and `Math.random` come from QuickJS's WASI shim. Phase 2 replay captures
@@ -267,7 +267,7 @@ There is no `mode` option in v1: the only behavior is the former `mode: 'on'`.
 
 ### Host-run scripts
 
-A host may run a script itself, outside any model turn and without a tool call, for example a
+A host may run a script itself, outside any model step and without a tool call, for example a
 background check on a schedule whose result decides whether to wake a session.
 `runCodeModeScript({ executor, code, nested, parentCallId, limits?, deadline?, store?, beforeNestedCall?, afterNestedCall?, staging? })`
 is the one script runner: `makeCodeModeTool` calls it for every script (with its registration's
@@ -281,7 +281,7 @@ the bounded `nestedCalls` record and usage, `inputRequired`, the staged plan out
 - **Nested access without a call**: `ResolvedToolSet.nestedExecutor({ parentCallId })` returns the
   executor a nested-access registration gets, bound to a host id: the same tools, dispatch path
   (`executeRegistration`), host context and ledger, with nested ids `<parentCallId>/<seq>` under
-  parent key `parentCallId`. It never offers staging: a plan needs a model turn to review it.
+  parent key `parentCallId`. It never offers staging: a plan needs a model step to review it.
 - **Read-only gate**: `readOnlyNestedCallGate({ admit?, admitModelCall? })` is a ready-made
   `beforeNestedCall` that admits a call only when its effective access is `read` (so `isReadCall`
   counts) and its tool is neither approval-gated nor `invokesModel`; it fails closed for tools

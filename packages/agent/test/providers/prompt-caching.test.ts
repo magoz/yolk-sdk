@@ -132,10 +132,10 @@ const goLayer = (protocol: OpenCodeGoProtocol) =>
 
 describe('prompt caching', () => {
   describe('Anthropic', () => {
-    it.effect('marks the last tool and both conversation ends, then appends turn context', () =>
+    it.effect('marks the last tool and both conversation ends, then appends step context', () =>
       Effect.gen(function* () {
         const body = yield* toAnthropicClaudeRequestBody(
-          { ...baseRequest, turnContext: 'Now: 12:00' },
+          { ...baseRequest, stepContext: 'Now: 12:00' },
           { maxTokens: 100, promptCacheTtl: '1h' }
         )
 
@@ -158,7 +158,7 @@ describe('prompt caching', () => {
             }
           ]
         })
-        // This request's end, then the volatile turn context after the breakpoint.
+        // This request's end, then the volatile step context after the breakpoint.
         expect(body.messages[4]).toEqual({
           role: 'user',
           content: [
@@ -195,7 +195,7 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('marks an assistant-ending conversation before the turn context', () =>
+    it.effect('marks an assistant-ending conversation before the step context', () =>
       Effect.gen(function* () {
         const body = yield* toAnthropicClaudeRequestBody(
           {
@@ -205,7 +205,7 @@ describe('prompt caching', () => {
               UserMessage.make({ content: 'first' }),
               AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'reply' })] })
             ],
-            turnContext: 'Now: 12:00'
+            stepContext: 'Now: 12:00'
           },
           { maxTokens: 100 }
         )
@@ -359,14 +359,14 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('Go Responses sends only the session header and appends turn context last', () =>
+    it.effect('Go Responses sends only the session header and appends step context last', () =>
       Effect.gen(function* () {
         const requests: Array<HttpClientRequest.HttpClientRequest> = []
 
         yield* send(goLayer('responses'), requests, {
           ...baseRequest,
           cacheKey: 'session-1',
-          turnContext: 'Now: 12:00'
+          stepContext: 'Now: 12:00'
         })
 
         const json = bodyText(requests[0])
@@ -396,7 +396,7 @@ describe('prompt caching', () => {
         yield* send(
           layer,
           requests,
-          { ...baseRequest, cacheKey: 'session-1', turnContext: 'Now: 12:00', toolChoice: 'none' },
+          { ...baseRequest, cacheKey: 'session-1', stepContext: 'Now: 12:00', toolChoice: 'none' },
           chatResponse
         )
 
@@ -481,7 +481,7 @@ describe('prompt caching', () => {
       })
     )
 
-    it.effect('appends turn context as the final message', () =>
+    it.effect('appends step context as the final message', () =>
       Effect.gen(function* () {
         const requests: Array<HttpClientRequest.HttpClientRequest> = []
 
@@ -491,7 +491,7 @@ describe('prompt caching', () => {
             maxCompletionTokens: 100
           }),
           requests,
-          { ...baseRequest, turnContext: 'Now: 12:00' },
+          { ...baseRequest, stepContext: 'Now: 12:00' },
           chatResponse
         )
 

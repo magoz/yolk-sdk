@@ -158,14 +158,14 @@ That adapter does not persist Inbox, closures, or automatically reconstruct work
 
 | Export                | Purpose                                                          |
 | --------------------- | ---------------------------------------------------------------- |
-| `attemptModelTurn`    | Classify one `runModelTurn` after that stream's inner retries    |
+| `attemptModelStep`    | Classify one `runModelStep` after that stream's inner retries    |
 | `attemptToolBatch`    | Classify one `runToolBatch`; pending HITL fences the whole batch |
-| `ModelTurnOutcome`    | `Completed` / `Retry` / `Continue` / `RecoverFull` / `Compacted` |
+| `ModelStepOutcome`    | `Completed` / `Retry` / `Continue` / `RecoverFull` / `Compacted` |
 | `ToolBatchOutcome`    | `Completed` / `AwaitingInput` (non-empty `requests`)             |
 | `StepOutcome`         | Model or tool-batch outcome                                      |
 | `matchHitlResponse`   | Protocol identity match for a HITL response                      |
 | `resumeHitlIfMatched` | Resume only when kind/request/tool-call identity matches         |
 
-`attemptModelTurn` does not add an outer retry loop. Configured `LoopConfig.maxRetries` and provider retry decorators still apply inside that invocation. Hosts that own physical-attempt scheduling should pass `maxRetries: 0` and skip retry decorators.
+`attemptModelStep` does not add an outer retry loop. Configured `LoopConfig.maxRetries` and provider retry decorators still apply inside that invocation. Hosts that own physical-attempt scheduling should pass `maxRetries: 0` and skip retry decorators.
 
 `onEvent` sink errors, compact errors, Abort, and mixed defect/interrupt Causes are not classified as provider `Retry` / `Continue`. Incomplete streams use `responseIssue: 'missing_done'` only (set by the kernel, or by a provider whose stream ended without its terminal event).

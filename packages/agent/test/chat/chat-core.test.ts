@@ -68,13 +68,13 @@ describe('agent chat core', () => {
 
     const events = [
       UserMessageEvent.make({ message: user }),
-      ...[1, 2].flatMap(turn => [
-        LLMStreamStart.make({ turn }),
+      ...[1, 2].flatMap(step => [
+        LLMStreamStart.make({ step }),
         ToolInputEnd.make({ call }),
         AssistantMessageEvent.make({ message: poll }),
         ToolExecutionCompleted.make({ call, result })
       ]),
-      LLMStreamStart.make({ turn: 3 }),
+      LLMStreamStart.make({ step: 3 }),
       LLMReasoningDelta.make({ text: 'thought' }),
       LLMTextDelta.make({ text: 'done' })
     ]
@@ -115,12 +115,12 @@ describe('agent chat core', () => {
 
     const state = [
       AgentStart.make({}),
-      LLMStreamStart.make({ turn: 1 }),
+      LLMStreamStart.make({ step: 1 }),
       AssistantMessageEvent.make({ message: answer }),
       UserMessageEvent.make({ message: UserMessage.make({ content: 'steer' }) }),
-      LLMStreamStart.make({ turn: 2 }),
+      LLMStreamStart.make({ step: 2 }),
       AssistantMessageEvent.make({ message: empty }),
-      AgentEnd.make({ turns: 2, messages: [answer, empty], usage: zeroAgentUsage })
+      AgentEnd.make({ steps: 2, messages: [answer, empty], usage: zeroAgentUsage })
     ].reduce(
       (current, event) => applyAgentEventToChatProjection(current, event),
       makeAgentChatEventProjectionState()
@@ -166,7 +166,7 @@ describe('agent chat core', () => {
 
     const failed = reduceAgentChatState(retrying, AgentChatAction.Event({ event: error }))
 
-    expect(agentStatusRetry(retrying.status)).toBe(retry)
+    expect(agentStatusRetry(retrying.status)).toEqual(retry)
     expect(failed.status).toEqual(AgentFailed.make({ message: 'provider overloaded', error }))
   })
 
@@ -236,11 +236,11 @@ describe('agent chat core', () => {
 
   it('replaces a superseded model-step execution with the one that streams next', () => {
     const state = [
-      LLMStreamStart.make({ eventId: 'workflow:1:0:step-1:1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'workflow:1:0:step-1:1', step: 1 }),
       LLMReasoningDelta.make({ eventId: 'workflow:1:1:step-1:1', text: 'Thin' }),
       LLMTextDelta.make({ eventId: 'workflow:1:2:step-1:1', text: 'Hel' }),
       ToolInputStart.make({ eventId: 'workflow:1:3:step-1:1', id: 'call_1', name: 'weather' }),
-      LLMStreamStart.make({ eventId: 'workflow:1:0:step-1:2', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'workflow:1:0:step-1:2', step: 1 }),
       LLMTextDelta.make({ eventId: 'workflow:1:1:step-1:2', text: 'Sorry' })
     ].reduce(
       (current, event) => applyAgentEventToChatProjection(current, event),
@@ -259,7 +259,7 @@ describe('agent chat core', () => {
     })
 
     const settled = [
-      LLMStreamStart.make({ turn: 1 }),
+      LLMStreamStart.make({ step: 1 }),
       LLMTextDelta.make({ text: 'done' }),
       AssistantMessageEvent.make({ message })
     ].reduce(
@@ -267,7 +267,7 @@ describe('agent chat core', () => {
       makeAgentChatEventProjectionState()
     )
 
-    const next = applyAgentEventToChatProjection(settled, LLMStreamStart.make({ turn: 2 }))
+    const next = applyAgentEventToChatProjection(settled, LLMStreamStart.make({ step: 2 }))
 
     expect(next.chatMessages).toBe(settled.chatMessages)
   })
@@ -517,7 +517,7 @@ describe('agent chat core', () => {
         eventId,
         requests: [request],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
 

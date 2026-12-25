@@ -22,7 +22,7 @@ import {
   LLMToolInputStart,
   LLMUsage,
   LoopConfig,
-  runModelTurn,
+  runModelStep,
   type LLMEvent,
   type LLMRequest
 } from '../../src/loop'
@@ -145,7 +145,7 @@ const makeLayer = (events: ReadonlyArray<LLMEvent>, requests: Array<LLMRequest>)
   )
 
 const retryLoopConfig = LoopConfig.layer({
-  maxTurns: 1,
+  maxSteps: 1,
   maxRetries: 2,
   retryBaseDelayMs: 0,
   toolConcurrency: 1
@@ -219,16 +219,16 @@ const makeNonRetryableLayer = (input: {
     )
   )
 
-const collectModelTurnEventsWithLayer = () =>
+const collectModelStepEventsWithLayer = () =>
   Effect.gen(function* () {
     const collected: Array<AgentEvent> = []
 
-    yield* runModelTurn({
+    yield* runModelStep({
       messages: [UserMessage.make({ content: 'hello' })],
       systemPrompt: 'Be brief.',
       tools: [],
       model: 'faux',
-      turn: 1
+      step: 1
     }).pipe(
       Stream.runForEach(event =>
         Effect.sync(() => {
@@ -240,36 +240,36 @@ const collectModelTurnEventsWithLayer = () =>
     return collected
   })
 
-const collectModelTurnEvents = (events: ReadonlyArray<LLMEvent>, requests: Array<LLMRequest>) =>
-  collectModelTurnEventsWithLayer().pipe(Effect.provide(makeLayer(events, requests)))
+const collectModelStepEvents = (events: ReadonlyArray<LLMEvent>, requests: Array<LLMRequest>) =>
+  collectModelStepEventsWithLayer().pipe(Effect.provide(makeLayer(events, requests)))
 
 const countTag = (events: ReadonlyArray<AgentEvent>, tag: AgentEvent['_tag']) =>
   events.filter(event => event._tag === tag).length
 
 const collectRetryRun = <R>(layer: Layer.Layer<R>) =>
-  collectModelTurnEventsWithLayer().pipe(Effect.provide(layer))
+  collectModelStepEventsWithLayer().pipe(Effect.provide(layer))
 
 describe('provider stream property tests', () => {
   it.effect.prop(
-    'valid provider streams emit a single ordered model-turn lifecycle',
+    'valid provider streams emit a single ordered model-step lifecycle',
     [validProviderCaseArbitrary],
     ([input]) => {
       const requests: Array<LLMRequest> = []
       const llmEvents = eventsWithDone(input)
 
       return Effect.gen(function* () {
-        const events = yield* collectModelTurnEvents(llmEvents, requests)
+        const events = yield* collectModelStepEvents(llmEvents, requests)
         const tags = events.map(event => event._tag)
 
         expect(requests).toHaveLength(1)
-        expect(tags[0]).toBe('TurnStart')
+        expect(tags[0]).toBe('StepStart')
         expect(tags[1]).toBe('LLMStreamStart')
         expect(countTag(events, 'LLMStreamEnd')).toBe(1)
         expect(countTag(events, 'AssistantMessage')).toBe(1)
-        expect(countTag(events, 'TurnEnd')).toBe(1)
+        expect(countTag(events, 'StepEnd')).toBe(1)
         expect(tags.indexOf('LLMStreamStart')).toBeLessThan(tags.indexOf('LLMStreamEnd'))
         expect(tags.indexOf('LLMStreamEnd')).toBeLessThan(tags.indexOf('AssistantMessage'))
-        expect(tags.indexOf('AssistantMessage')).toBeLessThan(tags.indexOf('TurnEnd'))
+        expect(tags.indexOf('AssistantMessage')).toBeLessThan(tags.indexOf('StepEnd'))
         expect(countTag(events, 'LLMTextDelta')).toBe(
           llmEvents.filter(event => Predicate.isTagged(event, 'TextDelta')).length
         )
@@ -288,13 +288,13 @@ describe('provider stream property tests', () => {
   )
 
   it.effect.prop(
-    'invalid provider stream completion fails without a turn end',
+    'invalid provider stream completion fails without a step end',
     [invalidProviderCaseArbitrary],
     ([input]) => {
       const requests: Array<LLMRequest> = []
 
       return Effect.gen(function* () {
-        const result = yield* collectModelTurnEvents(invalidEvents(input), requests).pipe(
+        const result = yield* collectModelStepEvents(invalidEvents(input), requests).pipe(
           Effect.result
         )
 
@@ -343,7 +343,7 @@ describe('provider stream property tests', () => {
 
           if (Predicate.isTagged(result, 'Success')) {
             expect(countTag(result.success, 'AgentRetry')).toBe(expectedRetries)
-            expect(countTag(result.success, 'TurnEnd')).toBe(1)
+            expect(countTag(result.success, 'StepEnd')).toBe(1)
           }
         } else {
           expect(Result.isFailure(result)).toBe(true)

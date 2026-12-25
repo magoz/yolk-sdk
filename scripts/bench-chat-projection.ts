@@ -5,15 +5,15 @@
  * Builds a synthetic history of user questions, tool calls with results and answers
  * (`buildAgentChatMessages`, a run start marked after it, as a host rebuilding a session does),
  * then folds one live durable run into it event by event with `stepAgentChatProjection`: tagged
- * model turns (text and reasoning deltas, a streamed tool call, the `AssistantMessage`), an
+ * model steps (text and reasoning deltas, a streamed tool call, the `AssistantMessage`), an
  * untagged tool batch, and the terminal `AgentEnd`, with ids as the durable sequencer writes them.
  * Reports the median over `--runs` folds of the microseconds per event (all events, text deltas,
  * the other events), per history length. Flat rows mean the per-event cost does not grow with the
- * chat; `--turns` (default 16, about 240 events each) lengthens the run, which shows whether it
+ * chat; `--steps` (default 16, about 240 events each) lengthens the run, which shows whether it
  * grows with the events already seen (the `eventId` dedupe).
  *
  * A second table folds the same run into a projection that already folded N earlier runs of the
- * session (each with its own `streamId`, `--turns` short model turns and `AgentEnd`), as a host
+ * session (each with its own `streamId`, `--steps` short model steps and `AgentEnd`), as a host
  * folding a whole session log does: the chat grows with them, and so does the executions ledger
  * (one entry per folded model step), which every tagged event looks its execution up in.
  */
@@ -40,7 +40,7 @@ import {
   ToolInputStart,
   ToolResult,
   ToolResultMessage,
-  TurnEnd,
+  StepEnd,
   UserMessage,
   UserMessageEvent,
   type AgentEvent,
@@ -64,7 +64,7 @@ const numberArgument = (name: string, fallback: number) => {
   return index === -1 ? fallback : Number(process.argv[index + 1] ?? fallback)
 }
 
-const liveTurns = numberArgument('--turns', 16)
+const liveSteps = numberArgument('--steps', 16)
 
 const runs = numberArgument('--runs', 5)
 
@@ -101,7 +101,7 @@ const history = (rows: number): ReadonlyArray<AgentMessage> =>
 
 type RunStream = {
   readonly streamId: string
-  /** Reasoning deltas, text deltas and tool input deltas per model turn. */
+  /** Reasoning deltas, text deltas and tool input deltas per model step. */
   readonly reasoning: number
   readonly deltas: number
   readonly inputDeltas: number
@@ -109,7 +109,7 @@ type RunStream = {
 
 const live: RunStream = { streamId: 'workflow:bench', reasoning: 20, deltas: 200, inputDeltas: 10 }
 
-/** An earlier run of the session: the same turns, streaming a few deltas each. */
+/** An earlier run of the session: the same steps, streaming a few deltas each. */
 const prior = (index: number): RunStream => ({
   streamId: `workflow:bench:prior-${index}`,
   reasoning: 1,
@@ -117,33 +117,33 @@ const prior = (index: number): RunStream => ({
   inputDeltas: 1
 })
 
-/** One durable run: tagged model turns, an untagged tool batch per turn, and `AgentEnd`. */
+/** One durable run: tagged model steps, an untagged tool batch per step, and `AgentEnd`. */
 const durableRun = (run: RunStream): ReadonlyArray<AgentEvent> => {
   const { streamId } = run
   const events: Array<AgentEvent> = []
   let sequence = 0
 
-  const ids = (turn: number, executionId?: string) => {
-    const eventId = `${streamId}:${turn}:${sequence}`
+  const ids = (step: number, executionId?: string) => {
+    const eventId = `${streamId}:${step}:${sequence}`
 
     sequence += 1
 
     return executionId === undefined
       ? { eventId, streamId }
-      : { eventId, streamId, executionId, executionTurn: turn }
+      : { eventId, streamId, executionId, executionStep: step }
   }
 
   const question = UserMessage.make({ content: sentence(-1) })
 
   events.push(UserMessageEvent.make({ ...ids(1), message: question }))
 
-  for (let turn = 1; turn <= liveTurns; turn += 1) {
-    const executionId = `${streamId}:step_model:${turn}:1`
-    const tagged = () => ids(turn, executionId)
-    const call = ToolCall.make({ id: `call-${turn}`, name: 'search', params: { turn } })
+  for (let step = 1; step <= liveSteps; step += 1) {
+    const executionId = `${streamId}:step_model:${step}:1`
+    const tagged = () => ids(step, executionId)
+    const call = ToolCall.make({ id: `call-${step}`, name: 'search', params: { step } })
     let text = ''
 
-    events.push(LLMStreamStart.make({ ...tagged(), turn }))
+    events.push(LLMStreamStart.make({ ...tagged(), step }))
 
     for (let index = 0; index < run.reasoning; index += 1) {
       events.push(LLMReasoningDelta.make({ ...tagged(), text: 'thinking ' }))
@@ -169,20 +169,20 @@ const durableRun = (run: RunStream): ReadonlyArray<AgentEvent> => {
     })
 
     events.push(AssistantMessageEvent.make({ ...tagged(), message }))
-    events.push(LLMStreamEnd.make({ ...tagged(), turn }))
-    events.push(TurnEnd.make({ ...tagged(), turn, reason: 'tool_use' }))
-    events.push(ToolExecutionStarted.make({ ...ids(turn), call }))
+    events.push(LLMStreamEnd.make({ ...tagged(), step }))
+    events.push(StepEnd.make({ ...tagged(), step, reason: 'tool_use' }))
+    events.push(ToolExecutionStarted.make({ ...ids(step), call }))
 
     events.push(
       ToolExecutionCompleted.make({
-        ...ids(turn),
+        ...ids(step),
         call,
-        result: ToolResult.make({ toolCallId: call.id, content: sentence(turn) })
+        result: ToolResult.make({ toolCallId: call.id, content: sentence(step) })
       })
     )
   }
 
-  events.push(AgentEnd.make({ ...ids(liveTurns), messages: [question], turns: liveTurns, usage }))
+  events.push(AgentEnd.make({ ...ids(liveSteps), messages: [question], steps: liveSteps, usage }))
 
   return events
 }
@@ -276,12 +276,12 @@ const priorRunsTable = priorRunCounts.map(count => {
   }
 })
 
-console.log(`${events.length} events per fold (${liveTurns} turns), median of ${runs} folds`)
+console.log(`${events.length} events per fold (${liveSteps} steps), median of ${runs} folds`)
 
 console.log('Into a rebuilt history (a run start after it):')
 
 console.table(historyTable)
 
-console.log(`Into a projection that folded earlier runs (${liveTurns} model steps each):`)
+console.log(`Into a projection that folded earlier runs (${liveSteps} model steps each):`)
 
 console.table(priorRunsTable)

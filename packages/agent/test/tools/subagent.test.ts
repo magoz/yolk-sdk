@@ -12,7 +12,7 @@ import {
   ToolApprovalRequest,
   ToolCall,
   ToolResult,
-  TurnStart,
+  StepStart,
   UsageUpdate
 } from '@yolk-sdk/agent/protocol'
 import {
@@ -555,7 +555,7 @@ describe('subagent tool', () => {
       model: 'test-model',
       reasoningEffort: 'high',
       usage: AgentUsage.make({ input: { total: 120 }, output: { total: 30 } }),
-      turns: 4
+      steps: 4
     })
 
     expect(result).toMatchObject({
@@ -600,7 +600,7 @@ describe('subagent tool', () => {
             parts: [AssistantTextPart.make({ content: 'Done.' })]
           })
         ],
-        turns: 1,
+        steps: 1,
         usage: { input: { total: 0 }, output: { total: 0 } }
       })
     ])
@@ -610,7 +610,7 @@ describe('subagent tool', () => {
 
   it('returns an error when a subagent stream has no terminal event', () => {
     const summary = subagentResultFromEvents([
-      TurnStart.make({ turn: 1 }),
+      StepStart.make({ step: 1 }),
       UsageUpdate.make({
         usage: AgentUsage.make({ input: { total: 12 }, output: { total: 3 } })
       })
@@ -620,7 +620,7 @@ describe('subagent tool', () => {
       status: 'error',
       text: 'Subagent failed: Subagent stream ended without a terminal event.',
       usage: { input: { total: 12 }, output: { total: 3 } },
-      turns: 1,
+      steps: 1,
       error: {
         code: 'invalid_response',
         message: 'Subagent stream ended without a terminal event.',
@@ -644,7 +644,7 @@ describe('subagent tool', () => {
             parts: [AssistantTextPart.make({ content: 'I need approval.' })]
           })
         ],
-        turns: 2,
+        steps: 2,
         usage: AgentUsage.make({ input: { total: 45 }, output: { total: 12 } })
       })
     ])
@@ -652,7 +652,7 @@ describe('subagent tool', () => {
     expect(summary).toMatchObject({
       status: 'awaiting_input',
       text: 'I need approval.',
-      turns: 2,
+      steps: 2,
       usage: { input: { total: 45 }, output: { total: 12 } },
       requests: [approvalRequest]
     })
@@ -684,11 +684,11 @@ describe('subagent tool', () => {
     })
 
     const summary = subagentResultFromEvents([
-      TurnStart.make({ turn: 1 }),
+      StepStart.make({ step: 1 }),
       UsageUpdate.make({
         usage: AgentUsage.make({ input: { total: 120 }, output: { total: 30 } })
       }),
-      TurnStart.make({ turn: 2 }),
+      StepStart.make({ step: 2 }),
       UsageUpdate.make({
         usage: AgentUsage.make({ input: { total: 80 }, output: { total: 20 } })
       }),
@@ -710,7 +710,7 @@ describe('subagent tool', () => {
       endedAtMs: 200,
       model: 'test-model',
       usage: summary.usage,
-      turns: summary.turns,
+      steps: summary.steps,
       error: summary.error,
       isError: true
     })
@@ -718,7 +718,7 @@ describe('subagent tool', () => {
     expect(summary).toMatchObject({
       status: 'error',
       usage: { input: { total: 200 }, output: { total: 50 } },
-      turns: 2
+      steps: 2
     })
     expect(summary.text).toContain('Input exceeded the context window.')
     expect(result.isError).toBe(true)

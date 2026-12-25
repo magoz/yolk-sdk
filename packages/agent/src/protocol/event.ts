@@ -1,5 +1,5 @@
 import * as Schema from 'effect/Schema'
-import { Match, Predicate } from 'effect'
+import { Match, Predicate, SchemaTransformation } from 'effect'
 import {
   AssistantAgentMessage,
   AgentMessage,
@@ -22,6 +22,7 @@ import {
   ToolResult,
   type HitlResponse
 } from './tool.ts'
+import { savedTag } from './saved-names.ts'
 import { AgentUsage } from './usage.ts'
 
 const NonEmptyTrimmedString = Schema.Trimmed.pipe(Schema.check(Schema.isNonEmpty()))
@@ -31,25 +32,34 @@ const EventIdentity = {
   createdAtMs: Schema.optional(Schema.Number),
   /**
    * The execution of a model step that produced this live event, when the step can run more than
-   * once (retry, redelivery). Clients route by it: once a newer execution of the same turn starts
+   * once (retry, redelivery). Clients route by it: once a newer execution of the same step starts
    * (its `LLMStreamStart`), the older one's provisional output is removed and its later events are
    * dropped. Absent on host events every execution writes identically.
    */
   executionId: Schema.optional(NonEmptyTrimmedString),
   /**
-   * The turn of the execution (`executionId`) that produced this event, its `LLMStreamStart.turn`;
+   * The step of the execution (`executionId`) that produced this event, its `LLMStreamStart.step`;
    * set with `executionId` (the vercel-workflows sequencer sets both). A client that missed the
-   * execution's `LLMStreamStart` (it rebuilt from a snapshot and resumed mid-turn) starts the turn
+   * execution's `LLMStreamStart` (it rebuilt from a snapshot and resumed mid-step) starts the step
    * from the first such event it sees, as that start would. Once the start is known, its own
-   * `turn` decides.
+   * `step` decides.
    */
-  executionTurn: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  executionStep: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   /**
-   * The durable stream (one run) the event belongs to. Clients group executions and their turns by
-   * it, and a terminal event closes its run, so turn numbers of different runs never meet.
+   * The durable stream (one run) the event belongs to. Clients group executions and their steps by
+   * it, and a terminal event closes its run, so step numbers of different runs never meet.
    */
   streamId: Schema.optional(NonEmptyTrimmedString)
 }
+
+/** An event with the fields every event has, whose names in code are not all saved ones. */
+const savedEvent = <const Tag extends string, const Fields extends Schema.Struct.Fields>(
+  tag: Tag,
+  fields: Fields
+) =>
+  Schema.Struct({ _tag: Schema.tag(tag), ...EventIdentity, ...fields }).pipe(
+    Schema.encodeKeys({ executionStep: 'executionTurn' })
+  )
 
 export const SubagentStatus = Schema.Literals(['running', 'completed', 'error'])
 
@@ -76,9 +86,17 @@ export type AgentErrorCode = typeof AgentErrorCode.Type
 
 /**
  * Why an `aborted` run stopped: `user` cancelled it, the `system` stopped it, or it hit
- * `max_turns`.
+ * `max_steps`.
  */
-export const AgentAbortReason = Schema.Literals(['user', 'system', 'max_turns'])
+export const AgentAbortReason = Schema.Literals(['user', 'system', 'max_turns']).pipe(
+  Schema.decodeTo(
+    Schema.Literals(['user', 'system', 'max_steps']),
+    SchemaTransformation.transform({
+      decode: reason => (reason === 'max_turns' ? 'max_steps' : reason),
+      encode: reason => (reason === 'max_steps' ? 'max_turns' : reason)
+    })
+  )
+)
 
 export type AgentAbortReason = typeof AgentAbortReason.Type
 
@@ -196,98 +214,112 @@ export class ProviderErrorInfo extends Schema.Class<ProviderErrorInfo>('Provider
   stream: Schema.optional(ProviderStreamDiagnostics)
 }) {}
 
-export class AgentStart extends Schema.TaggedClass<AgentStart>()('AgentStart', {
-  ...EventIdentity
-}) {}
+export class AgentStart extends Schema.Opaque<AgentStart>()(savedEvent('AgentStart', {})) {}
 
-export class AgentError extends Schema.TaggedClass<AgentError>()('AgentError', {
-  ...EventIdentity,
-  code: AgentErrorCode,
-  message: Schema.String,
-  retryable: Schema.Boolean,
-  provider: Schema.optional(ProviderErrorInfo),
-  /** Set with code `aborted`; absent on events recorded before it existed. */
-  abortReason: Schema.optional(AgentAbortReason),
-  /**
-   * The provider stream's issue (`LLMError.responseIssue`) when a model request failed with one;
-   * absent otherwise and on events recorded before it existed.
-   */
-  responseIssue: Schema.optional(AgentResponseIssue)
-}) {}
+export class AgentError extends Schema.Opaque<AgentError>()(
+  savedEvent('AgentError', {
+    code: AgentErrorCode,
+    message: Schema.String,
+    retryable: Schema.Boolean,
+    provider: Schema.optional(ProviderErrorInfo),
+    /** Set with code `aborted`; absent on events recorded before it existed. */
+    abortReason: Schema.optional(AgentAbortReason),
+    /**
+     * The provider stream's issue (`LLMError.responseIssue`) when a model request failed with one;
+     * absent otherwise and on events recorded before it existed.
+     */
+    responseIssue: Schema.optional(AgentResponseIssue)
+  })
+) {}
 
-export class AgentEnd extends Schema.TaggedClass<AgentEnd>()('AgentEnd', {
-  ...EventIdentity,
-  messages: Schema.Array(AgentMessage),
-  turns: Schema.Number,
-  usage: AgentUsage
-}) {}
+export class AgentEnd extends Schema.Opaque<AgentEnd>()(
+  Schema.Struct({
+    _tag: Schema.tag('AgentEnd'),
+    ...EventIdentity,
+    messages: Schema.Array(AgentMessage),
+    steps: Schema.Number,
+    usage: AgentUsage
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', steps: 'turns' }))
+) {}
 
-export class AgentAwaitingInput extends Schema.TaggedClass<AgentAwaitingInput>()(
-  'AgentAwaitingInput',
-  {
+export class AgentAwaitingInput extends Schema.Opaque<AgentAwaitingInput>()(
+  Schema.Struct({
+    _tag: Schema.tag('AgentAwaitingInput'),
     ...EventIdentity,
     requests: Schema.NonEmptyArray(HitlRequest),
     messages: Schema.Array(AgentMessage),
-    turns: Schema.Number,
+    steps: Schema.Number,
     usage: AgentUsage
-  }
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', steps: 'turns' }))
 ) {}
 
-export class UsageUpdate extends Schema.TaggedClass<UsageUpdate>()('UsageUpdate', {
-  ...EventIdentity,
-  usage: AgentUsage
-}) {}
+export class UsageUpdate extends Schema.Opaque<UsageUpdate>()(
+  savedEvent('UsageUpdate', {
+    usage: AgentUsage
+  })
+) {}
 
-export class AgentRetry extends Schema.TaggedClass<AgentRetry>()('AgentRetry', {
-  ...EventIdentity,
-  attempt: Schema.Number,
-  reason: AgentErrorCode,
-  delayMs: Schema.Number,
-  message: Schema.String,
-  provider: Schema.optional(ProviderErrorInfo)
-}) {}
+export class AgentRetry extends Schema.Opaque<AgentRetry>()(
+  savedEvent('AgentRetry', {
+    attempt: Schema.Number,
+    reason: AgentErrorCode,
+    delayMs: Schema.Number,
+    message: Schema.String,
+    provider: Schema.optional(ProviderErrorInfo)
+  })
+) {}
 
-export class CompactionStart extends Schema.TaggedClass<CompactionStart>()('CompactionStart', {
-  ...EventIdentity,
-  strategy: Schema.String
-}) {}
+export class CompactionStart extends Schema.Opaque<CompactionStart>()(
+  savedEvent('CompactionStart', {
+    strategy: Schema.String
+  })
+) {}
 
-export class CompactionEnd extends Schema.TaggedClass<CompactionEnd>()('CompactionEnd', {
-  ...EventIdentity,
-  strategy: Schema.String,
-  beforeTokens: Schema.optional(Schema.Number),
-  afterTokens: Schema.optional(Schema.Number)
-}) {}
+export class CompactionEnd extends Schema.Opaque<CompactionEnd>()(
+  savedEvent('CompactionEnd', {
+    strategy: Schema.String,
+    beforeTokens: Schema.optional(Schema.Number),
+    afterTokens: Schema.optional(Schema.Number)
+  })
+) {}
 
-export class TurnStart extends Schema.TaggedClass<TurnStart>()('TurnStart', {
-  ...EventIdentity,
-  turn: Schema.Number
-}) {}
-
-export class TurnEnd extends Schema.TaggedClass<TurnEnd>()('TurnEnd', {
-  ...EventIdentity,
-  turn: Schema.Number,
-  reason: Schema.Literals(['stop', 'tool_use'])
-}) {}
-
-export class LLMStreamStart extends Schema.TaggedClass<LLMStreamStart>()('LLMStreamStart', {
-  ...EventIdentity,
-  turn: Schema.Number
-}) {}
-
-export class LLMTextDelta extends Schema.TaggedClass<LLMTextDelta>()('LLMTextDelta', {
-  ...EventIdentity,
-  text: Schema.String,
-  textSoFar: Schema.optional(Schema.String)
-}) {}
-
-export class LLMReasoningDelta extends Schema.TaggedClass<LLMReasoningDelta>()(
-  'LLMReasoningDelta',
-  {
+export class StepStart extends Schema.Opaque<StepStart>()(
+  Schema.Struct({
+    _tag: savedTag('StepStart', 'TurnStart'),
     ...EventIdentity,
+    step: Schema.Number
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', step: 'turn' }))
+) {}
+
+export class StepEnd extends Schema.Opaque<StepEnd>()(
+  Schema.Struct({
+    _tag: savedTag('StepEnd', 'TurnEnd'),
+    ...EventIdentity,
+    step: Schema.Number,
+    reason: Schema.Literals(['stop', 'tool_use'])
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', step: 'turn' }))
+) {}
+
+export class LLMStreamStart extends Schema.Opaque<LLMStreamStart>()(
+  Schema.Struct({
+    _tag: Schema.tag('LLMStreamStart'),
+    ...EventIdentity,
+    step: Schema.Number
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', step: 'turn' }))
+) {}
+
+export class LLMTextDelta extends Schema.Opaque<LLMTextDelta>()(
+  savedEvent('LLMTextDelta', {
+    text: Schema.String,
+    textSoFar: Schema.optional(Schema.String)
+  })
+) {}
+
+export class LLMReasoningDelta extends Schema.Opaque<LLMReasoningDelta>()(
+  savedEvent('LLMReasoningDelta', {
     text: Schema.String,
     reasoningSoFar: Schema.optional(Schema.String)
-  }
+  })
 ) {}
 
 /**
@@ -295,223 +327,204 @@ export class LLMReasoningDelta extends Schema.TaggedClass<LLMReasoningDelta>()(
  * `AssistantReasoningReplay`), so a fold of the event stream rebuilds the same assistant message.
  * Opaque: UIs show nothing for it beyond ending the current reasoning block.
  */
-export class LLMReasoningReplay extends Schema.TaggedClass<LLMReasoningReplay>()(
-  'LLMReasoningReplay',
-  {
-    ...EventIdentity,
+export class LLMReasoningReplay extends Schema.Opaque<LLMReasoningReplay>()(
+  savedEvent('LLMReasoningReplay', {
     replay: AssistantReasoningReplay
-  }
+  })
 ) {}
 
-export class ToolInputStart extends Schema.TaggedClass<ToolInputStart>()('ToolInputStart', {
-  ...EventIdentity,
-  id: Schema.String,
-  name: Schema.optional(Schema.String)
-}) {}
+export class ToolInputStart extends Schema.Opaque<ToolInputStart>()(
+  savedEvent('ToolInputStart', {
+    id: Schema.String,
+    name: Schema.optional(Schema.String)
+  })
+) {}
 
-export class ToolInputDelta extends Schema.TaggedClass<ToolInputDelta>()('ToolInputDelta', {
-  ...EventIdentity,
-  id: Schema.String,
-  delta: Schema.String
-}) {}
+export class ToolInputDelta extends Schema.Opaque<ToolInputDelta>()(
+  savedEvent('ToolInputDelta', {
+    id: Schema.String,
+    delta: Schema.String
+  })
+) {}
 
-export class ToolInputEnd extends Schema.TaggedClass<ToolInputEnd>()('ToolInputEnd', {
-  ...EventIdentity,
-  call: ToolCall
-}) {}
+export class ToolInputEnd extends Schema.Opaque<ToolInputEnd>()(
+  savedEvent('ToolInputEnd', {
+    call: ToolCall
+  })
+) {}
 
-export class ToolApprovalRequested extends Schema.TaggedClass<ToolApprovalRequested>()(
-  'ToolApprovalRequested',
-  {
-    ...EventIdentity,
+export class ToolApprovalRequested extends Schema.Opaque<ToolApprovalRequested>()(
+  savedEvent('ToolApprovalRequested', {
     call: ToolCall,
     request: Schema.optional(ToolApprovalRequest)
-  }
+  })
 ) {}
 
-export class ToolApprovalGranted extends Schema.TaggedClass<ToolApprovalGranted>()(
-  'ToolApprovalGranted',
-  {
-    ...EventIdentity,
+export class ToolApprovalGranted extends Schema.Opaque<ToolApprovalGranted>()(
+  savedEvent('ToolApprovalGranted', {
     toolCallId: Schema.String,
     response: Schema.optional(ToolApprovalResponse)
-  }
+  })
 ) {}
 
-export class ToolApprovalDenied extends Schema.TaggedClass<ToolApprovalDenied>()(
-  'ToolApprovalDenied',
-  {
-    ...EventIdentity,
+export class ToolApprovalDenied extends Schema.Opaque<ToolApprovalDenied>()(
+  savedEvent('ToolApprovalDenied', {
     toolCallId: Schema.String,
     reason: Schema.String,
     response: Schema.optional(ToolApprovalResponse)
-  }
+  })
 ) {}
 
-export class QuestionRequested extends Schema.TaggedClass<QuestionRequested>()(
-  'QuestionRequested',
-  {
-    ...EventIdentity,
+export class QuestionRequested extends Schema.Opaque<QuestionRequested>()(
+  savedEvent('QuestionRequested', {
     request: QuestionRequest
-  }
+  })
 ) {}
 
-export class QuestionAnswered extends Schema.TaggedClass<QuestionAnswered>()('QuestionAnswered', {
-  ...EventIdentity,
-  response: QuestionResponse
-}) {}
-
-export class QuestionCancelled extends Schema.TaggedClass<QuestionCancelled>()(
-  'QuestionCancelled',
-  {
-    ...EventIdentity,
+export class QuestionAnswered extends Schema.Opaque<QuestionAnswered>()(
+  savedEvent('QuestionAnswered', {
     response: QuestionResponse
-  }
+  })
 ) {}
 
-export class InputRequested extends Schema.TaggedClass<InputRequested>()('InputRequested', {
-  ...EventIdentity,
-  request: InputRequest
-}) {}
+export class QuestionCancelled extends Schema.Opaque<QuestionCancelled>()(
+  savedEvent('QuestionCancelled', {
+    response: QuestionResponse
+  })
+) {}
 
-export class InputSubmitted extends Schema.TaggedClass<InputSubmitted>()('InputSubmitted', {
-  ...EventIdentity,
-  response: InputResponse
-}) {}
+export class InputRequested extends Schema.Opaque<InputRequested>()(
+  savedEvent('InputRequested', {
+    request: InputRequest
+  })
+) {}
 
-export class InputCancelled extends Schema.TaggedClass<InputCancelled>()('InputCancelled', {
-  ...EventIdentity,
-  response: InputResponse
-}) {}
+export class InputSubmitted extends Schema.Opaque<InputSubmitted>()(
+  savedEvent('InputSubmitted', {
+    response: InputResponse
+  })
+) {}
 
-export class InteractionRequested extends Schema.TaggedClass<InteractionRequested>()(
-  'InteractionRequested',
-  {
-    ...EventIdentity,
+export class InputCancelled extends Schema.Opaque<InputCancelled>()(
+  savedEvent('InputCancelled', {
+    response: InputResponse
+  })
+) {}
+
+export class InteractionRequested extends Schema.Opaque<InteractionRequested>()(
+  savedEvent('InteractionRequested', {
     request: InteractionRequest
-  }
+  })
 ) {}
 
 /** Admission marker: the person submitted an action with final values. Not terminal
  * success and never a synthetic tool result; only a server execution result
  * settles the tool call.
  */
-export class InteractionSubmitted extends Schema.TaggedClass<InteractionSubmitted>()(
-  'InteractionSubmitted',
-  {
-    ...EventIdentity,
+export class InteractionSubmitted extends Schema.Opaque<InteractionSubmitted>()(
+  savedEvent('InteractionSubmitted', {
     response: InteractionResponse
-  }
+  })
 ) {}
 
-export class InteractionCancelled extends Schema.TaggedClass<InteractionCancelled>()(
-  'InteractionCancelled',
-  {
-    ...EventIdentity,
+export class InteractionCancelled extends Schema.Opaque<InteractionCancelled>()(
+  savedEvent('InteractionCancelled', {
     response: InteractionResponse
-  }
+  })
 ) {}
 
-export class LLMStreamEnd extends Schema.TaggedClass<LLMStreamEnd>()('LLMStreamEnd', {
-  ...EventIdentity,
-  turn: Schema.Number,
-  /** The provider's raw completion reason, when present on `LLMDone`. */
-  providerStopReason: Schema.optional(Schema.String),
-  /**
-   * The model stream completed without the final usage report its request asked for (the
-   * provider's `LLMDone.usageUnavailable`): the turn's token usage is missing from `UsageUpdate`
-   * and terminal usage, or partial when this stream sent earlier `UsageUpdate`s. Absent when the
-   * report arrived, for non-streamed (JSON) responses, and on events recorded before it existed.
-   * Hosts decide how to account for it (estimate, flag, or ignore).
-   */
-  usageUnavailable: Schema.optional(Schema.Literal(true))
-}) {}
+export class LLMStreamEnd extends Schema.Opaque<LLMStreamEnd>()(
+  Schema.Struct({
+    _tag: Schema.tag('LLMStreamEnd'),
+    ...EventIdentity,
+    step: Schema.Number,
+    /** The provider's raw completion reason, when present on `LLMDone`. */
+    providerStopReason: Schema.optional(Schema.String),
+    /**
+     * The model stream completed without the final usage report its request asked for (the
+     * provider's `LLMDone.usageUnavailable`): the step's token usage is missing from `UsageUpdate`
+     * and terminal usage, or partial when this stream sent earlier `UsageUpdate`s. Absent when the
+     * report arrived, for non-streamed (JSON) responses, and on events recorded before it existed.
+     * Hosts decide how to account for it (estimate, flag, or ignore).
+     */
+    usageUnavailable: Schema.optional(Schema.Literal(true))
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', step: 'turn' }))
+) {}
 
-export class UserMessageEvent extends Schema.TaggedClass<UserMessageEvent>()('UserMessage', {
-  ...EventIdentity,
-  message: UserMessage
-}) {}
+export class UserMessageEvent extends Schema.Opaque<UserMessageEvent>()(
+  savedEvent('UserMessage', {
+    message: UserMessage
+  })
+) {}
 
 /**
  * A note (ADR 0023) the host appended to the transcript: a subagent's result, another agent's
  * message, a schedule waking the agent. Never owner input: reducers append it as its own message
  * kind, never as a user message. Like `UserMessage`, a host event with a stable `eventId` the host
  * supplies; the client state keeps it in `liveMessages` until the run's terminal event, as it keeps
- * a `UserMessage`'s. Unlike `UserMessage`, it bounds no model turn and keeps a streaming draft: a
+ * a `UserMessage`'s. Unlike `UserMessage`, it bounds no model step and keeps a streaming draft: a
  * note can arrive while the model streams or tools run (the chat shows it before that response).
  */
-export class NoteMessageEvent extends Schema.TaggedClass<NoteMessageEvent>()('NoteMessage', {
-  ...EventIdentity,
-  message: NoteMessage
-}) {}
-
-export class AssistantMessageEvent extends Schema.TaggedClass<AssistantMessageEvent>()(
-  'AssistantMessage',
-  {
-    ...EventIdentity,
-    message: AssistantAgentMessage
-  }
+export class NoteMessageEvent extends Schema.Opaque<NoteMessageEvent>()(
+  savedEvent('NoteMessage', {
+    message: NoteMessage
+  })
 ) {}
 
-export class ToolExecutionStarted extends Schema.TaggedClass<ToolExecutionStarted>()(
-  'ToolExecutionStarted',
-  {
-    ...EventIdentity,
+export class AssistantMessageEvent extends Schema.Opaque<AssistantMessageEvent>()(
+  savedEvent('AssistantMessage', {
+    message: AssistantAgentMessage
+  })
+) {}
+
+export class ToolExecutionStarted extends Schema.Opaque<ToolExecutionStarted>()(
+  savedEvent('ToolExecutionStarted', {
     call: ToolCall
-  }
+  })
 ) {}
 
 /** The host owns outstanding execution; this event only settles admission. */
-export class ToolExecutionAccepted extends Schema.TaggedClass<ToolExecutionAccepted>()(
-  'ToolExecutionAccepted',
-  {
-    ...EventIdentity,
+export class ToolExecutionAccepted extends Schema.Opaque<ToolExecutionAccepted>()(
+  savedEvent('ToolExecutionAccepted', {
     call: ToolCall,
     result: ToolResult
-  }
+  })
 ) {}
 
-export class ToolExecutionCompleted extends Schema.TaggedClass<ToolExecutionCompleted>()(
-  'ToolExecutionCompleted',
-  {
-    ...EventIdentity,
+export class ToolExecutionCompleted extends Schema.Opaque<ToolExecutionCompleted>()(
+  savedEvent('ToolExecutionCompleted', {
     call: ToolCall,
     result: ToolResult
-  }
+  })
 ) {}
 
-export class ToolExecutionError extends Schema.TaggedClass<ToolExecutionError>()(
-  'ToolExecutionError',
-  {
-    ...EventIdentity,
+export class ToolExecutionError extends Schema.Opaque<ToolExecutionError>()(
+  savedEvent('ToolExecutionError', {
     call: ToolCall,
     message: Schema.String,
     code: AgentErrorCode
-  }
+  })
 ) {}
 
-export class ProviderToolResult extends Schema.TaggedClass<ProviderToolResult>()(
-  'ProviderToolResult',
-  {
-    ...EventIdentity,
+export class ProviderToolResult extends Schema.Opaque<ProviderToolResult>()(
+  savedEvent('ProviderToolResult', {
     call: ToolCall,
     result: ToolResult
-  }
+  })
 ) {}
 
-export class SubagentStarted extends Schema.TaggedClass<SubagentStarted>()('SubagentStarted', {
-  ...EventIdentity,
-  parentToolCallId: NonEmptyTrimmedString,
-  subagentRunId: NonEmptyTrimmedString,
-  subagentType: NonEmptyTrimmedString,
-  description: Schema.String,
-  model: Schema.String
-}) {}
+export class SubagentStarted extends Schema.Opaque<SubagentStarted>()(
+  savedEvent('SubagentStarted', {
+    parentToolCallId: NonEmptyTrimmedString,
+    subagentRunId: NonEmptyTrimmedString,
+    subagentType: NonEmptyTrimmedString,
+    description: Schema.String,
+    model: Schema.String
+  })
+) {}
 
-export class SubagentCompleted extends Schema.TaggedClass<SubagentCompleted>()(
-  'SubagentCompleted',
-  {
-    ...EventIdentity,
+export class SubagentCompleted extends Schema.Opaque<SubagentCompleted>()(
+  savedEvent('SubagentCompleted', {
     parentToolCallId: NonEmptyTrimmedString,
     subagentRunId: NonEmptyTrimmedString,
     subagentType: NonEmptyTrimmedString,
@@ -520,7 +533,7 @@ export class SubagentCompleted extends Schema.TaggedClass<SubagentCompleted>()(
     status: SubagentStatus,
     durationMs: Schema.Number,
     summary: Schema.optional(Schema.String)
-  }
+  })
 ) {}
 
 export const makeSubagentRunId = (parentToolCallId: string) => `subagent:${parentToolCallId}`
@@ -746,8 +759,8 @@ export const AgentEvent = Schema.Union([
   AgentRetry,
   CompactionStart,
   CompactionEnd,
-  TurnStart,
-  TurnEnd,
+  StepStart,
+  StepEnd,
   LLMStreamStart,
   LLMTextDelta,
   LLMReasoningDelta,

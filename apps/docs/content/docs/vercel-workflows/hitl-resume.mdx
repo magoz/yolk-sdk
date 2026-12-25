@@ -25,7 +25,7 @@ return {
 }
 ```
 
-Use one token per pause: no earlier pause of the run may have used it. The turn plus the number of
+Use one token per pause: no earlier pause of the run may have used it. The model step's number (`turn`) plus the number of
 answers the batch already took is unique per pause; a token built only from pending request ids
 repeats when a request re-pends after an invalid answer, and one token per run or session is reused
 by every pause. A disposed hook frees its token and `resumeHook` routes by token alone, so a reused
@@ -41,7 +41,7 @@ behind a discarded one are dropped with it, while `resumeHook` told their sender
 
 Persist enough state for your UI and resume route to verify the request, including the pause's
 token and its id: the `eventId` its `AgentAwaitingInput` event is about to get. Compute it with
-`durableAgentEventId` from the `streamId`, `turn` and `eventSequence` you sequence that event with,
+`durableAgentEventId` from the `streamId`, `step` and `eventSequence` you sequence that event with,
 without an `executionId` (tool-batch events keep plain ids), so every execution of the step yields
 the same id. Store the pause before you write the event, so a client never names a pause your route
 does not know ([Name the pause](#name-the-pause-an-answer-is-for)). Steps run at least once: when a
@@ -152,7 +152,7 @@ identical retry gets the first record's tail, and the response streams from
 
 A request id alone does not say which pause an answer is for. A request pends again under the same
 id after an invalid answer, and approval request ids are `approval:${call.id}`, which repeat when a
-provider reuses a call id in a later turn. Matched by request id, a late retry of an earlier answer
+provider reuses a call id in a later step. Matched by request id, a late retry of an earlier answer
 can fill a later pause, and a new answer can be taken for an old one. So the client names the pause
 it answers, and the route matches by that name only:
 

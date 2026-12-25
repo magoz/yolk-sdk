@@ -34,10 +34,10 @@ storage, transport wiring, and UI.
   exact-match approval. Otherwise an unanswered `ToolApprovalRequest` from the resumed pause stays
   pending: the same request (its original policy, its preview recomputed and dropped when the tool
   has no previewer) while it still names the call (name, canonical params, request id), else a fresh
-  request. Requests naming calls outside the batch are ignored. A fresh batch (a new model turn)
+  request. Requests naming calls outside the batch are ignored. A fresh batch (a new model step)
   never settles an approval from recorded answers: the current policy decides and a gated call asks
   again, because providers may reuse call ids. Answers consumed by a resumed batch never reach a
-  later model turn of the same run (question and input answers reach only a run's first turn, the
+  later model step of the same run (question and input answers reach only a run's first step, the
   fresh-replay contract). A call is settled only by a result in its result window (the consecutive
   `ToolResult` messages right after its assistant message), so a provider-reused call id stays
   pending. The loop sees only what the host passes. Append-backed `runRuntime` forwards the pause
@@ -84,7 +84,7 @@ storage, transport wiring, and UI.
 - Full `run` streams publish canonical synthetic `ToolExecutionCompleted` results for preflight
   rejection and resolved HITL, including while other siblings remain pending. These events do not
   dispatch executors. Response markers and terminal transcript snapshots alone cannot preserve
-  server formatting or settle every call in an already-streamed React turn.
+  server formatting or settle every call in an already-streamed React step.
 - Question `structuredContent` must be plain JSON-serializable; use
   `questionResponseStructuredContent`/`plainHitlResponse` at persistence and workflow boundaries.
 - Preserve unchosen options in `ToolCall.params`/UI input; model-visible question results should
@@ -95,7 +95,7 @@ storage, transport wiring, and UI.
   `hitlResponseEvent`. Typed input acceptance must come from the server; never project unvalidated
   input as an accepted result.
 - Replay stays provider-neutral through normal assistant tool calls and tool result messages.
-- Same-turn sibling tools may yield multiple pending requests; submit responses one at a time unless
+- Same-step sibling tools may yield multiple pending requests; submit responses one at a time unless
   a runtime adds batching later.
 - Voice sessions support tool approvals only in v1; the `question` tool and generalized input tools
   are deferred for voice and voice `submitHitlResponse` ignores both response kinds.
@@ -149,10 +149,10 @@ storage, transport wiring, and UI.
 - Plain serialization helpers: no Schema/Class instances in durable HITL payloads.
 - Loop: pause, approve, deny, question answer/cancel, input call
   validation/submit/cancel/invalid-repend/first-valid-wins, parallel pending, no duplicate
-  execution, approval binding across a policy change (resume vs fresh turn, outstanding reuse,
+  execution, approval binding across a policy change (resume vs fresh step, outstanding reuse,
   execution-mode flip), and an other-id denial beating an exact approval. A model-based suite
   (`packages/agent/test/property/agent-loop-hitl.property.test.ts`) drives `run` as a transcript
-  host over a ledgered executor with generated turns, answers, policy flips, resumes, redeliveries
+  host over a ledgered executor with generated steps, answers, policy flips, resumes, redeliveries
   and stops, and checks that a denied call never executes, no fresh batch is settled from recorded
   answers, a call runs at most once per ledger scope, every call has exactly one result in its
   window, and a run pauses if and only if something is pending.

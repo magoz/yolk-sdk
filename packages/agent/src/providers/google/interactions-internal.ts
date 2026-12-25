@@ -470,11 +470,11 @@ export const toGoogleInteractionsRequestBody = (
     )
 
     const input: ReadonlyArray<InputStep> =
-      request.turnContext === undefined || request.turnContext.length === 0
+      request.stepContext === undefined || request.stepContext.length === 0
         ? transcript
         : [
             ...transcript,
-            { type: 'user_input', content: [{ type: 'text', text: request.turnContext }] }
+            { type: 'user_input', content: [{ type: 'text', text: request.stepContext }] }
           ]
 
     const level = yield* thinkingLevel(request.reasoningEffort, config.providerName)
@@ -1120,7 +1120,7 @@ const onData = (
 
   if (type === undefined) return Effect.fail(invalidResponse(descriptor, 'invalid_stream_event'))
 
-  // Google adds event types (`interaction.created`, …) that carry nothing for the turn.
+  // Google adds event types (`interaction.created`, …) that carry nothing for the step.
   if (!knownEventTypes.has(type)) return Effect.succeed([])
 
   const event = Option.getOrUndefined(decodeStreamEvent(data))

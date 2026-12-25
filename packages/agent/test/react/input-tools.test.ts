@@ -272,7 +272,7 @@ describe('input headless state', () => {
         yield AgentAwaitingInput.make({
           requests: [inputRequest],
           messages: request.hitlResponses === undefined ? [assistant] : [],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
 
@@ -280,7 +280,7 @@ describe('input headless state', () => {
       }
 
       yield InputSubmitted.make({ response })
-      yield AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+      yield AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
     }
 
     const hook = renderUseAgentChat({ sessionId: 'correction', transport })
@@ -325,7 +325,7 @@ describe('input headless state', () => {
     const pending = AgentAwaitingInput.make({
       requests: [inputRequest],
       messages: [assistant],
-      turns: 1,
+      steps: 1,
       usage: zeroAgentUsage
     })
 
@@ -376,7 +376,7 @@ describe('input headless state', () => {
         yield AgentAwaitingInput.make({
           requests: [inputRequest],
           messages: [assistant],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
 
@@ -389,7 +389,7 @@ describe('input headless state', () => {
         messages: [
           AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'thanks' })] })
         ],
-        turns: 2,
+        steps: 2,
         usage: zeroAgentUsage
       })
     }

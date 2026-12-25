@@ -197,7 +197,7 @@ const resolveStepTools = Effect.gen(function* () {
   JSON.
 - Keys are `call.id` and `<parentCallId>/<seq>` for nested calls. Call ids must be unique within a
   ledger scope: a reused id with the same arguments replays the earlier result. Scope the store so
-  keys cannot collide: one run, plus the turn or step when a provider can reuse call ids.
+  keys cannot collide: one run, plus the model step when a provider can reuse call ids.
 - Executors receive `idempotencyKey` (`<scope>:<key>`), stable across re-executions; forward it to
   external APIs that deduplicate, for a crash between their commit and the ledger's `complete`.
 - One clock per store: `claim` and `heartbeat` get the lease length `leaseMs` (stores on their own
@@ -377,5 +377,5 @@ Host apps should usually resolve a smaller subagent toolset:
 - pass a fresh or derived session id so subagent work is traceable
 
 The loop emits normal tool lifecycle events plus `SubagentStarted` / `SubagentCompleted` around
-`subagent` calls. Same-turn sibling `subagent` calls run concurrently through the standard parallel
+`subagent` calls. Same-step sibling `subagent` calls run concurrently through the standard parallel
 tool batch behavior.

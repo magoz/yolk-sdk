@@ -19,7 +19,7 @@ import {
   LLMTextDelta,
   LLMToolCall,
   makeAgentLoopLayer,
-  runModelTurn,
+  runModelStep,
   type LLMEvent,
   type LLMProviderError
 } from '@yolk-sdk/agent/loop'
@@ -529,14 +529,14 @@ const describeFamily = <Req>(family: Family<Req>) => {
       )
 
       // Guard (#363): EOF completion emits a Done, so a cut Codex stream is never `missing_done`.
-      it.effect('a truncated stream completes the loop model turn through EOF completion', () =>
+      it.effect('a truncated stream completes the loop model step through EOF completion', () =>
         Effect.gen(function* () {
-          const events = yield* runModelTurn({
+          const events = yield* runModelStep({
             model: family.model,
             systemPrompt: 'Reply in one short sentence.',
             messages: [UserMessage.make({ content: 'Say hello.' })],
             tools: [],
-            turn: 1
+            step: 1
           }).pipe(
             Stream.runCollect,
             Effect.provide(
@@ -609,15 +609,15 @@ const describeFamily = <Req>(family: Family<Req>) => {
         })
       )
 
-      it.effect('a truncated stream fails the loop model turn as missing_done', () =>
+      it.effect('a truncated stream fails the loop model step as missing_done', () =>
         Effect.gen(function* () {
           const error = expectLlmError(
-            yield* runModelTurn({
+            yield* runModelStep({
               model: family.model,
               systemPrompt: 'Reply in one short sentence.',
               messages: [UserMessage.make({ content: 'Say hello.' })],
               tools: [],
-              turn: 1
+              step: 1
             }).pipe(
               Stream.runDrain,
               Effect.provide(

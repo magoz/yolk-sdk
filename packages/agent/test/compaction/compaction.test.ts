@@ -642,14 +642,14 @@ describe('agent compaction', () => {
     })
   )
 
-  it.effect('keeps the replacement for an outer retry of the same turn', () =>
+  it.effect('keeps the replacement for an outer retry of the same step', () =>
     Effect.gen(function* () {
       const original = [user('large')]
       const compacted = [user('small')]
       const requests: Array<ReadonlyArray<AgentMessage>> = []
 
       const retry = yield* makeContextOverflowRetryProvider({
-        retainForTurn: true,
+        retainForStep: true,
         provider: {
           stream: request => {
             requests.push(request.messages)
@@ -680,7 +680,7 @@ describe('agent compaction', () => {
       const requests: Array<ReadonlyArray<AgentMessage>> = []
 
       const retry = yield* makeContextOverflowRetryProvider({
-        retainForTurn: true,
+        retainForStep: true,
         provider: {
           stream: request => {
             requests.push(request.messages)

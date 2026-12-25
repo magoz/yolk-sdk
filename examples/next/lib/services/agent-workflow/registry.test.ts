@@ -195,10 +195,10 @@ describe('durable host registry (transactional behavioral fake)', () => {
     store.change({ type: 'pause', pause: approvalPause(1, 'a') })
     record('event-1', approve('a'))
     store.change({ type: 'deliver', hookToken: 'pause-1' })
-    // A later turn reuses call id `a`: same request id, same decision.
+    // A later step reuses call id `a`: same request id, same decision.
     store.change({ type: 'pause', pause: approvalPause(2, 'a') })
 
-    // A late retry of turn 1's answer is delivered and never fills pause 2.
+    // A late retry of step 1's answer is delivered and never fills pause 2.
     expect(Option.getOrUndefined(record('event-1', approve('a')))).toMatchObject({
       answer: { tailIndex: 3 },
       pendingHookToken: undefined

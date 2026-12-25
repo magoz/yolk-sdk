@@ -496,7 +496,7 @@ export const persistChildTerminal = (
         : yield* Schema.decodeUnknownEffect(AgentUsage)(terminal.state.usage)
 
     const summary = subagentResultFromEvents([
-      AgentEnd.make({ messages, usage, turns: terminal.state.turn })
+      AgentEnd.make({ messages, usage, steps: terminal.state.turn })
     ])
 
     const result = makeSubagentToolResult({
@@ -511,7 +511,7 @@ export const persistChildTerminal = (
       status: terminal.status,
       output: terminal.status === 'completed' ? summary.text : 'Child workflow failed',
       usage,
-      turns: terminal.state.turn
+      steps: terminal.state.turn
     })
 
     const encoded = yield* Schema.encodeEffect(ToolResult)(result)

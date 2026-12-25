@@ -71,7 +71,7 @@ Use `item.id` as a React key. Treat generated message and part ids as opaque. If
 ids with new ones, [rebuild the projection](../agent/client-react#rebuild-from-a-snapshot) on upgrade.
 
 `buildAgentChatItems` keeps only the last `ToolRun` per call id across the transcript. To show every
-poll when a provider reuses a call id across turns, render the projected message parts directly.
+poll when a provider reuses a call id across steps, render the projected message parts directly.
 
 ### Render host-authored messages
 

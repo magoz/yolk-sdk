@@ -48,7 +48,7 @@ import {
   regenerateChatMessagesFrom,
   RegenerateChatMessagesResult,
   toAgentMessages,
-  turnStartIndex
+  stepStartIndex
 } from '../../src/chat/chat-messages.ts'
 import { Option, Predicate } from 'effect'
 import { type AgentChatMessage, AgentChatPart, ChatToolState } from '../../src/chat/chat-schemas.ts'
@@ -249,7 +249,7 @@ describe('agent chat messages', () => {
     )
   })
 
-  it('groups same-turn sibling tool calls while a tool batch is open', () => {
+  it('groups same-step sibling tool calls while a tool batch is open', () => {
     const firstCall = ToolCall.make({ id: 'call_1', name: 'sleep', params: { seconds: 1 } })
     const secondCall = ToolCall.make({ id: 'call_2', name: 'sleep', params: { seconds: 1 } })
     const firstReady = applyAgentEventToChatMessages([], ToolInputEnd.make({ call: firstCall }))
@@ -435,7 +435,7 @@ describe('agent chat messages', () => {
           })
         ],
         messages: [assistant],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     )
@@ -720,7 +720,7 @@ describe('agent chat messages', () => {
     )
   })
 
-  it('starts a turn after the latest message holding its anchor id', () => {
+  it('starts a step after the latest message holding its anchor id', () => {
     // Ids are unique in a chat the projection builds; one rebuilt from elsewhere may repeat one.
     const message = (id: string, sequence: number): AgentChatMessage => ({
       id,
@@ -733,8 +733,8 @@ describe('agent chat messages', () => {
     const repeated = [message('a', 0), message('b', 1), message('a', 2), message('c', 3)]
 
     // An anchor is the chat's last message when recorded: the latest with the id wins.
-    expect(turnStartIndex(repeated, Option.some('a'))).toBe(3)
-    expect(turnStartIndex(repeated, Option.some('b'))).toBe(2)
+    expect(stepStartIndex(repeated, Option.some('a'))).toBe(3)
+    expect(stepStartIndex(repeated, Option.some('b'))).toBe(2)
   })
 
   describe("a terminal's appended run messages (#447)", () => {
@@ -757,7 +757,7 @@ describe('agent chat messages', () => {
     const result = (id: string) =>
       ToolResultMessage.make({ toolCallId: id, content: `found ${id}` })
 
-    // A chat that already holds a turn with an answer, then a question with none.
+    // A chat that already holds a step with an answer, then a question with none.
     const chat = () =>
       ask(
         applyAgentEventToChatMessages(
@@ -796,7 +796,7 @@ describe('agent chat messages', () => {
         'AgentEnd',
         answered('done'),
         (messages: ReadonlyArray<AgentMessage>) =>
-          AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage }),
+          AgentEnd.make({ messages, steps: 2, usage: zeroAgentUsage }),
         [{ callId: 'c', state: 'Completed', result: 'found c' }]
       ],
       [
@@ -806,7 +806,7 @@ describe('agent chat messages', () => {
           AgentAwaitingInput.make({
             requests: [request],
             messages,
-            turns: 2,
+            steps: 2,
             usage: zeroAgentUsage
           }),
         [
@@ -842,7 +842,7 @@ describe('agent chat messages', () => {
 
       const ended = applyAgentEventToChatMessages(
         before,
-        AgentEnd.make({ messages, turns: 2, usage: zeroAgentUsage })
+        AgentEnd.make({ messages, steps: 2, usage: zeroAgentUsage })
       )
 
       const appended = ended.slice(before.length)
@@ -865,7 +865,7 @@ describe('agent chat messages', () => {
 
       const ended = applyAgentEventToChatMessages(
         failed,
-        AgentEnd.make({ messages: [answered('answer')], turns: 1, usage: zeroAgentUsage })
+        AgentEnd.make({ messages: [answered('answer')], steps: 1, usage: zeroAgentUsage })
       )
 
       expect(ended.at(-1)?.turnId).toBe(failed[0]?.turnId)
@@ -879,7 +879,7 @@ describe('agent chat messages', () => {
         before,
         AgentEnd.make({
           messages: [instruction, answered('answer')],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       )
@@ -901,7 +901,7 @@ describe('agent chat messages', () => {
         failed,
         AgentEnd.make({
           messages: [instruction, instruction, answered('answer')],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         })
       )
@@ -949,7 +949,7 @@ describe('agent chat messages', () => {
         try {
           return applyAgentEventToChatMessages(
             before,
-            AgentEnd.make({ messages: runMessages, turns: 200, usage: zeroAgentUsage })
+            AgentEnd.make({ messages: runMessages, steps: 200, usage: zeroAgentUsage })
           )
         } finally {
           Array.prototype[Symbol.iterator] = iterate
@@ -964,7 +964,7 @@ describe('agent chat messages', () => {
     })
   })
 
-  it("appends a terminal's run messages after the chat, in the current turn (#447)", () => {
+  it("appends a terminal's run messages after the chat, in the current step (#447)", () => {
     const history = applyAgentEventToChatMessages(
       applyAgentEventToChatMessages(
         [],
@@ -988,7 +988,7 @@ describe('agent chat messages', () => {
           AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'one' })] }),
           AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'two' })] })
         ],
-        turns: 2,
+        steps: 2,
         usage: zeroAgentUsage
       })
     )

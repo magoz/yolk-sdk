@@ -3,7 +3,7 @@ export {
   DurableAgentEventWriteError,
   durableAgentEventId,
   defaultCloseStreamRetry,
-  defaultMaxWorkflowTurns,
+  defaultMaxWorkflowSteps,
   makeDurableAgentEventSequencerState,
   noWorkflowStepRetry,
   retryWorkflowStep,

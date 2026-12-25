@@ -45,7 +45,7 @@ import {
 // (`agentStatusFromEvents`) must equal the reducer's after every event.
 
 type Track = {
-  readonly step: AgentChatEventProjectionState
+  readonly projected: AgentChatEventProjectionState
   readonly plain: AgentChatEventProjectionState
   readonly chat: AgentChatState
   /** Every event applied, as a host without the fence would fold them. */
@@ -56,7 +56,7 @@ type Track = {
 }
 
 const initialTrack: Track = {
-  step: makeAgentChatEventProjectionState(),
+  projected: makeAgentChatEventProjectionState(),
   plain: makeAgentChatEventProjectionState(),
   chat: initialAgentChatState,
   events: [],
@@ -65,18 +65,18 @@ const initialTrack: Track = {
 }
 
 const applyEvent = (track: Track, event: AgentEvent): Track => {
-  const step = stepAgentChatProjection(track.step, event)
+  const projected = stepAgentChatProjection(track.projected, event)
 
   return {
-    step: step.projection,
+    projected: projected.projection,
     plain: applyAgentEventToChatProjection(track.plain, event),
     chat: reduceAgentChatState(track.chat, AgentChatAction.Event({ event })),
     events: [...track.events, event],
     statusEvents:
-      step.statusEvent === undefined
+      projected.statusEvent === undefined
         ? track.statusEvents
-        : [...track.statusEvents, step.statusEvent],
-    last: step.statusEvent
+        : [...track.statusEvents, projected.statusEvent],
+    last: projected.statusEvent
   }
 }
 
@@ -85,8 +85,8 @@ const applyEvents = (track: Track, events: ReadonlyArray<AgentEvent>): Track =>
   events.reduce((current, event) => {
     const next = applyEvent(current, event)
 
-    expect(next.step).toEqual(next.plain)
-    expect(next.step.chatMessages).toEqual(next.chat.chatMessages)
+    expect(next.projected).toEqual(next.plain)
+    expect(next.projected.chatMessages).toEqual(next.chat.chatMessages)
     expect(agentStatusFromEvents(next.statusEvents)).toEqual(next.chat.status)
 
     expect(agentStatusTreeFromEvents(next.statusEvents)).toEqual({
@@ -108,10 +108,10 @@ const ask = (...calls: ReadonlyArray<ToolCall>) =>
   })
 
 const pause = (requests: readonly [HitlRequest, ...Array<HitlRequest>], eventId?: string) =>
-  AgentAwaitingInput.make({ eventId, requests, messages: [], turns: 1, usage: zeroAgentUsage })
+  AgentAwaitingInput.make({ eventId, requests, messages: [], steps: 1, usage: zeroAgentUsage })
 
 const end = (eventId: string) =>
-  AgentEnd.make({ eventId, messages: [], turns: 1, usage: zeroAgentUsage })
+  AgentEnd.make({ eventId, messages: [], steps: 1, usage: zeroAgentUsage })
 
 const deploy = ToolCall.make({ id: 'call_0', name: 'deploy', params: { env: 'prod' } })
 
@@ -138,9 +138,9 @@ const unitRequest = QuestionRequest.make({
   questions: [QuestionPrompt.make({ id: 'unit', prompt: 'Celsius or Fahrenheit?' })]
 })
 
-/** Turn 1 asks to deploy; the run pauses, the person approves, the call completes, the run ends. */
+/** Step 1 asks to deploy; the run pauses, the person approves, the call completes, the run ends. */
 const deployed: ReadonlyArray<AgentEvent> = [
-  LLMStreamStart.make({ eventId: 'start-1', turn: 1 }),
+  LLMStreamStart.make({ eventId: 'start-1', step: 1 }),
   AssistantMessageEvent.make({ eventId: 'message-1', message: ask(deploy) }),
   ToolApprovalRequested.make({ eventId: 'request', call: deploy, request: deployRequest }),
   pause([deployRequest], 'pause'),
@@ -157,8 +157,8 @@ const deployed: ReadonlyArray<AgentEvent> = [
   })
 ]
 
-const nextTurn: ReadonlyArray<AgentEvent> = [
-  LLMStreamStart.make({ eventId: 'start-2', turn: 2 }),
+const nextStep: ReadonlyArray<AgentEvent> = [
+  LLMStreamStart.make({ eventId: 'start-2', step: 2 }),
   AssistantMessageEvent.make({
     eventId: 'message-2',
     message: AssistantAgentMessage.make({ parts: [AssistantTextPart.make({ content: 'Done' })] })
@@ -167,8 +167,8 @@ const nextTurn: ReadonlyArray<AgentEvent> = [
 
 describe('stepAgentChatProjection', () => {
   it.each([
-    { position: 'in its turn', after: [] },
-    { position: 'after the next turn started', after: nextTurn }
+    { position: 'in its step', after: [] },
+    { position: 'after the next step started', after: nextStep }
   ])('skips a replayed pause whose every call is past its request ($position)', ({ after }) => {
     const settled = run([...deployed, ...after, end('end')])
 
@@ -177,7 +177,7 @@ describe('stepAgentChatProjection', () => {
     const replayed = applyEvents(settled, [pause([deployRequest])])
 
     expect(replayed.last).toBeUndefined()
-    expect(replayed.step.chatMessages).toEqual(settled.step.chatMessages)
+    expect(replayed.projected.chatMessages).toEqual(settled.projected.chatMessages)
     expect(agentStatusFromEvents(replayed.statusEvents)).toMatchObject({ _tag: 'Done' })
     // Folding every event, the replay included, blocks the run with no card to answer.
     expect(agentStatusFromEvents(replayed.events)).toMatchObject({ _tag: 'Blocked' })
@@ -185,7 +185,7 @@ describe('stepAgentChatProjection', () => {
 
   it('blocks a mixed pause only on its pending requests', () => {
     const answered = run([
-      LLMStreamStart.make({ eventId: 'start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'message-1', message: ask(deploy, unit) }),
       ToolApprovalRequested.make({ eventId: 'request', call: deploy, request: deployRequest }),
       QuestionRequested.make({ eventId: 'question', request: unitRequest }),
@@ -213,7 +213,7 @@ describe('stepAgentChatProjection', () => {
 
   it('passes a pause whose requests are all pending through unchanged', () => {
     const asked = run([
-      LLMStreamStart.make({ eventId: 'start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'message-1', message: ask(deploy, unit) }),
       ToolApprovalRequested.make({ eventId: 'request', call: deploy, request: deployRequest }),
       QuestionRequested.make({ eventId: 'question', request: unitRequest })
@@ -227,7 +227,7 @@ describe('stepAgentChatProjection', () => {
   })
 
   it.each([
-    { start: 'after a model turn start', before: [LLMStreamStart.make({ turn: 1 })] },
+    { start: 'after a model step start', before: [LLMStreamStart.make({ step: 1 })] },
     { start: 'with no start seen', before: [] }
   ])('blocks on a pause whose call has no part yet ($start)', ({ before }) => {
     const paused = pause([deployRequest])
@@ -235,12 +235,12 @@ describe('stepAgentChatProjection', () => {
 
     expect(blocked.last).toBe(paused)
     expect(blocked.chat.status).toMatchObject({ _tag: 'Blocked', kind: 'permission' })
-    expect(blocked.step.chatMessages.flatMap(message => message.parts)).toMatchObject([
+    expect(blocked.projected.chatMessages.flatMap(message => message.parts)).toMatchObject([
       { _tag: 'ToolCall', state: { _tag: 'ApprovalRequested' } }
     ])
   })
 
-  it("blocks on a later turn's call reusing a settled call's id", () => {
+  it("blocks on a later step's call reusing a settled call's id", () => {
     const later = ToolCall.make({ id: deploy.id, name: 'deploy', params: { env: 'staging' } })
 
     const laterRequest = ToolApprovalRequest.make({
@@ -249,12 +249,12 @@ describe('stepAgentChatProjection', () => {
       call: later
     })
 
-    const settled = run([...deployed, ...nextTurn])
+    const settled = run([...deployed, ...nextStep])
 
     const paused = pause([laterRequest])
 
     const asked = applyEvents(settled, [
-      LLMStreamStart.make({ eventId: 'start-3', turn: 3 }),
+      LLMStreamStart.make({ eventId: 'start-3', step: 3 }),
       AssistantMessageEvent.make({ eventId: 'message-3', message: ask(later) }),
       paused
     ])
@@ -286,7 +286,7 @@ describe('stepAgentChatProjection', () => {
       folded: true
     }
   ])(
-    "keeps blocking on a later turn's call when the earlier call's $replay replays",
+    "keeps blocking on a later step's call when the earlier call's $replay replays",
     ({ event, folded }) => {
       const later = ToolCall.make({ id: deploy.id, name: 'deploy', params: { env: 'staging' } })
 
@@ -296,8 +296,8 @@ describe('stepAgentChatProjection', () => {
         call: later
       })
 
-      const asked = applyEvents(run([...deployed, ...nextTurn]), [
-        LLMStreamStart.make({ eventId: 'start-3', turn: 3 }),
+      const asked = applyEvents(run([...deployed, ...nextStep]), [
+        LLMStreamStart.make({ eventId: 'start-3', step: 3 }),
         AssistantMessageEvent.make({ eventId: 'message-3', message: ask(later) }),
         ToolApprovalRequested.make({ eventId: 'request-3', call: later, request: laterRequest }),
         pause([laterRequest], 'pause-3')
@@ -308,19 +308,19 @@ describe('stepAgentChatProjection', () => {
       const replayed = applyEvents(asked, [event])
 
       expect(replayed.last).toBe(folded ? event : undefined)
-      expect(replayed.step.chatMessages).toEqual(asked.step.chatMessages)
+      expect(replayed.projected.chatMessages).toEqual(asked.projected.chatMessages)
       expect(replayed.chat.status).toEqual(asked.chat.status)
       expect(agentStatusFromEvents(replayed.statusEvents)).toEqual(asked.chat.status)
     }
   )
 
-  it("skips a pause of a superseded execution's turn", () => {
+  it("skips a pause of a superseded execution's step", () => {
     const tagged = (executionId: string) => ({ executionId, streamId: 'run-1' })
 
     const retried = run([
-      LLMStreamStart.make({ ...tagged('a'), eventId: 'a:start', turn: 1 }),
+      LLMStreamStart.make({ ...tagged('a'), eventId: 'a:start', step: 1 }),
       AssistantMessageEvent.make({ ...tagged('a'), eventId: 'a:message', message: ask(deploy) }),
-      LLMStreamStart.make({ ...tagged('b'), eventId: 'b:start', turn: 1 })
+      LLMStreamStart.make({ ...tagged('b'), eventId: 'b:start', step: 1 })
     ])
 
     expect(retried.chat.status).toMatchObject({ _tag: 'Working' })
@@ -331,7 +331,7 @@ describe('stepAgentChatProjection', () => {
         eventId: 'a:pause',
         requests: [deployRequest],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])
@@ -345,18 +345,18 @@ describe('stepAgentChatProjection', () => {
     const tagged = (executionId: string) => ({ executionId, streamId: 'run-1' })
 
     const second = run([
-      LLMStreamStart.make({ ...tagged('a'), eventId: 'a:start', turn: 1 }),
-      LLMStreamStart.make({ ...tagged('c'), eventId: 'c:start', turn: 2 })
+      LLMStreamStart.make({ ...tagged('a'), eventId: 'a:start', step: 1 }),
+      LLMStreamStart.make({ ...tagged('c'), eventId: 'c:start', step: 2 })
     ])
 
     const stale = applyEvents(second, [
-      LLMStreamStart.make({ ...tagged('d'), eventId: 'd:start', turn: 1 }),
+      LLMStreamStart.make({ ...tagged('d'), eventId: 'd:start', step: 1 }),
       AgentAwaitingInput.make({
         ...tagged('d'),
         eventId: 'd:pause',
         requests: [deployRequest],
         messages: [],
-        turns: 1,
+        steps: 1,
         usage: zeroAgentUsage
       })
     ])
@@ -380,7 +380,7 @@ describe('stepAgentChatProjection', () => {
   it('keeps the answer of a question replayed with its pause', () => {
     // A question answered by the server, then its request and pause replayed without event ids.
     const answered = run([
-      LLMStreamStart.make({ eventId: 'start-1', turn: 1 }),
+      LLMStreamStart.make({ eventId: 'start-1', step: 1 }),
       AssistantMessageEvent.make({ eventId: 'message-1', message: ask(unit) }),
       QuestionRequested.make({ eventId: 'question', request: unitRequest }),
       pause([unitRequest], 'pause'),
@@ -405,7 +405,7 @@ describe('stepAgentChatProjection', () => {
     expect(replayed.chat.status).toEqual(answered.chat.status)
 
     expect(
-      replayed.step.chatMessages.flatMap(message =>
+      replayed.projected.chatMessages.flatMap(message =>
         message.parts.flatMap(part => (Predicate.isTagged(part, 'ToolCall') ? [part.state] : []))
       )
     ).toMatchObject([{ _tag: 'QuestionAnswered' }])

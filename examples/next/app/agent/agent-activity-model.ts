@@ -103,14 +103,14 @@ export const activityItemFromAgentEvent = (event: AgentEvent): ActivityItemDraft
       detail: 'Server accepted the transcript.',
       tone: 'active'
     })),
-    Match.tag('TurnStart', current => ({
+    Match.tag('StepStart', current => ({
       title: 'Thinking',
-      detail: `Turn ${current.turn}`,
+      detail: `Step ${current.step}`,
       tone: 'active'
     })),
     Match.tag('LLMStreamStart', current => ({
       title: 'Model stream started',
-      detail: `Turn ${current.turn}`,
+      detail: `Step ${current.step}`,
       tone: 'active'
     })),
     Match.tag('ToolInputEnd', current => ({
@@ -150,14 +150,14 @@ export const activityItemFromAgentEvent = (event: AgentEvent): ActivityItemDraft
       detail: `${current.subagentType} · ${current.durationMs}ms · ${current.subagentRunId}`,
       tone: current.status === 'error' ? 'error' : 'success'
     })),
-    Match.tag('TurnEnd', current => ({
-      title: 'Turn ended',
+    Match.tag('StepEnd', current => ({
+      title: 'Step ended',
       detail: current.reason,
       tone: 'neutral'
     })),
     Match.tag('AgentEnd', current => ({
       title: 'Run finished',
-      detail: `${countLabel(current.turns, 'turn')} · ${countLabel(current.messages.length, 'message')}`,
+      detail: `${countLabel(current.steps, 'step')} · ${countLabel(current.messages.length, 'message')}`,
       tone: 'success'
     })),
     Match.tag('AgentAwaitingInput', current => ({

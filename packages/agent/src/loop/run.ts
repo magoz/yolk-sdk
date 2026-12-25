@@ -77,8 +77,8 @@ import {
   type ToolApprovalResponse,
   type ToolChangePreview,
   ToolResult,
-  TurnEnd,
-  TurnStart,
+  StepEnd,
+  StepStart,
   zeroAgentUsage,
   type AgentEvent,
   type AgentErrorCode,
@@ -142,7 +142,7 @@ export type RunConfig = {
   readonly awaitingRequests?: ReadonlyArray<HitlRequest>
   /** Whether the transcript's pending tool calls resume a pause. Default: they do when
    * `hitlResponses`, `awaitingRequests` or an `interactionHost` is given (otherwise a new model
-   * turn runs). `true` resumes them even without responses; `false` prepares them as a fresh
+   * step runs). `true` resumes them even without responses; `false` prepares them as a fresh
    * batch (current policy, no recorded approval responses consulted).
    */
   readonly resume?: boolean
@@ -158,9 +158,9 @@ export type RunConfig = {
  * the step themselves (ADR 0007), so `instructions` is not accepted here: a step cannot report
  * messages it appended, and they would be re-appended, unpersisted, on every step.
  */
-export type ModelTurnConfig = Omit<RunConfig, 'instructions'> & {
+export type ModelStepConfig = Omit<RunConfig, 'instructions'> & {
   readonly instructions?: never
-  readonly turn: number
+  readonly step: number
 }
 
 export type ToolBatchConfig = {
@@ -184,13 +184,13 @@ export type ToolBatchConfig = {
    */
   readonly awaitingRequests?: ReadonlyArray<HitlRequest>
   /** Whether this batch resumes a pause (default: `awaitingRequests` given, or any
-   * `hitlResponses`). Set `false` for a new model turn's batch even when passing responses: a
+   * `hitlResponses`). Set `false` for a new model step's batch even when passing responses: a
    * provider may reuse call ids, and only a resume lets recorded answers override the policy.
    */
   readonly resume?: boolean
   readonly model?: string
   readonly createdMessages?: ReadonlyArray<AgentMessage>
-  readonly turn?: number
+  readonly step?: number
   readonly usage?: AgentUsage
 }
 
@@ -449,7 +449,7 @@ const isLlmEvent = (event: LLMEvent | AgentEvent | AgentRetry): event is LLMEven
     Match.orElse(() => false)
   )
 
-type TurnStreamInput = {
+type StepStreamInput = {
   readonly config: RunConfig
   readonly contextTransformer: {
     readonly transform: (
@@ -469,7 +469,7 @@ type TurnStreamInput = {
   readonly currentMessages: ReadonlyArray<AgentMessage>
   readonly createdMessages: Ref.Ref<ReadonlyArray<AgentMessage>>
   readonly usage: Ref.Ref<AgentUsage>
-  readonly turn: number
+  readonly step: number
 }
 
 const maxUnhintedRetryDelayMs = 30_000
@@ -512,7 +512,7 @@ const sleepStream = (delayMs: number): Stream.Stream<LLMEvent | AgentRetry, Agen
 
 const withProviderRetries = (
   stream: Stream.Stream<LLMEvent, LLMProviderError>,
-  loopConfig: TurnStreamInput['loopConfig'],
+  loopConfig: StepStreamInput['loopConfig'],
   makeStream: () => Stream.Stream<LLMEvent, LLMProviderError>,
   attempt: number
 ): Stream.Stream<LLMEvent | AgentRetry, AgentLoopError> =>
@@ -583,7 +583,7 @@ const withProviderRetries = (
   )
 
 const makeToolExecutionStream = (
-  executor: TurnStreamInput['executor'],
+  executor: StepStreamInput['executor'],
   call: ToolCall,
   model: string,
   interaction?: InteractionRef
@@ -919,7 +919,7 @@ const prepareQuestionCall = (
   })
 
 /**
- * Approval of one call. A fresh batch (a new model turn) follows the current policy and never
+ * Approval of one call. A fresh batch (a new model step) follows the current policy and never
  * consults recorded answers: a provider may reuse call ids, so an earlier answer must never
  * settle a new call (a gated call asks again). A resume batch binds the call to its pause
  * instead, because hosts re-read tool policy at execution and the policy can change between the
@@ -1471,7 +1471,7 @@ export const prepareToolBatch = (input: {
    */
   readonly awaitingRequests?: ReadonlyArray<HitlRequest>
   /** Whether this batch resumes a pause (default: `awaitingRequests` given, or any `responses`).
-   * Only a resume consults recorded approvals and the pause; a fresh batch (a new model turn,
+   * Only a resume consults recorded approvals and the pause; a fresh batch (a new model step,
    * whose provider may reuse call ids) never settles an approval from `responses`: the current
    * policy decides, and a gated call asks again.
    */
@@ -1579,7 +1579,7 @@ const nonEmptyHitlRequests = (
 
 const parallelToolExecutionStream = (input: {
   readonly calls: ReadonlyArray<IndexedToolCall>
-  readonly executor: TurnStreamInput['executor']
+  readonly executor: StepStreamInput['executor']
   readonly loopConfig: LoopConfigSettings
   readonly model: string
   readonly results: Ref.Ref<ReadonlyArray<IndexedToolResultMessage>>
@@ -1628,7 +1628,7 @@ const toolErrorCode = (error: ToolError): AgentErrorCode => {
   }
 }
 
-type TurnCompletion = {
+type StepCompletion = {
   readonly toolCalls: ReadonlyArray<ToolCall>
   readonly stopReason: 'stop' | 'tool_use'
   readonly providerStopReason: string | undefined
@@ -1636,21 +1636,21 @@ type TurnCompletion = {
   readonly usageUnavailable: boolean
 }
 
-const llmStreamEnd = (turn: number, completion: TurnCompletion) => {
+const llmStreamEnd = (step: number, completion: StepCompletion) => {
   const end =
     completion.providerStopReason === undefined
-      ? { turn }
-      : { turn, providerStopReason: completion.providerStopReason }
+      ? { step }
+      : { step, providerStopReason: completion.providerStopReason }
 
   return LLMStreamEnd.make(completion.usageUnavailable ? { ...end, usageUnavailable: true } : end)
 }
 
-const validateTurnCompletion = (
+const validateStepCompletion = (
   events: ReadonlyArray<LLMEvent>
-): Effect.Effect<TurnCompletion, LLMError> => {
+): Effect.Effect<StepCompletion, LLMError> => {
   const doneEvents = events.filter(event => Predicate.isTagged(event, 'Done'))
   const toolCalls = collectToolCalls(events)
-  const stopReason: TurnCompletion['stopReason'] = toolCalls.length === 0 ? 'stop' : 'tool_use'
+  const stopReason: StepCompletion['stopReason'] = toolCalls.length === 0 ? 'stop' : 'tool_use'
 
   if (doneEvents.length === 0) {
     return Effect.fail(
@@ -1694,17 +1694,17 @@ const validateTurnCompletion = (
 }
 
 const makeAfterLlmStream = (
-  input: TurnStreamInput,
+  input: StepStreamInput,
   llmEventsRef: Ref.Ref<ReadonlyArray<LLMEvent>>
 ): Stream.Stream<AgentEvent, AgentLoopError> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const llmEvents = yield* Ref.get(llmEventsRef)
-      const completion = yield* validateTurnCompletion(llmEvents)
+      const completion = yield* validateStepCompletion(llmEvents)
       const assistantMessage = accumulateAssistantMessage(llmEvents)
 
-      const turnEndEvents: ReadonlyArray<AgentEvent> = [
-        llmStreamEnd(input.turn, completion),
+      const stepEndEvents: ReadonlyArray<AgentEvent> = [
+        llmStreamEnd(input.step, completion),
         AssistantMessageEvent.make({ message: assistantMessage })
       ]
 
@@ -1715,11 +1715,11 @@ const makeAfterLlmStream = (
         const usage = yield* Ref.get(input.usage)
 
         return Stream.fromIterable([
-          ...turnEndEvents,
-          TurnEnd.make({ turn: input.turn, reason: completion.stopReason }),
+          ...stepEndEvents,
+          StepEnd.make({ step: input.step, reason: completion.stopReason }),
           AgentEnd.make({
             messages,
-            turns: input.turn,
+            steps: input.step,
             usage
           })
         ])
@@ -1729,8 +1729,8 @@ const makeAfterLlmStream = (
 
       const prepared = yield* prepareToolBatch({
         tools: input.config.tools,
-        // A new model turn: approvals follow the current policy (a provider may reuse call ids).
-        // Answers reach only a run's first turn; later turns get a config without them.
+        // A new model step: approvals follow the current policy (a provider may reuse call ids).
+        // Answers reach only a run's first step; later steps get a config without them.
         resume: false,
         responses: input.config.hitlResponses ?? [],
         calls: completion.toolCalls,
@@ -1764,15 +1764,15 @@ const makeAfterLlmStream = (
         const usage = yield* Ref.get(input.usage)
 
         return Stream.fromIterable([
-          ...turnEndEvents,
+          ...stepEndEvents,
           ...prepared.events,
           ...prepared.resultEvents,
           ...prepared.pendingEvents,
-          TurnEnd.make({ turn: input.turn, reason: completion.stopReason }),
+          StepEnd.make({ step: input.step, reason: completion.stopReason }),
           AgentAwaitingInput.make({
             requests: pendingRequests,
             messages,
-            turns: input.turn,
+            steps: input.step,
             usage
           })
         ])
@@ -1787,7 +1787,7 @@ const makeAfterLlmStream = (
         interactions: prepared.interactionBindings
       })
 
-      const nextTurnStream = Stream.unwrap(
+      const nextStepStream = Stream.unwrap(
         Ref.get(toolResultMessages).pipe(
           Effect.flatMap(results => {
             const orderedResults = orderedToolResultMessages(results)
@@ -1797,9 +1797,9 @@ const makeAfterLlmStream = (
               ...orderedResults
             ]).pipe(
               Effect.as(
-                Stream.make(TurnEnd.make({ turn: input.turn, reason: completion.stopReason })).pipe(
+                Stream.make(StepEnd.make({ step: input.step, reason: completion.stopReason })).pipe(
                   Stream.concat(
-                    makeTurnStream({
+                    makeStepStream({
                       ...input,
                       config: withoutConsumedAnswers(input.config),
                       currentMessages: [
@@ -1807,7 +1807,7 @@ const makeAfterLlmStream = (
                         assistantMessage,
                         ...orderedResults
                       ],
-                      turn: input.turn + 1
+                      step: input.step + 1
                     })
                   )
                 )
@@ -1817,31 +1817,31 @@ const makeAfterLlmStream = (
         )
       )
 
-      return Stream.fromIterable(turnEndEvents).pipe(
+      return Stream.fromIterable(stepEndEvents).pipe(
         Stream.concat(Stream.fromIterable(prepared.events)),
         Stream.concat(Stream.fromIterable(prepared.resultEvents)),
         Stream.concat(toolExecutionStream),
-        Stream.concat(nextTurnStream)
+        Stream.concat(nextStepStream)
       )
     })
   )
 
 const makeModelOnlyAfterLlmStream = (
-  input: TurnStreamInput,
+  input: StepStreamInput,
   llmEventsRef: Ref.Ref<ReadonlyArray<LLMEvent>>
 ): Stream.Stream<AgentEvent, AgentLoopError> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const llmEvents = yield* Ref.get(llmEventsRef)
-      const completion = yield* validateTurnCompletion(llmEvents)
+      const completion = yield* validateStepCompletion(llmEvents)
       const assistantMessage = accumulateAssistantMessage(llmEvents)
 
       yield* Ref.update(input.createdMessages, messages => [...messages, assistantMessage])
 
       return Stream.fromIterable([
-        llmStreamEnd(input.turn, completion),
+        llmStreamEnd(input.step, completion),
         AssistantMessageEvent.make({ message: assistantMessage }),
-        TurnEnd.make({ turn: input.turn, reason: completion.stopReason })
+        StepEnd.make({ step: input.step, reason: completion.stopReason })
       ])
     })
   )
@@ -1873,7 +1873,7 @@ const providerRequest = (
 }
 
 const makeLlmStream = (
-  input: TurnStreamInput,
+  input: StepStreamInput,
   llmEvents: Ref.Ref<ReadonlyArray<LLMEvent>>,
   result: ContextTransformResult
 ): Stream.Stream<AgentEvent, AgentLoopError> => {
@@ -1884,7 +1884,7 @@ const makeLlmStream = (
     .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
-        // A keepalive carries nothing the turn keeps.
+        // A keepalive carries nothing the step keeps.
         if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
@@ -1911,7 +1911,7 @@ const makeLlmStream = (
 }
 
 const makeModelOnlyLlmStream = (
-  input: TurnStreamInput,
+  input: StepStreamInput,
   llmEvents: Ref.Ref<ReadonlyArray<LLMEvent>>,
   result: ContextTransformResult
 ): Stream.Stream<AgentEvent, AgentLoopError> => {
@@ -1922,7 +1922,7 @@ const makeModelOnlyLlmStream = (
     .pipe(Stream.concat(withProviderRetries(makeStream(), input.loopConfig, makeStream, 1)))
     .pipe(
       Stream.tap(event => {
-        // A keepalive carries nothing the turn keeps.
+        // A keepalive carries nothing the step keeps.
         if (!isLlmEvent(event) || isLlmHeartbeat(event)) {
           return Effect.void
         }
@@ -1949,17 +1949,17 @@ const makeModelOnlyLlmStream = (
 }
 
 /**
- * The config of the model turns after a batch settled: answers and the pause are consumed by the
- * batch they settled and never reach a later turn, where a provider may reuse a call id.
+ * The config of the model steps after a batch settled: answers and the pause are consumed by the
+ * batch they settled and never reach a later step, where a provider may reuse a call id.
  */
 const withoutConsumedAnswers = (config: RunConfig): RunConfig =>
   Struct.omit(config, ['hitlResponses', 'awaitingRequests', 'resume'])
 
 /**
- * Appends the instruction messages this model request needs (ADR 0007) to the turn's messages and
- * to the run's created messages, so later turns and the host's persisted transcript see them.
+ * Appends the instruction messages this model request needs (ADR 0007) to the step's messages and
+ * to the run's created messages, so later steps and the host's persisted transcript see them.
  */
-const withTurnInstructions = (input: TurnStreamInput) =>
+const withStepInstructions = (input: StepStreamInput) =>
   Effect.gen(function* () {
     const { messages, appended } = withInstructionMessages(
       input.currentMessages,
@@ -1973,16 +1973,16 @@ const withTurnInstructions = (input: TurnStreamInput) =>
     return { ...input, currentMessages: messages }
   })
 
-const makeTurnStream = (input: TurnStreamInput): Stream.Stream<AgentEvent, AgentLoopError> =>
+const makeStepStream = (input: StepStreamInput): Stream.Stream<AgentEvent, AgentLoopError> =>
   Stream.suspend(() => {
-    if (input.turn > input.loopConfig.maxTurns) {
-      return Stream.fail(new AbortError({ reason: 'max_turns' }))
+    if (input.step > input.loopConfig.maxSteps) {
+      return Stream.fail(new AbortError({ reason: 'max_steps' }))
     }
 
     const llmStream = Stream.unwrap(
       Effect.gen(function* () {
         const llmEvents = yield* Ref.make<ReadonlyArray<LLMEvent>>([])
-        const instructed = yield* withTurnInstructions(input)
+        const instructed = yield* withStepInstructions(input)
         const result = yield* input.contextTransformer.transform(instructed.currentMessages)
         yield* validateCapabilities(input.config, result.messages)
 
@@ -1991,13 +1991,13 @@ const makeTurnStream = (input: TurnStreamInput): Stream.Stream<AgentEvent, Agent
     )
 
     return Stream.fromIterable([
-      TurnStart.make({ turn: input.turn }),
-      LLMStreamStart.make({ turn: input.turn })
+      StepStart.make({ step: input.step }),
+      LLMStreamStart.make({ step: input.step })
     ]).pipe(Stream.concat(llmStream))
   })
 
 const makePendingToolResumeStream = (
-  input: TurnStreamInput
+  input: StepStreamInput
 ): Stream.Stream<AgentEvent, AgentLoopError> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -2009,7 +2009,7 @@ const makePendingToolResumeStream = (
         input.config.interactionHost !== undefined
 
       if (pendingCalls.length === 0 || (input.config.resume === undefined && !detected)) {
-        return makeTurnStream(input)
+        return makeStepStream(input)
       }
 
       const resume = input.config.resume ?? true
@@ -2058,7 +2058,7 @@ const makePendingToolResumeStream = (
           AgentAwaitingInput.make({
             requests: pendingRequests,
             messages,
-            turns: Math.max(0, input.turn - 1),
+            steps: Math.max(0, input.step - 1),
             usage
           })
         ])
@@ -2073,7 +2073,7 @@ const makePendingToolResumeStream = (
         interactions: prepared.interactionBindings
       })
 
-      const nextTurnStream = Stream.unwrap(
+      const nextStepStream = Stream.unwrap(
         Ref.get(toolResultMessages).pipe(
           Effect.flatMap(results => {
             const orderedResults = orderedToolResultMessages(results)
@@ -2083,7 +2083,7 @@ const makePendingToolResumeStream = (
               ...orderedResults
             ]).pipe(
               Effect.as(
-                makeTurnStream({
+                makeStepStream({
                   ...input,
                   config: withoutConsumedAnswers(input.config),
                   currentMessages: [...input.currentMessages, ...orderedResults]
@@ -2097,17 +2097,17 @@ const makePendingToolResumeStream = (
       return Stream.fromIterable(prepared.events).pipe(
         Stream.concat(Stream.fromIterable(prepared.resultEvents)),
         Stream.concat(toolExecutionStream),
-        Stream.concat(nextTurnStream)
+        Stream.concat(nextStepStream)
       )
     })
   )
 
-const makeModelOnlyTurnStream = (
-  input: TurnStreamInput
+const makeModelOnlyStepStream = (
+  input: StepStreamInput
 ): Stream.Stream<AgentEvent, AgentLoopError> =>
   Stream.suspend(() => {
-    if (input.turn > input.loopConfig.maxTurns) {
-      return Stream.fail(new AbortError({ reason: 'max_turns' }))
+    if (input.step > input.loopConfig.maxSteps) {
+      return Stream.fail(new AbortError({ reason: 'max_steps' }))
     }
 
     const llmStream = Stream.unwrap(
@@ -2121,13 +2121,13 @@ const makeModelOnlyTurnStream = (
     )
 
     return Stream.fromIterable([
-      TurnStart.make({ turn: input.turn }),
-      LLMStreamStart.make({ turn: input.turn })
+      StepStart.make({ step: input.step }),
+      LLMStreamStart.make({ step: input.step })
     ]).pipe(Stream.concat(llmStream))
   })
 
-export const runModelTurn = (
-  config: ModelTurnConfig
+export const runModelStep = (
+  config: ModelStepConfig
 ): Stream.Stream<AgentEvent, AgentLoopError, ContextTransformer | LLMProvider | LoopConfig> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -2137,7 +2137,7 @@ export const runModelTurn = (
       const createdMessages = yield* Ref.make<ReadonlyArray<AgentMessage>>([])
       const usage = yield* Ref.make(zeroAgentUsage)
 
-      return makeModelOnlyTurnStream({
+      return makeModelOnlyStepStream({
         config,
         contextTransformer,
         loopConfig,
@@ -2146,7 +2146,7 @@ export const runModelTurn = (
         currentMessages: config.messages,
         createdMessages,
         usage,
-        turn: config.turn
+        step: config.step
       })
     })
   )
@@ -2183,7 +2183,7 @@ export const runToolBatch = (
               AgentAwaitingInput.make({
                 requests: pendingRequests,
                 messages: config.createdMessages ?? [],
-                turns: config.turn ?? 0,
+                steps: config.step ?? 0,
                 usage: config.usage ?? zeroAgentUsage
               })
             ]
@@ -2235,7 +2235,7 @@ export const run = (
             currentMessages: config.messages,
             createdMessages,
             usage,
-            turn: 1
+            step: 1
           })
         )
       )

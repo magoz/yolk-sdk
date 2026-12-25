@@ -26,7 +26,7 @@ terminal surface, and hosts that ship one can encode a status themselves.
 | Activity     | `Busy`, `Generating`, `Tools{calls}`, `Compacting{strategy}`, `Retrying{retry}`                                                                    |
 | Kinds        | Exactly OSC 7501's `permission`, `question`, `auth`; approvals and interactions are `permission`, questions and inputs `question`, `auth` reserved |
 | Mixed batch  | One kind per pause: `auth` over `permission` over `question`; each request keeps its own kind                                                      |
-| Cancel       | A person's cancel is `Idle` (OSC 7501); `system` and `max_turns` aborts are `Failed`                                                               |
+| Cancel       | A person's cancel is `Idle` (OSC 7501); `system` and `max_steps` aborts are `Failed`                                                               |
 | Live         | `nextAgentStatus(status, event)`, the single event → status mapping                                                                                |
 | Stored       | Hosts persist the encoded status; `reconcileAgentStatus(stored, { runActive })` drops live statuses of dead runs                                   |
 | Subagents    | `AgentStatusTree` = root + one entry per subagent; background entries are host-owned                                                               |
@@ -37,7 +37,7 @@ terminal surface, and hosts that ship one can encode a status themselves.
 
 | Event                                                      | Status                                                                 |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `AgentStart`, `TurnStart`                                  | `Working(Busy)`                                                        |
+| `AgentStart`, `StepStart`                                  | `Working(Busy)`                                                        |
 | `LLMStreamStart` / `LLMStreamEnd`                          | `Working(Generating)` / `Busy`                                         |
 | `ToolExecutionStarted` / `Completed`, `Accepted`, `Error`  | add / remove a running call in `Tools`                                 |
 | `CompactionStart` / `CompactionEnd`                        | `Working(Compacting)` / `Busy`                                         |

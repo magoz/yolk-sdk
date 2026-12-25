@@ -329,7 +329,7 @@ describe('activation edge cases', () => {
     )
 
   it('matches a result to the search call of the assistant message it follows', () => {
-    // A provider reused the call id in a later turn for another tool.
+    // A provider reused the call id in a later step for another tool.
     const search = ToolCall.make({ id: 'call_1', name: 'tool_search', params: { query: 'x' } })
     const lookup = ToolCall.make({ id: 'call_1', name: 'lookup', params: { query: 'x' } })
 

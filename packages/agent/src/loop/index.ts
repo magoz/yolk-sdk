@@ -32,12 +32,12 @@ export {
   isLlmHeartbeat
 } from './llm-event.ts'
 
-export { collectModelTurn, collectModelTurnAttempt } from './collect.ts'
+export { collectModelStep, collectModelStepAttempt } from './collect.ts'
 
 export type {
-  CollectModelTurnAttemptResult,
-  ModelTurnCollection,
-  ModelTurnResult
+  CollectModelStepAttemptResult,
+  ModelStepCollection,
+  ModelStepResult
 } from './collect.ts'
 
 export { decorateLLMProvider, makeAgentLoopLayer } from './layer.ts'
@@ -46,7 +46,7 @@ export { instructionMessages, type RunInstruction } from './instructions.ts'
 
 export {
   run,
-  runModelTurn,
+  runModelStep,
   runToolBatch,
   prepareToolBatch,
   loadInteractionReceipts
@@ -54,7 +54,7 @@ export {
 
 export type {
   AgentLoopRunId,
-  ModelTurnConfig,
+  ModelStepConfig,
   RunConfig,
   ToolBatchConfig,
   PreparedToolBatch

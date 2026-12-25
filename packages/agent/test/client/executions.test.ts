@@ -32,7 +32,7 @@ import {
   ToolInputStart,
   ToolResult,
   ToolResultMessage,
-  TurnStart,
+  StepStart,
   UserMessage,
   UserMessageEvent,
   makeBackgroundToolAcceptedResult,
@@ -53,7 +53,7 @@ import { appendProtocolMessage } from '../../src/chat/chat-messages.ts'
 import type { AgentChatMessage } from '../../src/chat/chat-schemas.ts'
 
 // Model-step executions (events carrying `executionId`): a retried or redelivered model step
-// streams a second answer for the same turn. Every scenario runs through the client reducer and
+// streams a second answer for the same step. Every scenario runs through the client reducer and
 // both chat reducers.
 
 const A = 'step-1:1'
@@ -92,8 +92,8 @@ const answer = (content: string, calls: ReadonlyArray<ToolCall> = []) =>
     ]
   })
 
-const start = (executionId: string, turn: number, streamId?: string) =>
-  live(identity => LLMStreamStart.make({ ...identity, turn }), executionId, streamId)
+const start = (executionId: string, step: number, streamId?: string) =>
+  live(identity => LLMStreamStart.make({ ...identity, step }), executionId, streamId)
 
 const delta = (executionId: string, text: string, streamId?: string) =>
   live(identity => LLMTextDelta.make({ ...identity, text }), executionId, streamId)
@@ -106,7 +106,7 @@ const message = (executionId: string, value: AssistantAgentMessage, streamId?: s
   )
 
 const end = (id: string, messages: ReadonlyArray<AgentMessage>) =>
-  plain(identity => AgentEnd.make({ ...identity, messages, turns: 1, usage: zeroAgentUsage }), id)
+  plain(identity => AgentEnd.make({ ...identity, messages, steps: 1, usage: zeroAgentUsage }), id)
 
 const project = (events: ReadonlyArray<AgentEvent>) => ({
   client: reduceAgentEvents(events),
@@ -151,14 +151,14 @@ describe('model-step executions', () => {
       start(A, 1),
       start(B, 1),
       message(B, answer('shown')),
-      plain(identity => LLMStreamStart.make({ ...identity, turn: 2 }), 'next'),
+      plain(identity => LLMStreamStart.make({ ...identity, step: 2 }), 'next'),
       plain(identity => AssistantMessageEvent.make({ ...identity, message: later }), 'answer'),
       plain(
         identity =>
           AgentEnd.make({
             ...identity,
             messages: [answer('unknown'), later],
-            turns: 2,
+            steps: 2,
             usage: zeroAgentUsage
           }),
         'end'
@@ -182,9 +182,9 @@ describe('model-step executions', () => {
     expectBothChats(result, ['Sorry, I cannot'])
   })
 
-  it('replaces a superseded execution that settled its answer, keeping earlier turns', () => {
+  it('replaces a superseded execution that settled its answer, keeping earlier steps', () => {
     const call = ToolCall.make({ id: 'call_0', name: 'weather', params: {} })
-    const turnOne = answer('Turn one', [call])
+    const stepOne = answer('Turn one', [call])
     const result0 = ToolResult.make({ toolCallId: call.id, content: '72F' })
     const toolResult = ToolResultMessage.make({ toolCallId: call.id, content: result0.content })
     const committed = answer('Sorry, I cannot')
@@ -193,7 +193,7 @@ describe('model-step executions', () => {
       start('step-0:1', 1),
       delta('step-0:1', 'Turn one'),
       live(identity => ToolInputEnd.make({ ...identity, call }), 'step-0:1'),
-      message('step-0:1', turnOne),
+      message('step-0:1', stepOne),
       plain(identity => ToolExecutionStarted.make({ ...identity, call }), 'tool:0'),
       plain(
         identity => ToolExecutionCompleted.make({ ...identity, call, result: result0 }),
@@ -209,12 +209,12 @@ describe('model-step executions', () => {
 
     const live2 = project(events)
 
-    expect(live2.client.liveMessages).toEqual([turnOne, committed])
+    expect(live2.client.liveMessages).toEqual([stepOne, committed])
     expectBothChats(live2, ['Turn one | call_0:Completed', 'Sorry, I cannot'])
 
-    const ended = project([...events, end('end', [turnOne, toolResult, committed])])
+    const ended = project([...events, end('end', [stepOne, toolResult, committed])])
 
-    expect(ended.client.messages).toEqual([turnOne, toolResult, committed])
+    expect(ended.client.messages).toEqual([stepOne, toolResult, committed])
     expect(ended.client.liveMessages).toEqual([])
     expectBothChats(ended, ['Turn one | call_0:Completed', 'Sorry, I cannot'])
   })
@@ -272,7 +272,7 @@ describe('model-step executions', () => {
     expectBothChats(result, ['Hello world'])
   })
 
-  it('drops a late start of an older turn, keeping the newer turn and its committed answer', () => {
+  it('drops a late start of an older step, keeping the newer step and its committed answer', () => {
     const checking = answer('Checking')
     const done = answer('Done!')
 
@@ -310,7 +310,7 @@ describe('model-step executions', () => {
     expectBothChats(result, ['Hello'])
   })
 
-  it("keeps a stopped run's answer when a later run reuses its turn numbers", () => {
+  it("keeps a stopped run's answer when a later run reuses its step numbers", () => {
     const partial = answer('Partial answer')
 
     const result = project([
@@ -328,14 +328,14 @@ describe('model-step executions', () => {
 
   it('restores a settled tool call whose id a superseded execution reused', () => {
     const call = ToolCall.make({ id: 'call_1', name: 'weather', params: {} })
-    const turnOne = answer('Turn one', [call])
+    const stepOne = answer('Turn one', [call])
     const result0 = ToolResult.make({ toolCallId: call.id, content: '72F' })
 
     const result = project([
       start('step-0:1', 1),
       delta('step-0:1', 'Turn one'),
       live(identity => ToolInputEnd.make({ ...identity, call }), 'step-0:1'),
-      message('step-0:1', turnOne),
+      message('step-0:1', stepOne),
       plain(identity => ToolExecutionStarted.make({ ...identity, call }), 'tool:0'),
       plain(
         identity => ToolExecutionCompleted.make({ ...identity, call, result: result0 }),
@@ -377,7 +377,7 @@ describe('model-step executions', () => {
             ...identity,
             requests: [request],
             messages: [asked],
-            turns: 1,
+            steps: 1,
             usage: zeroAgentUsage
           }),
         'pause'
@@ -398,23 +398,23 @@ describe('model-step executions', () => {
       {
         streamId: 'run-1',
         ended: true,
-        closedThroughTurn: 0,
+        closedThroughStep: 0,
         retired: false,
-        executions: [{ executionId: A, turn: 1, status: 'Settled', calls: [], output: [] }]
+        executions: [{ executionId: A, step: 1, status: 'Settled', calls: [], output: [] }]
       }
     ])
   })
 
-  it("restores an earlier turn's message that a superseded answer replaced by a reused call id", () => {
+  it("restores an earlier step's message that a superseded answer replaced by a reused call id", () => {
     const call = ToolCall.make({ id: 'call_1', name: 'weather', params: {} })
-    const turnOne = answer('Turn one', [call])
+    const stepOne = answer('Turn one', [call])
     const result0 = ToolResult.make({ toolCallId: call.id, content: '72F' })
 
     const result = project([
       start('step-0:1', 1),
       delta('step-0:1', 'Turn one'),
       live(identity => ToolInputEnd.make({ ...identity, call }), 'step-0:1'),
-      message('step-0:1', turnOne),
+      message('step-0:1', stepOne),
       plain(identity => ToolExecutionStarted.make({ ...identity, call }), 'tool:0'),
       plain(
         identity => ToolExecutionCompleted.make({ ...identity, call, result: result0 }),
@@ -426,16 +426,16 @@ describe('model-step executions', () => {
       delta(B, 'Sorry')
     ])
 
-    expect(result.client.liveMessages).toEqual([turnOne])
+    expect(result.client.liveMessages).toEqual([stepOne])
     expect(result.client.toolRuns.map(run => run._tag)).toEqual(['Completed'])
     expectBothChats(result, ['Turn one | call_1:Completed', 'Sorry'])
   })
 
   it.each(['pause', 'end'] as const)(
-    'keeps a restored earlier-turn call in place when the committed answer reuses its id (%s)',
+    'keeps a restored earlier-step call in place when the committed answer reuses its id (%s)',
     terminal => {
       const call = ToolCall.make({ id: 'call_1', name: 'question', params: {} })
-      const turnOne = answer('Turn one', [call])
+      const stepOne = answer('Turn one', [call])
       const result0 = ToolResult.make({ toolCallId: call.id, content: '72F' })
       const asked = answer('Asking', [call])
 
@@ -453,19 +453,19 @@ describe('model-step executions', () => {
                 AgentAwaitingInput.make({
                   ...identity,
                   requests: [request],
-                  messages: [turnOne, asked],
-                  turns: 2,
+                  messages: [stepOne, asked],
+                  steps: 2,
                   usage: zeroAgentUsage
                 }),
               'pause'
             )
-          : end('end', [turnOne, asked])
+          : end('end', [stepOne, asked])
 
       const result = project([
         start('step-0:1', 1),
         delta('step-0:1', 'Turn one'),
         live(identity => ToolInputEnd.make({ ...identity, call }), 'step-0:1'),
-        message('step-0:1', turnOne),
+        message('step-0:1', stepOne),
         plain(identity => ToolExecutionStarted.make({ ...identity, call }), 'tool:0'),
         plain(
           identity => ToolExecutionCompleted.make({ ...identity, call, result: result0 }),
@@ -485,7 +485,7 @@ describe('model-step executions', () => {
           ? ['Turn one | call_1:Completed', 'Asking | call_1:QuestionRequested']
           : ['Turn one | call_1:Completed', 'Asking | call_1:Called']
 
-      expect(result.client.messages).toEqual([turnOne, asked])
+      expect(result.client.messages).toEqual([stepOne, asked])
       expect(result.client.text).toBe('')
       expectBothChats(result, expected)
     }
@@ -513,7 +513,7 @@ describe('model-step executions', () => {
     expectBothChats(later, ['Hello'])
   })
 
-  it('admits a retry of a turn after a user message: only terminal events close a turn', () => {
+  it('admits a retry of a step after a user message: only terminal events close a step', () => {
     const result = project([
       start(A, 1),
       delta(A, 'Hel'),
@@ -550,7 +550,7 @@ describe('model-step executions', () => {
     expect(shown(result.chat).at(-1)).toBe('New answer')
   })
 
-  describe('a non-final turn that ran twice', () => {
+  describe('a non-final step that ran twice', () => {
     const lookup = ToolCall.make({ id: 'call_a', name: 'weather', params: { city: 'Oslo' } })
     const search = ToolCall.make({ id: 'call_b', name: 'search', params: { query: 'Oslo' } })
     const asking = ToolCall.make({ id: 'call_q', name: 'question', params: {} })
@@ -580,7 +580,7 @@ describe('model-step executions', () => {
       )
     })
 
-    const finalTurn = (terminal: 'end' | 'pause', committed: ReadonlyArray<AgentMessage>) =>
+    const finalStep = (terminal: 'end' | 'pause', committed: ReadonlyArray<AgentMessage>) =>
       terminal === 'end'
         ? [
             start('step-2:1', 2),
@@ -600,14 +600,14 @@ describe('model-step executions', () => {
                   ...identity,
                   requests: [request],
                   messages: [...committed, asked],
-                  turns: 2,
+                  steps: 2,
                   usage: zeroAgentUsage
                 }),
               'pause'
             )
           ]
 
-    const lastTurn = {
+    const lastStep = {
       end: 'It is 12C in Oslo',
       pause: 'Celsius or Fahrenheit? | call_q:QuestionRequested'
     }
@@ -681,7 +681,7 @@ describe('model-step executions', () => {
 
           const result = project([
             ...olderCommitted[interleaving],
-            ...finalTurn(terminal, committed)
+            ...finalStep(terminal, committed)
           ])
 
           expect(result.client.messages).toEqual([...committed, terminal === 'end' ? done : asked])
@@ -701,7 +701,7 @@ describe('model-step executions', () => {
               : ['call_a:Completed', 'call_q:QuestionRequested']
           )
 
-          expectBothChats(result, ['Checking the weather | call_a:Completed', lastTurn[terminal]])
+          expectBothChats(result, ['Checking the weather | call_a:Completed', lastStep[terminal]])
         }
       )
 
@@ -724,16 +724,16 @@ describe('model-step executions', () => {
           message(B, newerAnswer()),
           newerRan.started,
           newerRan.completed,
-          ...finalTurn(terminal, committed)
+          ...finalStep(terminal, committed)
         ])
 
         expect(result.client.messages).toEqual([...committed, terminal === 'end' ? done : asked])
-        expectBothChats(result, ['Searching instead | call_b:Completed', lastTurn[terminal]])
+        expectBothChats(result, ['Searching instead | call_b:Completed', lastStep[terminal]])
       })
     })
 
     describe('reach of the reconcile', () => {
-      const committedTurn = () => [
+      const committedStep = () => [
         olderAnswer(),
         ToolResultMessage.make({ toolCallId: lookup.id, content: weather.content })
       ]
@@ -746,9 +746,9 @@ describe('model-step executions', () => {
         )
 
       it.each(['end', 'pause'] as const)(
-        "keeps a later turn's answer that reuses the shown answer's call id (%s)",
+        "keeps a later step's answer that reuses the shown answer's call id (%s)",
         terminal => {
-          // A provider that numbers calls per response reuses `call_b` in the next turn.
+          // A provider that numbers calls per response reuses `call_b` in the next step.
           const reused = ToolCall.make({ id: 'call_b', name: 'question', params: {} })
           const reusing = answer('Which unit?', [reused])
 
@@ -759,7 +759,7 @@ describe('model-step executions', () => {
             questions: [QuestionPrompt.make({ id: 'unit', prompt: 'Pick one' })]
           })
 
-          const messages = [...committedTurn(), reusing]
+          const messages = [...committedStep(), reusing]
 
           const result = project([
             ...olderCommitted.sequential,
@@ -778,7 +778,7 @@ describe('model-step executions', () => {
                         ...identity,
                         requests: [reusedRequest],
                         messages,
-                        turns: 2,
+                        steps: 2,
                         usage: zeroAgentUsage
                       }),
                     'pause'
@@ -804,14 +804,14 @@ describe('model-step executions', () => {
         }
       )
 
-      it("keeps a later turn's call that reuses an id of the shown answer", () => {
+      it("keeps a later step's call that reuses an id of the shown answer", () => {
         const reused = ToolCall.make({ id: 'call_b', name: 'search', params: { query: 'Bergen' } })
         const looking = answer('Looking it up', [reused])
         const bergen = ToolResult.make({ toolCallId: reused.id, content: 'Bergen: 9C' })
         const ran = batch(reused, bergen)
 
         const messages = [
-          ...committedTurn(),
+          ...committedStep(),
           looking,
           ToolResultMessage.make({ toolCallId: reused.id, content: bergen.content }),
           done
@@ -841,16 +841,16 @@ describe('model-step executions', () => {
         ])
       })
 
-      it('puts the committed answer before a user message that followed the turn', () => {
+      it('puts the committed answer before a user message that followed the step', () => {
         const steer = UserMessage.make({ content: 'And Bergen?' })
 
         const result = project([
           ...olderCommitted.sequential,
           plain(identity => UserMessageEvent.make({ ...identity, message: steer }), 'steer'),
-          ...finalTurn('end', [...committedTurn(), steer])
+          ...finalStep('end', [...committedStep(), steer])
         ])
 
-        expect(result.client.messages).toEqual([...committedTurn(), steer, done])
+        expect(result.client.messages).toEqual([...committedStep(), steer, done])
 
         const transcript = (messages: ReadonlyArray<AgentChatMessage>) =>
           messages.map(chatMessage => `${chatMessage.role}: ${describeParts(chatMessage)}`)
@@ -865,7 +865,7 @@ describe('model-step executions', () => {
         expect(transcript(result.chat)).toEqual(expected)
       })
 
-      it("keeps a later turn's call with an id of the committed answer in its turn", () => {
+      it("keeps a later step's call with an id of the committed answer in its step", () => {
         const searched = ToolCall.make({ id: 'srv_1', name: 'web_search', params: {} })
         const searchedResult = ToolResult.make({ toolCallId: searched.id, content: 'Oslo' })
 
@@ -921,7 +921,7 @@ describe('model-step executions', () => {
         ])
       })
 
-      it('shows the committed answer when the message its turn followed is gone', () => {
+      it('shows the committed answer when the message its step followed is gone', () => {
         const question = UserMessage.make({ content: 'Weather in Oslo?' })
 
         const asking = plain(
@@ -929,7 +929,7 @@ describe('model-step executions', () => {
           'q'
         )
 
-        const terminal = end('end', [...committedTurn(), done])
+        const terminal = end('end', [...committedStep(), done])
 
         const before = [
           asking,
@@ -939,7 +939,7 @@ describe('model-step executions', () => {
           message('step-2:1', done)
         ]
 
-        // A host removed the message the turn's output followed (here: the user message).
+        // A host removed the message the step's output followed (here: the user message).
         const withoutQuestion = (messages: ReadonlyArray<AgentChatMessage>) =>
           messages.filter(chatMessage => chatMessage.role !== 'user')
 
@@ -978,9 +978,9 @@ describe('model-step executions', () => {
 
   it('keeps events without an execution on the plain path', () => {
     const result = project([
-      plain(identity => LLMStreamStart.make({ ...identity, turn: 1 }), '0'),
+      plain(identity => LLMStreamStart.make({ ...identity, step: 1 }), '0'),
       plain(identity => LLMTextDelta.make({ ...identity, text: 'Hel' }), '1'),
-      plain(identity => LLMStreamStart.make({ ...identity, turn: 1 }), '2'),
+      plain(identity => LLMStreamStart.make({ ...identity, step: 1 }), '2'),
       plain(identity => LLMTextDelta.make({ ...identity, text: 'Sorry' }), '3')
     ])
 
@@ -990,9 +990,9 @@ describe('model-step executions', () => {
   })
 })
 
-// Providers that number calls per response reuse `call_0` in every turn (and in every execution of
-// a turn): a turn's events match a call only after its turn's start, never an earlier turn's call.
-describe('call ids reused across turns', () => {
+// Providers that number calls per response reuse `call_0` in every step (and in every execution of
+// a step): a step's events match a call only after its step's start, never an earlier step's call.
+describe('call ids reused across steps', () => {
   const weather = (city: string) =>
     ToolCall.make({ id: 'call_0', name: 'weather', params: { city } })
 
@@ -1031,11 +1031,11 @@ describe('call ids reused across turns', () => {
 
   type Tagging = 'tagged' | 'plain'
 
-  /** One model turn: its start, text, the call's input stream and its `AssistantMessage`. */
-  const modelTurn = (
+  /** One model step: its start, text, the call's input stream and its `AssistantMessage`. */
+  const modelStep = (
     tagging: Tagging,
     executionId: string,
-    turn: number,
+    step: number,
     value: AssistantAgentMessage,
     call?: ToolCall
   ): ReadonlyArray<AgentEvent> => {
@@ -1051,7 +1051,7 @@ describe('call ids reused across turns', () => {
       .join('')
 
     return [
-      event(identity => LLMStreamStart.make({ ...identity, turn })),
+      event(identity => LLMStreamStart.make({ ...identity, step })),
       ...(text === '' ? [] : [event(identity => LLMTextDelta.make({ ...identity, text }))]),
       ...(call === undefined
         ? []
@@ -1085,10 +1085,10 @@ describe('call ids reused across turns', () => {
     return [run.started, run.completed]
   }
 
-  const turnOne = answer('Oslo first', [oslo])
+  const stepOne = answer('Oslo first', [oslo])
 
-  const firstTurn = (tagging: Tagging) => [
-    ...modelTurn(tagging, 'model-1:1', 1, turnOne, oslo),
+  const firstStep = (tagging: Tagging) => [
+    ...modelStep(tagging, 'model-1:1', 1, stepOne, oslo),
     ...batch(oslo, result('12C'))
   ]
 
@@ -1099,18 +1099,18 @@ describe('call ids reused across turns', () => {
     )
 
   it.each(['tagged', 'plain'] as const)(
-    "keeps an earlier turn's completed call when a later turn reuses its id (%s)",
+    "keeps an earlier step's completed call when a later step reuses its id (%s)",
     tagging => {
-      const turnTwo = answer('Now Bergen', [bergen])
+      const stepTwo = answer('Now Bergen', [bergen])
       const done = answer('Oslo 12C, Bergen 9C')
 
-      const messages = [turnOne, resultMessage('12C'), turnTwo, resultMessage('9C'), done]
+      const messages = [stepOne, resultMessage('12C'), stepTwo, resultMessage('9C'), done]
 
       const events = [
-        ...firstTurn(tagging),
-        ...modelTurn(tagging, 'model-2:1', 2, turnTwo, bergen),
+        ...firstStep(tagging),
+        ...modelStep(tagging, 'model-2:1', 2, stepTwo, bergen),
         ...batch(bergen, result('9C')),
-        ...modelTurn(tagging, 'model-3:1', 3, done),
+        ...modelStep(tagging, 'model-3:1', 3, done),
         end('end', messages)
       ]
 
@@ -1126,7 +1126,7 @@ describe('call ids reused across turns', () => {
 
       expectChats(ended, expected)
       expect(ended.client.messages).toEqual(messages)
-      // The client state keeps each turn's tool run (`test/client/tool-run-turns.test.ts`).
+      // The client state keeps each step's tool run (`test/client/tool-run-steps.test.ts`).
       expect(ended.client.toolRuns).toMatchObject([
         { _tag: 'Completed', call: oslo },
         { _tag: 'Completed', call: bergen }
@@ -1134,15 +1134,15 @@ describe('call ids reused across turns', () => {
     }
   )
 
-  it('keeps one call when an untagged step of a later turn runs again', () => {
-    // A redelivered step without `executionId` repeats the call: the turn keeps its start.
-    const turnTwo = AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call: bergen })] })
+  it('keeps one call when an untagged step of a later step runs again', () => {
+    // A redelivered step without `executionId` repeats the call: the step keeps its start.
+    const stepTwo = AssistantAgentMessage.make({ parts: [HostToolCallPart.make({ call: bergen })] })
 
     const result_ = project([
-      ...firstTurn('plain'),
-      plain(identity => LLMStreamStart.make({ ...identity, turn: 2 }), 'first-attempt'),
+      ...firstStep('plain'),
+      plain(identity => LLMStreamStart.make({ ...identity, step: 2 }), 'first-attempt'),
       plain(identity => ToolInputEnd.make({ ...identity, call: bergen }), 'first-attempt:call'),
-      ...modelTurn('plain', 'model-2:2', 2, turnTwo, bergen),
+      ...modelStep('plain', 'model-2:2', 2, stepTwo, bergen),
       ...batch(bergen, result('9C'))
     ])
 
@@ -1152,7 +1152,7 @@ describe('call ids reused across turns', () => {
     ])
   })
 
-  describe('host events for an earlier turn', () => {
+  describe('host events for an earlier step', () => {
     const exporting = ToolCall.make({ id: 'call_0', name: 'export', params: { format: 'csv' } })
 
     const accepted = makeBackgroundToolAcceptedResult({
@@ -1175,19 +1175,19 @@ describe('call ids reused across turns', () => {
         makeAgentChatEventProjectionState()
       )
 
-    it('keeps one settled part when a later turn sees a replayed start of its call', () => {
+    it('keeps one settled part when a later step sees a replayed start of its call', () => {
       const events = [
-        ...modelTurn('tagged', 'model-1:1', 1, startedExport, exporting),
+        ...modelStep('tagged', 'model-1:1', 1, startedExport, exporting),
         plain(identity => ToolExecutionStarted.make({ ...identity, call: exporting }), 'export:0'),
         plain(
           identity =>
             ToolExecutionAccepted.make({ ...identity, call: exporting, result: accepted }),
           'export:1'
         ),
-        ...modelTurn('tagged', 'model-2:1', 2, working)
+        ...modelStep('tagged', 'model-2:1', 2, working)
       ]
 
-      // A replay without event id of the turn-1 call's start.
+      // A replay without event id of the step-1 call's start.
       const replayed = ToolExecutionStarted.make({ call: exporting })
       const expected = ['Starting the export | call_0 {"format":"csv"}:Accepted', 'Working on it']
 
@@ -1202,35 +1202,35 @@ describe('call ids reused across turns', () => {
       ).toEqual(expected)
     })
 
-    it("completes an earlier turn's call when its batch event arrives after the next start", () => {
+    it("completes an earlier step's call when its batch event arrives after the next start", () => {
       const lookup = ran(oslo, result('12C'))
 
       const result_ = project([
-        ...modelTurn('tagged', 'model-1:1', 1, turnOne, oslo),
+        ...modelStep('tagged', 'model-1:1', 1, stepOne, oslo),
         lookup.started,
-        ...modelTurn('tagged', 'model-2:1', 2, working),
+        ...modelStep('tagged', 'model-2:1', 2, working),
         lookup.completed
       ])
 
       expectChats(result_, ['Oslo first | call_0 {"city":"Oslo"}:Completed', 'Working on it'])
     })
 
-    it("adds a later turn's call the batch ran when an earlier turn holds another call with its id", () => {
+    it("adds a later step's call the batch ran when an earlier step holds another call with its id", () => {
       // The older execution's call, unacknowledged when the newer one started, was removed; the
-      // tool batch runs it anyway: it is a call of its own, not a replay of turn 1's.
+      // tool batch runs it anyway: it is a call of its own, not a replay of step 1's.
       const bergenRan = ran(bergen, result('9C'))
-      const turnTwo = () => answer('Now Bergen', [bergen])
+      const stepTwo = () => answer('Now Bergen', [bergen])
 
       const result_ = project([
-        ...firstTurn('tagged'),
+        ...firstStep('tagged'),
         start(A, 2),
         delta(A, 'Now Bergen'),
         live(identity => ToolInputEnd.make({ ...identity, call: bergen }), A),
-        message(A, turnTwo()),
+        message(A, stepTwo()),
         start(B, 2),
         bergenRan.started,
         bergenRan.completed,
-        end('end', [turnOne, resultMessage('12C'), turnTwo(), resultMessage('9C')])
+        end('end', [stepOne, resultMessage('12C'), stepTwo(), resultMessage('9C')])
       ])
 
       expectChats(result_, [
@@ -1239,15 +1239,15 @@ describe('call ids reused across turns', () => {
       ])
     })
 
-    const twoTurns = [
-      ...firstTurn('tagged'),
-      ...modelTurn('tagged', 'model-2:1', 2, answer('Now Bergen', [bergen]), bergen),
+    const twoSteps = [
+      ...firstStep('tagged'),
+      ...modelStep('tagged', 'model-2:1', 2, answer('Now Bergen', [bergen]), bergen),
       ...batch(bergen, result('9C')),
-      ...modelTurn('tagged', 'model-3:1', 3, working)
+      ...modelStep('tagged', 'model-3:1', 3, working)
     ]
 
-    it('keeps one part when a replayed start names a call two turns back', () => {
-      // Turn 2 reused `call_0`; the replay names turn 1's call.
+    it('keeps one part when a replayed start names a call two steps back', () => {
+      // Step 2 reused `call_0`; the replay names step 1's call.
       const replayed = ToolExecutionStarted.make({ call: oslo })
 
       const expected = [
@@ -1256,18 +1256,18 @@ describe('call ids reused across turns', () => {
         'Working on it'
       ]
 
-      const chat = reduceChat(twoTurns)
+      const chat = reduceChat(twoSteps)
       const replayedChat = reduceChat([replayed], chat)
 
       expect(calls(replayedChat.chatMessages)).toEqual(expected)
       expect(replayedChat.status).toEqual(chat.status)
 
       expect(
-        calls(applyAgentEventToChatProjection(reduceProjection(twoTurns), replayed).chatMessages)
+        calls(applyAgentEventToChatProjection(reduceProjection(twoSteps), replayed).chatMessages)
       ).toEqual(expected)
     })
 
-    describe('a replayed answer to an earlier turn', () => {
+    describe('a replayed answer to an earlier step', () => {
       const unit = ToolCall.make({ id: 'call_0', name: 'question', params: { city: 'Oslo' } })
 
       const question = QuestionRequest.make({
@@ -1329,17 +1329,17 @@ describe('call ids reused across turns', () => {
       }
 
       it.each(['question', 'approval'] as const)(
-        "leaves a later turn's call with the id alone (%s)",
+        "leaves a later step's call with the id alone (%s)",
         kind => {
           const ask = asks[kind]
 
           const events = [
-            ...modelTurn('tagged', 'model-1:1', 1, ask.message, ask.call),
+            ...modelStep('tagged', 'model-1:1', 1, ask.message, ask.call),
             ask.requested,
             plain(ask.answer, 'answer'),
-            ...modelTurn('tagged', 'model-2:1', 2, answer('Now Bergen', [bergen]), bergen),
+            ...modelStep('tagged', 'model-2:1', 2, answer('Now Bergen', [bergen]), bergen),
             ...batch(bergen, result('9C')),
-            ...modelTurn('tagged', 'model-3:1', 3, working)
+            ...modelStep('tagged', 'model-3:1', 3, working)
           ]
 
           // The answer again, without event id.
@@ -1360,15 +1360,15 @@ describe('call ids reused across turns', () => {
       )
 
       it.each(['question', 'approval'] as const)(
-        "keeps one answered card when an earlier turn's request is replayed (%s)",
+        "keeps one answered card when an earlier step's request is replayed (%s)",
         kind => {
           const ask = asks[kind]
 
           const events = [
-            ...modelTurn('tagged', 'model-1:1', 1, ask.message, ask.call),
+            ...modelStep('tagged', 'model-1:1', 1, ask.message, ask.call),
             ask.requested,
             plain(ask.answer, 'answer'),
-            ...modelTurn('tagged', 'model-2:1', 2, working)
+            ...modelStep('tagged', 'model-2:1', 2, working)
           ]
 
           const replayed =
@@ -1376,7 +1376,7 @@ describe('call ids reused across turns', () => {
               ? QuestionRequested.make({ request: question })
               : ToolApprovalRequested.make({ call: oslo, request: approval })
 
-          // The replay lands on the earlier turn's call: it never adds a second card, and the
+          // The replay lands on the earlier step's call: it never adds a second card, and the
           // answered call stays answered (#346).
           const expected = [ask.shown, 'Working on it']
 
@@ -1391,8 +1391,8 @@ describe('call ids reused across turns', () => {
 
     it('settles only the latest call with its id when a result message is added', () => {
       const events = [
-        ...firstTurn('tagged'),
-        ...modelTurn('tagged', 'model-2:1', 2, startedExport, exporting)
+        ...firstStep('tagged'),
+        ...modelStep('tagged', 'model-2:1', 2, startedExport, exporting)
       ]
 
       const acknowledged = ToolResultMessage.make({
@@ -1470,7 +1470,7 @@ describe('call ids reused across turns', () => {
           identity => ToolApprovalRequested.make({ ...identity, call: bergen, request: approval }),
           'approval'
         ),
-        // The resumed tool batch runs the paused call before the next turn starts.
+        // The resumed tool batch runs the paused call before the next step starts.
         resumed: [
           plain(
             identity =>
@@ -1502,16 +1502,16 @@ describe('call ids reused across turns', () => {
       const done = answer('Bergen is 9C')
 
       const paused = (tagging: Tagging) => [
-        ...firstTurn(tagging),
-        ...modelTurn(tagging, 'model-2:1', 2, ask.message, ask.call),
+        ...firstStep(tagging),
+        ...modelStep(tagging, 'model-2:1', 2, ask.message, ask.call),
         ask.requested,
         plain(
           identity =>
             AgentAwaitingInput.make({
               ...identity,
               requests: [ask.request],
-              messages: [turnOne, resultMessage('12C'), ask.message],
-              turns: 2,
+              messages: [stepOne, resultMessage('12C'), ask.message],
+              steps: 2,
               usage: zeroAgentUsage
             }),
           'pause'
@@ -1520,14 +1520,14 @@ describe('call ids reused across turns', () => {
 
       const resumed = (tagging: Tagging) => [
         ...ask.resumed,
-        ...modelTurn(tagging, 'model-3:1', 3, done),
+        ...modelStep(tagging, 'model-3:1', 3, done),
         end('end', [done])
       ]
 
       const expected = ['Oslo first | call_0 {"city":"Oslo"}:Completed', ask.shown, 'Bergen is 9C']
 
       it.each(['tagged', 'plain'] as const)(
-        "acts on the paused call, not an earlier turn's call with its id (%s)",
+        "acts on the paused call, not an earlier step's call with its id (%s)",
         tagging => {
           expectChats(project([...paused(tagging), ...resumed(tagging)]), expected)
         }
@@ -1557,42 +1557,42 @@ describe('call ids reused across turns', () => {
     })
   })
 
-  describe('with a turn that ran twice', () => {
-    const turnTwo = () => answer('Now Bergen', [bergen])
+  describe('with a step that ran twice', () => {
+    const stepTwo = () => answer('Now Bergen', [bergen])
     const bergenRan = ran(bergen, result('9C'))
 
-    // Turn 2's older execution commits `call_0`; the newer one reuses the id for another call.
+    // Step 2's older execution commits `call_0`; the newer one reuses the id for another call.
     const disputed = [
       start(A, 2),
       delta(A, 'Now Bergen'),
       live(identity => ToolInputEnd.make({ ...identity, call: bergen }), A),
-      message(A, turnTwo()),
+      message(A, stepTwo()),
       bergenRan.started,
       start(B, 2),
       message(B, answer('Lyon instead', [weather('Lyon')])),
       bergenRan.completed
     ]
 
-    it("keeps every turn's call when a disputed turn between them reuses the id", () => {
-      const turnThree = answer('And Paris', [paris])
+    it("keeps every step's call when a disputed step between them reuses the id", () => {
+      const stepThree = answer('And Paris', [paris])
       const done = answer('All done')
 
       const messages = [
-        turnOne,
+        stepOne,
         resultMessage('12C'),
-        turnTwo(),
+        stepTwo(),
         resultMessage('9C'),
-        turnThree,
+        stepThree,
         resultMessage('15C'),
         done
       ]
 
       const result_ = project([
-        ...firstTurn('tagged'),
+        ...firstStep('tagged'),
         ...disputed,
-        ...modelTurn('tagged', 'model-3:1', 3, turnThree, paris),
+        ...modelStep('tagged', 'model-3:1', 3, stepThree, paris),
         ...batch(paris, result('15C')),
-        ...modelTurn('tagged', 'model-4:1', 4, done),
+        ...modelStep('tagged', 'model-4:1', 4, done),
         end('end', messages)
       ])
 
@@ -1606,16 +1606,16 @@ describe('call ids reused across turns', () => {
       ])
     })
 
-    it("discards the newer answer before a steer when the turn's anchor is gone", () => {
+    it("discards the newer answer before a steer when the step's anchor is gone", () => {
       const done = answer('Bergen is 9C')
 
       const before = [
         userMessage('Weather in Oslo, then Bergen?', 'question'),
-        ...firstTurn('tagged'),
+        ...firstStep('tagged'),
         start(A, 2),
         delta(A, 'Now Bergen'),
         live(identity => ToolInputEnd.make({ ...identity, call: bergen }), A),
-        message(A, turnTwo()),
+        message(A, stepTwo()),
         bergenRan.started,
         start(B, 2),
         delta(B, 'Lyon instead'),
@@ -1623,13 +1623,13 @@ describe('call ids reused across turns', () => {
         message(B, answer('Lyon instead', [lyon])),
         bergenRan.completed,
         userMessage('Thanks', 'steer'),
-        ...modelTurn('tagged', 'model-3:1', 3, done)
+        ...modelStep('tagged', 'model-3:1', 3, done)
       ]
 
-      const terminal = end('end', [turnOne, resultMessage('12C'), turnTwo(), resultMessage('9C')])
+      const terminal = end('end', [stepOne, resultMessage('12C'), stepTwo(), resultMessage('9C')])
 
-      // A host removed turn 2's anchor, the message its output followed (turn 1's answer).
-      const withoutTurnOne = (messages: ReadonlyArray<AgentChatMessage>) =>
+      // A host removed step 2's anchor, the message its output followed (step 1's answer).
+      const withoutStepOne = (messages: ReadonlyArray<AgentChatMessage>) =>
         messages.filter(chatMessage => !describeCalls(chatMessage).startsWith('Oslo first'))
 
       const transcript = (messages: ReadonlyArray<AgentChatMessage>) =>
@@ -1655,7 +1655,7 @@ describe('call ids reused across turns', () => {
       expect(
         transcript(
           applyAgentEventToChatProjection(
-            { ...projected, chatMessages: withoutTurnOne(projected.chatMessages) },
+            { ...projected, chatMessages: withoutStepOne(projected.chatMessages) },
             terminal
           ).chatMessages
         )
@@ -1664,7 +1664,7 @@ describe('call ids reused across turns', () => {
       expect(
         transcript(
           reduceAgentChatState(
-            { ...reduced, chatMessages: withoutTurnOne(reduced.chatMessages) },
+            { ...reduced, chatMessages: withoutStepOne(reduced.chatMessages) },
             AgentChatAction.Event({ event: terminal })
           ).chatMessages
         )
@@ -1672,8 +1672,8 @@ describe('call ids reused across turns', () => {
     })
 
     it.each([1, 2])(
-      "keeps a later turn's call when that turn's start carried no execution (%i later turns)",
-      laterTurns => {
+      "keeps a later step's call when that step's start carried no execution (%i later steps)",
+      laterSteps => {
         const searched = ToolCall.make({ id: 'srv_0', name: 'web_search', params: {} })
         const found = ToolResult.make({ toolCallId: searched.id, content: 'Bergen' })
 
@@ -1694,19 +1694,19 @@ describe('call ids reused across turns', () => {
         })
 
         const thanks = answer('Anything else?')
-        const turnFour = laterTurns === 2 ? [thanks] : []
+        const stepFour = laterSteps === 2 ? [thanks] : []
 
         const messages = [
-          turnOne,
+          stepOne,
           resultMessage('12C'),
           searching(),
           resultMessage('9C'),
           doneSearching,
-          ...turnFour
+          ...stepFour
         ]
 
         const result_ = project([
-          ...firstTurn('tagged'),
+          ...firstStep('tagged'),
           start(A, 2),
           delta(A, 'Now Bergen'),
           live(identity => ToolInputEnd.make({ ...identity, call: bergen }), A),
@@ -1716,8 +1716,8 @@ describe('call ids reused across turns', () => {
           delta(B, 'Lyon instead'),
           message(B, answer('Lyon instead', [lyon])),
           bergenRan.completed,
-          // Turn 3's events carry no `executionId`: its untagged start records turn 2's `Until`.
-          plain(identity => LLMStreamStart.make({ ...identity, turn: 3 }), 'turn-3:start'),
+          // Step 3's events carry no `executionId`: its untagged start records step 2's `Until`.
+          plain(identity => LLMStreamStart.make({ ...identity, step: 3 }), 'turn-3:start'),
           plain(
             identity => LLMTextDelta.make({ ...identity, text: 'Bergen is 9C' }),
             'turn-3:text'
@@ -1730,8 +1730,8 @@ describe('call ids reused across turns', () => {
             identity => AssistantMessageEvent.make({ ...identity, message: doneSearching }),
             'turn-3:message'
           ),
-          // A later untagged turn moves the latest start on; turn 2 still ends where turn 3 began.
-          ...(laterTurns === 2 ? modelTurn('plain', 'model-4:1', 4, thanks) : []),
+          // A later untagged step moves the latest start on; step 2 still ends where step 3 began.
+          ...(laterSteps === 2 ? modelStep('plain', 'model-4:1', 4, thanks) : []),
           end('end', messages)
         ])
 
@@ -1741,7 +1741,7 @@ describe('call ids reused across turns', () => {
           'Oslo first | call_0 {"city":"Oslo"}:Completed',
           'Now Bergen | srv_0 {}:Called | call_0 {"city":"Bergen"}:Completed',
           'Bergen is 9C | srv_0 {}:ProviderCompleted',
-          ...(laterTurns === 2 ? ['Anything else?'] : [])
+          ...(laterSteps === 2 ? ['Anything else?'] : [])
         ])
       }
     )
@@ -1752,33 +1752,33 @@ describe('a start the client missed', () => {
   const missed = (event: AgentEvent, runs: AgentExecutions<never> = []) =>
     missedAgentExecutionStart(runs, event)
 
-  const named = { executionId: 'step-2:1', executionTurn: 2, streamId: 'run-1' }
+  const named = { executionId: 'step-2:1', executionStep: 2, streamId: 'run-1' }
 
-  it('is the start of an unseen execution that names its turn, without an event id', () => {
+  it('is the start of an unseen execution that names its step, without an event id', () => {
     const start = missed(
       LLMTextDelta.make({ ...named, eventId: 'run-1:2:5:step-2:1', createdAtMs: 7, text: 'Hej' })
     )
 
     expect(start).toEqual(
-      LLMStreamStart.make({ turn: 2, executionId: 'step-2:1', streamId: 'run-1', createdAtMs: 7 })
+      LLMStreamStart.make({ step: 2, executionId: 'step-2:1', streamId: 'run-1', createdAtMs: 7 })
     )
     expect(start?.eventId).toBeUndefined()
   })
 
-  it('is nothing for a known execution, a start, a turn start, or an event without both fields', () => {
+  it('is nothing for a known execution, a start, a step start, or an event without both fields', () => {
     const known: AgentExecutions<never> = [
       {
         streamId: 'run-1',
         ended: false,
-        closedThroughTurn: 0,
+        closedThroughStep: 0,
         retired: false,
-        executions: [{ executionId: 'step-2:1', turn: 2, status: 'Settled', calls: [], output: [] }]
+        executions: [{ executionId: 'step-2:1', step: 2, status: 'Settled', calls: [], output: [] }]
       }
     ]
 
     expect(missed(LLMTextDelta.make({ ...named, text: 'Hej' }), known)).toBeUndefined()
-    expect(missed(LLMStreamStart.make({ ...named, turn: 2 }))).toBeUndefined()
-    expect(missed(TurnStart.make({ ...named, turn: 2 }))).toBeUndefined()
+    expect(missed(LLMStreamStart.make({ ...named, step: 2 }))).toBeUndefined()
+    expect(missed(StepStart.make({ ...named, step: 2 }))).toBeUndefined()
     // Host events are never model starts, even from a host that tags them.
     expect(
       missed(
@@ -1789,9 +1789,9 @@ describe('a start the client missed', () => {
       )
     ).toBeUndefined()
     expect(
-      missed(AgentEnd.make({ ...named, messages: [], turns: 2, usage: zeroAgentUsage }))
+      missed(AgentEnd.make({ ...named, messages: [], steps: 2, usage: zeroAgentUsage }))
     ).toBeUndefined()
     expect(missed(LLMTextDelta.make({ executionId: 'step-2:1', text: 'Hej' }))).toBeUndefined()
-    expect(missed(LLMTextDelta.make({ executionTurn: 2, text: 'Hej' }))).toBeUndefined()
+    expect(missed(LLMTextDelta.make({ executionStep: 2, text: 'Hej' }))).toBeUndefined()
   })
 })

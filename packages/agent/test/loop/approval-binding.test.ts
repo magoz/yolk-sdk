@@ -160,7 +160,7 @@ describe('approval binds the call across a policy change', () => {
     })
   )
 
-  it.effect('a fresh model turn with a reused call id follows the policy, not old answers', () =>
+  it.effect('a fresh model step with a reused call id follows the policy, not old answers', () =>
     Effect.gen(function* () {
       const layer = Layer.mergeAll(
         FauxProvider.layer(
@@ -172,7 +172,7 @@ describe('approval binds the call across a policy change', () => {
         Layer.provideMerge(Layer.mergeAll(ContextTransformer.identity, LoopConfig.defaultLayer))
       )
 
-      // Answers to an earlier turn's call_1, which the provider reuses for a new call.
+      // Answers to an earlier step's call_1, which the provider reuses for a new call.
       for (const stale of [denied(), approved()]) {
         const events = Array.from(
           yield* run({
@@ -362,7 +362,7 @@ describe('approval binds the call across a policy change', () => {
       expect(started(defaulted)).toEqual([])
       expect(tags(defaulted)).toContain('ToolApprovalDenied')
 
-      // A new model turn's batch: the policy decides; the old answer neither denies nor grants.
+      // A new model step's batch: the policy decides; the old answer neither denies nor grants.
       for (const stale of [denied(), approved()]) {
         const fresh = yield* batch({ tools: [flipped], hitlResponses: [stale], resume: false })
 

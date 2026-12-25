@@ -32,7 +32,7 @@ export {
   AgentChatPart,
   AgentChatPartSchema,
   AgentChatStateSchema,
-  AgentChatTurnStartSchema,
+  AgentChatStepStartSchema,
   ChatPartStateSchema,
   ChatToolState,
   ChatToolStateSchema
@@ -43,7 +43,7 @@ export type {
   AgentChatMessage,
   AgentChatNote,
   AgentChatState,
-  AgentChatTurnStart,
+  AgentChatStepStart,
   ChatPartState
 } from './chat-schemas.ts'
 

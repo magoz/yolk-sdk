@@ -41,8 +41,8 @@ import {
   ToolExecutionError,
   ToolExecutionStarted,
   ToolResult,
-  TurnEnd,
-  TurnStart,
+  StepEnd,
+  StepStart,
   UsageUpdate,
   agentBlockedKind,
   agentStatusFromEvents,
@@ -101,9 +101,9 @@ const interaction = InteractionRequest.make({
 })
 
 const awaiting = (requests: readonly [HitlRequest, ...Array<HitlRequest>]) =>
-  AgentAwaitingInput.make({ requests, messages: [], turns: 1, usage: zeroAgentUsage })
+  AgentAwaitingInput.make({ requests, messages: [], steps: 1, usage: zeroAgentUsage })
 
-const end = AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+const end = AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
 
 const retry = AgentRetry.make({ attempt: 1, reason: 'overloaded', delayMs: 500, message: 'busy' })
 
@@ -170,15 +170,15 @@ describe('agent status', () => {
   })
 
   it('follows a run from start to done', () => {
-    const steps: ReadonlyArray<readonly [Parameters<typeof nextAgentStatus>[1], AgentStatus]> = [
+    const cases: ReadonlyArray<readonly [Parameters<typeof nextAgentStatus>[1], AgentStatus]> = [
       [AgentStart.make({}), busy],
-      [TurnStart.make({ turn: 1 }), busy],
-      [LLMStreamStart.make({ turn: 1 }), AgentWorking.make({ activity: AgentGenerating.make({}) })],
+      [StepStart.make({ step: 1 }), busy],
+      [LLMStreamStart.make({ step: 1 }), AgentWorking.make({ activity: AgentGenerating.make({}) })],
       [
         LLMTextDelta.make({ text: 'hi' }),
         AgentWorking.make({ activity: AgentGenerating.make({}) })
       ],
-      [LLMStreamEnd.make({ turn: 1 }), busy],
+      [LLMStreamEnd.make({ step: 1 }), busy],
       [ToolExecutionStarted.make({ call: call('a') }), tools('a')],
       [ToolExecutionStarted.make({ call: call('b') }), tools('a', 'b')],
       [ToolExecutionStarted.make({ call: call('b') }), tools('a', 'b')],
@@ -190,11 +190,11 @@ describe('agent status', () => {
       ],
       [CompactionEnd.make({ strategy: 'summary' }), busy],
       [UsageUpdate.make({ usage: zeroAgentUsage }), busy],
-      [TurnEnd.make({ turn: 1, reason: 'stop' }), busy],
+      [StepEnd.make({ step: 1, reason: 'stop' }), busy],
       [end, AgentDone.make({})]
     ]
 
-    steps.reduce<AgentStatus>((status, [event, expected]) => {
+    cases.reduce<AgentStatus>((status, [event, expected]) => {
       const next = nextAgentStatus(status, event)
 
       expect(next).toEqual(expected)
@@ -216,7 +216,7 @@ describe('agent status', () => {
     const retrying = agentStatusFromEvents([AgentStart.make({}), retry])
 
     expect(retrying).toEqual(AgentWorking.make({ activity: AgentRetrying.make({ retry }) }))
-    expect(agentStatusRetry(retrying)).toBe(retry)
+    expect(agentStatusRetry(retrying)).toEqual(retry)
 
     const resumed = nextAgentStatus(retrying, LLMTextDelta.make({ text: 'ok' }))
 
@@ -267,7 +267,7 @@ describe('agent status', () => {
   })
 
   it('treats user cancellation as idle and other aborts as failures', () => {
-    const aborted = (abortReason: 'user' | 'system' | 'max_turns') =>
+    const aborted = (abortReason: 'user' | 'system' | 'max_steps') =>
       AgentError.make({
         code: 'aborted',
         message: 'Agent run aborted',
@@ -284,7 +284,7 @@ describe('agent status', () => {
     expect(agentStatusFromEvents([AgentStart.make({}), aborted('user')])).toEqual(idleAgentStatus)
     expect(agentStatusFromEvents([AgentStart.make({}), legacyAborted])).toEqual(idleAgentStatus)
 
-    for (const reason of ['system', 'max_turns'] as const) {
+    for (const reason of ['system', 'max_steps'] as const) {
       const error = aborted(reason)
 
       expect(agentStatusFromEvents([AgentStart.make({}), error])).toEqual(
@@ -306,7 +306,7 @@ describe('agent status', () => {
 
     expect(nextAgentStatus(done, UsageUpdate.make({ usage: zeroAgentUsage }))).toBe(done)
     expect(nextAgentStatus(done, LLMTextDelta.make({ text: 'late' }))).toBe(done)
-    expect(nextAgentStatus(done, LLMStreamEnd.make({ turn: 1 }))).toBe(done)
+    expect(nextAgentStatus(done, LLMStreamEnd.make({ step: 1 }))).toBe(done)
   })
 
   it('drops live statuses of runs the host proves are not active', () => {

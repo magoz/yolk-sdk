@@ -16,19 +16,19 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
 ## Stream/event rules
 
 - Steps write protocol events to `getWritable<Uint8Array>()` as NDJSON.
-- App steps use `writeDurableAgentEvent`; normal ids are `workflow:<runId>:<turn>:<sequence>`. The
-  model step's live events (everything `runModelTurn` emits, `LLMStreamStart` included) also carry
+- App steps use `writeDurableAgentEvent`; normal ids are `workflow:<runId>:<step>:<sequence>`. The
+  model step's live events (everything `runModelStep` emits, `LLMStreamStart` included) also carry
   `executionId` `<stepId>:<attempt>:<uuid>` (`getStepMetadata()` plus a UUID made once per step
   body: the attempt alone repeats once a step allows retries, since Workflow 5.8 re-runs a discarded
   speculative body of a `maxRetries > 0` step under the same attempt; this step sets
   `maxRetries = 0` today), appended to the id
-  (`workflow:<runId>:<turn>:<sequence>:<stepId>:<attempt>:<uuid>`) and set on the event with the
-  step's `turn` as `executionTurn` (it must be the `runModelTurn` turn), so a retried or redelivered
+  (`workflow:<runId>:<step>:<sequence>:<stepId>:<attempt>:<uuid>`) and set on the event with the
+  step's number as `executionTurn` (it must be `runModelStep`'s `step`), so a retried or redelivered
   model step never reuses an earlier execution's ids. `AgentEnd` and tool-batch events stay plain.
   Tests that run steps inline (no platform step context) fake `getStepMetadata` in their `workflow`
   module mock (`workflow-host.test.ts`, the one example suite still allowed `vi.mock`, by a reasoned
   directive, the second of the two exceptions, until #474 gives the steps a host port).
-- Error events use run-scoped stream ids: `workflow:<runId>:error:<turn>:<sequence>`.
+- Error events use run-scoped stream ids: `workflow:<runId>:error:<step>:<sequence>`.
 - Carry `eventSequence` through model/tool step results so retries/replay can de-dupe; reset it for
   fresh independent streams.
 - Client/react reducers de-dupe by optional `eventId`; events without ids still replay.
@@ -37,11 +37,11 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
 
 ## Step split
 
-- Model step runs one model turn, streams deltas, and folds assistant message/tool calls/usage with
-  `collectModelTurn`; admission fencing uses `decorateLLMProvider`.
-- The finalized collector is deliberate: `collectModelTurn` re-fails incomplete streams and never
+- Model step runs one model step, streams deltas, and folds assistant message/tool calls/usage with
+  `collectModelStep`; admission fencing uses `decorateLLMProvider`.
+- The finalized collector is deliberate: `collectModelStep` re-fails incomplete streams and never
   promotes partial output into a Workflow continuation. `@yolk-sdk/harness/outcome`
-  (`attemptModelTurn` / `attemptToolBatch`) is not a drop-in replacement;
+  (`attemptModelStep` / `attemptToolBatch`) is not a drop-in replacement;
   Continue/Retry/RecoverFull/Compacted need an explicit host recovery, checkpoint, and
   wire-projection policy that this Workflow state does not carry.
 - Parent tool orchestration preflights the entire batch, dispatches bounded individual tool/child
@@ -50,7 +50,7 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
 - Failed tools still append `ToolResultMessage.isError`; never resume the model with dangling host
   tool calls.
 - HITL tool step records the pause (its id, the `eventId` its `AgentAwaitingInput` is about to get,
-  which clients name when they answer; its own `agentWorkflowHitlHookToken`, from the turn and the
+  which clients name when they answer; its own `agentWorkflowHitlHookToken`, from the step and the
   answers its batch already took; and its requests) in the run's registry row, writes
   `AgentAwaitingInput`, returns hook metadata, and the workflow waits on `createHook` before
   rerunning the tool step with the response. Approval, question, and typed input pauses all flow
@@ -85,7 +85,7 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
 
 - `runAgentWorkflow` returns the structured SDK terminal outcome. `runChildAgentWorkflow` is a
   separate physical Workflow run, with its own model/tool steps and stream, bounded by
-  `maxChildWorkflowTurns`. Effect/provider/tool work stays inside steps.
+  `maxChildWorkflowSteps`. Effect/provider/tool work stays inside steps.
 - Workflow `subagent` defaults to isolated foreground; `background: true` returns an accepted handle
   after durable reservation/attachment. Parent continues without waiting for child completion.
   Inline `/agent/next` execution remains unchanged.
@@ -141,7 +141,7 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
 - Child steps rebuild provider credentials, prompt and tools from the host user/request. No
   providers, tokens, tool closures or Effect objects cross Workflow args. Children omit delegation,
   question, generalized typed input tools, skill management and manually approved tools.
-- Parallel parent calls use `workflow:<runId>:tool:<turn>:<index>` event namespaces, avoiding shared
+- Parallel parent calls use `workflow:<runId>:tool:<step>:<index>` event namespaces, avoiding shared
   mutable sequence counters. Parent launch events precede child execution, and completion skips
   duplicate start events. Child events never write to or close the parent stream. Rejected dispatch
   stops new work but settles in-flight siblings and preserves their partial results/usage.

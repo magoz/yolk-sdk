@@ -4,7 +4,7 @@ Status: accepted.
 
 Code mode ([ADR 0002](0002-code-mode.md)) keeps approval-gated tools fail-closed: scripts never call
 them, and each direct call needs its own approval. Bulk gated work therefore costs one approval per
-item. A host that must update 124 records through an approval-gated tool needs 124 model turns and
+item. A host that must update 124 records through an approval-gated tool needs 124 model steps and
 124 clicks for one decision a person wants to make once, with the option to leave a few items out.
 
 Let a script **stage** approval-gated calls into a plan instead of running them. A person reviews
@@ -70,8 +70,8 @@ Guardrails:
 
 At script end a successful script's calls are saved once (`ToolPlanStore.put`, idempotent by id; the
 same id with another digest is a conflict, so a re-executed step stages the same plan or fails).
-Provider call ids can repeat across turns, so hosts whose plan store outlives one turn pass
-`plans.planId` (for example run, turn, and call id): it must be unique within the store scope and
+Provider call ids can repeat across steps, so hosts whose plan store outlives one step pass
+`plans.planId` (for example run, step, and call id): it must be unique within the store scope and
 stable across re-executions of the same call. An empty, untrimmed, or throwing id disables `stage`
 for that call. A failed script's staged calls are discarded: a partial plan is never offered. The
 result text tells the model `review_plan({ planId, planDigest })`; hosts get
@@ -143,7 +143,7 @@ the plan unnamed: an unreviewed plan is inert.
   - otherwise (the wait ends while the apply still runs, or its lease expired) falls back to the
     listing below.
 - **Fence scope (host requirement)**: every execution of a review call must resolve with the same
-  ledger scope (for example run + turn of the review step), and the host must keep the fence entry
+  ledger scope (for example run + model step of the review), and the host must keep the fence entry
   at least as long as the receipt. The plan-claim check only catches an apply that already claimed
   the plan elsewhere; an apply in another scope that has not claimed yet could still run after a
   replay reported `not_run`. The same-scope requirement is what makes the fence a proof.

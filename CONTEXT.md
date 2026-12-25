@@ -23,6 +23,9 @@ of its action. _Avoid_: Permission token
 **Unknown outcome**: An observation that cannot establish whether an action took effect. It is
 neither proof of success nor proof that retrying is safe. _Avoid_: Failed action, safe to retry
 
+**Step**: One model call and the tool calls it makes. In Workflow code a step is also the platform's
+unit of durable work; say model step where both appear. _Avoid_: Turn, model turn
+
 **Agent status**: What a run is doing: idle, working, blocked on a person, done, or failed. Working
 and blocked only hold while the run is alive; whether a person has seen a finished run is host
 state. _Avoid_: Running flag, waiting flag
@@ -55,3 +58,7 @@ events, with liveness proven by the host.
 
 Notes follow [Note messages](docs/adr/0023-note-messages.md): user-role turns holding one tag per
 sender kind, never in an assistant turn.
+
+Provider and voice words stay as they are. In a provider's transcript, a user or assistant turn is a
+stretch of messages with one role (`end_turn`, "user-role turn"); the emulators, which imitate
+providers, script such turns. In voice, a turn is one utterance or the answer to it.

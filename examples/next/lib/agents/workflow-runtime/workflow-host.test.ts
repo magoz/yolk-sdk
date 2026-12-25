@@ -1031,7 +1031,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     expect(world.inspect(parent).status).toBe('completed')
   })
 
-  it('resumes a later turn whose approval reuses a call id and decision of an earlier turn', async () => {
+  it('resumes a later step whose approval reuses a call id and decision of an earlier step', async () => {
     const reused = ToolCall.make({ id: 'reused', name: 'gated', params: {} })
 
     parentStream = request => {
@@ -1057,7 +1057,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     const second = await awaitingPause(parent)
     expect(second).not.toBe(first)
 
-    // A late retry of turn 1's answer is delivered and never fills turn 2's pause.
+    // A late retry of step 1's answer is delivered and never fills step 2's pause.
     expect(await answer(parent, first, approved, 30)).toMatchObject({
       success: { tailIndex: 2 }
     })
@@ -1627,7 +1627,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     expect(output.some(event => Predicate.isTagged(event, 'AgentEnd'))).toBe(false)
     expect(output.some(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))).toBe(false)
     expect(output.some(event => Predicate.isTagged(event, 'AssistantMessage'))).toBe(false)
-    expect(output.filter(event => Predicate.isTagged(event, 'TurnStart'))).toHaveLength(1)
+    expect(output.filter(event => Predicate.isTagged(event, 'StepStart'))).toHaveLength(1)
     expect(output.find(event => Predicate.isTagged(event, 'LLMTextDelta'))).toMatchObject({
       text: 'partial'
     })
@@ -1665,7 +1665,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     })
   })
 
-  it('preserves transcript, cumulative usage, and unique durable event ids on a successful tool turn', async () => {
+  it('preserves transcript, cumulative usage, and unique durable event ids on a successful tool step', async () => {
     const firstUsage = AgentUsage.make({ input: { total: 3 }, output: { total: 1 } })
     const secondUsage = AgentUsage.make({ input: { total: 5 }, output: { total: 2 } })
     const readCall = ToolCall.make({ id: 'read-call', name: 'read', params: {} })
@@ -1737,7 +1737,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
       }
     )
     expect(end).toMatchObject({
-      turns: 2,
+      steps: 2,
       usage: { input: { total: 8 }, output: { total: 3 } }
     })
     expect(end?.messages).toEqual([

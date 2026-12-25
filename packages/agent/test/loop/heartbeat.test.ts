@@ -56,7 +56,7 @@ const runLayer = (provider: typeof LLMProvider.Service, tools: Record<string, st
     Layer.provideMerge(
       Layer.mergeAll(
         ContextTransformer.identity,
-        LoopConfig.layer({ maxTurns: 10, maxRetries: 1, retryBaseDelayMs: 0, toolConcurrency: 4 })
+        LoopConfig.layer({ maxSteps: 10, maxRetries: 1, retryBaseDelayMs: 0, toolConcurrency: 4 })
       )
     )
   )
@@ -107,13 +107,13 @@ describe('Heartbeat: a keepalive, never output, never an agent event, never held
 
       expect(events.map(event => event._tag)).toEqual([
         'AgentStart',
-        'TurnStart',
+        'StepStart',
         'LLMStreamStart',
         'LLMTextDelta',
         'UsageUpdate',
         'LLMStreamEnd',
         'AssistantMessage',
-        'TurnEnd',
+        'StepEnd',
         'AgentEnd'
       ])
       expect(assistantMessages(events).map(assistantContent)).toEqual(['ok'])

@@ -21,8 +21,8 @@ import { Predicate } from 'effect'
 import { AgentToolRun, toolRunsFromHitlRequests } from '../../src/client/state.ts'
 import { buildAgentChatMessages } from '../../src/chat/chat-messages.ts'
 
-// Providers reuse call ids across turns (`call_0` in every turn), so `toolRuns` can hold one run
-// per turn for an id (`reduceAgentEvents`), and snapshot hosts pass runs of several turns: pending
+// Providers reuse call ids across steps (`call_0` in every step), so `toolRuns` can hold one run
+// per step for an id (`reduceAgentEvents`), and snapshot hosts pass runs of several steps: pending
 // requests (`toolRunsFromHitlRequests`) and accepted interaction receipts. Each card shows its own
 // run (#356).
 
@@ -34,19 +34,19 @@ const review = ToolCall.make({
 
 const send = ToolCall.make({ id: 'call_0', name: 'send', params: { to: 'ana' } })
 
-const turn = (content: string, call: ToolCall) =>
+const step = (content: string, call: ToolCall) =>
   AssistantAgentMessage.make({
     parts: [AssistantTextPart.make({ content }), HostToolCallPart.make({ call })]
   })
 
 const reviewed = ToolResultMessage.make({ toolCallId: 'call_0', content: 'Reviewed' })
 
-/** Turn 1 reviewed the document (an interaction), turn 2 asks to send it (an approval). */
+/** Step 1 reviewed the document (an interaction), step 2 asks to send it (an approval). */
 const transcript: ReadonlyArray<AgentMessage> = [
   UserMessage.make({ content: 'Review it, then send it' }),
-  turn('Reviewing', review),
+  step('Reviewing', review),
   reviewed,
-  turn('Sending', send)
+  step('Sending', send)
 ]
 
 const approval = ToolApprovalRequest.make({
@@ -86,7 +86,7 @@ const cards = (messages: ReadonlyArray<AgentMessage>, toolRuns: ReadonlyArray<Ag
     )
   )
 
-describe('buildAgentChatMessages with a call id reused across turns (#356)', () => {
+describe('buildAgentChatMessages with a call id reused across steps (#356)', () => {
   it('gives each card its own run: an accepted interaction and a pending approval, in any order', () => {
     for (const toolRuns of [
       [...pending, acceptedInteraction],
@@ -108,11 +108,11 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
       acceptance: BackgroundToolAccepted.make({ version: 1, executionId: 'owner:review' })
     })
 
-    // An earlier turn's background acknowledgement never hides a later call's pending approval.
+    // An earlier step's background acknowledgement never hides a later call's pending approval.
     const acknowledged = [
-      turn('Reviewing', review),
+      step('Reviewing', review),
       toolResultMessageFromResult(accepted),
-      turn('Sending', send)
+      step('Sending', send)
     ]
 
     expect(cards(acknowledged, pending)).toEqual([
@@ -121,8 +121,8 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
     ])
   })
 
-  it('gives one run per turn of the same call to its own turn, the latest to the latest', () => {
-    const repeated = [turn('Reviewing', review), reviewed, turn('Again', review)]
+  it('gives one run per step of the same call to its own step, the latest to the latest', () => {
+    const repeated = [step('Reviewing', review), reviewed, step('Again', review)]
 
     const completed = AgentToolRun.Completed({
       call: review,
@@ -160,7 +160,7 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
   })
 
   it('shows a run holding a call no card holds nowhere', () => {
-    // Another turn's call reusing the id, whose message is not in `messages` yet.
+    // Another step's call reusing the id, whose message is not in `messages` yet.
     const other = ToolCall.make({ id: 'call_0', name: 'delete', params: {} })
 
     expect(cards(transcript, [AgentToolRun.InputReady({ call: other })])).toEqual([
@@ -173,20 +173,20 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
     it('with one card', () => {
       expect(
         cards(
-          [turn('Sending', send)],
+          [step('Sending', send)],
           [AgentToolRun.InputStreaming({ id: 'call_0', input: '{"to"' })]
         )
       ).toEqual(['send:InputStreaming'])
 
       expect(
         cards(
-          [turn('Sending', send)],
+          [step('Sending', send)],
           [AgentToolRun.Denied({ toolCallId: 'call_0', reason: 'No' })]
         )
       ).toEqual(['send:Denied'])
     })
 
-    it('with a card per turn: the latest takes it, the earlier keeps its message state', () => {
+    it('with a card per step: the latest takes it, the earlier keeps its message state', () => {
       expect(cards(transcript, [acceptedInteraction])).toEqual([
         'review_document:Completed',
         'send:InteractionSubmitted'
@@ -214,7 +214,7 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
 
     it('lets a later answer without its request win on the card of the call it answers', () => {
       // The denial answers the pending approval: an already denied request is not actionable.
-      expect(cards([turn('Sending', send)], [...pending, denied])).toEqual(['send:Denied'])
+      expect(cards([step('Sending', send)], [...pending, denied])).toEqual(['send:Denied'])
       expect(cards(transcript, [...pending, denied])).toEqual([
         'review_document:Completed',
         'send:Denied'
@@ -237,11 +237,11 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
       })
 
       expect(
-        cards([turn('Sending', send)], [...toolRunsFromHitlRequests([question]), answered])
+        cards([step('Sending', send)], [...toolRunsFromHitlRequests([question]), answered])
       ).toEqual(['send:QuestionAnswered'])
 
       // An earlier denial is not the later request's answer: the request stays actionable.
-      expect(cards([turn('Sending', send)], [denied, ...pending])).toEqual([
+      expect(cards([step('Sending', send)], [denied, ...pending])).toEqual([
         'send:ApprovalRequested'
       ])
     })
@@ -267,17 +267,17 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
       ] as const) {
         const toolRuns = toolRunsFromHitlRequests([request])
 
-        expect(cards([turn('Sending', sendAsEmitted)], toolRuns)).toEqual([`send:${state}`])
+        expect(cards([step('Sending', sendAsEmitted)], toolRuns)).toEqual([`send:${state}`])
 
-        // Never on a card with a result: an earlier turn's `send` reusing the id finished.
+        // Never on a card with a result: an earlier step's `send` reusing the id finished.
         const earlier = ToolCall.make({ id: 'call_0', name: 'send', params: { to: 'bob' } })
 
         expect(
           cards(
             [
-              turn('Sending to Bob', earlier),
+              step('Sending to Bob', earlier),
               ToolResultMessage.make({ toolCallId: 'call_0', content: 'Sent' }),
-              turn('Sending to Ana', sendAsEmitted)
+              step('Sending to Ana', sendAsEmitted)
             ],
             toolRuns
           )
@@ -286,10 +286,10 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
     })
 
     it('gives a run without a call the card with its id that has no result first', () => {
-      // Turn 1's interaction was accepted (no result yet); turn 2's `send` completed.
+      // Step 1's interaction was accepted (no result yet); step 2's `send` completed.
       const messages = [
-        turn('Reviewing', review),
-        turn('Sending', send),
+        step('Reviewing', review),
+        step('Sending', send),
         ToolResultMessage.make({ toolCallId: 'call_0', content: 'Sent' })
       ]
 
@@ -300,7 +300,7 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
     })
 
     it('gives a settled answer without its request the plain last card with its id', () => {
-      // Turn 1's interaction has no result yet; turn 2's call reusing the id was answered (its
+      // Step 1's interaction has no result yet; step 2's call reusing the id was answered (its
       // result follows it). Only a run still waiting on its result prefers a card without one.
       const ask = ToolCall.make({ id: 'call_0', name: 'question', params: { questions: [] } })
 
@@ -316,8 +316,8 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
       expect(
         cards(
           [
-            turn('Reviewing', review),
-            turn('Asking', ask),
+            step('Reviewing', review),
+            step('Asking', ask),
             ToolResultMessage.make({ toolCallId: 'call_0', content: 'Yes' })
           ],
           [answered]
@@ -327,8 +327,8 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
       expect(
         cards(
           [
-            turn('Reviewing', review),
-            turn('Sending', send),
+            step('Reviewing', review),
+            step('Sending', send),
             ToolResultMessage.make({ toolCallId: 'call_0', content: 'Tool call denied: No' })
           ],
           [AgentToolRun.Denied({ toolCallId: 'call_0', reason: 'No' })]
@@ -337,7 +337,7 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
     })
 
     it("gives o-o's accepted interaction and pending approval their own cards, in any order", () => {
-      const messages = [turn('Reviewing', review), turn('Sending', send)]
+      const messages = [step('Reviewing', review), step('Sending', send)]
 
       for (const toolRuns of [
         [acceptedInteraction, ...pending],
@@ -356,7 +356,7 @@ describe('buildAgentChatMessages with a call id reused across turns (#356)', () 
         acceptance: BackgroundToolAccepted.make({ version: 1, executionId: 'owner:review' })
       })
 
-      const messages = [toolResultMessageFromResult(accepted), turn('Sending', send)]
+      const messages = [toolResultMessageFromResult(accepted), step('Sending', send)]
 
       expect(cards(messages, pending)).toEqual(['send:ApprovalRequested'])
       expect(cards(messages, [])).toEqual(['send:Called'])

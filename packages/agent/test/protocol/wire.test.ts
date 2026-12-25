@@ -67,8 +67,8 @@ import {
   ToolInputStart,
   ToolResult,
   ToolResultMessage,
-  TurnEnd,
-  TurnStart,
+  StepEnd,
+  StepStart,
   UsageUpdate,
   UserInput,
   UserMessage,
@@ -267,20 +267,20 @@ describe('protocol wire schemas', () => {
       const events: ReadonlyArray<AgentEventType> = [
         AgentStart.make({}),
         AgentError.make({ code: 'provider_error', message: 'slow down', retryable: true }),
-        AgentEnd.make({ messages: [assistant], turns: 1, usage: zeroAgentUsage }),
+        AgentEnd.make({ messages: [assistant], steps: 1, usage: zeroAgentUsage }),
         AgentAwaitingInput.make({
           requests: [approvalRequest],
           messages: [assistant],
-          turns: 1,
+          steps: 1,
           usage: zeroAgentUsage
         }),
         UsageUpdate.make({ usage: zeroAgentUsage }),
         AgentRetry.make({ attempt: 1, reason: 'rate_limit', delayMs: 250, message: 'retrying' }),
         CompactionStart.make({ strategy: 'summarize' }),
         CompactionEnd.make({ strategy: 'summarize', beforeTokens: 100, afterTokens: 20 }),
-        TurnStart.make({ turn: 1 }),
-        TurnEnd.make({ turn: 1, reason: 'tool_use' }),
-        LLMStreamStart.make({ turn: 1 }),
+        StepStart.make({ step: 1 }),
+        StepEnd.make({ step: 1, reason: 'tool_use' }),
+        LLMStreamStart.make({ step: 1 }),
         LLMTextDelta.make({ text: 'hello' }),
         LLMReasoningDelta.make({ text: 'thinking' }),
         LLMReasoningReplay.make({
@@ -292,7 +292,7 @@ describe('protocol wire schemas', () => {
         ToolInputStart.make({ id: call.id, name: call.name }),
         ToolInputDelta.make({ id: call.id, delta: '{"url"' }),
         ToolInputEnd.make({ call }),
-        LLMStreamEnd.make({ turn: 1 }),
+        LLMStreamEnd.make({ step: 1 }),
         UserMessageEvent.make({
           eventId: 'workflow:1:user-message',
           createdAtMs: 1781260201000,
@@ -350,7 +350,7 @@ describe('protocol wire schemas', () => {
 
   it.effect('round-trips the stream end usage mark, and decodes events recorded without it', () =>
     Effect.gen(function* () {
-      const marked = LLMStreamEnd.make({ turn: 2, usageUnavailable: true })
+      const marked = LLMStreamEnd.make({ step: 2, usageUnavailable: true })
 
       expect(yield* encodeEvent(marked)).toBe(
         '{"_tag":"LLMStreamEnd","turn":2,"usageUnavailable":true}'
@@ -361,7 +361,7 @@ describe('protocol wire schemas', () => {
         yield* decodeJson('{"_tag":"LLMStreamEnd","turn":2}')
       )
 
-      expect(recordedBefore).toEqual(LLMStreamEnd.make({ turn: 2 }))
+      expect(recordedBefore).toEqual(LLMStreamEnd.make({ step: 2 }))
       expect(yield* encodeEvent(recordedBefore)).toBe('{"_tag":"LLMStreamEnd","turn":2}')
     })
   )

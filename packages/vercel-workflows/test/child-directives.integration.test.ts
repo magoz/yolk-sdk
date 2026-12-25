@@ -61,7 +61,7 @@ describe('independent Workflow child directives', () => {
       }
 
       expect(await child.status).toBe('running')
-      // Only a model turn ran so far; parent finalization did not close/cancel the child.
+      // Only a model step ran so far; parent finalization did not close/cancel the child.
       await resumeHook(token, 'go')
       const childResult = await child.returnValue
       expect(VercelAgentWorkflowRunResult.$is('Completed')(childResult)).toBe(true)

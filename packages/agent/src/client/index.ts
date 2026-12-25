@@ -23,10 +23,10 @@ export type { AgentExecution, AgentExecutionRun, AgentExecutions } from './execu
 
 export type {
   AgentClientState,
-  AgentClientEarlierTurnStart,
-  AgentClientModelTurnStart,
+  AgentClientEarlierStepStart,
+  AgentClientModelStepStart,
   AgentClientRunStart,
-  AgentClientTurnStart,
+  AgentClientStepStart,
   AgentToolRun,
   AgentTranscript,
   ApplyAgentEventOptions

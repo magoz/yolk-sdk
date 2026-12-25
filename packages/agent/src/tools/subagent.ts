@@ -110,7 +110,7 @@ export type SubagentRunResult = {
   readonly status: SubagentRunStatus
   readonly text: string
   readonly usage?: AgentUsage
-  readonly turns?: number
+  readonly steps?: number
   readonly requests?: ReadonlyArray<HitlRequest>
   readonly error?: SubagentRunError
 }
@@ -126,7 +126,7 @@ export type SubagentToolResultInput = {
   readonly model: string
   readonly reasoningEffort?: AgentReasoningEffort
   readonly usage?: AgentUsage
-  readonly turns?: number
+  readonly steps?: number
   readonly status?: SubagentRunStatus
   readonly requests?: ReadonlyArray<HitlRequest>
   readonly error?: SubagentRunError
@@ -186,7 +186,7 @@ type SubagentRunResultFields = {
   readonly status: SubagentRunStatus
   readonly text: string
   usage?: AgentUsage
-  turns?: number
+  steps?: number
   requests?: ReadonlyArray<HitlRequest>
   error?: SubagentRunErrorFields
 }
@@ -655,9 +655,9 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
     zeroAgentUsage
   )
 
-  const turns = events.reduce(
+  const steps = events.reduce(
     (latest, event) =>
-      Predicate.isTagged(event, 'TurnStart') ? Math.max(latest, event.turn) : latest,
+      Predicate.isTagged(event, 'StepStart') ? Math.max(latest, event.step) : latest,
     0
   )
 
@@ -673,8 +673,8 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
       result.usage = usage
     }
 
-    if (turns !== 0) {
-      result.turns = turns
+    if (steps !== 0) {
+      result.steps = steps
     }
 
     result.error = {
@@ -696,8 +696,8 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
       result.usage = usage
     }
 
-    if (turns !== 0) {
-      result.turns = turns
+    if (steps !== 0) {
+      result.steps = steps
     }
 
     result.error = subagentRunErrorFromAgentError(terminal)
@@ -711,7 +711,7 @@ export const subagentResultFromEvents = (events: ReadonlyArray<AgentEvent>): Sub
     status: Predicate.isTagged(terminal, 'AgentAwaitingInput') ? 'awaiting_input' : 'completed',
     text: text.length === 0 ? 'Subagent completed without a final text response.' : text,
     usage: terminal.usage,
-    turns: terminal.turns
+    steps: terminal.steps
   }
 
   if (Predicate.isTagged(terminal, 'AgentAwaitingInput')) {
@@ -747,8 +747,8 @@ const subagentToolResultStructuredContent = (
     structuredContent.usage = subagentUsageMetadata(input.usage)
   }
 
-  if (input.turns !== undefined) {
-    structuredContent.turns = input.turns
+  if (input.steps !== undefined) {
+    structuredContent.turns = input.steps
   }
 
   if (input.requests !== undefined) {

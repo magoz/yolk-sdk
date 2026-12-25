@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { Effect, Predicate, Stream } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import { LLMError, ToolError } from '@yolk-sdk/agent/loop'
-import { TurnStart, UsageUpdate, AgentUsage, ProviderErrorInfo } from '@yolk-sdk/agent/protocol'
+import { StepStart, UsageUpdate, AgentUsage, ProviderErrorInfo } from '@yolk-sdk/agent/protocol'
 import {
   makeNodeTextToolModules,
   resolveAgentToolSet,
@@ -103,7 +103,7 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
     Effect.gen(function* () {
       const events = yield* collectSubagentEvents(
         Stream.fromIterable([
-          TurnStart.make({ turn: 1 }),
+          StepStart.make({ step: 1 }),
           UsageUpdate.make({
             usage: AgentUsage.make({ input: { total: 10 }, output: { total: 2 } })
           })
@@ -120,7 +120,7 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
         )
       )
 
-      expect(events.map(event => event._tag)).toEqual(['TurnStart', 'UsageUpdate', 'AgentError'])
+      expect(events.map(event => event._tag)).toEqual(['StepStart', 'UsageUpdate', 'AgentError'])
       const terminal = events.at(-1)
       expect(Predicate.isTagged(terminal, 'AgentError')).toBe(true)
       expect(terminal).toMatchObject({
@@ -216,7 +216,7 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
         status: 'error',
         text: 'Subagent failed: context overflow',
         usage: AgentUsage.make({ input: { total: 40 }, output: { total: 5 } }),
-        turns: 2,
+        steps: 2,
         error: {
           code: 'context_overflow',
           message: 'context overflow',

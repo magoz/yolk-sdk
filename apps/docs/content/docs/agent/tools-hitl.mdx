@@ -267,7 +267,7 @@ const resolveStepTools = Effect.gen(function* () {
 
 - Keys are `call.id`, and `<parentCallId>/<seq>` for nested calls. Call ids must be unique within
   a ledger scope: a reused id with the same arguments replays the earlier result. Scope the store
-  to one run (add the turn or step if your provider can reuse call ids across turns).
+  to one run (add the model step if your provider can reuse call ids across steps).
 - Persist `ToolLedgerEntry` with `Schema.toCodecJson(ToolLedgerEntry)`, or store every claim field:
   `args` is an 8 KiB audit preview (`argsTruncated` says it was cut) and `argsDigest` is the SHA-256
   of the full arguments' canonical JSON. A different tool name or `argsDigest` under the same key is
@@ -351,7 +351,7 @@ Use the built-in question tool when the model needs a user choice. Use approval 
 
 An approval-gated tool can describe what one call would change, so a person reviews a
 before → after diff instead of raw arguments. The same hook previews direct approvals, sibling
-approvals in one turn, and [staged plan reviews](#review-a-staged-plan), and every host renders it
+approvals in one step, and [staged plan reviews](#review-a-staged-plan), and every host renders it
 with one tool-agnostic component.
 
 Fragment: `UpdateRecordParams`, `HostContext`, `context.records`, and `applyUpdate` are host-owned.
@@ -655,7 +655,7 @@ still dispatched, so the executor can re-read the receipt and report a delivery 
 started or settled it. Historical receipts replay before current
 schemas/actions, even if a tool is removed or disabled; a missing handler can never start new
 work. The executor re-reads and validates the full receipt binding, then runs only its chosen
-action/data, before the next model turn. No extra approval or ambient permission is introduced.
+action/data, before the next model step. No extra approval or ambient permission is introduced.
 
 ### Observe truthful outcomes
 
@@ -698,8 +698,8 @@ const resolveHostTools = (context: HostContext) =>
     interactionHost: scopedReceipts, // host-owned
     plans: {
       store: planStore, // host-owned ToolPlanStore, scoped to the conversation
-      // Provider call ids can repeat across turns: make plan ids unique and stable.
-      planId: ({ call }) => `${context.runId}:${context.turn}:${call.id}` // host-owned values
+      // Provider call ids can repeat across steps: make plan ids unique and stable.
+      planId: ({ call }) => `${context.runId}:${context.step}:${call.id}` // host-owned values
     }
   })
 ```
@@ -937,7 +937,7 @@ closed otherwise, as it does for the loop-owned `question` and `subagent` tools.
 
 Acceptance returns one acknowledgement `ToolResult` for the original call with typed
 `acceptance: { version: 1, executionId }` metadata. The loop emits `ToolExecutionAccepted` instead
-of `ToolExecutionCompleted`, records no usage, and continues the model turn. Client state, chat
+of `ToolExecutionCompleted`, records no usage, and continues the model step. Client state, chat
 projection, and tool cards treat `Accepted` as settled, non-error, and not completed. Stale client
 Started/input events for an accepted call cannot reopen it.
 
@@ -969,7 +969,7 @@ and recursion policy. Current v1 subagents should not receive the `subagent` too
 explicitly enabled in a future capability.
 
 Use `subagentResultFromEvents` to extract final or awaiting-input text, status, HITL requests,
-usage, turns, and typed `AgentError` details from child events. Pass that metadata to
+usage, steps, and typed `AgentError` details from child events. Pass that metadata to
 `makeSubagentToolResult`. Durable hosts
 can call `subagentUsageFromToolResult` on completed tool results and add the returned child usage to
 their cumulative workflow usage. If a host does not implement nested HITL resume, omit approval- and

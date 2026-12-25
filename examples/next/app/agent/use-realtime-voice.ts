@@ -211,7 +211,7 @@ const decodeVoiceMessage = (raw: string): ReadonlyArray<VoiceEvent> =>
   openAiRealtimeServerEventToVoiceEvents(decodeOpenAiRealtimeServerEvent(raw))
 
 const assistantEndEvent = (messages: ReadonlyArray<AgentMessage>) =>
-  AgentEnd.make({ messages, turns: 1, usage: zeroAgentUsage })
+  AgentEnd.make({ messages, steps: 1, usage: zeroAgentUsage })
 
 /**
  * App adapter over the package voice hook. Owns app UX policy: buffering

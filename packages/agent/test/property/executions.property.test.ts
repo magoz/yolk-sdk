@@ -14,7 +14,7 @@ import { initialAgentClientState, reduceAgentEvents } from '../../src/client'
 import { propertyRuns, propertyTimeout } from './property-options'
 
 const attempt = {
-  turn: Schema.Literals([1, 2, 3]),
+  step: Schema.Literals([1, 2, 3]),
   slot: Schema.Literals(['a', 'b', 'c'])
 }
 
@@ -30,13 +30,13 @@ type Response = { readonly _tag: 'Recorded' | 'Appended' | 'Ignored' }
 
 type Entry = {
   readonly id: string
-  readonly turn: number
+  readonly step: number
   readonly status: 'Live' | 'Settled' | 'Superseded'
 }
 
 type State = { readonly ended: boolean; readonly entries: readonly Entry[] }
 
-// For one run the highest observed turn owns the stream. An unseen attempt at that turn
+// For one run the highest observed step owns the stream. An unseen attempt at that step
 // takes over, including when a resumed reader first sees a delta. A terminal seals the run.
 const model: Model<State, Command, Response, State> = {
   initial: { ended: false, entries: [] },
@@ -44,7 +44,7 @@ const model: Model<State, Command, Response, State> = {
   label: state =>
     state.ended ? 'ended' : state.entries.some(e => e.status === 'Superseded') ? 'retried' : 'open',
   step: ({ ended, entries }, command) => {
-    if (!('turn' in command)) {
+    if (!('step' in command)) {
       return {
         state: {
           ended: true,
@@ -54,17 +54,17 @@ const model: Model<State, Command, Response, State> = {
       }
     }
 
-    const { turn, slot } = command
-    const id = `${turn}:${slot}`
+    const { step, slot } = command
+    const id = `${step}:${slot}`
     const known = entries.find(e => e.id === id)
-    const live = known ? known.status === 'Live' : !ended && entries.every(e => e.turn <= turn)
+    const live = known ? known.status === 'Live' : !ended && entries.every(e => e.step <= step)
 
     const update = (e: Entry): Entry =>
       !live || e.status !== 'Live'
         ? e
         : {
             ...e,
-            status: e.turn === turn ? 'Superseded' : 'Settled'
+            status: e.step === step ? 'Superseded' : 'Settled'
           }
 
     return {
@@ -72,7 +72,7 @@ const model: Model<State, Command, Response, State> = {
         ended,
         entries: known
           ? entries
-          : [...entries.map(update), { id, turn, status: live ? 'Live' : 'Settled' }]
+          : [...entries.map(update), { id, step, status: live ? 'Live' : 'Settled' }]
       },
       response: {
         _tag: Predicate.isTagged(command, 'Start') ? 'Recorded' : live ? 'Appended' : 'Ignored'
@@ -90,26 +90,26 @@ const driver: DriverFactory<Command, Response, State, never, never> = Effect.syn
       Effect.sync((): Response => {
         const identity = { streamId: 'run', eventId: String(++sequence) }
 
-        if (!('turn' in command)) {
+        if (!('step' in command)) {
           state = reduceAgentEvents(
-            [AgentEnd.make({ ...identity, messages: [], usage: zeroAgentUsage, turns: 3 })],
+            [AgentEnd.make({ ...identity, messages: [], usage: zeroAgentUsage, steps: 3 })],
             state
           )
 
           return { _tag: 'Recorded' }
         }
 
-        const tagged = { ...identity, executionId: `${command.turn}:${command.slot}` }
+        const tagged = { ...identity, executionId: `${command.step}:${command.slot}` }
 
         if (Predicate.isTagged(command, 'Start')) {
-          state = reduceAgentEvents([LLMStreamStart.make({ ...tagged, turn: command.turn })], state)
+          state = reduceAgentEvents([LLMStreamStart.make({ ...tagged, step: command.step })], state)
 
           return { _tag: 'Recorded' }
         }
 
         const text = `[${sequence}]`
         state = reduceAgentEvents(
-          [LLMTextDelta.make({ ...tagged, executionTurn: command.turn, text })],
+          [LLMTextDelta.make({ ...tagged, executionStep: command.step, text })],
           state
         )
 
@@ -119,7 +119,7 @@ const driver: DriverFactory<Command, Response, State, never, never> = Effect.syn
       ended: state.executions?.some(run => run.ended) ?? false,
       entries:
         state.executions?.flatMap(run =>
-          run.executions.map(({ executionId, turn, status }) => ({ id: executionId, turn, status }))
+          run.executions.map(({ executionId, step, status }) => ({ id: executionId, step, status }))
         ) ?? []
     }))
   }
@@ -127,13 +127,13 @@ const driver: DriverFactory<Command, Response, State, never, never> = Effect.syn
 
 const runs = Math.max(200, propertyRuns)
 
-it.effect('checks every execution routing edge for two turns with two attempts each', () =>
+it.effect('checks every execution routing edge for two steps with two attempts each', () =>
   Effect.gen(function* () {
     const choices: Command[] = [{ _tag: 'End' }]
 
-    for (const turn of [1, 2] as const)
+    for (const step of [1, 2] as const)
       for (const slot of ['a', 'b'] as const)
-        choices.push({ _tag: 'Start', turn, slot }, { _tag: 'Delta', turn, slot })
+        choices.push({ _tag: 'Start', step, slot }, { _tag: 'Delta', step, slot })
 
     const paths = edgePaths(model, { choices: () => choices })
 
@@ -159,7 +159,7 @@ it.effect(
             regressions: [
               yield* fixtureCommands(
                 Command,
-                '[{"_tag":"End"},{"_tag":"Delta","turn":2,"slot":"a"}]'
+                '[{"_tag":"End"},{"_tag":"Delta","step":2,"slot":"a"}]'
               )
             ],
             size: 40,

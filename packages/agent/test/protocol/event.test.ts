@@ -1,14 +1,12 @@
 import { describe, expect, it } from '@effect/vitest'
+import { Predicate } from 'effect'
 import {
   AgentAwaitingInput,
   AgentEnd,
   AgentError,
   AgentStart,
   QuestionAnswer,
-  QuestionAnswered,
   QuestionResponse,
-  ToolApprovalDenied,
-  ToolApprovalGranted,
   ToolApprovalResponse,
   ToolCall,
   ToolApprovalPolicy,
@@ -30,12 +28,12 @@ describe('agent protocol events', () => {
       policy: ToolApprovalPolicy.make({ mode: 'manual', reason: 'Approve?' })
     })
 
-    expect(isTerminalAgentEvent(AgentEnd.make({ messages, turns: 1, usage: zeroAgentUsage }))).toBe(
+    expect(isTerminalAgentEvent(AgentEnd.make({ messages, steps: 1, usage: zeroAgentUsage }))).toBe(
       true
     )
     expect(
       isTerminalAgentEvent(
-        AgentAwaitingInput.make({ requests: [request], messages, turns: 1, usage: zeroAgentUsage })
+        AgentAwaitingInput.make({ requests: [request], messages, steps: 1, usage: zeroAgentUsage })
       )
     ).toBe(true)
     expect(
@@ -54,9 +52,9 @@ describe('agent protocol events', () => {
       })
     )
 
-    expect(omitted).toBeInstanceOf(QuestionAnswered)
+    expect(omitted._tag).toBe('QuestionAnswered')
 
-    if (!(omitted instanceof QuestionAnswered)) {
+    if (!Predicate.isTagged(omitted, 'QuestionAnswered')) {
       throw new Error('expected QuestionAnswered')
     }
 
@@ -90,9 +88,9 @@ describe('agent protocol events', () => {
       })
     )
 
-    expect(present).toBeInstanceOf(QuestionAnswered)
+    expect(present._tag).toBe('QuestionAnswered')
 
-    if (!(present instanceof QuestionAnswered)) {
+    if (!Predicate.isTagged(present, 'QuestionAnswered')) {
       throw new Error('expected QuestionAnswered')
     }
 
@@ -124,9 +122,9 @@ describe('agent protocol events', () => {
       })
     )
 
-    expect(omitted).toBeInstanceOf(ToolApprovalGranted)
+    expect(omitted._tag).toBe('ToolApprovalGranted')
 
-    if (!(omitted instanceof ToolApprovalGranted)) {
+    if (!Predicate.isTagged(omitted, 'ToolApprovalGranted')) {
       throw new Error('expected ToolApprovalGranted')
     }
 
@@ -144,9 +142,9 @@ describe('agent protocol events', () => {
       })
     )
 
-    expect(present).toBeInstanceOf(ToolApprovalDenied)
+    expect(present._tag).toBe('ToolApprovalDenied')
 
-    if (!(present instanceof ToolApprovalDenied)) {
+    if (!Predicate.isTagged(present, 'ToolApprovalDenied')) {
       throw new Error('expected ToolApprovalDenied')
     }
 

@@ -5,6 +5,10 @@ export type VercelAgentWorkflowInput = {
   readonly context: unknown
 }
 
+/**
+ * What the platform saves between steps. No Schema maps it, so `turn` and `turns` here and in the
+ * types below keep their saved names (ADR 0026): the model step's number, and the steps run.
+ */
 export type SerializableWorkflowState = {
   readonly request: unknown
   readonly messages?: ReadonlyArray<unknown>
@@ -133,7 +137,7 @@ export const VercelAgentWorkflowRunResult = Data.taggedEnum<VercelAgentWorkflowR
 
 export type VercelAgentWorkflowLoopConfig = {
   readonly input: VercelAgentWorkflowInput
-  readonly maxTurns?: number
+  readonly maxSteps?: number
   readonly runModelStep: (
     input: VercelAgentWorkflowModelStepInput
   ) => Promise<VercelAgentWorkflowModelStepResult>
@@ -157,7 +161,7 @@ export type VercelAgentWorkflowLoopConfig = {
   readonly closeStreamRetry?: VercelAgentWorkflowStepRetryPolicy
 }
 
-export const defaultMaxWorkflowTurns = 500
+export const defaultMaxWorkflowSteps = 500
 
 export const noWorkflowStepRetry: VercelAgentWorkflowStepRetryPolicy = { maxAttempts: 1 }
 
@@ -177,8 +181,8 @@ export const settleWorkflowStep = <A>(promise: Promise<A>): Promise<WorkflowStep
     error => WorkflowStepResult.Failure<A>({ error })
   )
 
-const workflowMaxTurnsError = (maxTurns: number) =>
-  new Error(`Vercel agent workflow exceeded max turns: ${maxTurns}`)
+const workflowMaxStepsError = (maxSteps: number) =>
+  new Error(`Vercel agent workflow exceeded max turns: ${maxSteps}`)
 
 const writeErrorSafely = (writeError: (error: unknown) => Promise<void>, error: unknown) =>
   writeError(error).catch(() => undefined)
@@ -194,9 +198,9 @@ const maxRetryAttempts = (policy: VercelAgentWorkflowStepRetryPolicy | undefined
   return Number.isFinite(configured) ? Math.max(1, Math.floor(configured)) : 1
 }
 
-const maxWorkflowTurns = (configured: number | undefined) => {
+const maxWorkflowSteps = (configured: number | undefined) => {
   if (configured === undefined || !Number.isFinite(configured)) {
-    return defaultMaxWorkflowTurns
+    return defaultMaxWorkflowSteps
   }
 
   return Math.max(1, Math.floor(configured))
@@ -228,7 +232,7 @@ export async function runVercelAgentWorkflow(
 ): Promise<VercelAgentWorkflowRunResult> {
   const {
     input,
-    maxTurns: configuredMaxTurns,
+    maxSteps: configuredMaxSteps,
     runModelStep,
     runToolBatchStep,
     closeStream,
@@ -247,9 +251,9 @@ export async function runVercelAgentWorkflow(
     eventSequence: 0
   }
 
-  const maxTurns = maxWorkflowTurns(configuredMaxTurns)
+  const maxSteps = maxWorkflowSteps(configuredMaxSteps)
 
-  for (let step = 0; step < maxTurns; step++) {
+  for (let step = 0; step < maxSteps; step++) {
     const modelResult = await settleWorkflowStep(
       retryWorkflowStep(() => runModelStep({ context: input.context, state }), modelStepRetry)
     )
@@ -423,11 +427,11 @@ export async function runVercelAgentWorkflow(
     }
   }
 
-  const error = workflowMaxTurnsError(maxTurns)
+  const error = workflowMaxStepsError(maxSteps)
   await writeErrorSafely(writeError, error)
 
   return VercelAgentWorkflowRunResult.MaxTurnsExceeded({
-    maxTurns,
+    maxTurns: maxSteps,
     error,
     state
   })

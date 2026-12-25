@@ -62,7 +62,7 @@ const answer = (runId: string, response: HitlResponse) =>
 ```
 
 The latest pause wins per request: a request that pends again (after an invalid answer, or a
-provider reusing a call id in a later turn) moves to its new pause. Fold pauses you already saw too
+provider reusing a call id in a later step) moves to its new pause. Fold pauses you already saw too
 (never skip them by `eventId`): a replay from an earlier index re-applies the later pauses after the
 earlier ones, so it ends at the latest. A pause without an `eventId` names nothing: its requests
 forget the earlier pause, and their answers name none (the route refuses them rather than taking

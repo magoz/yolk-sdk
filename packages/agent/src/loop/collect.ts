@@ -19,45 +19,45 @@ import {
   type LLMEvent
 } from './llm-event.ts'
 
-export type ModelTurnResult = {
+export type ModelStepResult = {
   readonly assistantMessage: AgentMessage | undefined
   readonly toolCalls: ReadonlyArray<ToolCall>
   readonly usage: AgentUsage
   readonly stopReason: 'stop' | 'tool_use'
   /**
    * The model stream completed without (all of) the usage report it asked for (its
-   * `LLMStreamEnd.usageUnavailable`): `usage` under-counts the turn. A tool that runs model turns
+   * `LLMStreamEnd.usageUnavailable`): `usage` under-counts the step. A tool that runs model steps
    * reports it as `ToolResult.usageIncomplete`. Absent when the report arrived.
    */
   readonly usageUnavailable?: true
 }
 
-export type ModelTurnCollection = ModelTurnResult & {
+export type ModelStepCollection = ModelStepResult & {
   readonly outputStarted: boolean
   readonly partialAssistantMessage: AgentMessage | undefined
 }
 
-export type CollectModelTurnAttemptResult<E, E2 = never> = Data.TaggedEnum<{
+export type CollectModelStepAttemptResult<E, E2 = never> = Data.TaggedEnum<{
   Collected: {
-    readonly collection: ModelTurnCollection
+    readonly collection: ModelStepCollection
   }
   StreamFailed: {
     readonly error: E
-    readonly collection: ModelTurnCollection
+    readonly collection: ModelStepCollection
   }
   SinkFailed: {
     readonly error: E2
-    readonly collection: ModelTurnCollection
+    readonly collection: ModelStepCollection
   }
 }>
 
-interface CollectModelTurnAttemptResultDef extends Data.TaggedEnum.WithGenerics<2> {
-  readonly taggedEnum: CollectModelTurnAttemptResult<this['A'], this['B']>
+interface CollectModelStepAttemptResultDef extends Data.TaggedEnum.WithGenerics<2> {
+  readonly taggedEnum: CollectModelStepAttemptResult<this['A'], this['B']>
 }
 
-const CollectModelTurnAttemptResult = Data.taggedEnum<CollectModelTurnAttemptResultDef>()
+const CollectModelStepAttemptResult = Data.taggedEnum<CollectModelStepAttemptResultDef>()
 
-class CollectModelTurnSinkError<E2> extends Data.TaggedError('CollectModelTurnSinkError')<{
+class CollectModelStepSinkError<E2> extends Data.TaggedError('CollectModelStepSinkError')<{
   readonly error: E2
 }> {}
 
@@ -68,17 +68,17 @@ const isPureTypedFailure = <E>(cause: Cause.Cause<E>): boolean =>
 const mapFailReason = <E, E2>(reason: Cause.Fail<E>, error: E2): Cause.Fail<E2> =>
   Cause.makeFailReason(error).annotate(Cause.reasonAnnotations(reason))
 
-const markSinkCause = <E2>(cause: Cause.Cause<E2>): Cause.Cause<CollectModelTurnSinkError<E2>> =>
+const markSinkCause = <E2>(cause: Cause.Cause<E2>): Cause.Cause<CollectModelStepSinkError<E2>> =>
   Cause.fromReasons(
     cause.reasons.map(reason =>
       Cause.isFailReason(reason)
-        ? mapFailReason(reason, new CollectModelTurnSinkError({ error: reason.error }))
+        ? mapFailReason(reason, new CollectModelStepSinkError({ error: reason.error }))
         : reason
     )
   )
 
 const restoreAttemptCause = <E, E2>(
-  cause: Cause.Cause<E | CollectModelTurnSinkError<E2>>
+  cause: Cause.Cause<E | CollectModelStepSinkError<E2>>
 ): Cause.Cause<E | E2> =>
   Cause.fromReasons(
     cause.reasons.map((reason): Cause.Reason<E | E2> => {
@@ -86,7 +86,7 @@ const restoreAttemptCause = <E, E2>(
         return reason
       }
 
-      if (reason.error instanceof CollectModelTurnSinkError) {
+      if (reason.error instanceof CollectModelStepSinkError) {
         return mapFailReason(reason, reason.error.error)
       }
 
@@ -96,7 +96,7 @@ const restoreAttemptCause = <E, E2>(
 
 const withSinkProvenance = <A, E2, R2>(
   effect: Effect.Effect<A, E2, R2>
-): Effect.Effect<A, CollectModelTurnSinkError<E2>, R2> =>
+): Effect.Effect<A, CollectModelStepSinkError<E2>, R2> =>
   effect.pipe(
     Effect.exit,
     Effect.flatMap(exit =>
@@ -106,7 +106,7 @@ const withSinkProvenance = <A, E2, R2>(
     )
   )
 
-const emptyCollection = (initialUsage?: AgentUsage): ModelTurnCollection => ({
+const emptyCollection = (initialUsage?: AgentUsage): ModelStepCollection => ({
   assistantMessage: undefined,
   toolCalls: [],
   usage: initialUsage ?? zeroAgentUsage,
@@ -115,8 +115,8 @@ const emptyCollection = (initialUsage?: AgentUsage): ModelTurnCollection => ({
   partialAssistantMessage: undefined
 })
 
-const toModelTurnResult = (collection: ModelTurnCollection): ModelTurnResult => {
-  const result: ModelTurnResult = {
+const toModelStepResult = (collection: ModelStepCollection): ModelStepResult => {
+  const result: ModelStepResult = {
     assistantMessage: collection.assistantMessage,
     toolCalls: collection.toolCalls,
     usage: collection.usage,
@@ -126,10 +126,10 @@ const toModelTurnResult = (collection: ModelTurnCollection): ModelTurnResult => 
   return collection.usageUnavailable === true ? { ...result, usageUnavailable: true } : result
 }
 
-// `LLMReasoningReplay` alone published nothing visible: a turn that fails after only that is
+// `LLMReasoningReplay` alone published nothing visible: a step that fails after only that is
 // redone from scratch rather than continued from a partial holding bare signed thinking. A call's
 // streamed input (`ToolInputStart`, `ToolInputDelta`) is display only: the partial never holds it
-// (the accumulator keeps the call once it ends), so a turn cut mid input is redone too, never
+// (the accumulator keeps the call once it ends), so a step cut mid input is redone too, never
 // continued from an empty partial.
 const eventStartsOutput = (event: AgentEvent) =>
   Match.value(event).pipe(
@@ -173,7 +173,7 @@ const applyPartialAssistant = (
   return withAssistantParts(applyAssistantLlmEvent(assistantParts(message), llmEvent))
 }
 
-const applyModelTurnEvent = (acc: ModelTurnCollection, event: AgentEvent): ModelTurnCollection => {
+const applyModelStepEvent = (acc: ModelStepCollection, event: AgentEvent): ModelStepCollection => {
   const outputStarted = acc.outputStarted || eventStartsOutput(event)
 
   const partialAssistantMessage = Match.value(event).pipe(
@@ -194,7 +194,7 @@ const applyModelTurnEvent = (acc: ModelTurnCollection, event: AgentEvent): Model
       partialAssistantMessage,
       outputStarted
     })),
-    Match.tag('TurnEnd', current => ({
+    Match.tag('StepEnd', current => ({
       ...acc,
       stopReason: current.reason,
       partialAssistantMessage,
@@ -206,8 +206,8 @@ const applyModelTurnEvent = (acc: ModelTurnCollection, event: AgentEvent): Model
       partialAssistantMessage,
       outputStarted
     })),
-    Match.tag('LLMStreamEnd', (current): ModelTurnCollection => {
-      const next: ModelTurnCollection = { ...acc, partialAssistantMessage, outputStarted }
+    Match.tag('LLMStreamEnd', (current): ModelStepCollection => {
+      const next: ModelStepCollection = { ...acc, partialAssistantMessage, outputStarted }
 
       return current.usageUnavailable === true ? { ...next, usageUnavailable: true } : next
     }),
@@ -219,20 +219,20 @@ const applyModelTurnEvent = (acc: ModelTurnCollection, event: AgentEvent): Model
   )
 }
 
-export const collectModelTurnAttempt = <E, R, E2 = never, R2 = never>(
+export const collectModelStepAttempt = <E, R, E2 = never, R2 = never>(
   stream: Stream.Stream<AgentEvent, E, R>,
   options?: {
     readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
     readonly initialUsage?: AgentUsage
   }
-): Effect.Effect<CollectModelTurnAttemptResult<E, E2>, E | E2, R | R2> =>
+): Effect.Effect<CollectModelStepAttemptResult<E, E2>, E | E2, R | R2> =>
   Effect.gen(function* () {
     const collection = yield* Ref.make(emptyCollection(options?.initialUsage))
     const onEvent = options?.onEvent
 
     const exit = yield* stream.pipe(
       Stream.runForEach(event =>
-        Ref.update(collection, current => applyModelTurnEvent(current, event)).pipe(
+        Ref.update(collection, current => applyModelStepEvent(current, event)).pipe(
           Effect.flatMap(() =>
             onEvent === undefined ? Effect.void : withSinkProvenance(onEvent(event))
           )
@@ -244,7 +244,7 @@ export const collectModelTurnAttempt = <E, R, E2 = never, R2 = never>(
     const state = yield* Ref.get(collection)
 
     if (Exit.isSuccess(exit)) {
-      return CollectModelTurnAttemptResult.Collected({ collection: state })
+      return CollectModelStepAttemptResult.Collected({ collection: state })
     }
 
     if (!isPureTypedFailure(exit.cause)) {
@@ -257,30 +257,30 @@ export const collectModelTurnAttempt = <E, R, E2 = never, R2 = never>(
       return yield* Effect.failCause(restoreAttemptCause(exit.cause))
     }
 
-    if (found.success instanceof CollectModelTurnSinkError) {
-      return CollectModelTurnAttemptResult.SinkFailed({
+    if (found.success instanceof CollectModelStepSinkError) {
+      return CollectModelStepAttemptResult.SinkFailed({
         error: found.success.error,
         collection: state
       })
     }
 
-    return CollectModelTurnAttemptResult.StreamFailed({
+    return CollectModelStepAttemptResult.StreamFailed({
       error: found.success,
       collection: state
     })
   })
 
-export const collectModelTurn = <E, R, E2 = never, R2 = never>(
+export const collectModelStep = <E, R, E2 = never, R2 = never>(
   stream: Stream.Stream<AgentEvent, E, R>,
   options?: {
     readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
     readonly initialUsage?: AgentUsage
   }
-): Effect.Effect<ModelTurnResult, E | E2, R | R2> =>
-  collectModelTurnAttempt(stream, options).pipe(
-    Effect.flatMap((outcome): Effect.Effect<ModelTurnResult, E | E2> =>
+): Effect.Effect<ModelStepResult, E | E2, R | R2> =>
+  collectModelStepAttempt(stream, options).pipe(
+    Effect.flatMap((outcome): Effect.Effect<ModelStepResult, E | E2> =>
       Match.value(outcome).pipe(
-        Match.tag('Collected', current => Effect.succeed(toModelTurnResult(current.collection))),
+        Match.tag('Collected', current => Effect.succeed(toModelStepResult(current.collection))),
         Match.tag('StreamFailed', 'SinkFailed', current => Effect.fail(current.error)),
         Match.exhaustive
       )

@@ -743,7 +743,7 @@ export type ResolvedToolSet = {
    */
   readonly approvalPreviews: Readonly<Record<string, ToolApprovalPreviewer>>
   /** Host instructions of nested-access registrations (ADR 0007), in resolution order. Hosts pass
-   * these to `RunConfig.instructions` for model turns.
+   * these to `RunConfig.instructions` for model steps.
    */
   readonly instructions: ReadonlyArray<RunInstruction>
   /**
@@ -2417,7 +2417,7 @@ export const resolveTools = <Context>(
       return instruction === undefined ? [] : [instruction]
     })
 
-    // Two instructions with one key would each find the other's message and append every turn.
+    // Two instructions with one key would each find the other's message and append every step.
     const duplicateInstructionKey = instructions.find(
       (instruction, index) =>
         instructions.findIndex(other => other.key === instruction.key) !== index
@@ -2682,7 +2682,7 @@ export const resolveTools = <Context>(
       !resolved.some(item => item.tool.nestedToolAccess === true)
     ) {
       yield* Effect.logWarning(
-        `Code-mode-only tools are unreachable from model turns without a nested tool access registration (host-run scripts reach them through nestedExecutor): ${codeModeOnlyNames.join(', ')}`
+        `Code-mode-only tools are unreachable from model steps without a nested tool access registration (host-run scripts reach them through nestedExecutor): ${codeModeOnlyNames.join(', ')}`
       )
     }
 

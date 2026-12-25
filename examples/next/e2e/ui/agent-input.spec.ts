@@ -71,7 +71,7 @@ for (const scenario of ['submit', 'cancel', 'unsupported']) {
               AgentAwaitingInput.make({
                 requests: [request],
                 messages: [],
-                turns: 1,
+                steps: 1,
                 usage: zeroAgentUsage
               })
             ]
@@ -80,7 +80,7 @@ for (const scenario of ['submit', 'cancel', 'unsupported']) {
               scenario === 'submit'
                 ? InputSubmitted.make({ response })
                 : InputCancelled.make({ response }),
-              AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })
+              AgentEnd.make({ messages: [], steps: 1, usage: zeroAgentUsage })
             ]
 
       if (requestCount > 1) {

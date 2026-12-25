@@ -415,7 +415,7 @@ const canonicalArguments = (compact: string) =>
  * arrays in order, numbers and strings as `JSON.stringify` writes them. It is a conflict
  * fingerprint, not a security boundary, and it cannot tell apart:
  * - two calls under the same key with equal arguments: call ids must be unique within a ledger
- *   scope (include the turn or step in the scope when a provider can reuse ids), or the later call
+ *   scope (include the model step in the scope when a provider can reuse ids), or the later call
  *   replays the earlier result;
  * - unserializable arguments (cycles, `BigInt`): they all share one digest;
  * - integers beyond 2^53, which lose precision before hashing.

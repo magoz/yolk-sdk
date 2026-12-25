@@ -1,6 +1,6 @@
 export {
   defaultCloseStreamRetry,
-  defaultMaxWorkflowTurns,
+  defaultMaxWorkflowSteps,
   noWorkflowStepRetry,
   retryWorkflowStep,
   runVercelAgentWorkflow,

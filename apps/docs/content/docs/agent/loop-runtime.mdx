@@ -55,9 +55,9 @@ const LoopLayer = makeAgentLoopLayer({
 
 Intercept by decorating a service (`decorateLLMProvider`), not with hooks. Pass the decorator layer as `provider` after providing the inner provider.
 
-`collectModelTurn(stream, { initialUsage, onEvent })` is the success-only wrapper: it returns a finalized `ModelTurnResult` or re-fails. `initialUsage` is the starting cumulative usage; `UsageUpdate` events add to it. `usageUnavailable: true` says the stream's `LLMStreamEnd` was marked `usageUnavailable`, so `usage` under-counts the turn; a tool that runs model turns reports it as `ToolResult.usageIncomplete`.
+`collectModelStep(stream, { initialUsage, onEvent })` is the success-only wrapper: it returns a finalized `ModelStepResult` or re-fails. `initialUsage` is the starting cumulative usage; `UsageUpdate` events add to it. `usageUnavailable: true` says the stream's `LLMStreamEnd` was marked `usageUnavailable`, so `usage` under-counts the step; a tool that runs model steps reports it as `ToolResult.usageIncomplete`.
 
-`collectModelTurnAttempt` keeps a `ModelTurnCollection` on typed stream or sink failure:
+`collectModelStepAttempt` keeps a `ModelStepCollection` on typed stream or sink failure:
 
 | Tag            | Meaning                                             |
 | -------------- | --------------------------------------------------- |
@@ -123,10 +123,10 @@ for example the code mode catalog (`toolSet.instructions` from `resolveTools`). 
   notice once). Earlier messages never change, so the cached request prefix survives.
 - `render` gets only the current state: compaction keeps the latest message of each key, so every
   message must stand alone.
-- Appended messages are part of the run's created messages (persist them with the turn) but emit no
+- Appended messages are part of the run's created messages (persist them with the run's messages) but emit no
   `UserMessage` event. Chat projections hide them and `toAgentMessages` round-trips them.
-- Durable hosts driving `runModelTurn` append and persist
-  `instructionMessages(transcript, instructions)` before each model step; `runModelTurn` does not
+- Durable hosts driving `runModelStep` append and persist
+  `instructionMessages(transcript, instructions)` before each model step; `runModelStep` does not
   accept `instructions`.
 - Two instructions with one key fail resolution (`duplicate_instruction`).
 

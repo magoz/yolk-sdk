@@ -666,7 +666,7 @@ describe('Anthropic Messages conformance disagreement drills', () => {
             withStopReason(sseEvents(anthropicMessagesMaxTokensFixture), 'end_turn')
           )
         )
-      ).toEqual(mismatch('expected no Done for a truncated turn'))
+      ).toEqual(mismatch('expected no Done for a truncated step'))
     })
   )
 

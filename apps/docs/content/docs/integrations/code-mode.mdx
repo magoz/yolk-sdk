@@ -7,7 +7,7 @@ Code mode gives the model one tool, `codemode`, whose only input is a JavaScript
 script calls your resolved tools as `await tools.<id>(args)`, filters and aggregates their results
 inside a confined sandbox, and returns a small value. Nested results never enter the conversation;
 only the script output and return value do. Use it for paginated, bulk, and aggregate work that
-would otherwise cost one model turn per tool call.
+would otherwise cost one model step per tool call.
 
 Install:
 
@@ -257,7 +257,7 @@ const toolSet =
 run({ messages, systemPrompt, tools: toolSet.tools, instructions: toolSet.instructions, model })
 ```
 
-- Durable hosts driving `runModelTurn` append and persist
+- Durable hosts driving `runModelStep` append and persist
   `instructionMessages(transcript, toolSet.instructions)` from `@yolk-sdk/agent/loop` before each
   model step (see [Host instructions](../agent/loop-runtime#host-instructions)).
 - Hosts that cannot append messages to their conversation can render the instruction into the
@@ -418,7 +418,7 @@ const toolSet = Effect.gen(function* () {
 ```
 
 `makeInMemoryToolPlanStore` is the reference store for tests; production stores persist plans
-(`Schema.toCodecJson(ToolPlan)`) where later turns can read them. A script then stages calls:
+(`Schema.toCodecJson(ToolPlan)`) where later steps can read them. A script then stages calls:
 
 ```js
 const records = await tools.list_records({ status: 'draft' })
@@ -557,7 +557,7 @@ classifier result's `structuredContent.usage`. Classifier errors reject the call
 message. The classifier tool is a `read` marked `invokesModel: true`, so
 [`readOnlyNestedCallGate`](#allow-only-reads) refuses it unless its `admitModelCall` admits it.
 
-## Run a script outside a model turn
+## Run a script outside a model step
 
 A host can run a script itself, with no model and no tool call, for example a background check on a
 schedule. `runCodeModeScript` runs it over the same tools, dispatch path, limits, deadline clamp,
@@ -597,7 +597,7 @@ const runCheck = (checkId: string, code: string, state: unknown) =>
 - `ResolvedToolSet.nestedExecutor({ parentCallId })` gives the nested tool access a nested-access
   registration gets, bound to `parentCallId` instead of a tool call: the same `tools` (code-mode
   callable, outside the fail-closed set), `execute` (decoding, registration wrappers, the ledger),
-  and `access`. It never offers staging: a staged plan needs a model turn to review it.
+  and `access`. It never offers staging: a staged plan needs a model step to review it.
 - The result: `ok`; `value` (the script's JSON return value) and `storeWrites` when it succeeded,
   `error` (`kind`, `message`) when it failed; `output` (text and images, unbounded); `calls` (every
   nested call with its id, arguments, status, effective access, error, and `refusal`);

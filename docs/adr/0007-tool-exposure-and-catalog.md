@@ -179,9 +179,9 @@ loop compares `state` with the latest recorded state of the key (canonical JSON)
 nothing; different appends one instruction message (the full render, or a removal notice once).
 States compare as JSON values independent of object key order (`interactionJsonEquals`). `run()`
 does it for `RunConfig.instructions` and returns the messages with its created messages; it never
-emits a `UserMessage` event (not user input). Durable hosts driving `runModelTurn` own their
+emits a `UserMessage` event (not user input). Durable hosts driving `runModelStep` own their
 transcript: they append `instructionMessages(transcript, instructions)` themselves and persist them
-before the model step. `runModelTurn` does not accept `instructions` (`ModelTurnConfig`): a single
+before the model step. `runModelStep` does not accept `instructions` (`ModelStepConfig`): a single
 step cannot report messages it appended, so they would be re-appended, unpersisted, on every step.
 
 **Registry.** A nested-access registration may declare `instruct` (like `describe`);
@@ -248,7 +248,7 @@ tool called by name runs.
   search marker and declaration; `stage` by identifier; the pi executor rejects a direct call with
   the stage hint and keeps it out of `ALL_TOOLS`.
 - Instructions: initial, change (whole render), removal, `null` state; idempotent per transcript
-  (key order independent); `run()` keeps them for later turns, never as user message events; kept
+  (key order independent); `run()` keeps them for later steps, never as user message events; kept
   through window compaction, the kept code mode catalog complete after a change; hidden in and
   round-tripped through the chat projection.
 

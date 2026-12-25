@@ -27,7 +27,7 @@ export type LLMRequest = {
    * every breakpoint; Gateway's automatic markers still read the prefix before it. Never part of
    * the transcript; the host owns its wording. Loop hosts set it by decorating `LLMProvider`.
    */
-  readonly turnContext?: string
+  readonly stepContext?: string
   /**
    * `none` keeps the tool definitions while forbidding tool calls. Default `auto`. On Anthropic a
    * changed `tool_choice` invalidates the cached messages (tools and system stay cached), so a

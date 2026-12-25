@@ -1735,7 +1735,7 @@ const withMessageCacheControl = (
 /**
  * Marks the end of the conversation and the end of the previous request's conversation (the
  * message before the latest assistant turn). Each request then reads exactly what the previous
- * one wrote, even when one turn adds more blocks than Anthropic's 20-block lookback.
+ * one wrote, even when one step adds more blocks than Anthropic's 20-block lookback.
  */
 const withConversationCacheBreakpoints = (
   messages: ReadonlyArray<AnthropicMessage>,
@@ -1756,16 +1756,16 @@ const withConversationCacheBreakpoints = (
   )
 }
 
-/** Appends `LLMRequest.turnContext` after every breakpoint, merged into a trailing user turn. */
-const withTurnContext = (
+/** Appends `LLMRequest.stepContext` after every breakpoint, merged into a trailing user turn. */
+const withStepContext = (
   messages: ReadonlyArray<AnthropicMessage>,
-  turnContext: string | undefined
+  stepContext: string | undefined
 ): ReadonlyArray<AnthropicMessage> => {
-  if (turnContext === undefined || turnContext.length === 0) {
+  if (stepContext === undefined || stepContext.length === 0) {
     return messages
   }
 
-  const block: AnthropicTextBlock = { type: 'text', text: turnContext }
+  const block: AnthropicTextBlock = { type: 'text', text: stepContext }
   const last = messages.at(-1)
 
   if (last === undefined || last.role !== 'user') {
@@ -1843,14 +1843,14 @@ export const toAnthropicRequestBody = (
             : { type: 'text', text: request.systemPrompt, cache_control: cacheControl }
         ]
 
-    const messages = withTurnContext(
+    const messages = withStepContext(
       withConversationCacheBreakpoints(
         claudeCompatibility
           ? prependSystemPromptToFirstUserMessage(rawMessages, request.systemPrompt)
           : rawMessages,
         cacheControl
       ),
-      request.turnContext
+      request.stepContext
     )
 
     const outputConfig = yield* anthropicOutputConfig(request.reasoningEffort)
@@ -2252,7 +2252,7 @@ const redactedReasoningEvents = (
 /**
  * A replayed provider always signs its thinking. An unsigned block could not be sent back, and
  * the next block's text would join it under that block's signature, an edited block Anthropic
- * rejects; so the turn fails instead.
+ * rejects; so the step fails instead.
  */
 const unsignedThinkingError = () =>
   new LLMError({

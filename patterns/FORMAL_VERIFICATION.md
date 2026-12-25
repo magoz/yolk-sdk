@@ -142,7 +142,7 @@ platform adapter (for example the harness's Durable Object driver,
 
 - **Effect fibers** interleave at every `yield*`: a fiber suspends at each asynchronous step, and
   the scheduler also switches fibers after an operation budget (`MaxOpsBeforeYield` in
-  `effect/Scheduler`). Concurrent fibers are ordinary in the SDK: the agent loop runs one turn's
+  `effect/Scheduler`). Concurrent fibers are ordinary in the SDK: the agent loop runs one step's
   sibling tool calls concurrently up to `toolConcurrency` (`packages/agent/AGENTS.md`). Only
   synchronous code between two yields or one `Ref` update is one step; a `Ref.get` and a later
   `Ref.set` are two. A `Semaphore` excludes only the fibers that take the same permit: fibers and

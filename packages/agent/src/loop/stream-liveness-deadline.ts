@@ -42,7 +42,7 @@ const streamLivenessError = (timeoutMs: number) =>
  * retry; before that, `connection_idle` is eligible for the loop's configured retry (`maxRetries`).
  * Anthropic Messages (Claude, OpenCode Go `messages`) report usage at `message_start`, so a
  * Messages stream that stalls after it is not retried, unless a decorator held that `Usage` back
- * (`withFirstEventDeadline` does, before the first output). Hosts should retry the turn themselves
+ * (`withFirstEventDeadline` does, before the first output). Hosts should retry the step themselves
  * on `connection_idle`.
  *
  * It reads the keepalives streaming providers emit as `Heartbeat`, so it tells a live-but-silent

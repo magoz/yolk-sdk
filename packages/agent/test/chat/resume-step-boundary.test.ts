@@ -40,9 +40,9 @@ import {
   markAgentRunStart,
   reduceAgentEvents,
   submitAgentUserMessage,
-  type AgentClientModelTurnStart,
+  type AgentClientModelStepStart,
   type AgentClientState,
-  type AgentClientTurnStart
+  type AgentClientStepStart
 } from '../../src/client'
 import { AgentToolRun } from '../../src/client/state.ts'
 import { ContextTransformer, LoopConfig, run } from '../../src/loop/index.ts'
@@ -62,12 +62,12 @@ import type {
   AgentChatEventProjectionState,
   AgentChatMessage,
   AgentChatState,
-  AgentChatTurnStart
+  AgentChatStepStart
 } from '../../src/chat/chat-schemas.ts'
 
 // A loop resume emits `AgentStart`, then the resumed tool batch (answers, starts, results), before
-// its first model turn. Providers reuse `call_0` in every turn: the batch acts on the paused call,
-// never on an earlier turn's call that reused the id. Every scenario resumes through the real
+// its first model step. Providers reuse `call_0` in every step: the batch acts on the paused call,
+// never on an earlier step's call that reused the id. Every scenario resumes through the real
 // loop and runs through the client state, the chat projection and the `useAgentChat` reducer.
 
 type Reducers = {
@@ -133,9 +133,9 @@ const answer = (content: string, toolCalls: ReadonlyArray<ToolCall> = []) =>
     ]
   })
 
-/** One model turn: its start, the call's input and its `AssistantMessage`. */
-const modelTurn = (turn: number, message: AssistantAgentMessage, call?: ToolCall) => [
-  LLMStreamStart.make({ ...host(), turn }),
+/** One model step: its start, the call's input and its `AssistantMessage`. */
+const modelStep = (step: number, message: AssistantAgentMessage, call?: ToolCall) => [
+  LLMStreamStart.make({ ...host(), step }),
   ...(call === undefined ? [] : [ToolInputEnd.make({ ...host(), call })]),
   AssistantMessageEvent.make({ ...host(), message })
 ]
@@ -159,11 +159,11 @@ const gatedWeatherDef = ToolDef.make({
   approval: ToolApprovalPolicy.make({ mode: 'manual' })
 })
 
-const turnOne = answer('Oslo first', [oslo])
+const stepOne = answer('Oslo first', [oslo])
 
 const osloResult = ToolResultMessage.make({ toolCallId: 'call_0', content: '12C' })
 
-const turnTwo = answer('Now Bergen', [bergen])
+const stepTwo = answer('Now Bergen', [bergen])
 
 const done = 'Bergen is 9C'
 
@@ -198,7 +198,7 @@ const resume = (input: {
 const tags = (events: ReadonlyArray<AgentEvent>) => events.map(event => event._tag)
 
 describe('a loop resume after a pause', () => {
-  it.effect("acts on the paused call, not an earlier turn's accepted background call", () =>
+  it.effect("acts on the paused call, not an earlier step's accepted background call", () =>
     Effect.gen(function* () {
       const exporting = ToolCall.make({ id: 'call_0', name: 'export', params: { format: 'csv' } })
 
@@ -221,19 +221,19 @@ describe('a loop resume after a pause', () => {
         call: bergen
       })
 
-      // `tool-run-turns.test.ts`'s pause: turn 1 handed `call_0` to a background owner, turn 2
+      // `tool-run-steps.test.ts`'s pause: step 1 handed `call_0` to a background owner, step 2
       // reused the id for a call waiting on its approval.
       const paused = applyEvents(initial, [
-        ...modelTurn(1, startedExport, exporting),
+        ...modelStep(1, startedExport, exporting),
         ToolExecutionStarted.make({ ...host(), call: exporting }),
         ToolExecutionAccepted.make({ ...host(), call: exporting, result: accepted }),
-        ...modelTurn(2, turnTwo, bergen),
+        ...modelStep(2, stepTwo, bergen),
         ToolApprovalRequested.make({ ...host(), call: bergen, request: approval }),
         AgentAwaitingInput.make({
           ...host(),
           requests: [approval],
-          messages: [startedExport, acknowledged, turnTwo],
-          turns: 2,
+          messages: [startedExport, acknowledged, stepTwo],
+          steps: 2,
           usage: zeroAgentUsage
         })
       ])
@@ -252,7 +252,7 @@ describe('a loop resume after a pause', () => {
           UserMessage.make({ content: 'Export, then Bergen' }),
           startedExport,
           acknowledged,
-          turnTwo
+          stepTwo
         ],
         tools: [gatedWeatherDef],
         hitlResponses: [
@@ -284,7 +284,7 @@ describe('a loop resume after a pause', () => {
     })
   )
 
-  it.effect("acts on the paused question, not an earlier turn's completed call", () =>
+  it.effect("acts on the paused question, not an earlier step's completed call", () =>
     Effect.gen(function* () {
       const prompts = [
         QuestionPrompt.make({ id: 'unit', prompt: 'Celsius or Fahrenheit?' })
@@ -302,26 +302,26 @@ describe('a loop resume after a pause', () => {
       })
 
       const paused = applyEvents(initial, [
-        ...modelTurn(1, turnOne, oslo),
+        ...modelStep(1, stepOne, oslo),
         ToolExecutionStarted.make({ ...host(), call: oslo }),
         ToolExecutionCompleted.make({
           ...host(),
           call: oslo,
           result: ToolResult.make({ toolCallId: 'call_0', content: '12C' })
         }),
-        ...modelTurn(2, asking, unit),
+        ...modelStep(2, asking, unit),
         QuestionRequested.make({ ...host(), request: question }),
         AgentAwaitingInput.make({
           ...host(),
           requests: [question],
-          messages: [turnOne, osloResult, asking],
-          turns: 2,
+          messages: [stepOne, osloResult, asking],
+          steps: 2,
           usage: zeroAgentUsage
         })
       ])
 
       const resumed = yield* resume({
-        messages: [UserMessage.make({ content: 'Weather?' }), turnOne, osloResult, asking],
+        messages: [UserMessage.make({ content: 'Weather?' }), stepOne, osloResult, asking],
         tools: [weatherDef, makeQuestionToolDef()],
         hitlResponses: [
           QuestionResponse.make({
@@ -340,7 +340,7 @@ describe('a loop resume after a pause', () => {
       expect(tags(batch)).toEqual(['AgentStart', 'QuestionAnswered', 'ToolExecutionCompleted'])
 
       // The answer reaches no run (the client dropped the pending question at `AgentStart`): it
-      // adds one, leaving the earlier turn's call.
+      // adds one, leaving the earlier step's call.
       expect(calls(applyEvents(paused, batch.slice(0, 2))).client).toEqual([
         'weather {"city":"Oslo"}:Completed',
         'QuestionAnswered'
@@ -361,20 +361,20 @@ describe('a loop resume after a pause', () => {
 describe('a loop resume of a call the client never saw', () => {
   // A host that streams without `AgentStart` relies on the local submit's run start.
   it.effect.each(['with AgentStart', 'without AgentStart'] as const)(
-    "adds the resumed call, leaving an earlier turn's call with its id (%s)",
+    "adds the resumed call, leaving an earlier step's call with its id (%s)",
     start =>
       Effect.gen(function* () {
-        // The person stopped the run while turn 2 streamed; the host committed turn 2 (`call_0`
+        // The person stopped the run while step 2 streamed; the host committed step 2 (`call_0`
         // reused for Bergen) without the client seeing it. "Go on" resumes the call.
         const stopped = applyEvents(initial, [
-          ...modelTurn(1, turnOne, oslo),
+          ...modelStep(1, stepOne, oslo),
           ToolExecutionStarted.make({ ...host(), call: oslo }),
           ToolExecutionCompleted.make({
             ...host(),
             call: oslo,
             result: ToolResult.make({ toolCallId: 'call_0', content: '12C' })
           }),
-          LLMStreamStart.make({ ...host(), turn: 2 })
+          LLMStreamStart.make({ ...host(), step: 2 })
         ])
 
         const goOn = UserMessage.make({ content: 'Go on' })
@@ -389,7 +389,7 @@ describe('a loop resume of a call the client never saw', () => {
         }
 
         const resumed = yield* resume({
-          messages: [UserMessage.make({ content: 'Weather?' }), turnOne, osloResult, turnTwo, goOn],
+          messages: [UserMessage.make({ content: 'Weather?' }), stepOne, osloResult, stepTwo, goOn],
           tools: [weatherDef]
         })
 
@@ -454,7 +454,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
 
   const user = UserMessage.make({ content: 'Weather in Oslo, then Bergen?' })
 
-  /** The earlier turn's run, which the host keeps beside the snapshot's messages. */
+  /** The earlier step's run, which the host keeps beside the snapshot's messages. */
   const osloRun = AgentToolRun.Completed({
     call: oslo,
     result: ToolResult.make({ toolCallId: 'call_0', content: '12C' }),
@@ -468,7 +468,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
   const afterCursor = (events: ReadonlyArray<AgentEvent>) =>
     events.filter(event => !Predicate.isTagged(event, 'AgentStart'))
 
-  it.effect("keeps a resumed approval's batch off an earlier turn's run", () =>
+  it.effect("keeps a resumed approval's batch off an earlier step's run", () =>
     Effect.gen(function* () {
       const approval = ToolApprovalRequest.make({
         requestId: 'approval:call_0',
@@ -478,12 +478,12 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
 
       // The person approved; the reconciled snapshot no longer holds the request as pending.
       const snapshot: Snapshot = {
-        messages: [user, turnOne, osloResult, turnTwo],
+        messages: [user, stepOne, osloResult, stepTwo],
         toolRuns: [osloRun]
       }
 
       const resumed = yield* resume({
-        messages: [user, turnOne, osloResult, turnTwo],
+        messages: [user, stepOne, osloResult, stepTwo],
         tools: [gatedWeatherDef],
         hitlResponses: [
           ToolApprovalResponse.make({
@@ -515,15 +515,15 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
   )
 
   it.effect(
-    "adds a resumed call the snapshot's messages lack, leaving an earlier turn's call",
+    "adds a resumed call the snapshot's messages lack, leaving an earlier step's call",
     () =>
       Effect.gen(function* () {
-        // The host stored the run's messages before turn 2 (`call_0` reused for Bergen) committed;
+        // The host stored the run's messages before step 2 (`call_0` reused for Bergen) committed;
         // the stopped batch resumes it.
-        const snapshot: Snapshot = { messages: [user, turnOne, osloResult], toolRuns: [osloRun] }
+        const snapshot: Snapshot = { messages: [user, stepOne, osloResult], toolRuns: [osloRun] }
 
         const resumed = yield* resume({
-          messages: [user, turnOne, osloResult, turnTwo],
+          messages: [user, stepOne, osloResult, stepTwo],
           tools: [weatherDef]
         })
 
@@ -540,32 +540,32 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
   )
 
   it('types the marked state with its run start, not a narrower start the input had', () => {
-    const modelStart: AgentChatTurnStart & { readonly run?: undefined } = {
+    const modelStart: AgentChatStepStart & { readonly run?: undefined } = {
       streamId: 'run-1',
-      turn: 2,
+      step: 2,
       after: Option.none()
     }
 
     const marked = markChatRunStart({
       ...makeAgentChatEventProjectionState(),
-      turnStart: modelStart
+      stepStart: modelStart
     })
 
-    expectTypeOf(marked.turnStart).toEqualTypeOf<AgentChatTurnStart>()
-    expect(marked.turnStart).toEqual({ streamId: '', turn: 0, after: Option.none(), run: true })
+    expectTypeOf(marked.stepStart).toEqualTypeOf<AgentChatStepStart>()
+    expect(marked.stepStart).toEqual({ streamId: '', step: 0, after: Option.none(), run: true })
 
-    const clientStart: AgentClientModelTurnStart = { streamId: 'run-1', turn: 2, firstRun: 0 }
-    const client = markAgentRunStart({ ...initialAgentClientState, turnStart: clientStart })
+    const clientStart: AgentClientModelStepStart = { streamId: 'run-1', step: 2, firstRun: 0 }
+    const client = markAgentRunStart({ ...initialAgentClientState, stepStart: clientStart })
 
-    expectTypeOf(client.turnStart).toEqualTypeOf<AgentClientTurnStart | undefined>()
-    expect(client.turnStart).toEqual({ streamId: '', turn: 0, firstRun: 0, run: true })
+    expectTypeOf(client.stepStart).toEqualTypeOf<AgentClientStepStart | undefined>()
+    expect(client.stepStart).toEqual({ streamId: '', step: 0, firstRun: 0, run: true })
   })
 
-  describe('taken mid-turn, while the turn runs its tool batch', () => {
-    // The turn's own later host events name calls in the snapshot's last message: they find them
+  describe('taken mid-step, while the step runs its tool batch', () => {
+    // The step's own later host events name calls in the snapshot's last message: they find them
     // as the same call, after the run start.
     const snapshot: Snapshot = {
-      messages: [user, turnOne, osloResult, turnTwo],
+      messages: [user, stepOne, osloResult, stepTwo],
       toolRuns: [osloRun, AgentToolRun.InputReady({ call: bergen })]
     }
 
@@ -577,7 +577,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
           call: bergen,
           result: ToolResult.make({ toolCallId: 'call_0', content: '9C' })
         }),
-        ...modelTurn(3, answer(done))
+        ...modelStep(3, answer(done))
       ]
 
       expect(calls(applyEvents(fromSnapshot(snapshot, true), events))).toEqual(all(ended))
@@ -595,8 +595,8 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
         AgentAwaitingInput.make({
           ...host(),
           requests: [approval],
-          messages: [turnOne, osloResult, turnTwo],
-          turns: 2,
+          messages: [stepOne, osloResult, stepTwo],
+          steps: 2,
           usage: zeroAgentUsage
         })
       ]
@@ -607,16 +607,16 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
     })
   })
 
-  describe('taken mid-turn, while the turn streams its model call', () => {
-    // The cursor lies past turn 2's `LLMStreamStart`; its model events name their execution's turn
-    // (`executionTurn`, as the vercel-workflows sequencer sets it), so the rebuilt state starts
-    // turn 2 from the first one and a reused `call_0` never lands on turn 1's call.
-    const snapshot: Snapshot = { messages: [user, turnOne, osloResult], toolRuns: [osloRun] }
+  describe('taken mid-step, while the step streams its model call', () => {
+    // The cursor lies past step 2's `LLMStreamStart`; its model events name their execution's step
+    // (`executionStep`, as the vercel-workflows sequencer sets it), so the rebuilt state starts
+    // step 2 from the first one and a reused `call_0` never lands on step 1's call.
+    const snapshot: Snapshot = { messages: [user, stepOne, osloResult], toolRuns: [osloRun] }
 
-    const tagged = (executionId: string, turn: number) => ({
+    const tagged = (executionId: string, step: number) => ({
       ...host(),
       executionId,
-      executionTurn: turn
+      executionStep: step
     })
 
     const batch = (call: ToolCall, content: string) => [
@@ -628,26 +628,26 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       })
     ]
 
-    const turnThree = [
-      LLMStreamStart.make({ ...tagged('step-3:1', 3), turn: 3 }),
+    const stepThree = [
+      LLMStreamStart.make({ ...tagged('step-3:1', 3), step: 3 }),
       AssistantMessageEvent.make({ ...tagged('step-3:1', 3), message: answer(done) })
     ]
 
-    it("starts the turn from its first model event, off an earlier turn's call", () => {
+    it("starts the step from its first model event, off an earlier step's call", () => {
       const events = [
         ToolInputEnd.make({ ...tagged('step-2:1', 2), call: bergen }),
-        AssistantMessageEvent.make({ ...tagged('step-2:1', 2), message: turnTwo }),
+        AssistantMessageEvent.make({ ...tagged('step-2:1', 2), message: stepTwo }),
         ...batch(bergen, '9C'),
-        ...turnThree
+        ...stepThree
       ]
 
       expect(calls(applyEvents(fromSnapshot(snapshot, true), events))).toEqual(all(ended))
 
       const started = applyEvents(fromSnapshot(snapshot, true), events.slice(0, 1))
 
-      expect(started.client.turnStart).toMatchObject({ streamId: 'run-1', turn: 2, firstRun: 1 })
-      expect(started.projection.turnStart).toMatchObject({ streamId: 'run-1', turn: 2 })
-      expect(started.chat.turnStart).toMatchObject({ streamId: 'run-1', turn: 2 })
+      expect(started.client.stepStart).toMatchObject({ streamId: 'run-1', step: 2, firstRun: 1 })
+      expect(started.projection.stepStart).toMatchObject({ streamId: 'run-1', step: 2 })
+      expect(started.chat.stepStart).toMatchObject({ streamId: 'run-1', step: 2 })
     })
 
     it('folds the missed start into status as the real start would', () => {
@@ -656,7 +656,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       const missed = applyEvents(fromSnapshot(snapshot, true), [delta])
 
       const seen = applyEvents(fromSnapshot(snapshot, true), [
-        LLMStreamStart.make({ ...tagged('step-2:1', 2), turn: 2 }),
+        LLMStreamStart.make({ ...tagged('step-2:1', 2), step: 2 }),
         delta
       ])
 
@@ -668,12 +668,12 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       })
 
       // A host folding status beside the projection folds the missed start, then the event.
-      const step = stepAgentChatProjection(fromSnapshot(snapshot, true).projection, delta)
+      const projected = stepAgentChatProjection(fromSnapshot(snapshot, true).projection, delta)
 
-      expect(step.missedStart).toEqual(
-        LLMStreamStart.make({ turn: 2, executionId: 'step-2:1', streamId: 'run-1' })
+      expect(projected.missedStart).toEqual(
+        LLMStreamStart.make({ step: 2, executionId: 'step-2:1', streamId: 'run-1' })
       )
-      expect(step.statusEvent).toBe(delta)
+      expect(projected.statusEvent).toBe(delta)
 
       // A stale missed start moves nothing.
       const later = applyEvents(fromSnapshot(snapshot, true), [delta]).projection
@@ -739,12 +739,12 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       expect(texts(answered.projection.chatMessages)).toEqual(done)
       expect(texts(answered.chat.chatMessages)).toEqual(done)
 
-      // A newer execution of the turn, its start seen or missed, removes the draft with the rest of
+      // A newer execution of the step, its start seen or missed, removes the draft with the rest of
       // the superseded execution's output, in every reducer.
       const newer = LLMTextDelta.make({ ...tagged('step-2:2', 2), text: 'Oslo again' })
 
       for (const events of [
-        [LLMStreamStart.make({ ...tagged('step-2:2', 2), turn: 2 }), newer],
+        [LLMStreamStart.make({ ...tagged('step-2:2', 2), step: 2 }), newer],
         [newer]
       ]) {
         const superseded = applyEvents(resumed, events)
@@ -766,31 +766,31 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
 
       const events = [
         ToolInputEnd.make({ ...tagged('step-2:1', 2), call: stockholm }),
-        LLMStreamStart.make({ ...tagged('step-2:2', 2), turn: 2 }),
+        LLMStreamStart.make({ ...tagged('step-2:2', 2), step: 2 }),
         ToolInputEnd.make({ ...tagged('step-2:2', 2), call: bergen }),
-        AssistantMessageEvent.make({ ...tagged('step-2:2', 2), message: turnTwo }),
+        AssistantMessageEvent.make({ ...tagged('step-2:2', 2), message: stepTwo }),
         // The superseded execution keeps streaming; its events drop.
         AssistantMessageEvent.make({
           ...tagged('step-2:1', 2),
           message: answer('Now Stockholm', [stockholm])
         }),
         ...batch(bergen, '9C'),
-        ...turnThree
+        ...stepThree
       ]
 
       expect(calls(applyEvents(fromSnapshot(snapshot, true), events))).toEqual(all(ended))
     })
 
-    it('drops an unseen execution of a turn the run moved past', () => {
+    it('drops an unseen execution of a step the run moved past', () => {
       const stockholm = weather('Stockholm')
 
       const events = [
         ToolInputEnd.make({ ...tagged('step-2:1', 2), call: bergen }),
-        // A losing execution of turn 1 the snapshot already committed.
+        // A losing execution of step 1 the snapshot already committed.
         ToolInputEnd.make({ ...tagged('step-1:2', 1), call: stockholm }),
-        AssistantMessageEvent.make({ ...tagged('step-2:1', 2), message: turnTwo }),
+        AssistantMessageEvent.make({ ...tagged('step-2:1', 2), message: stepTwo }),
         ...batch(bergen, '9C'),
-        ...turnThree
+        ...stepThree
       ]
 
       expect(calls(applyEvents(fromSnapshot(snapshot, true), events))).toEqual(all(ended))

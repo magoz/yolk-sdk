@@ -34,7 +34,7 @@ export class WorkflowHitlPause extends Schema.Class<WorkflowHitlPause>('Workflow
   /**
    * The `eventId` of the pause's `AgentAwaitingInput`: what the client sees, and names with its
    * answer. Request ids alone are ambiguous: a request pends again after an invalid answer, and
-   * providers reuse tool call ids across turns.
+   * providers reuse tool call ids across steps.
    */
   pauseId: Schema.String,
   hookToken: Schema.String,
