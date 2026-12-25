@@ -95,7 +95,7 @@ const isStreamingPart = (part: AgentChatPart) =>
  *    is still streaming, and no call is left `Called` while a finished part holds an `Equal`
  *    call (a stuck card beside its result, #449).
  *
- * A turn here is a user turn (`turnId`), unless `modelSteps` names the model turn of the messages
+ * A turn here is a user turn (`turnId`), unless `modelSteps` names the model step of the messages
  * (message id to a key; a fold that knows which model step created each message, as the property
  * generators do): then 4 and the stuck-card check of 5 compare only messages of one model step,
  * and skip messages it does not name. A model polling a call with a reused id repeats it in every

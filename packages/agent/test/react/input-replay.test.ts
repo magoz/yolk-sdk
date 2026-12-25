@@ -80,7 +80,7 @@ const project = (messages: ReadonlyArray<AgentMessage>, events: ReadonlyArray<Ag
 for (const mode of ['fresh', 'resume']) {
   describe(`input replay from ${mode} full run`, () => {
     for (const outcome of ['malformed', 'unavailable', 'submitted', 'cancelled']) {
-      it.effect(`preserves the canonical ${outcome} result on the next browser step`, () =>
+      it.effect(`preserves the canonical ${outcome} result on the next browser turn`, () =>
         Effect.gen(function* () {
           const toolSet = yield* resolveTools([{ id: 'inputs', tools: [registration] }], {})
 

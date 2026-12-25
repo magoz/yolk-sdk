@@ -990,7 +990,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   the last user message does not append it again: it is built in the terminal's order in its card's
   ids (`reusedNoteCard`: the build's turn and instructions; the terminal decides every instruction
   it holds, and the card keeps before them only the ones it does not hold, each occurrence once),
-  and a shown message the terminal lacks stays after the shown note it followed, in its step
+  and a shown message the terminal lacks stays after the shown note it followed, in its turn
   (`shownNoteCards`: `Equal.equals` on the note as it was sent, queues in `Hash.hash` buckets, once
   each). Known limit: a note shown mid-stream in a step whose terminal commits another execution's
   answer ends up after that answer. Inserted notes take the next `sequence`, so array order, not

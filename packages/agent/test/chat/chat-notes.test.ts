@@ -92,7 +92,7 @@ const build = (messages: ReadonlyArray<AgentMessage>) =>
   })
 
 describe('notes in the chat projection', () => {
-  it('builds note messages in the current step, never as user messages', () => {
+  it('builds note messages in the current turn, never as user messages', () => {
     const messages = build(transcript)
 
     expect(messages.map(message => message.role)).toEqual([
@@ -412,7 +412,7 @@ describe('notes in the chat projection', () => {
     expect(fold([owner, note, set], [note, answer, set])).toEqual([owner, note, answer, set])
   })
 
-  it('shows a shown note the terminal lacks in the step of the note it followed', () => {
+  it('shows a shown note the terminal lacks in the turn of the note it followed', () => {
     const first = NoteMessage.make({ from: subagentNote.from, content: 'A' })
     const second = NoteMessage.make({ from: subagentNote.from, content: 'B' })
     const missed = UserMessage.make({ content: 'missed' })

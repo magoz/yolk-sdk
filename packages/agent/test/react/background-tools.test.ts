@@ -203,7 +203,7 @@ it('preserves the whole accepted call across all active replays, end and a new s
   for (const boundary of [
     undefined,
     AgentEnd.make({ messages: transcript, steps: 1, usage: zeroAgentUsage }),
-    UserMessageEvent.make({ message: UserMessage.make({ content: 'next step' }) })
+    UserMessageEvent.make({ message: UserMessage.make({ content: 'next turn' }) })
   ]) {
     if (boundary !== undefined) apply(boundary)
 

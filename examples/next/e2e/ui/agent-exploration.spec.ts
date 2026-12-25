@@ -196,8 +196,8 @@ test('generated sends, Stops and transport failures preserve the transcript', as
 
         const expected: Array<ReturnType<typeof history>> = []
 
-        for (const [i, step] of submitted.entries()) {
-          expected.push({ role: 'user', text: step })
+        for (const [i, turn] of submitted.entries()) {
+          expected.push({ role: 'user', text: turn })
           expect(requests[i]).toEqual(expected)
 
           if (outcomes[i] === 'finish' || outcomes[i] === 'drain')
