@@ -22,6 +22,7 @@ import {
 import { ActionResult } from '../result.ts'
 import {
   extractEmailAddress,
+  isEmailAddress,
   mailboxOf,
   reachesOwner,
   splitAddresses,
@@ -1460,6 +1461,7 @@ const sendAsEmailsFromOutput = (output: GmailListSendAsOutput) =>
     (output.sendAs ?? [])
       .flatMap(sendAs => (sendAs.sendAsEmail === undefined ? [] : [sendAs.sendAsEmail]))
       .map(extractEmailAddress)
+      .filter(isEmailAddress)
   )
 
 const fetchSendAsOutput = (token: string) =>
@@ -1541,7 +1543,7 @@ const detectReplyFromAddress = (
 const headerAddresses = (message: GmailMessageOutput, name: string) =>
   splitAddresses(headerValue(message, name))
     .map(writtenAddress)
-    .filter(address => extractEmailAddress(address).includes('@'))
+    .filter(address => isEmailAddress(extractEmailAddress(address)))
 
 const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
   const seen = new Set<string>()
@@ -2406,7 +2408,7 @@ const gmailDraftReplyEnvelope = (
 
     const requestedFrom = input.from
 
-    // Every alias, or no draft: with one missing, the owner would be taken for someone to answer.
+    // No draft without the aliases: the owner would be taken for someone to answer.
     const sendAsEmails = yield* fetchSendAsEmails(token)
 
     if (Predicate.isTagged(sendAsEmails, 'Failure')) return sendAsEmails

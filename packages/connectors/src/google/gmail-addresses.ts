@@ -122,8 +122,21 @@ const textOf = (pieces: ReadonlyArray<HeaderPiece>) =>
     .join('')
     .trim()
 
+/** An encoded word (`=?utf-8?Q?…?=`), which may not be quoted: a reader would show its code. */
+const encodedWord = /=\?[^?\s]+\?[bq]\?[^?\s]*\?=/giu
+
 /** What may not stand in a name outside quotes: a reader would take it for structure. */
-const nameMarks = new Set(['<', '>', '@', ',', ';', ':', '"', '(', ')'])
+const nameMark = /[<>@,;:"()]/u
+
+const dotAtom = String.raw`[^\s"(),:;<>@[\\\]]+`
+
+const oneAddress = new RegExp(
+  String.raw`^(?:"(?:[^"\\]|\\.)*"|${dotAtom})@(?:\[[^\s[\]]*\]|${dotAtom})$`,
+  'u'
+)
+
+/** Whether an email address is exactly one: brackets can hold two (`<a@x.org, b@x.org>`). */
+export const isEmailAddress = (email: string) => oneAddress.test(email)
 
 /**
  * The name and email address in one of `splitAddresses`' entries: the address is what the last
@@ -138,7 +151,8 @@ export const mailboxOf = (value: string) => {
   const namePieces = isBracketed ? pieces.slice(0, open) : []
   const name = textOf(namePieces)
 
-  const isUnsafe = namePieces.some(piece => piece.kind === 'text' && nameMarks.has(piece.text))
+  const bareName = textOf(namePieces.filter(piece => piece.kind === 'text'))
+  const isUnsafe = nameMark.test(bareName.replace(encodedWord, ''))
 
   return {
     name: isUnsafe ? `"${name.replace(/["\\]/gu, String.raw`\$&`)}"` : name,
@@ -150,11 +164,11 @@ export const mailboxOf = (value: string) => {
   }
 }
 
-/** One of `splitAddresses`' entries as it is written in a header. */
+/** One of `splitAddresses`' entries as a header holds it; what is no address keeps its brackets. */
 export const writtenAddress = (value: string) => {
   const { name, email } = mailboxOf(value)
 
-  return name === '' ? email : `${name} <${email}>`
+  return name === '' && isEmailAddress(email) ? email : `${name} <${email}>`.trim()
 }
 
 /** The email address in one of `splitAddresses`' entries, in lower case. */

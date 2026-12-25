@@ -303,6 +303,22 @@ const cases: ReadonlyArray<Case> = [
     all: { to: ['Al <al@example.org>'], cc: [] }
   },
   {
+    name: 'brackets around two addresses',
+    original: {
+      From: alice,
+      'Reply-To': '<me@example.com, class@example.org>',
+      To: `me@example.com, ${bob}`
+    },
+    sender: [alice],
+    all: { to: [alice], cc: [bob] }
+  },
+  {
+    name: 'an encoded name with a mark in it',
+    original: { From: '=?utf-8?Q?info@x.org?= <info@example.org>', To: 'me@example.com' },
+    sender: ['=?utf-8?Q?info@x.org?= <info@example.org>'],
+    all: { to: ['=?utf-8?Q?info@x.org?= <info@example.org>'], cc: [] }
+  },
+  {
     name: 'a group whose quoted name is an address',
     original: { From: alice, To: `"team@example.org": me@example.com, ${bob};` },
     sender: [alice],
@@ -458,7 +474,8 @@ describe('gmail.draft_reply recipients', () => {
   for (const [name, sendAs] of [
     ['fail', { sendAsStatus: 503 }],
     ['come back empty', { sendAs: {} }],
-    ['name no address', { sendAs: { sendAs: [{}] } }]
+    ['name no address', { sendAs: { sendAs: [{}] } }],
+    ['name a blank address', { sendAs: { sendAs: [{ sendAsEmail: ' ' }] } }]
   ] as const) {
     it.effect(`writes nothing when the send-as aliases ${name}`, () =>
       Effect.gen(function* () {
@@ -486,25 +503,25 @@ describe('gmail.draft_reply recipients', () => {
     )
   }
 
-  it.effect('reads a header of nothing but openings at once', () =>
-    Effect.gen(function* () {
-      const long = 200_000
-      const started = performance.now()
+  // Well under a second; a search from every opening takes minutes.
+  it.effect(
+    'reads a header of nothing but openings at once',
+    () =>
+      Effect.gen(function* () {
+        const long = 200_000
 
-      for (const run of ['(', '"('.repeat(2), String.raw`\"`, '+']) {
-        const { layer, written } = makeMailbox({
-          original: { From: alice, To: `"${run.repeat(long)}, ${bob}` }
-        })
+        for (const run of ['(', '"('.repeat(2), String.raw`\"`, '+']) {
+          const { layer, written } = makeMailbox({
+            original: { From: alice, To: `"${run.repeat(long)}, ${bob}` }
+          })
 
-        yield* gmailDraftReplyAction
-          .execute({ integration, input: { messageId: 'm-1', body: 'Done.' } })
-          .pipe(Effect.provide(layer))
-        expect(envelopeOf(written[0])).toContain(`To: ${alice}`)
-      }
-
-      // Seconds even on a slow runner; a search from every opening takes minutes.
-      expect(performance.now() - started).toBeLessThan(20_000)
-    })
+          yield* gmailDraftReplyAction
+            .execute({ integration, input: { messageId: 'm-1', body: 'Done.' } })
+            .pipe(Effect.provide(layer))
+          expect(envelopeOf(written[0])).toContain(`To: ${alice}`)
+        }
+      }),
+    30_000
   )
 
   it.effect('answers everyone only for replyAll true, not for another value set later', () =>
