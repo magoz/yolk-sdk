@@ -93,7 +93,7 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * - Round trip: there, `buildAgentChatMessages(toAgentMessages(chat))` shows the chat itself.
  *
  * What the generator leaves out on purpose (each is a by-design limit of a live fold, not a bug):
- * - a client that missed part of a run: a turn is either seen live or only through its terminal
+ * - a client that missed part of a turn: a turn is either seen live or only through its terminal
  *   (`seen: false`), because the terminal's turn messages are appended only to a chat that shows no
  *   answer to its last question;
  * - a steer, a stop or a resume in a turn seen only through its terminal: none of them is in the
@@ -206,7 +206,7 @@ type ChatResponse = {
     | 'ReplayedTerminal'
     | 'Deleted'
     /** A delete with rounds after the deleted one, which must stay as they were (I2). */
-    | 'DeletedWithLaterTurns'
+    | 'DeletedWithLaterRounds'
     | 'Edited'
     | 'EditedUnseen'
     | 'Regenerated'
@@ -626,7 +626,7 @@ const applyEdit = (
       edited,
       respond(
         roundEnd(session.transcript, transcriptIndex) < session.transcript.length
-          ? 'DeletedWithLaterTurns'
+          ? 'DeletedWithLaterRounds'
           : 'Deleted'
       )
     ]
@@ -1190,7 +1190,7 @@ const ids = (messages: ReadonlyArray<AgentChatMessage>) => messages.map(message 
 const editKindOf = (response: ChatResponse): EditKind | undefined =>
   Match.value(response).pipe(
     Match.withReturnType<EditKind | undefined>(),
-    Match.tag('Deleted', 'DeletedWithLaterTurns', () => 'Delete'),
+    Match.tag('Deleted', 'DeletedWithLaterRounds', () => 'Delete'),
     Match.tag('Edited', 'EditedUnseen', () => 'Edit'),
     Match.tag('Regenerated', 'RegeneratedUnseen', () => 'Regenerate'),
     Match.orElse(() => undefined)
@@ -1435,7 +1435,7 @@ describe('the chat fold, simulated (model-based testing)', () => {
               'Replay->Replayed',
               'Replay->ReplayedTerminal',
               'Delete->Deleted',
-              'Delete->DeletedWithLaterTurns',
+              'Delete->DeletedWithLaterRounds',
               'Edit->Edited',
               'Edit->EditedUnseen',
               'Regenerate->Regenerated',

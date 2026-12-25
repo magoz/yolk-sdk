@@ -6,7 +6,7 @@
 
 The agent's whole response is now a turn everywhere in code; it was a run. A person's message with the turns that answer it is a round; the chat called it a turn. Saved and sent data does not change (ADR 0027).
 
-Rename the steps of this release first, then the rounds, then the turns: `turnId`, `turnStart` and `AgentClientTurnStart` come back with another meaning.
+Rename the steps of this release first, then the rounds, then the turns: `turnId` and `AgentClientTurnStart` come back with another meaning.
 
 Rounds:
 
@@ -28,14 +28,14 @@ Turns:
 | `runEndpoint`, `onRunId`                                                                                                             | `turnEndpoint`, `onTurnId`                                                                     |
 | `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                       | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
 | `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                            | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
-| `AgentExecutionRun`, `isReleasedAgentExecutionRun`                                                                                   | `AgentExecutionTurn`, `isReleasedAgentExecutionTurn`                                           |
+| `AgentExecutionRun`                                                                                                                  | `AgentExecutionTurn`                                                                           |
 | `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                             | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
 | `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                         | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
 | `runActive` of `reconcileAgentStatus`                                                                                                | `turnActive`                                                                                   |
 
 - `AgentToolRun` and `toolRuns`, the harness's `runId` and Workflow's run keep their names. So do error texts and the names inside `structuredContent`.
 - The runtime session events, `SubagentStatusEntry`, `NoteFromSubagent`, `NoteReplyTo` and chat messages now have other names in code than in JSON. Encode them through their Schema before you save or send them.
-- Runtime session events are plain objects, no longer class instances: use `TurnStarted.make(...)` and compare `_tag`.
+- The five `Turn…` session events and `RoundDeleted` are plain objects, no longer class instances: use `TurnStarted.make(...)` and compare `_tag`. `InputAppended` and `HitlResponseAppended` stay classes.
 - The compiler misses an old name in a string, and in `{ ...input, parentRunId }` inside a conditional: search for the old names too.
 
 Breaking API: `Incompatible value: @yolk-sdk/agent/chat: initialAgentChatState`

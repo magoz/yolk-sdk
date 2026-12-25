@@ -634,7 +634,7 @@ Two options relax one check each. Both are predicates over the same input as `be
 - `admit` relaxes only the access check, for a write the host knows only reads (for example a remote
   tool its server marks read-only): `readOnlyNestedCallGate({ admit: ({ tool }) => readOnlyRemoteTools.has(tool.def.name) })`.
 - `admitModelCall` relaxes only the model check, for model calls whose cost the host accepts, such as
-  a bounded `classify` but not an open-ended child run:
+  a bounded `classify` but not an open-ended child turn:
   `readOnlyNestedCallGate({ admitModelCall: ({ tool }) => tool.def.name === 'classify' })`. It is
   asked only about tools marked `invokesModel`. An admitted call still has to read (effective
   access `read`, or `admit`), so a write marked `invokesModel` is still refused as `not_read`;

@@ -43,8 +43,7 @@ nested elsewhere (a stored failure's `AgentError`) would be saved under its new 
 ## Consequences
 
 - Hosts rename in one upgrade; the migration page lists the names. Some old names return with
-  another meaning (`turnId`, `turnStart`, `AgentClientTurnStart`), so the order of the renames
-  matters.
+  another meaning (`turnId`, `AgentClientTurnStart`), so the order of the renames matters.
 - Decision records before this one say run for a turn.
 - An event is decoded once. Decoding a decoded event fails when a renamed field is required
   (`AgentAwaitingInput`), and drops `executionStep` without an error when it is not

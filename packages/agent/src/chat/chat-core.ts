@@ -1013,7 +1013,7 @@ const withoutFailure = (state: AgentChatState): AgentChatState =>
 /**
  * The event the turn's status follows after an applied event (`state`: the projection after it),
  * `undefined` when it must not move it: a replayed start of an already settled call must not
- * reopen the run, and a pause blocks only on the requests the chat shows pending
+ * reopen the turn, and a pause blocks only on the requests the chat shows pending
  * (`pendingRequests`), none when every one names a call past its request (a replay the chat kept
  * as it was).
  */

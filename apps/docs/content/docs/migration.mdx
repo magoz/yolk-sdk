@@ -80,7 +80,7 @@ Turns:
 | `runEndpoint`, `onRunId`                                                                                                             | `turnEndpoint`, `onTurnId`                                                                     |
 | `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                       | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
 | `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                            | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
-| `AgentExecutionRun`, `isReleasedAgentExecutionRun`                                                                                   | `AgentExecutionTurn`, `isReleasedAgentExecutionTurn`                                           |
+| `AgentExecutionRun`                                                                                                                  | `AgentExecutionTurn`                                                                           |
 | `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                             | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
 | `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                         | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
 | `runActive` of `reconcileAgentStatus`                                                                                                | `turnActive`                                                                                   |
@@ -93,8 +93,10 @@ Turns:
   save or send them, and decode what you read.
 - Workflow step inputs, step results and run results keep `turn`, `turns`, `maxTurns` and
   `MaxTurnsExceeded`, because the platform saves them as they are.
-- Protocol events are plain objects. Replace `event instanceof AgentEnd` with
-  `Predicate.isTagged(event, 'AgentEnd')`, and `new AgentError(...)` with `AgentError.make(...)`.
+- Protocol events, the five `Turn…` session events and `RoundDeleted` are plain objects, no longer
+  class instances. Replace `event instanceof AgentEnd` with `Predicate.isTagged(event, 'AgentEnd')`,
+  and `new AgentError(...)` with `AgentError.make(...)`. `InputAppended` and `HitlResponseAppended`
+  stay classes.
 - Decode an event once. On an event you already have, for example inside a stream,
   `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` now fails, and decoding a delta drops its
   `executionStep` without an error, so a client that joined mid-step can lose the step.

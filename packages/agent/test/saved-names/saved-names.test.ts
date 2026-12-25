@@ -42,7 +42,7 @@ import { isLoopName, readSavedNames, SavedNames } from './read-saved-names.ts'
 //   `executions`, `turnStart` and `hitlPauses`.
 // - `subagent-results.ndjson`: a finished and an accepted subagent's tool result, whose
 //   `structuredContent` has no Schema.
-// - `names.json`: every saved object and value using the loop's words (turn, turn, step, round).
+// - `names.json`: every saved object and value using the loop's words (turn, run, step, round).
 
 const read = (file: string) => readFileSync(new URL(`recorded/${file}`, import.meta.url), 'utf8')
 

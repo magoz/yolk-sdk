@@ -469,15 +469,16 @@ describe('notes in the chat projection', () => {
     Effect.gen(function* () {
       const codec = Schema.toCodecJson(AgentChatMessageSchema)
 
-      const decoded = yield* Schema.decodeUnknownEffect(codec)({
-        id: 'm',
-        roundId: 't',
-        sequence: 0,
-        role: 'note',
-        parts: []
-      }).pipe(Effect.result)
+      const saved = { id: 'm', turnId: 't', sequence: 0, role: 'note', parts: [] }
 
-      expect(Result.isFailure(decoded)).toBe(true)
+      const decode = (message: unknown) =>
+        Schema.decodeUnknownEffect(codec)(message).pipe(Effect.result)
+
+      const withSender = yield* decode({ ...saved, note: { from: { _tag: 'Parent' } } })
+      const withoutSender = yield* decode(saved)
+
+      expect(Result.isSuccess(withSender)).toBe(true)
+      expect(Result.isFailure(withoutSender)).toBe(true)
     })
   )
 

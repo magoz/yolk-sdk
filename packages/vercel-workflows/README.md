@@ -499,9 +499,9 @@ Open cases:
   start they saw (a replayed or late request or tool-batch event for a call that step lacks, or
   holds as another call reusing the id, acts on the earlier part holding the same call, an answer on
   the part holding its request), and `reduceAgentEvents` scopes its tool runs the same way (one run
-  per step for a reused id). `AgentStart` and a local submit record a run start, so a resumed run's
-  tool batch before its next model step stays on the paused call (#352); a host that rebuilds its
-  state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
+  per step for a reused id). `AgentStart` and a local submit record a turn start, so a resumed
+  turn's tool batch before its next model step stays on the paused call (#352); a host that rebuilds
+  its state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
   `markChatTurnStart` / `markAgentTurnStart` (#355). A client that joined mid-step, or rebuilt from
   a snapshot taken mid-step, starts that step from its first tagged event (`executionTurn`), and its
   host events find calls in the snapshot as the same call. The limit left: model events without

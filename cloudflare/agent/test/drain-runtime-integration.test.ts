@@ -305,7 +305,7 @@ const waitingApprovalRequest = (log: RuntimeSessionEventLog): HitlRequest => {
   const stored = requireStoredEvent(log, 'TurnAwaitingInput')
 
   if (!Predicate.isTagged(stored.event, 'TurnAwaitingInput')) {
-    throw new Error('Expected RunAwaitingInput event payload')
+    throw new Error('Expected TurnAwaitingInput event payload')
   }
 
   const request = stored.event.requests[0]
@@ -321,7 +321,7 @@ const failedError = (log: RuntimeSessionEventLog) => {
   const stored = requireStoredEvent(log, 'TurnFailed')
 
   if (!Predicate.isTagged(stored.event, 'TurnFailed')) {
-    throw new Error('Expected RunFailed event payload')
+    throw new Error('Expected TurnFailed event payload')
   }
 
   return stored.event.error
@@ -1013,7 +1013,7 @@ describe('Cloudflare drain-runtime composition', () => {
               const completedEvent = requireStoredEvent(completed, 'TurnCompleted').event
 
               if (!Predicate.isTagged(completedEvent, 'TurnCompleted')) {
-                throw new Error('Expected RunCompleted payload')
+                throw new Error('Expected TurnCompleted payload')
               }
 
               const toolResult = requireToolResult(completedEvent.messages)
@@ -1042,7 +1042,7 @@ describe('Cloudflare drain-runtime composition', () => {
       })
   )
 
-  it.effect('persists RunFailed for missing Done before and after partial output', () =>
+  it.effect('persists TurnFailed for missing Done before and after partial output', () =>
     Effect.gen(function* () {
       const runMissingDone = (input: {
         readonly content: string

@@ -10,7 +10,7 @@ Framework-agnostic client transport and state helpers for Yolk agents.
 - Non-empty `AgentTranscript` type.
 - Tool run lifecycle state.
 - HITL response submission helpers for approvals and questions.
-- Existing-run HITL resume helpers that POST only `hitlResponses`.
+- Existing-turn HITL resume helpers that POST only `hitlResponses`.
 - Typed transport errors; `BlobTextReadError` from the text file/blob helpers.
 - Terminal events (`AgentEnd`, `AgentError`, `AgentAwaitingInput`) end consumers while HTTP bodies
   drain to EOF.
@@ -22,7 +22,7 @@ Framework-agnostic client transport and state helpers for Yolk agents.
 - A request id alone does not say which pause an answer is for: pass the pause as `pause` to the
   HITL resume helpers (the `eventId` of the latest `AgentAwaitingInput` that asked). They send it as
   `?pause=<eventId>` on the POST only; continuation reads use `endpoint` as given. Track it with
-  `rememberHitlPause` (fold every event of every stream that reads the run: start, HITL resume,
+  `rememberHitlPause` (fold every event of every stream that reads the turn: start, HITL resume,
   replay) and read it with `hitlPauseFor` (below). A blank `pause` fails before the POST.
 - Endpoints the client rewrites (`startIndex` reads, the `pause` POST, the turn id path) keep how
   they were written: absolute (`https://host/path`), network-path (`//host/path`; it keeps the host

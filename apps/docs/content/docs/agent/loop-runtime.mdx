@@ -95,7 +95,7 @@ Your route converts the stream to NDJSON/SSE and provides provider/tool layers.
 
 ## Append-backed runtime
 
-Use this when your server stores every input/run/result in `SessionEventStore`. This fits Durable Objects, databases, or other append logs:
+Use this when your server stores every input, turn and result in `SessionEventStore`. This fits Durable Objects, databases, or other append logs:
 
 ```ts
 const stream = runRuntime(

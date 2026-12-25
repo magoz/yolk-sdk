@@ -351,7 +351,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
   it("runs a later turn's call whose id the transcript acknowledged for a background call", () => {
     // Turn 1 hands `call_0` to a background owner; its transcript acknowledges it. Turn 2 reuses
     // it.
-    const firstRun = [
+    const firstTurn = [
       AgentStart.make(host('run-1')),
       ...modelStep('tagged', 'model-1:1', 1, startedExport, exporting, 'run-1'),
       ...background('run-1'),
@@ -359,7 +359,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
       end([startedExport, acknowledged, working], 'run-1')
     ]
 
-    const secondRun = [
+    const secondTurn = [
       AgentStart.make(host('run-2')),
       UserMessageEvent.make({
         ...host('run-2'),
@@ -369,7 +369,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
       ...batch(bergen, result('9C'), 'run-2')
     ]
 
-    expect(runs(reduce([...firstRun, ...secondRun]))).toEqual([
+    expect(runs(reduce([...firstTurn, ...secondTurn]))).toEqual([
       'call_0 {"format":"csv"}:Accepted',
       'call_0 {"city":"Bergen"}:Completed'
     ])

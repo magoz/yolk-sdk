@@ -731,7 +731,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   one-shot context-overflow retry helpers (per stream, or per step with `retainForStep`). A
   `media_limit` rejection is never retried, here or in the harness: a text checkpoint would silently
   drop the media. Hosts own thresholds, summary wording, LLM summarization, durable storage, and
-  active-run guards.
+  active-turn guards.
 - Built-in token estimates are provider-neutral heuristics. `countTextTokens` improves selected
   message text/reasoning/inline text document/host-call (arguments included) estimates only; exact
   provider-request accounting must also include non-message input and vendor framing. Hosts may
@@ -791,7 +791,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   `answer`, also from a dropped `AssistantMessage`); `AgentStart` retires the turn so a reused
   `streamId` starts fresh. `AgentEnd`/`AgentAwaitingInput` reconcile every such step
   (`disputedAgentSteps`, latest first): the committed answer is the step's execution answer found in
-  the terminal's `messages` by `Equal.equals` (run-wide, not per step; only `step === event.steps`
+  the terminal's `messages` by `Equal.equals` (turn-wide, not per step; only `step === event.steps`
   can fall back to the last assistant message); when it is not the shown one, the reducers discard
   the shown execution's output (state: only runs still in a model-stream state, so a later reused-id
   call's run stays), and the chat puts the committed message where the step started (`After`,
@@ -1116,7 +1116,7 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   model guidance is host-neutral: registration supplies no status/wait tools or automatic delivery.
   Preserve model-visible lookup identities in acceptance text; structured metadata alone is not
   guaranteed to reach the provider.
-- Keep logical `subagent:<callId>` identity independent of physical turn ids. Status/wait
+- Keep logical `subagent:<callId>` identity independent of physical run ids. Status/wait
   observations use their own tool-call ids and must not duplicate original usage accounting. Host
   results marked `type: 'subagent_observation'` with the matching logical `subagent_run_id` suppress
   child completion (not tool completion); uncertainty/budget exhaustion must not claim a terminal

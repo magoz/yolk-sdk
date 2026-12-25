@@ -679,7 +679,7 @@ message.
 `@yolk-sdk/agent/compaction` provides pure budgeting, planning, estimation, checkpoint, and
 formatting utilities plus Effect-native context-transformer and provider-retry adapters. It does not
 summarize or persist checkpoints. Hosts own thresholds, summary policy, durable storage, and
-active-run guards. The one-shot context-overflow wrapper calls your host compactor.
+active-turn guards. The one-shot context-overflow wrapper calls your host compactor.
 
 ```ts
 import {
@@ -928,7 +928,7 @@ reads and replaces only its step's messages, every other message keeps its refer
 by message id redraws only what changed), and `seenEventIds` is a persistent `HashSet`. Step
 boundaries (`LLMStreamStart`, `AgentStart`, terminal events, errors) and events that add a message
 scan the chat once. The projection's executions ledger keeps one entry per model step it folded, in
-every run: a tagged event finds its execution from the latest turn back and skips ended or retired
+every turn: a tagged event finds its execution from the latest turn back and skips ended or retired
 turns, but a new execution's start reads the whole ledger, so a projection folding a long session
 pays that once per model step (`pnpm bench:chat` measures both). A host that receives events in
 batches folds each batch with `stepAgentChatProjectionAll(state, events, options)`: the projection
@@ -975,11 +975,11 @@ ids seen (`seenEventIds`), the executions and the HITL pauses, so the answering 
 its own. Events of the stream before the edit are then new again, and a host that replays them after
 an edit has them applied a second time: send the answering turn's stream only.
 
-| Edit            | Function, reducer action                                       | Keeps                                                                                                                     | Drops                                                                          |
-| --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, round id and sequence, its content replaced by one text part | every message after it                                                         |
-| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message or a note                                       | every message after it, and the message itself when it is an answer            |
-| Delete a round  | `deleteChatRound`, `AgentChatAction.DeleteRound`               | every other round as it was, those after it included                                                                      | every message of the target's turn (`roundId`: a question and what answers it) |
+| Edit            | Function, reducer action                                       | Keeps                                                                                                                     | Drops                                                                           |
+| --------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Edit a question | `editChatUserMessage`, `AgentChatAction.EditUserMessage`       | every message before it, and the message itself with its id, round id and sequence, its content replaced by one text part | every message after it                                                          |
+| Regenerate      | `regenerateChatMessagesFrom`, `AgentChatAction.RegenerateFrom` | every message before it, and the message itself when it is a user message or a note                                       | every message after it, and the message itself when it is an answer             |
+| Delete a round  | `deleteChatRound`, `AgentChatAction.DeleteRound`               | every other round as it was, those after it included                                                                      | every message of the target's round (`roundId`: a question and what answers it) |
 
 An unknown id answers `NotFound`, and editing a message that is not a user message answers
 `NotUserMessage`; neither changes the chat.
@@ -1183,7 +1183,7 @@ and turn that produced them, and `reduceAgentEvents`, `applyAgentEventToChatProj
 - A newer execution's `LLMStreamStart` supersedes the older one of that step: its provisional output
   (streaming text, its `AssistantMessage`, tool calls no host event acted on, restored to a call
   whose id it reused) is removed and its later events are dropped.
-- Only terminal events close a run: a start after its `AgentEnd`/`AgentError`, at or below the step
+- Only terminal events close a turn: a start after its `AgentEnd`/`AgentError`, at or below the step
   an `AgentAwaitingInput` paused, or for a step older than one its turn already started is dropped
   with its later events (known from the terminal's `streamId` even when no execution was seen).
   `AgentStart` begins a fresh turn.
@@ -1377,7 +1377,7 @@ request matching. Hosts expose the turn endpoints and validate access/response i
 `VoiceController`, and an optional `VoiceEventOutbox`. Configured `eventLog` captures events without
 an external stream consumer; omitting it never captures an ambient outbox. The returned event stream
 has one queue consumer and is not a broadcast subscription. Without a consumer, events accumulate in
-memory; hosts should normally drain it. Seeds turn during acquisition.
+memory; hosts should normally drain it. Seeds run during acquisition.
 
 Breaking 0.x migration: `makeVoiceController` no longer takes `options.transport`; provide
 `VoiceTransport` with `Effect.provideService`, or use `VoiceSession.layer`.
@@ -1530,7 +1530,7 @@ contract across the boundary.
 
 Any `makeTool` registration can opt into model-chosen background execution with `background: true`.
 The flag is inert until `resolveTools(modules, context, { backgroundHost })` receives a
-`BackgroundToolHost`, which asserts a real lifecycle owner (durable turn, queue, or session) exists.
+`BackgroundToolHost`, which asserts a real lifecycle owner (durable run, queue, or session) exists.
 Without a host, definitions, approval ids, and inline behavior are unchanged.
 
 - Activated tools advertise a required `{ execution: 'foreground' | 'background', arguments }`
@@ -1669,7 +1669,7 @@ or `RuntimeConfig.instructions`.
 
 Steps that hosts re-execute (Vercel Workflow's queue is at-least-once) must not repeat writes. Pass
 `resolveTools(modules, context, { ledger: { store } })` with a host-implemented durable
-`ToolLedgerStore` scoped to the run: every ledgered call (by default every non-`read` call plus the
+`ToolLedgerStore` scoped to the turn: every ledgered call (by default every non-`read` call plus the
 built-in `subagent` tool, top-level or nested in code mode) runs at most once per ledger key. Add
 custom delegation tools with `isLedgered`. Input and interaction tools are never ledgered; their
 at-most-once guarantee is the host's `InteractionHost` receipts. A different call under the same key

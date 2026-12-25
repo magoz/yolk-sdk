@@ -2828,7 +2828,7 @@ const appendTurnMessagesIfEmpty = (
   if (shown.size === 0) return built
 
   // Each terminal note builds exactly one note chat message, in order.
-  const noteRunIndices = turnMessages.flatMap((message, index) =>
+  const noteTurnIndices = turnMessages.flatMap((message, index) =>
     Predicate.isTagged(message, 'Note') ? [index] : []
   )
 
@@ -2840,7 +2840,7 @@ const appendTurnMessagesIfEmpty = (
     ...built.slice(kept.length).flatMap(message => {
       if (message.role !== 'note') return [message]
 
-      const cardIndex = shown.get(noteRunIndices[note] ?? -1)
+      const cardIndex = shown.get(noteTurnIndices[note] ?? -1)
       note += 1
 
       const card = cardIndex === undefined ? undefined : messages[cardIndex]
