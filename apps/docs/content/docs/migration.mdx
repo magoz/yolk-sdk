@@ -120,6 +120,19 @@ above are in code only.
 - The client validates a request's messages and HITL responses before sending them. An invalid one
   fails with `AgentTransportError` instead of reaching your server.
 
+### Next canary: Gmail reply drafts answer the sender
+
+`gmail.draft_reply` and `replyGmailDraftStreamed` used to put everyone from the original's From, To
+and Cc in To, and ignored Reply-To. They now answer only the sender. Pass `replyAll: true` to answer
+everyone. See [Gmail reply recipients](./integrations/connectors#gmail-reply-recipients).
+
+- If your host has its own input schema for this action, add an optional `replyAll` and pass it on.
+  Without it, a reply to everyone is no longer possible.
+- Tell the model that a reply goes to the sender only unless `replyAll` is `true`.
+- The output is now `GmailDraftReplyOutput`: Gmail's draft `id` and `message`, plus `to` and `cc`.
+  Show these where a person reviews the draft.
+- Update tests that expect the other recipients in To.
+
 ### Canary.196: Fastmail refuses a future-dated draft without its schedule
 
 `fastmail.send_verified_message` compares the draft's `Date`. If you save drafts dated in the future,

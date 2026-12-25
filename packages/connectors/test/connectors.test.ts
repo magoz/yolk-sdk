@@ -4681,7 +4681,7 @@ describe('@yolk-sdk/connectors', () => {
           message: {
             threadId: 'thread_1',
             raw: rawTextEmail({
-              to: ['Lead <lead@example.com>', 'Other <other@example.com>'],
+              to: ['Lead <lead@example.com>'],
               subject: 'Re: Hej',
               body: 'Tack',
               from: 'elina@speldosa.app',

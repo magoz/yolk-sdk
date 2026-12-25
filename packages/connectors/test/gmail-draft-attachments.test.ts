@@ -307,7 +307,10 @@ describe('Gmail draft attachments', () => {
         ])
 
         const result = yield* gmailDraftReplyAction
-          .execute({ integration, input: { messageId: 'msg_1', body: 'Tack', attachments } })
+          .execute({
+            integration,
+            input: { messageId: 'msg_1', body: 'Tack', replyAll: true, attachments }
+          })
           .pipe(Effect.provide(host.layer))
 
         expect(result._tag).toBe('Success')
@@ -324,7 +327,8 @@ describe('Gmail draft attachments', () => {
         expect(upload.metadata).toBe('{"message":{"threadId":"thread_1"}}')
         expect(draft.headers).toEqual([
           'From: elina@speldosa.app',
-          'To: Lead <lead@example.com>, Other <other@example.com>',
+          'To: Lead <lead@example.com>',
+          'Cc: Other <other@example.com>',
           'Subject: Re: Hej',
           'In-Reply-To: <msg_1@example.com>',
           'References: <root@example.com> <msg_1@example.com>'

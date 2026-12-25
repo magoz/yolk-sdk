@@ -986,6 +986,11 @@
   `README.md`, `apps/docs/content/docs/api-reference/emulators.mdx`) together. Gmail web still
   regenerates and wraps the text/plain alternative of a sent message; only the HTML keeps paragraphs
   whole.
+- Reply drafts answer the sender only (Reply-To, else From) on Gmail, Outlook and Fastmail. Replying
+  to everyone is an explicit input named `replyAll` (today Gmail only; use the same name elsewhere).
+  Gmail derives recipients in `replyRecipients`, shared by the action and `replyGmailDraftStreamed`,
+  and reports them as the output's `to`/`cc`; `test/gmail-draft-reply-recipients.test.ts` runs every
+  case through both.
 - Gmail draft attachments (`attachments` on `draft_compose`/`draft_update`/`draft_reply`,
   `GmailDraftAttachment` `{ filename, mimeType, contentBase64 }`, at most 10, 25 MiB decoded total,
   35 MiB decoded MIME): with a non-empty list the body MIME is 7-bit `multipart/mixed` under the

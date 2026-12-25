@@ -79,6 +79,7 @@ export {
   GmailDraftIdInput,
   gmailDraftReplyAction,
   GmailDraftReplyInput,
+  GmailDraftReplyOutput,
   gmailDraftUpdateAction,
   GmailDraftUpdateInput,
   GmailAttachmentBase64,

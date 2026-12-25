@@ -518,6 +518,12 @@ infer a matching alias from recipient headers. Google exports action-scoped OAut
 while `GoogleCombinedOAuthCredentialSlot` contains the existing broad-consent scope set (its
 `gmail.compose` grant already permits sending).
 
+`gmail.draft_reply` answers only the sender: To is the original's Reply-To, else its From, or, for a
+message the user sent, its To recipients. `replyAll: true` also puts the other To and Cc recipients
+in Cc. The user's own addresses (the account and its send-as aliases) are left out unless the
+original names nobody else. The output (`GmailDraftReplyOutput`) is Gmail's draft `id` and
+`message`, plus the draft's `to` and `cc`. `replyGmailDraftStreamed` does the same.
+
 Gmail draft compose, update, and reply inputs also take an optional `contentType`
 (`GmailDraftContentType`: `'text' | 'html'`; `text` when omitted). A `text` body is sent as 7-bit
 `multipart/alternative`: a text/plain part with the body (line breaks as CRLF) and a text/html part
