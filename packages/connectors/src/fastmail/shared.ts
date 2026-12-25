@@ -54,6 +54,18 @@ export const FastmailErrorCode = Schema.Literals([
   'fastmail_response_invalid'
 ])
 
+/** The same error with another message. Hosts react to the cause and code, so both stay. */
+export const reworded = (error: ConnectorError, message: string) =>
+  new ConnectorError({
+    cause: error.cause,
+    message,
+    connectorId: error.connectorId,
+    actionId: error.actionId,
+    slotId: error.slotId,
+    code: error.code,
+    underlying: error.underlying
+  })
+
 export const invalid = (message: string, code?: typeof FastmailErrorCode.Type) =>
   new ConnectorError({
     cause: 'validation_failed',

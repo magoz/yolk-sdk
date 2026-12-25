@@ -30,6 +30,13 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Canary.196: Fastmail refuses a future-dated draft without its schedule
+
+`fastmail.send_verified_message` compares the draft's `Date`. If you save drafts dated in the future,
+pass that time as `scheduledSendAt` to
+[schedule them](./connectors/fastmail#schedule-a-send). To send one immediately, replace it with
+`fastmail.draft_update` without `scheduledSendAt` first.
+
 ### Canary.194: more media limits recognized
 
 Messages such as "Image size must be less than 5 MB" are now `context_overflow` with

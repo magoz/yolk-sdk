@@ -215,6 +215,21 @@ export const address = Schema.String.check(
 
 export const senderName = Schema.String.check(Schema.isPattern(/^[^\p{Cc}]+$/u))
 
+const localTime = (value: string) => value.slice(0, 19)
+
+// JMAP Dates (RFC 8620 §1.4) have seconds and an offset. JavaScript rolls 30 February over.
+const isRealTime = (value: string) =>
+  Number.isFinite(Date.parse(value)) &&
+  localTime(new Date(`${localTime(value)}Z`).toISOString()) === localTime(value)
+
+export const FastmailScheduledSendAt = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/u),
+  Schema.makeFilter(isRealTime)
+).annotate({
+  description:
+    'Only to schedule the email: the exact future time with its offset, such as 2026-12-28T09:00:00+01:00. Give the same time to the draft and to its send. Omit it from both for an immediate send.'
+})
+
 export const draftContent = {
   from: address,
   fromName: Schema.optionalKey(senderName),
@@ -224,7 +239,8 @@ export const draftContent = {
     Schema.Array(
       Schema.Struct({ blobId: Id, name: Schema.NonEmptyString, type: Schema.NonEmptyString })
     )
-  )
+  ),
+  scheduledSendAt: Schema.optionalKey(FastmailScheduledSendAt)
 }
 
 export const draftFields = {
@@ -251,6 +267,8 @@ export const buildDraft = (
     cc: addresses(input.cc ?? []),
     bcc: addresses(input.bcc ?? []),
     subject: input.subject,
+    // Recipients see this Date header, and it cannot change once the draft is saved.
+    ...(input.scheduledSendAt !== undefined && { sentAt: input.scheduledSendAt }),
     [html ? 'htmlBody' : 'textBody']: [{ partId: 'text', type: html ? 'text/html' : 'text/plain' }],
     bodyValues: { text: { value: input.text } },
     attachments: (input.attachments ?? []).map(file => ({ ...file, disposition: 'attachment' }))
@@ -261,7 +279,7 @@ export const fastmailCreateDraftAction = defineAction({
   id: 'fastmail.create_draft',
   access: 'write',
   description:
-    'Save a text or HTML draft. Use the drafts mailbox ID and the sender address and name from get_identities. Attach previously uploaded blobs by ID.',
+    'Save a text or HTML draft. Does not send, even with scheduledSendAt. Use the drafts mailbox ID and the sender address and name from get_identities. Attach previously uploaded blobs by ID.',
   inputSchema: closedInput({ accountId, draftsMailboxId: Id, ...draftFields }),
   outputSchema: JmapResult,
   execute: ({ integration, input }) => {
@@ -273,21 +291,43 @@ export const fastmailCreateDraftAction = defineAction({
   }
 })
 
-// Move to Sent only when the server accepts the submission.
-export const submissionArgs = (input: {
-  readonly accountId?: string
-  readonly emailId: string
-  readonly identityId: string
-  readonly draftsMailboxId: string
-  readonly sentMailboxId: string
-}) => ({
+/** RFC 4865 HOLDUNTIL. Fastmail moves the email from Scheduled to Sent when it goes out. */
+export type Hold = {
+  readonly until: string
+  readonly scheduledMailboxId: string
+  readonly from: string
+  readonly recipients: ReadonlyArray<string>
+}
+
+// File the message only when the server accepts the submission. A hold needs an explicit envelope.
+export const submissionArgs = (
+  input: {
+    readonly accountId?: string
+    readonly emailId: string
+    readonly identityId: string
+    readonly draftsMailboxId: string
+    readonly sentMailboxId: string
+  },
+  hold?: Hold
+) => ({
   accountId: input.accountId,
-  create: { send: { emailId: input.emailId, identityId: input.identityId } },
+  create: {
+    send: {
+      emailId: input.emailId,
+      identityId: input.identityId,
+      ...(hold && {
+        envelope: {
+          mailFrom: { email: hold.from, parameters: { HOLDUNTIL: hold.until } },
+          rcptTo: Array.from(new Set(hold.recipients), email => ({ email }))
+        }
+      })
+    }
+  },
   onSuccessUpdateEmail: {
     '#send': {
       'keywords/$draft': null,
       [`mailboxIds/${input.draftsMailboxId}`]: null,
-      [`mailboxIds/${input.sentMailboxId}`]: true
+      [`mailboxIds/${hold?.scheduledMailboxId ?? input.sentMailboxId}`]: true
     }
   }
 })
@@ -296,7 +336,7 @@ export const fastmailSendMessageAction = defineAction({
   id: 'fastmail.send_message',
   access: 'destructive',
   description:
-    'Submit a saved draft once and move it to Sent on acceptance. After an unclear result look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
+    'Submit a saved draft once, immediately even if the draft has a scheduled time, and move it to Sent on acceptance. To schedule it use send_verified_message. After an unclear result look in Sent. A message missing there, still in Drafts or without a submission record may have been sent anyway, so never resend automatically.',
   inputSchema: closedInput({
     accountId,
     emailId: Id,
@@ -483,7 +523,7 @@ export const fastmailJmapActions = [
     'read',
     query,
     queried,
-    'Find submissions. The server can drop a record soon after sending, so no match does not mean the email was not sent.'
+    'Find submissions. Filter by undoStatus "pending" for scheduled emails. The server can drop a record soon after sending, so no match does not mean the email was not sent.'
   ),
   submission(
     'submission_query_changes',

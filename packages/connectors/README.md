@@ -450,9 +450,11 @@ For outbound HTTPS, allow `api.fastmail.com` for discovery. Both `api.fastmail.c
 For normalized mail use `fastmail.search`, `fastmail.get_message` and `fastmail.get_thread`.
 `fastmail.get_attachment` requires `ConnectorBinaryHttpClient` and a listed blob ID (25 MiB max).
 Drafts take an optional `fromName`. Review a saved draft, then use `fastmail.send_verified_message`,
-which submits it only if it still matches what you reviewed. `fastmail.draft_update` returns a
-replacement message ID. Batch operations return per-message outcomes in input order. For structured
-events use `fastmail.calendar_create_event` and `fastmail.calendar_update_event`.
+which submits it only if it still matches what you reviewed. To schedule it, save the draft and send
+it with the same `scheduledSendAt`; `fastmail.cancel_scheduled_send` stops it.
+`fastmail.draft_update` returns a replacement message ID. Batch operations return per-message
+outcomes in input order. For structured events use `fastmail.calendar_create_event` and
+`fastmail.calendar_update_event`.
 
 The four `fastmailConformanceCases` cover session discovery, full message, thread metadata and
 absent message reads. `pnpm conformance:fastmail` previews them offline. Live checks require an
@@ -468,7 +470,8 @@ submission can outlive a failed move to Sent, and its record can disappear soon 
 the
 [Fastmail guide](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/connectors/fastmail.mdx)
 for actions, host-only JMAP batches, blob and file transfers, and limitations. Tested against
-synthetic responses, plus one live check of reviewed sending (a new message and a reply).
+synthetic responses, plus live checks of reviewed sending (a new message and a reply) and of
+scheduling and cancelling a send.
 
 ## Google connector
 

@@ -933,7 +933,7 @@ describe('Fastmail', () => {
   )
   it('keeps host-only operations out of the action catalog and marks irreversible operations', () => {
     const actions = new Map(FastmailConnector.actions.map(action => [action.id, action.access]))
-    expect(actions.size).toBe(104)
+    expect(actions.size).toBe(105)
     expect(actions.size).toBe(FastmailConnector.actions.length)
 
     for (const [id, access] of actions) {

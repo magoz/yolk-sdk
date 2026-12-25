@@ -5,7 +5,7 @@ import { draftActions } from './drafts.ts'
 import { messageActions } from './messages.ts'
 import { mutationActions } from './mutations.ts'
 import { fastmailJmapActions } from './methods.ts'
-import { fastmailSendVerifiedMessageAction } from './sending.ts'
+import { fastmailCancelScheduledSendAction, fastmailSendVerifiedMessageAction } from './sending.ts'
 import { fastmailConnectorId } from './shared.ts'
 
 export {
@@ -48,7 +48,11 @@ export {
   hasCompleteBatchCoverage
 } from '../email-batch.ts'
 
-export { fastmailCreateDraftAction, fastmailSendMessageAction } from './methods.ts'
+export {
+  FastmailScheduledSendAt,
+  fastmailCreateDraftAction,
+  fastmailSendMessageAction
+} from './methods.ts'
 
 export { FastmailSession, fastmailGetSessionAction, fastmailJmapRequest } from './jmap.ts'
 
@@ -56,6 +60,7 @@ export {
   FastmailReviewedDraft,
   FastmailSendingIdentity,
   fastmailAccountCanSend,
+  fastmailCancelScheduledSendAction,
   fastmailFindSendingIdentity,
   fastmailSendVerifiedMessageAction,
   fastmailVerifyDraft
@@ -90,6 +95,7 @@ export const FastmailConnector = defineConnector({
   actions: [
     ...fastmailJmapActions,
     fastmailSendVerifiedMessageAction,
+    fastmailCancelScheduledSendAction,
     ...fastmailDavActions,
     ...messageActions,
     ...draftActions,
