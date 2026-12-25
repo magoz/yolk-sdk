@@ -185,16 +185,16 @@ See [Cloudflare runtime](../vercel-workflows/cloudflare) for wiring.
 
 ## Durable event types
 
-| Type                                 | Meaning                                  |
-| ------------------------------------ | ---------------------------------------- |
-| `DurableAgentEvent`                  | JSON event with deterministic `eventId`  |
-| `DurableAgentEventIdInput`           | input for `durableAgentEventId`          |
-| `DurableAgentEventSequencerState`    | current durable event sequence state     |
-| `SequenceDurableAgentEventInput`     | input for `sequenceDurableAgentEvent`    |
-| `SequencedDurableAgentEvent`         | event plus current/next sequence values  |
-| `WriteDurableAgentEventInput`        | sequenced event input plus stream writer |
-| `CommitThenWriteTerminalEventInput`  | terminal barrier input                   |
-| `CommitThenWriteTerminalEventResult` | terminal barrier result union            |
+| Type                                 | Meaning                                                   |
+| ------------------------------------ | --------------------------------------------------------- |
+| `DurableAgentEvent`                  | JSON event with deterministic `eventId`                   |
+| `DurableAgentEventIdInput`           | input for `durableAgentEventId`                           |
+| `DurableAgentEventSequencerState`    | current durable event sequence state                      |
+| `SequenceDurableAgentEventInput`     | input for `sequenceDurableAgentEvent`                     |
+| `SequencedDurableAgentEvent`         | event plus current/next sequence values                   |
+| `WriteDurableAgentEventInput`        | sequenced event input plus `encode` and the stream writer |
+| `CommitThenWriteTerminalEventInput`  | terminal barrier input                                    |
+| `CommitThenWriteTerminalEventResult` | terminal barrier result union                             |
 
 ## Run result tags
 

@@ -50,6 +50,7 @@ import {
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
   makeRuntimeEventLogStorage,
+  runtimeEventsStorageKey,
   makeDurableObjectSessionEventStoreLayer,
   type RuntimeEventLogStorage
 } from '../src/session-event-storage.ts'
@@ -335,11 +336,35 @@ const runWsHitlResponse = (input: {
   })
 
 describe('Cloudflare session event storage', () => {
-  it.effect('stores the log encoded and reads back a log stored before encoding', () =>
+  it.effect('stores the log under its saved names and reads back a log stored before', () =>
     Effect.gen(function* () {
+      // What storage held at canary.196 (ADR 0026): never edit it.
+      const stored = {
+        sessionId: 'session_1',
+        revision: 2,
+        events: [
+          {
+            id: 'session_1:1',
+            sessionId: 'session_1',
+            revision: 1,
+            event: { _tag: 'RunStarted', runId: 'run_1' }
+          },
+          {
+            id: 'session_1:2',
+            sessionId: 'session_1',
+            revision: 2,
+            event: {
+              _tag: 'RunCompleted',
+              runId: 'run_1',
+              messages: [{ _tag: 'Assistant', parts: [{ _tag: 'Text', content: 'assistant_1' }] }]
+            }
+          }
+        ]
+      }
+
       const saved = yield* Ref.make<unknown>(undefined)
 
-      const storage = makeRuntimeEventLogStorage({
+      const storage = makeRuntimeEventLogStorage('session_1', {
         get: () => Ref.get(saved),
         put: log => Ref.set(saved, structuredClone(log))
       })
@@ -347,7 +372,6 @@ describe('Cloudflare session event storage', () => {
       const log = appendRuntimeSessionEventsToLog(emptyRuntimeEventLog('session_1'), {
         sessionId: 'session_1',
         events: [
-          InputAppended.make({ message: UserMessage.make({ content: 'first' }) }),
           RunStarted.make({ runId: 'run_1' }),
           RunCompleted.make({ runId: 'run_1', messages: [assistantMessage(1)] })
         ]
@@ -357,13 +381,26 @@ describe('Cloudflare session event storage', () => {
 
       yield* storage.put(log)
 
-      // What storage held before the log was encoded: a clone of the decoded log.
-      expect(yield* Ref.get(saved)).toEqual(structuredClone(log))
-      expect(yield* storage.get()).toEqual(log)
+      expect(yield* Ref.get(saved)).toStrictEqual(stored)
 
-      yield* Ref.set(saved, structuredClone(log))
+      yield* Ref.set(saved, stored)
 
       expect(yield* storage.get()).toEqual(log)
+      expect(runtimeEventsStorageKey).toBe('runtime-events')
+    })
+  )
+
+  it.effect('fails to load a stored log that does not decode', () =>
+    Effect.gen(function* () {
+      const storage = makeRuntimeEventLogStorage('session_1', {
+        get: () => Effect.succeed({ sessionId: 'session_1', revision: 1, events: [{}] }),
+        put: () => Effect.void
+      })
+
+      const error = yield* loadRuntimeEventLogOrEmpty('session_1', storage).pipe(Effect.flip)
+
+      expect(error._tag).toBe('SessionLoadError')
+      expect(error.sessionId).toBe('session_1')
     })
   )
 

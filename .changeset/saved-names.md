@@ -11,5 +11,5 @@ Events and requests are encoded through their Schemas before they are saved or s
   Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows/workflow: writeDurableAgentEvent`
   Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: WriteDurableAgentEventInput`
 
-- `@yolk-sdk/agent/client`: requests accept only messages and HITL responses made by the protocol's Schema classes (`UserMessage.make(...)` or decoded). A plain object of the same shape now fails with `AgentTransportError`; before, it was sent unchecked.
-- If you write events to a stream or storage yourself, replace `JSON.stringify(event)` with `Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)`. An upcoming release renames events in code only, and a raw write would then save the new names.
+- `@yolk-sdk/agent/client`: the messages and HITL responses of a request are validated before they are sent. An invalid one fails with `AgentTransportError`; before, it was sent unchecked. Plain objects, such as a structured clone, still work.
+- If you write events to a stream or storage yourself, encode them inside an Effect: `const line = yield* Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)` instead of `JSON.stringify(event)`. An upcoming release renames events in code only, and a raw write would then save the new names.

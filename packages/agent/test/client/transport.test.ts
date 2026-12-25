@@ -14,6 +14,7 @@ import {
   AgentError,
   AgentEvent,
   AgentStart,
+  AgentWebSocketServerMessage,
   LLMStreamEnd,
   LLMTextDelta,
   InteractionResponse,
@@ -55,6 +56,9 @@ type CapturedRequest = {
 
 const encodeEvent = (event: unknown) =>
   Effect.runSync(Schema.encodeUnknownEffect(Schema.fromJsonString(AgentEvent))(event))
+
+const encodeServerMessage = (message: AgentWebSocketServerMessage) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketServerMessage))(message))
 
 const encodeEvents = (events: ReadonlyArray<unknown>) =>
   events.map(event => encodeEvent(event)).join('\n')
@@ -164,22 +168,36 @@ describe('collectAgentEvents', () => {
     expect(Array.from(events)).toEqual(responseEvents)
   })
 
-  // A clone keeps the type but not the class, as a message read back from storage undecoded would.
-  it('refuses a message that is not an instance of its Schema class', async () => {
+  // A clone keeps the type but not the class, as a message read from storage undecoded would.
+  it('sends a plain message as its Schema class would be, and refuses an invalid one', async () => {
     const requests: Array<CapturedRequest> = []
+    const message = UserMessage.make({ content: 'hello', author: { displayName: 'Anna' } })
 
-    const error = await Effect.runPromise(
+    const send = (messages: AgentTranscript) =>
       collectAgentEvents({
         endpoint: '/api/agent',
         sessionId: 'session_1',
-        messages: [structuredClone(UserMessage.make({ content: 'hello' }))],
-        httpClientLayer: makeHttpClientLayer(new Response(''), requests)
-      }).pipe(Effect.flip)
+        messages,
+        httpClientLayer: makeHttpClientLayer(
+          new Response(
+            encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+          ),
+          requests
+        )
+      })
+
+    await Effect.runPromise(send([structuredClone(message)]))
+
+    expect(readCapturedBody(requests)).toBe(
+      '{"sessionId":"session_1","messages":[{"_tag":"User","author":{"displayName":"Anna"},"content":"hello"}]}'
     )
+
+    const invalid = { ...structuredClone(message), createdAtMs: JSON.parse('"yesterday"') }
+    const error = await Effect.runPromise(send([invalid]).pipe(Effect.flip))
 
     expect(error._tag).toBe('AgentTransportError')
     expect(error.message).toContain('Could not serialize agent request')
-    expect(requests).toEqual([])
+    expect(requests).toHaveLength(1)
   })
 
   // The NDJSON lines `writeDurableAgentEvent` (@yolk-sdk/vercel-workflows) writes for a marked
@@ -1395,8 +1413,8 @@ class FakeWebSocket {
     this.closeCalls.push({ code, reason })
   }
 
-  emitMessage(value: unknown) {
-    this.dispatch(new MessageEvent('message', { data: JSON.stringify(value) }))
+  emitMessage(value: AgentWebSocketServerMessage) {
+    this.dispatch(new MessageEvent('message', { data: encodeServerMessage(value) }))
   }
 
   private dispatch(event: Event) {

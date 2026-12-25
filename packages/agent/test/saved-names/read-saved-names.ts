@@ -30,6 +30,15 @@ const PackageJson = Schema.fromJsonString(
   })
 )
 
+const loopWords = new Set(['turn', 'turns', 'run', 'runs', 'step', 'steps', 'round', 'rounds'])
+
+/** Whether a name uses a word of the loop: `executionTurn` and `max_turns`, not `truncated`. */
+export const isLoopName = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z]+/)
+    .some(word => loopWords.has(word.toLowerCase()))
+
 const literalTag = (ast: SchemaAST.Objects) => {
   const tag = ast.propertySignatures.find(property => property.name === '_tag')?.type
 

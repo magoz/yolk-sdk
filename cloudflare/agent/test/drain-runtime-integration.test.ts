@@ -68,6 +68,7 @@ import {
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
   makeRuntimeEventLogStorage,
+  type RuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer
 } from '../src/session-event-storage.ts'
 
@@ -160,7 +161,7 @@ const makeCloningStores = () =>
         ),
         save: (snapshot: DurableRunStoreSnapshot) => Ref.set(harness, cloneValue(snapshot))
       },
-      events: makeRuntimeEventLogStorage({
+      events: makeRuntimeEventLogStorage('session_1', {
         get: () => Ref.get(events).pipe(Effect.map(cloneValue)),
         put: saved => Ref.set(events, cloneValue(saved))
       })
@@ -228,10 +229,7 @@ const makeRecordingToolLayer = (executed: Ref.Ref<ReadonlyArray<ToolCall>>) =>
   )
 
 const makeRuntimeLayer = (input: {
-  readonly eventStorage: {
-    readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-    readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
-  }
+  readonly eventStorage: RuntimeEventLogStorage
   readonly scripts: Ref.Ref<ReadonlyArray<ScriptedTurn>>
   readonly requests: Ref.Ref<ReadonlyArray<LLMRequest>>
   readonly executedTools: Ref.Ref<ReadonlyArray<ToolCall>>
@@ -259,10 +257,7 @@ const hydrateSnapshot = (log: RuntimeSessionEventLog) =>
 const startOwnedAppend = (input: {
   readonly live: LiveDrain
   readonly driver: DriverApi
-  readonly eventStorage: {
-    readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-    readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
-  }
+  readonly eventStorage: RuntimeEventLogStorage
   readonly socketId: string
   readonly request: AppendInputRuntimeRequest | AppendHitlResponseRuntimeRequest
   readonly config: RuntimeConfig

@@ -410,55 +410,50 @@ const toTransportError = (message: string, cause: unknown) =>
 const toHttpClientTransportError = (message: string) => (error: HttpClientError.HttpClientError) =>
   toTransportError(`${message}: ${error.message}`, error)
 
-const AgentHttpEventsRequestJson = Schema.fromJsonString(
-  Schema.Struct({
-    sessionId: Schema.String,
-    messages: Schema.Array(AgentMessage),
-    hitlResponses: Schema.optional(Schema.Array(HitlResponse)),
-    model: Schema.optional(Schema.String),
-    reasoningEffort: Schema.optional(AgentReasoningEffort)
-  })
-)
+const AgentHttpEventsRequest = Schema.Struct({
+  sessionId: Schema.String,
+  messages: Schema.Array(AgentMessage),
+  hitlResponses: Schema.optional(Schema.Array(HitlResponse)),
+  model: Schema.optional(Schema.String),
+  reasoningEffort: Schema.optional(AgentReasoningEffort)
+})
 
-const AgentHttpHitlResponseRequestJson = Schema.fromJsonString(
-  Schema.Struct({ hitlResponses: Schema.Array(HitlResponse) })
-)
+const AgentHttpHitlResponseRequest = Schema.Struct({ hitlResponses: Schema.Array(HitlResponse) })
 
-const AgentWebSocketClientMessageJson = Schema.fromJsonString(AgentWebSocketClientMessage)
-
-/** Requests are encoded through their Schema: saved names can differ from code (ADR 0026). */
-const encodeRequestJson =
-  <Request>(schema: Schema.Codec<Request, string>, message: string) =>
-  (request: Request) =>
-    Schema.encodeEffect(schema)(request).pipe(
+/**
+ * The request as JSON, encoded through its Schema: saved names can differ from code (ADR 0026).
+ * `makeEffect` first turns plain messages, such as a structured clone, into the protocol's own.
+ */
+const encodeRequest =
+  <Fields extends Schema.Struct.Fields>(schema: Schema.Struct<Fields>, message: string) =>
+  (request: Schema.Struct.MakeIn<Fields>) =>
+    schema.makeEffect(request).pipe(
+      Effect.flatMap(Schema.encodeEffect(Schema.fromJsonString(schema))),
       Effect.mapError(
-        error =>
-          new AgentTransportError({
-            message: `${message}: ${unknownToMessage(error)}`,
-            cause: error
-          })
+        error => new AgentTransportError({ message: `${message}: ${String(error)}`, cause: error })
       )
     )
 
-const encodeEventsRequest = encodeRequestJson(
-  AgentHttpEventsRequestJson,
+const encodeEventsRequest = encodeRequest(
+  AgentHttpEventsRequest,
   'Could not serialize agent request'
 )
 
-const encodeRunHitlResponseRequest = encodeRequestJson(
-  AgentHttpHitlResponseRequestJson,
+const encodeRunHitlResponseRequest = encodeRequest(
+  AgentHttpHitlResponseRequest,
   'Could not serialize agent run HITL response'
 )
 
-const encodeWebSocketUserInput = encodeRequestJson(
-  AgentWebSocketClientMessageJson,
-  'Could not serialize WebSocket user input'
-)
-
-const encodeWebSocketHitlResponse = encodeRequestJson(
-  AgentWebSocketClientMessageJson,
-  'Could not serialize WebSocket HITL response'
-)
+const encodeWebSocketMessage = (value: AgentWebSocketClientMessage, message: string) =>
+  Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketClientMessage))(value).pipe(
+    Effect.mapError(
+      error =>
+        new AgentTransportError({
+          message: `${message}: ${unknownToMessage(error)}`,
+          cause: error
+        })
+    )
+  )
 
 const decodeJsonString = (raw: string, message: string) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(raw).pipe(
@@ -559,13 +554,14 @@ const makeClientInputJson = (
     if (hitlResponse === undefined) {
       const message = yield* lastUserMessage(request.messages)
 
-      return yield* encodeWebSocketUserInput(
+      return yield* encodeWebSocketMessage(
         UserInput.make({
           message,
           expectedRevision,
           model: request.model,
           reasoningEffort: request.reasoningEffort
-        })
+        }),
+        'Could not serialize WebSocket user input'
       )
     }
 
@@ -605,7 +601,7 @@ const makeClientInputJson = (
       Match.exhaustive
     )
 
-    return yield* encodeWebSocketHitlResponse(clientInput)
+    return yield* encodeWebSocketMessage(clientInput, 'Could not serialize WebSocket HITL response')
   })
 
 const responseErrorMessage = (response: HttpClientResponse.HttpClientResponse) =>

@@ -38,7 +38,7 @@ const decodeServerMessage = Schema.decodeUnknownEffect(
 )
 
 const encodeUserInput = (input: string, expectedRevision: number) =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+  Schema.encodeEffect(Schema.fromJsonString(UserInput))(
     UserInput.make({
       expectedRevision,
       message: UserMessage.make({ content: input })

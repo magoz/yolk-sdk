@@ -19,8 +19,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   it whole (`export *`) and adds only `useAgentChat` and its transport types; React-free chat code
   never goes in `src/react`.
 - Saved names are fixed (ADR 0026): what is saved or sent goes through its Schema's encode, never a
-  plain `JSON.stringify`, so code can use other names. `test/saved-names/recorded/` holds what
-  canary.196 saved; only ever add lines to it.
+  plain `JSON.stringify`, so code can use other names. State without a Schema (the ADR lists it)
+  keeps its names in code. `test/saved-names/recorded/` holds what canary.196 saved; only ever add
+  lines.
 - Chat state Schemas live in `src/chat/chat-schemas.ts` (the list is there; the generic
   `AgentExecutionsSchema(output)` sits in `client/executions.ts` beside its hand-written type): the
   chat types are derived from them (change the Schema, never a hand-written copy). Naming, stated

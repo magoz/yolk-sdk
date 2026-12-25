@@ -6,15 +6,17 @@ import {
   RuntimeSessionEvent,
   SessionConflictError,
   SessionEventStore,
+  SessionLoadError,
   SessionNotFoundError,
+  SessionSaveError,
   type RuntimeSessionEventLog
 } from '@yolk-sdk/agent/runtime'
 
 export const runtimeEventsStorageKey = 'runtime-events'
 
 export type RuntimeEventLogStorage = {
-  readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-  readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
+  readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined, SessionLoadError>
+  readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void, SessionSaveError>
 }
 
 const SavedRuntimeEventLog = Schema.Struct({
@@ -32,12 +34,15 @@ const SavedRuntimeEventLog = Schema.Struct({
 
 /**
  * The log as Durable Object storage holds it: its encoded form, plain objects under the saved names
- * (ADR 0026). A log that does not decode, or encode, is a defect.
+ * (ADR 0026).
  */
-export const makeRuntimeEventLogStorage = (storage: {
-  readonly get: () => Effect.Effect<unknown>
-  readonly put: (saved: typeof SavedRuntimeEventLog.Encoded) => Effect.Effect<void>
-}): RuntimeEventLogStorage => ({
+export const makeRuntimeEventLogStorage = (
+  sessionId: string,
+  storage: {
+    readonly get: () => Effect.Effect<unknown>
+    readonly put: (saved: typeof SavedRuntimeEventLog.Encoded) => Effect.Effect<void>
+  }
+): RuntimeEventLogStorage => ({
   get: () =>
     storage
       .get()
@@ -45,11 +50,18 @@ export const makeRuntimeEventLogStorage = (storage: {
         Effect.flatMap(saved =>
           saved === undefined
             ? Effect.undefined
-            : Schema.decodeUnknownEffect(SavedRuntimeEventLog)(saved).pipe(Effect.orDie)
+            : Schema.decodeUnknownEffect(SavedRuntimeEventLog)(saved).pipe(
+                Effect.mapError(
+                  error => new SessionLoadError({ sessionId, message: error.message })
+                )
+              )
         )
       ),
   put: log =>
-    Schema.encodeEffect(SavedRuntimeEventLog)(log).pipe(Effect.orDie, Effect.flatMap(storage.put))
+    Schema.encodeEffect(SavedRuntimeEventLog)(log).pipe(
+      Effect.mapError(error => new SessionSaveError({ sessionId, message: error.message })),
+      Effect.flatMap(storage.put)
+    )
 })
 
 export const emptyRuntimeEventLog = (sessionId: string): RuntimeSessionEventLog => ({
@@ -85,7 +97,9 @@ export const makeDurableObjectSessionEventStoreLayer = (
         ),
       append: input =>
         Effect.gen(function* () {
-          const current = yield* loadRuntimeEventLogOrEmpty(sessionId, storage)
+          const current = yield* loadRuntimeEventLogOrEmpty(sessionId, storage).pipe(
+            Effect.mapError(({ message }) => new SessionSaveError({ sessionId, message }))
+          )
 
           if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
             return yield* Effect.fail(

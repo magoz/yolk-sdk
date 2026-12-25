@@ -1,66 +1,168 @@
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { runVercelAgentWorkflow } from '../src/workflow.ts'
+import { makeSqliteRunStore } from '../src/cloudflare/sqlite-store.ts'
+import { runVercelAgentWorkflow, type VercelAgentWorkflowLoopConfig } from '../src/workflow.ts'
+import { makeSqliteSql } from './cloudflare-fakes.ts'
 
 // The platform saves step inputs, step results and the run result as they are, and a run can
 // outlive the deployment that started it. Nothing encodes them, so their names in code are the
-// saved names (ADR 0026): these strings are what canary.196 saved. Never edit them.
+// saved names (ADR 0026). Every string here is what canary.196 saved: never edit one. Step results
+// are parsed from strings, so renaming a field in code cannot rename it here.
+
+const modelResult =
+  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","turn":1,"eventSequence":3}'
+
+const doneModelResult =
+  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","turn":2,"eventSequence":6}'
+
+const pausedToolsResult =
+  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}}'
+
+const toolsResult =
+  '{"messages":["result"],"createdMessages":["answer","result"],"usage":"usage","eventSequence":5}'
+
+/** Runs the loop over saved step results and returns every value it hands the platform, as JSON. */
+const savedBy = async (input: {
+  readonly model: ReadonlyArray<string>
+  readonly tools: ReadonlyArray<string>
+  readonly awaitInput?: () => Promise<unknown>
+  readonly closeStream?: () => Promise<void>
+  readonly limits?: Pick<VercelAgentWorkflowLoopConfig, 'maxTurns'>
+}) => {
+  const saved: Array<string> = []
+  const model = [...input.model]
+  const tools = [...input.tools]
+
+  const next = (results: Array<string>) => {
+    const result = results.shift()
+
+    return result === undefined
+      ? Promise.reject(new Error('failed'))
+      : Promise.resolve(JSON.parse(result))
+  }
+
+  const result = await runVercelAgentWorkflow({
+    ...input.limits,
+    input: { request: 'request', context: 'context' },
+    runModelStep: stepInput => {
+      saved.push(JSON.stringify(stepInput))
+
+      return next(model)
+    },
+    runToolBatchStep: stepInput => {
+      saved.push(JSON.stringify(stepInput))
+
+      return next(tools)
+    },
+    awaitInput: awaitingInput => {
+      saved.push(JSON.stringify(awaitingInput))
+
+      return input.awaitInput === undefined ? Promise.resolve('approved') : input.awaitInput()
+    },
+    closeStream: input.closeStream ?? (() => Promise.resolve()),
+    writeError: () => Promise.resolve()
+  })
+
+  return { steps: saved, result: JSON.stringify(result) }
+}
+
 describe('workflow state saved names', () => {
-  it('passes and returns state under the recorded names', async () => {
-    const saved: Array<string> = []
-
-    const result = await runVercelAgentWorkflow({
-      input: { request: 'request', context: 'context' },
-      runModelStep: input => {
-        saved.push(JSON.stringify(input))
-
-        return Promise.resolve({
-          done: input.state.turn === 2,
-          messages: ['request', 'answer'],
-          createdMessages: ['answer'],
-          toolCalls: input.state.turn === 2 ? [] : ['call'],
-          usage: 'usage',
-          turn: input.state.turn,
-          eventSequence: 3
-        })
-      },
-      runToolBatchStep: input => {
-        saved.push(JSON.stringify(input))
-
-        return Promise.resolve(
-          input.awaitingRequests === undefined
-            ? {
-                messages: [],
-                createdMessages: ['answer'],
-                awaitingInput: {
-                  hookToken: 'hook',
-                  requests: ['request'],
-                  messages: ['answer'],
-                  usage: 'usage',
-                  turns: 1,
-                  eventSequence: 4
-                }
-              }
-            : { messages: ['result'], createdMessages: ['answer', 'result'], eventSequence: 5 }
-        )
-      },
-      awaitInput: input => {
-        saved.push(JSON.stringify(input))
-
-        return Promise.resolve('approved')
-      },
-      closeStream: () => Promise.resolve(),
-      writeError: () => Promise.resolve()
+  it('reads saved step results and passes on the recorded state', async () => {
+    const { steps, result } = await savedBy({
+      model: [modelResult, doneModelResult],
+      tools: [pausedToolsResult, toolsResult]
     })
 
-    saved.push(JSON.stringify(result))
-
-    expect(saved).toEqual([
+    expect(steps).toEqual([
       '{"context":"context","state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0}}',
       '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":[],"usage":"usage","turn":1,"eventSequence":3}',
       '{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}',
       '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":["approved"],"usage":"usage","turn":1,"eventSequence":4,"awaitingRequests":["request"]}',
-      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5}}',
-      '{"turns":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":3},"_tag":"Completed"}'
+      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5}}'
     ])
+    expect(result).toBe(
+      '{"turns":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"Completed"}'
+    )
+  })
+
+  it.each([
+    [
+      'a model step',
+      { model: [], tools: [] },
+      '{"turn":1,"error":{},"state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0},"_tag":"ModelStepFailed"}'
+    ],
+    [
+      'a tool batch step',
+      { model: [modelResult], tools: [] },
+      '{"turn":1,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":3},"_tag":"ToolBatchStepFailed"}'
+    ],
+    [
+      'waiting for input',
+      {
+        model: [modelResult],
+        tools: [pausedToolsResult],
+        awaitInput: () => Promise.reject(new Error('failed'))
+      },
+      '{"turn":1,"error":{},"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":4},"_tag":"AwaitInputFailed"}'
+    ],
+    [
+      'closing the stream',
+      {
+        model: [doneModelResult],
+        tools: [],
+        closeStream: () => Promise.reject(new Error('failed'))
+      },
+      '{"turns":2,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"CloseStreamFailed"}'
+    ],
+    [
+      'the limit',
+      { model: [modelResult], tools: [toolsResult], limits: { maxTurns: 1 } },
+      '{"maxTurns":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5},"_tag":"MaxTurnsExceeded"}'
+    ]
+  ])('returns the recorded result when %s ends the run', async (_, input, recorded) => {
+    const { result } = await savedBy(input)
+
+    expect(result).toBe(recorded)
+  })
+})
+
+describe('Cloudflare workflow run saved names', () => {
+  it('reads the rows of a run stored by canary.196', () => {
+    const database = new DatabaseSync(':memory:')
+
+    database.exec(`
+      CREATE TABLE wf_run (id INTEGER PRIMARY KEY CHECK (id = 1), run_id TEXT NOT NULL,
+        workflow_id TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
+        completed_at INTEGER);
+      CREATE TABLE wf_value (key TEXT NOT NULL, part INTEGER NOT NULL, text TEXT NOT NULL,
+        PRIMARY KEY (key, part));
+      CREATE TABLE wf_journal (key TEXT PRIMARY KEY, ok INTEGER NOT NULL);
+      CREATE TABLE wf_sleep (key TEXT PRIMARY KEY, wake_at INTEGER NOT NULL);
+      CREATE TABLE wf_hook (token TEXT PRIMARY KEY, key TEXT NOT NULL);
+      CREATE TABLE wf_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO wf_run VALUES (1, 'run-1', 'agent#main', 'completed', 1, 2);
+      INSERT INTO wf_value VALUES ('run:args', 0, '[1]'), ('run:outcome', 0, '[2]');
+      INSERT INTO wf_value VALUES ('journal:step:model#0', 0, '[3]');
+      INSERT INTO wf_journal VALUES ('step:model#0', 1);
+      INSERT INTO wf_sleep VALUES ('sleep#0', 5);
+      INSERT INTO wf_hook VALUES ('hook-1', 'hook#0');
+      INSERT INTO wf_meta VALUES ('stream_closed', '1');
+    `)
+
+    const store = makeSqliteRunStore(makeSqliteSql(database))
+
+    expect(store.readRun()).toEqual({
+      runId: 'run-1',
+      workflowId: 'agent#main',
+      args: '[1]',
+      status: 'completed',
+      outcome: '[2]',
+      createdAt: 1,
+      completedAt: 2
+    })
+    expect(store.readJournal('step:model#0')).toEqual({ ok: true, value: '[3]' })
+    expect(store.readSleep('sleep#0')).toBe(5)
+    expect(store.readPendingHook('hook-1')).toBe('hook#0')
+    expect(store.isStreamClosed()).toBe(true)
   })
 })

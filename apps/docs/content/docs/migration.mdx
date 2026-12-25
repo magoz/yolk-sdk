@@ -36,11 +36,11 @@ What Yolk saves and sends does not change, but hosts have to encode events, beca
 release renames some of them in code only.
 
 - Pass `encode: Schema.encodeEffect(AgentEvent)` to `writeDurableAgentEvent`.
-- Replace `JSON.stringify(event)` with `Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)`
-  wherever you write events yourself, and encode an event before `sequenceDurableAgentEvent` if you
-  save its result.
-- Build messages and HITL responses you send through the client with the protocol classes, such as
-  `UserMessage.make(...)`. Plain objects of the same shape fail with `AgentTransportError`.
+- Where you write events yourself, replace `JSON.stringify(event)` with
+  `yield* Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)` inside `Effect.gen`. Encode
+  an event before `sequenceDurableAgentEvent` if you save its result.
+- The client validates a request's messages and HITL responses before sending them. An invalid one
+  fails with `AgentTransportError` instead of reaching your server.
 
 ### Canary.196: Fastmail refuses a future-dated draft without its schedule
 
