@@ -561,7 +561,7 @@ const main = async () => {
           'if (r2Conformance.r2ConformanceCases.length !== 6 || r2Conformance.r2ConformanceFixtures.length !== 14 || typeof r2Conformance.r2PortsLayerFromBackend !== "function" || typeof r2Conformance.makeR2ReplayBackend !== "function" || typeof r2Conformance.findR2PortFixtureSecrets !== "function") throw new Error("Missing R2 conformance cases/fixtures/bridge")',
           'if (r2Conformance.r2ConformanceCases.filter(testCase => testCase.safety === "read").length !== 4 || r2Conformance.r2ConformanceCases.filter(testCase => testCase.safety === "write-irreversible").length !== 2) throw new Error("R2 conformance safety mismatch")',
           'const fastmail = await import("@yolk-sdk/connectors/fastmail")',
-          'if (fastmail.FastmailConnector.actions.length !== 104 || !fastmail.fastmailGetAttachmentAction.fileOutput) throw new Error("Fastmail action catalog mismatch")',
+          'if (fastmail.FastmailConnector.actions.length !== 105 || !fastmail.fastmailGetAttachmentAction.fileOutput) throw new Error("Fastmail action catalog mismatch")',
           'const fmCases = await import("@yolk-sdk/connectors/fastmail/conformance")',
           'if (fmCases.fastmailConformanceCases.length !== 4 || fmCases.fastmailConformanceFixtures.length !== 4 || fmCases.fastmailConformanceCases.some(c=>c.safety!=="read")) throw new Error("Fastmail conformance mismatch")',
           'const fmEmulator = await import("@yolk-sdk/emulators/fastmail")',
