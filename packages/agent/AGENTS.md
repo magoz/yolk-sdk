@@ -1386,9 +1386,10 @@ mode.
   `executeRegistration` with ids `<reviewCallId>/<n>` (staged position) and the review call as
   `parentKey`; `beforeCall` first; `onFailure` `stop` (default) or `continue`. Decoding or receipt
   failures before running are `failed`; outages after the receipt claim are `failed` with nothing
-  applied (receipt/plan read or fence claim: plan unchanged, a new review can apply it; plan claim:
-  the plan may be locked), never a takeover of the started receipt; a partial apply is `completed`
-  with per-call statuses; `callId` only on attempted calls.
+  applied by this review (receipt/plan read or fence claim: `refusedByOutage` reads the plan again
+  and says a new review can apply it only when it found it unclaimed; plan claim: the plan may be
+  locked), never a takeover of the started receipt; a partial apply is `completed` with per-call
+  statuses; `callId` only on attempted calls.
 - Applied plan calls bypass code mode `beforeNestedCall` and every `ToolExecutor` decorator:
   `beforeCall` is the only per-call host authority hook. Keep saying so in JSDoc and docs; hosts
   wire their nested-write authorizer there.
@@ -1429,7 +1430,21 @@ mode.
   `previewToolPlan`. Plan previews come from the tool's `changePreview` (see Tool change previews);
   `ok` entries keep `params` with `preview` or `previewError`, `status: 'error'` is only for keys
   outside the plan or tools no longer stageable.
-- Tests: `test/tools/plan.test.ts`.
+- An answer about a plan or a call says only what a read or the fence proved: what this review did
+  is "this review" in its text, and the plan or another review is named only from a read of the
+  claim. A read that only adds to a known answer is bounded (`advisoryPlanReadTimeoutMs`). A failed
+  read never empties a listing, and `ledgered` asks the ledger policy through `ledgerPolicyInput`,
+  as the dispatch does.
+- `src/tools/formal/` models the claims, the fence, the refusals and the listings in TLA+; editing
+  `plan.ts`, `plan-runtime.ts`, `plan-review.ts`, `ledger.ts` or `registry.ts` fails
+  `pnpm models:check` until the model is re-checked (`patterns/FORMAL_VERIFICATION.md`). In
+  `registry.ts` it stands for `executeInteractionTool`, the ledger step of `executeRegistration` and
+  the plan resolution (`ledgered`, `fence`); a change elsewhere there needs only the sync.
+- Tests: `test/tools/plan.test.ts`; `test/tools/plan-model.test.ts` (the model's counterexamples
+  replayed on the code) and `test/property/plan-apply.property.test.ts` (a model-based suite), both
+  on `test/tools/plan-deliveries.ts`, which stops real deliveries at the operations `PlanOp` names
+  (receipt claim, plan read, fence, plan claim, external call and its answer, settlement) and says
+  what runs between two stops.
 
 ## Input-required tool calls
 

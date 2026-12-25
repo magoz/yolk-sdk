@@ -187,7 +187,7 @@ export const makePlanReviewTool = <Context>(
               Effect.catch(error =>
                 Effect.succeed<InteractionActionResult>({
                   outcome: 'failed',
-                  content: `The plan review could not be applied: ${error.message} Nothing was applied.`
+                  content: `This review applied nothing: ${error.message}`
                 })
               )
             )

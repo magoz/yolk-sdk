@@ -286,7 +286,8 @@ type DecisionEventFields = {
 export type ToolLedgerOptions = {
   readonly store: ToolLedgerStore
   /** Which calls are ledgered. Default `defaultToolLedgerPolicy` (every non-`read` tool and the
-   * built-in `subagent` tool).
+   * built-in `subagent` tool). Must be pure: an interrupted plan review asks it again about each
+   * call without an entry, and reports a ledgered one as never started (ADR 0005).
    */
   readonly isLedgered?: (input: ToolLedgerPolicyInput) => boolean
   /**

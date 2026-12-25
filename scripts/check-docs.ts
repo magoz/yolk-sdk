@@ -414,7 +414,6 @@ const allowed = {
   hostConfig: "A host's MCP config file the app reads when present; never committed.",
   history: 'Names what an earlier change removed, to say it is gone.',
   emulatedFile: "A file path inside an emulated provider's account, not this repository.",
-  modelLayout: 'The layout a committed formal model takes; none is committed yet (ADR 0015).',
   banned: 'Names the package the guide says not to create.',
   migration: "The old name in the README's migration table.",
   adrHistory: 'The ADR names the type as it was when decided.',
@@ -612,17 +611,6 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
     reason: allowed.effectDiagnostic
   },
   { doc: 'patterns/EFFECT_TESTING.md', token: 'scopedLive', reason: allowed.removedApi },
-  { doc: 'patterns/FORMAL_VERIFICATION.md', token: 'ToolLedger', reason: allowed.modelLayout },
-  {
-    doc: 'patterns/FORMAL_VERIFICATION.md',
-    token: 'packages/agent/src/tools/formal/',
-    reason: allowed.modelLayout
-  },
-  {
-    doc: 'patterns/FORMAL_VERIFICATION.md',
-    token: 'tool-ledger.model.json',
-    reason: allowed.modelLayout
-  },
   {
     doc: 'patterns/SIMULATION_PROPERTY_TESTING.md',
     token: 'packages/testing',
