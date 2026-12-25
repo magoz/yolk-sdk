@@ -225,10 +225,12 @@ type LinkToolOptions = {
 }
 
 /** Toggles a plan store outage: every operation fails while `down`; with `getsLeft`, `get`
- * starts failing once that many more reads succeeded.
+ * starts failing once that many more reads succeeded, and with `hangs` too, only the first one
+ * fails and later ones never answer.
  */
 type Outage = {
   down: boolean
+  hangs?: boolean
   getsLeft?: number | undefined
   claimDown?: boolean
   fenceDown?: boolean
@@ -243,9 +245,11 @@ const withOutage = (store: ToolPlanStore, outage: Outage): ToolPlanStore => {
     get: planId =>
       Effect.suspend(() => {
         if (outage.getsLeft !== undefined) {
-          if (outage.getsLeft <= 0) return Effect.fail(down())
-
           outage.getsLeft -= 1
+
+          if (outage.getsLeft < -1 && outage.hangs === true) return Effect.never
+
+          if (outage.getsLeft < 0) return Effect.fail(down())
         }
 
         return outage.down ? Effect.fail(down()) : store.get(planId)
@@ -993,7 +997,7 @@ describe('plan review', () => {
       expect(wrongDigest.message).toContain('planDigest does not match')
       expect(missing.message).toContain('was not found')
       expect(malformed.message).toContain('planDigest')
-      expect(claimed.message).toContain('already reviewed and applied')
+      expect(claimed.message).toContain('already claimed by a review')
     })
   )
 
@@ -1033,7 +1037,7 @@ describe('plan review', () => {
       const second = yield* env.toolSet.execute(call, { interaction: ref }).pipe(Effect.flip)
 
       expect(second.cause).toBe('validation')
-      expect(second.message).toContain('already reviewed and applied')
+      expect(second.message).toContain('already claimed by a review')
       expect(env.applied).toHaveLength(1)
     })
   )
@@ -1770,7 +1774,7 @@ describe('review resilience', () => {
       expect(env.applied).toHaveLength(1)
       // Without a receipt, a call for an applied plan is still rejected up front.
       expect(unclaimed.callsToExecute).toEqual([])
-      expect(JSON.stringify(unclaimed.resultMessages)).toContain('already reviewed and applied')
+      expect(JSON.stringify(unclaimed.resultMessages)).toContain('already claimed by a review')
     })
   )
 })
@@ -2143,7 +2147,9 @@ describe('review hardening', () => {
 
         expect(failed.outcome).toBe('failed')
         expect(failed.result?.state).toBe('refused')
-        expect(textOf(failedResult)).toContain('The plan is unchanged and can still be applied')
+        expect(textOf(failedResult)).toContain(
+          'If no other review did, a new one can still apply it'
+        )
         expect(env.fake.receiptFor(ref.slot)?.status).toBe('settled')
         expect((yield* outcomeOf(result)).outcome).toBe('completed')
         expect(env.applied.map(item => item.resource)).toEqual(['r1'])
@@ -2152,6 +2158,30 @@ describe('review hardening', () => {
 })
 
 describe('outages after the receipt claim', () => {
+  it.effect('settles a refusal within 5 s when the plan store then hangs', () =>
+    Effect.gen(function* () {
+      const outage: Outage = { down: false, hangs: true }
+      const env = yield* setup({ outage })
+      const plan = yield* stagedPlan(env, ['r1'])
+      const call = reviewCall(plan)
+      const ref = yield* accept(env, call, ['script_1/s1'])
+
+      // The apply's read fails, and the refusal's own read of the plan never answers.
+      outage.getsLeft = 2
+
+      const fiber = yield* env.toolSet.execute(call, { interaction: ref }).pipe(Effect.forkChild)
+
+      yield* TestClock.adjust('4999 millis')
+      expect(env.fake.receiptFor(ref.slot)?.status).toBe('started')
+
+      yield* TestClock.adjust('1 millis')
+      expect(env.fake.receiptFor(ref.slot)?.status).toBe('settled')
+      expect(textOf(yield* Fiber.join(fiber))).toBe(
+        'This review of plan script_1 applied nothing: the plan store is unavailable (database is down). This review did not claim the plan. If no other review did, a new one can still apply it (call the review tool again).'
+      )
+    })
+  )
+
   const failedApply = (outageOf: (outage: Outage) => void, ledger: boolean) =>
     Effect.gen(function* () {
       const outage: Outage = { down: false }
@@ -2186,7 +2216,7 @@ describe('outages after the receipt claim', () => {
       }, true)
 
       expect(outcome.outcome).toBe('failed')
-      expect(text).toContain('The plan is unchanged and can still be applied')
+      expect(text).toContain('unchanged and unclaimed when last read. It can still be applied')
       expect(env.applied).toEqual([])
       expect((yield* env.store.get(plan.id))?.claimedBy).toBeUndefined()
     })

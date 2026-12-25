@@ -94,6 +94,7 @@ import {
   toolIdempotencyKey,
   type ToolLedgerAbandonedInput,
   type ToolLedgerOptions,
+  type ToolLedgerPolicyInput,
   type ToolLedgerPolicyInputFields
 } from './ledger.ts'
 import {
@@ -2004,6 +2005,25 @@ const executeInteractionTool = <Context>(input: {
     )
   })
 
+/** What the ledger policy is asked about one call, whose effective access is `callAccess`. */
+const ledgerPolicyInput = <Context>(
+  match: ResolvedRegistration<Context>,
+  call: ToolCall,
+  callAccess: ToolAccess,
+  parentCallId: string | undefined
+): ToolLedgerPolicyInput => {
+  const input: ToolLedgerPolicyInputFields = {
+    call,
+    moduleId: match.moduleId,
+    access: match.tool.access,
+    readCall: callAccess === 'read'
+  }
+
+  if (parentCallId !== undefined) input.parentCallId = parentCallId
+
+  return input
+}
+
 /**
  * Adds the package `tool_search` registration when deferred model-callable tools resolve (ADR
  * 0007), unless the host opts out or already registers a tool with that name. Each deferred tool
@@ -2592,14 +2612,12 @@ export const resolveTools = <Context>(
                 : (registration, call, parentCallId) => {
                     const match = stageableRegistrations.find(item => item.tool === registration)
 
+                    // The same question `executeRegistration` asks for an applied (staged) call.
                     return (
                       match !== undefined &&
-                      ledger.isLedgered({
-                        call,
-                        moduleId: match.moduleId,
-                        access: registration.access,
-                        parentCallId
-                      })
+                      ledger.isLedgered(
+                        ledgerPolicyInput(match, call, registration.access, parentCallId)
+                      )
                     )
                   },
             listNested: ledger === undefined ? undefined : ledger.store.list,
@@ -2765,18 +2783,7 @@ export const resolveTools = <Context>(
           : effectiveCallAccess(match.tool, call)
 
       return Effect.flatMap(access, callAccess => {
-        const policyInput: ToolLedgerPolicyInputFields = {
-          call,
-          moduleId: match.moduleId,
-          access: match.tool.access,
-          readCall: callAccess === 'read'
-        }
-
-        if (parentCallId !== undefined) {
-          policyInput.parentCallId = parentCallId
-        }
-
-        return ledger.isLedgered(policyInput)
+        return ledger.isLedgered(ledgerPolicyInput(match, call, callAccess, parentCallId))
           ? executeLedgered({
               options: ledger,
               call,
