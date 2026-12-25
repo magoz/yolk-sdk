@@ -1,5 +1,421 @@
 # @yolk-sdk/vercel-workflows
 
+## 0.1.0-canary.197
+
+### Minor Changes
+
+- 8f7d145: One model call is now a step in the agent loop, its events, the chat and client state, the harness and the Workflow loop; it was a turn. Providers' and voice turns keep their word. Saved and sent data does not change (ADR 0027).
+
+  | Before                                                                                                                                                      | After                                                   |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+  | `TurnStart`, `TurnEnd` and their `turn`                                                                                                                     | `StepStart`, `StepEnd`, `step`                          |
+  | `turn` on `LLMStreamStart` and `LLMStreamEnd`                                                                                                               | `step`                                                  |
+  | `turns` on `AgentEnd`, `AgentAwaitingInput`, `SubagentRunResult` and `makeSubagentToolResult`                                                               | `steps`                                                 |
+  | `executionTurn` on decoded events (the sequencer's `DurableAgentEvent` keeps it)                                                                            | `executionStep`                                         |
+  | `max_turns` (`AgentAbortReason`)                                                                                                                            | `max_steps`                                             |
+  | `LoopConfig` `maxTurns`; `turn` of `runModelTurn` and `runToolBatch`                                                                                        | `maxSteps`; `step`                                      |
+  | `runModelTurn`, `collectModelTurn`, `collectModelTurnAttempt`, `ModelTurnConfig`, `ModelTurnResult`, `ModelTurnCollection`, `CollectModelTurnAttemptResult` | the same with `ModelStep`                               |
+  | `LLMRequest.turnContext`, `retainForTurn`                                                                                                                   | `stepContext`, `retainForStep`                          |
+  | `attemptModelTurn`, `ModelTurnOutcome`, `CompletedTurn` (harness)                                                                                           | `attemptModelStep`, `ModelStepOutcome`, `CompletedStep` |
+  | chat and client state `turnStart` and its `turn`, `closedThroughTurn`, `turn` of an execution                                                               | `stepStart`, `closedThroughStep`, `step`                |
+  | `AgentChatTurnStart`, `AgentChatTurnStartSchema`, `AgentClientTurnStart`, `AgentClientModelTurnStart`, `AgentClientEarlierTurnStart`                        | the same with `StepStart`                               |
+  | Workflow loop `maxTurns`, `defaultMaxWorkflowTurns`                                                                                                         | `maxSteps`, `defaultMaxWorkflowSteps`                   |
+  | `turn` of `writeDurableAgentEvent`, `sequenceDurableAgentEvent`, `durableAgentEventId`                                                                      | `step`                                                  |
+  - Workflow step inputs, step results and run results keep `turn`, `turns`, `maxTurns` and `MaxTurnsExceeded`: the platform saves them as they are.
+  - Protocol events are plain objects, no longer class instances. Replace `event instanceof AgentEnd` with `Predicate.isTagged(event, 'AgentEnd')`, and `new AgentError(...)` with `AgentError.make(...)`.
+  - Decode an event once. On an event you already have, `Schema.decodeUnknownEffect(AgentAwaitingInput)(event)` now fails, and decoding a delta drops its `executionStep` without an error.
+  - `sequenceDurableAgentEvent` takes the encoded event. A decoded one no longer type-checks.
+  - Encode events before you write them, and read stored JSON through the Schema: `TurnStart`, `turn`, `turns` and `executionTurn` are still the names in JSON.
+
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: initialAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: markChatRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: reduceAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatEventProjectionStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatExecutionsSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatStateSchema`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: AgentChatTurnStartSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatEventProjectionState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatState`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: AgentChatTurnStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentExecutionsSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentExecutionRun`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatAction`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatAction`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: applyAgentEventToChatMessages`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: initialAgentClientState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: markAgentRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: submitAgentUserMessage`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: AgentExecutionsSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentExecutionRun`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentClientState`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentClientEarlierTurnStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentClientModelTurnStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentClientRunStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentClientTurnStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: collectAgentEvents`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamInputResponseEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamInteractionResponseEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamQuestionResponseEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamCloudflareAgentEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentEventStreamUntilTerminal`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentRunEventStreamUntilTerminal`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentRunEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentRunHitlResponseEventStreamUntilTerminal`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentRunHitlResponseEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamToolApprovalResponseEventStream`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/compaction: makeContextOverflowRetryProvider`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/compaction: ContextOverflowRetryProviderInput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: agentLoopErrorToAgentError`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: collectModelTurn`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: collectModelTurnAttempt`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: CollectModelTurnAttemptResult`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: ModelTurnCollection`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: ModelTurnResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: run`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: runModelTurn`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: runToolBatch`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: ModelTurnConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/loop: ToolBatchConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/loop: LLMRequest`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: LoopConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/loop: LoopConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/loop: LoopConfigSettings`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentAbortReason`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentAbortReason`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentAwaitingInput`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentAwaitingInput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentEnd`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentEnd`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentError`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentError`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentEvent`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentRetry`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentRetry`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AssistantMessageEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AssistantMessageEvent`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: CompactionEnd`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: CompactionEnd`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: CompactionStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: CompactionStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: LLMReasoningDelta`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: LLMReasoningDelta`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: LLMReasoningReplay`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: LLMReasoningReplay`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: LLMStreamEnd`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: LLMStreamEnd`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: LLMStreamStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: LLMStreamStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: LLMTextDelta`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: LLMTextDelta`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ProviderToolResult`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ProviderToolResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: QuestionAnswered`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: QuestionAnswered`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: QuestionCancelled`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: QuestionCancelled`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: QuestionRequested`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: QuestionRequested`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InputCancelled`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InputCancelled`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InputRequested`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InputRequested`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InputSubmitted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InputSubmitted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InteractionCancelled`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InteractionCancelled`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InteractionRequested`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InteractionRequested`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: InteractionSubmitted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: InteractionSubmitted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: SubagentCompleted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: SubagentCompleted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: SubagentStarted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: SubagentStarted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolApprovalDenied`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolApprovalDenied`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolApprovalGranted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolApprovalGranted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolApprovalRequested`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolApprovalRequested`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolExecutionAccepted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolExecutionAccepted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolExecutionCompleted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolExecutionCompleted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolExecutionError`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolExecutionError`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolExecutionStarted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolExecutionStarted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolInputDelta`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolInputDelta`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolInputEnd`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolInputEnd`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: ToolInputStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: ToolInputStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/protocol: TurnEnd`
+  Breaking API: `Removed export: @yolk-sdk/agent/protocol: TurnStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: UsageUpdate`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: UsageUpdate`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: UserMessageEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: UserMessageEvent`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: NoteMessageEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: NoteMessageEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: TerminalAgentEvent`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: nextAgentStatus`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentWebSocketServerMessage`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentWebSocketServerMessage`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/tools: subagentResultFromEvents`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: SubagentRunResult`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: SubagentToolResultInput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: useAgentChat`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: initialAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: markChatRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: reduceAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatEventProjectionStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatExecutionsSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatStateSchema`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: AgentChatTurnStartSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatEventProjectionState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatState`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: AgentChatTurnStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentExecutionsSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentExecutionRun`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatAction`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatAction`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: applyAgentEventToChatMessages`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/providers/anthropic/conformance: anthropicMessagesMaxTokensCase`
+  Breaking API: `Removed export: @yolk-sdk/harness/outcome: CompletedTurn`
+  Breaking API: `Removed export: @yolk-sdk/harness/outcome: ModelTurnOutcome`
+  Breaking API: `Removed export: @yolk-sdk/harness/outcome: attemptModelTurn`
+  Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows: durableAgentEventId`
+  Breaking API: `Removed export: @yolk-sdk/vercel-workflows: defaultMaxWorkflowTurns`
+  Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows: sequenceDurableAgentEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: DurableAgentEventIdInput`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: SequenceDurableAgentEventInput`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: VercelAgentWorkflowLoopConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: WriteDurableAgentEventInput`
+  Breaking API: `Removed export: @yolk-sdk/vercel-workflows/workflow: defaultMaxWorkflowTurns`
+  Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows/workflow: durableAgentEventId`
+  Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows/workflow: sequenceDurableAgentEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: VercelAgentWorkflowLoopConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: DurableAgentEventIdInput`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: SequenceDurableAgentEventInput`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: WriteDurableAgentEventInput`
+
+- c363d6e: Events and requests are encoded through their Schemas before they are saved or sent, so names in code can change without changing stored data (ADR 0026). What is written stays the same.
+
+  - `@yolk-sdk/vercel-workflows`: `writeDurableAgentEvent` requires `encode`, which turns the event into the JSON object to save. Pass `Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent` events, or `Effect.succeed` for events that already are JSON objects. The returned `event` is the encoded one, and `encode`'s error joins the error type. If you save the result of `sequenceDurableAgentEvent` yourself, encode the event before passing it.
+    Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows: writeDurableAgentEvent`
+    Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: WriteDurableAgentEventInput`
+    Breaking API: `Incompatible value: @yolk-sdk/vercel-workflows/workflow: writeDurableAgentEvent`
+    Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: WriteDurableAgentEventInput`
+
+  - `@yolk-sdk/agent/client`: the messages and HITL responses of a request are validated before they are sent. An invalid one fails with `AgentTransportError`; before, it was sent unchecked. Plain objects, such as a structured clone, still work.
+  - If you write events to a stream or storage yourself, encode them inside an Effect: `const line = yield* Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)` instead of `JSON.stringify(event)`. This release renames events in code only, so a raw write would save the new names.
+
+- c1c5d56: Optional inputs that accept `undefined` now say so in their type (`field?: T | undefined`), and so do the few outputs that can hold it. The packages compile with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, as most hosts do, so a type that breaks under them fails here first.
+
+  - A host that compiles with `exactOptionalPropertyTypes` can pass `undefined` for these fields. Where it copies such a field into its own type, that type needs `| undefined` too, or the field left out.
+  - `@yolk-sdk/codemode`: `CodeModeCatalogSummary` rejects a namespace with `description: undefined`. Leave `description` out when there is none.
+  - `@yolk-sdk/sandbox`: options that are not set are left out of the Vercel SDK's `Sandbox.create` call. They were passed as `undefined`.
+  - `@yolk-sdk/agent`: an OpenCode Go protocol the types do not allow is no longer answered with an `LLMError`; the compiler refuses it.
+  - `@yolk-sdk/conformance`, `@yolk-sdk/emulators`: internal changes only.
+
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: MakeInputToolOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: MakeInteractionToolOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: MakeToolResultToolOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: ToolRegistration`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: SubagentToolOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentExecution`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/voice: VoiceSessionOptions`
+  Breaking API: `Incompatible value: @yolk-sdk/codemode: CodeModeCatalogSummary`
+  Breaking API: `Incompatible type: @yolk-sdk/connectors: ConnectorAction`
+  Breaking API: `Incompatible type: @yolk-sdk/connectors: Connector`
+  Breaking API: `Incompatible type: @yolk-sdk/files: FileToolModuleOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/knowledge/agent: KnowledgeLookupHandlers`
+  Breaking API: `Incompatible type: @yolk-sdk/sandbox/agent: SandboxToolModuleOptions`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows: SequenceDurableAgentEventInput`
+  Breaking API: `Incompatible type: @yolk-sdk/vercel-workflows/workflow: SequenceDurableAgentEventInput`
+
+- 5cdb7d4: The agent's whole response is now a turn in code; it was a run. A person's message with the turns that answer it is a round; the chat called it a turn. Saved and sent data does not change (ADR 0027).
+
+  Rename the steps of this release first, then the rounds, then the turns: `turnId` and `AgentClientTurnStart` come back with another meaning.
+
+  Rounds:
+
+  | Before                                                            | After                                                                |
+  | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
+  | `turnId` of a chat message                                        | `roundId`                                                            |
+  | `deleteChatTurn`, `DeleteChatTurnResult`                          | `deleteChatRound`, `DeleteChatRoundResult`                           |
+  | `deleteTurn` of `useAgentChat`, `AgentChatDeleteTurnResult`       | `deleteRound`, `AgentChatDeleteRoundResult`                          |
+  | `AgentChatAction.DeleteTurn`, `TurnDeleted`, `turnStartMessageId` | `AgentChatAction.DeleteRound`, `RoundDeleted`, `roundStartMessageId` |
+
+  Turns:
+
+  | Before                                                                                                                                                | After                                                                                          |
+  | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+  | `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                                     | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
+  | `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                                     | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
+  | `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                                       | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
+  | `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and every other client function or type with `AgentRun` | the same with `AgentTurn`                                                                      |
+  | `runEndpoint`, `onRunId`                                                                                                                              | `turnEndpoint`, `onTurnId`                                                                     |
+  | `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                                        | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
+  | `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                                             | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
+  | `AgentExecutionRun`                                                                                                                                   | `AgentExecutionTurn`                                                                           |
+  | `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                                              | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
+  | `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                                          | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
+  | `runActive` of `reconcileAgentStatus`                                                                                                                 | `turnActive`                                                                                   |
+  - `AgentToolRun` and `toolRuns`, the harness's `runId` and Workflow's run keep their names. So do the error texts that are saved, such as `Agent run aborted: max_turns`, and the names inside `structuredContent`. The `TypeError` of `sequenceDurableAgentEvent` for an invalid number now says `step`.
+  - Events, messages with notes, chat messages, chat state and projections, chat session events, runtime session events and `SubagentStatusEntry` have other names in code than in JSON. Encode them through their Schema before you save or send them, and decode what you read.
+  - `@yolk-sdk/codemode`: `codeModeCatalogInstruction` returns a `TurnInstruction` (was `RunInstruction`).
+  - The five `Turn…` session events and `RoundDeleted` are plain objects, no longer class instances: use `TurnStarted.make(...)` and compare `_tag`. `InputAppended` and `HitlResponseAppended` stay classes.
+  - The compiler misses an old name in a string, and in `{ ...input, parentRunId }` inside a conditional: search for the old names too.
+
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: initialAgentChatState`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: markChatRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: reduceAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatEventProjectionStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatExecutionOutput`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatExecutionOutput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatExecutionOutputSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatExecutionsSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatMessageSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatNoteSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatStepStartSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatEventProjectionState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatMessage`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatNote`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatStepStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: AgentExecutionRun`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentExecutions`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatAction`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatAction`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: AgentChatDeleteTurnResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatSessionEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/chat: AgentChatSessionEvent`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: TurnDeleted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: appendProtocolMessage`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: applyAgentEventToChatMessages`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: buildAgentChatMessages`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: deleteChatTurn`
+  Breaking API: `Removed export: @yolk-sdk/agent/chat: DeleteChatTurnResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/chat: markChatError`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: markAgentRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: submitAgentUserMessage`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentExecutionRun`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentExecutions`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentClientModelStepStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentClientRunStart`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: AgentClientStepStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: agentRunEndpointWithStartIndex`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: agentRunIdFromHeaders`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: agentRunStreamStartIndexFromHeaders`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: agentRunStreamTailIndexFromHeaders`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: cancelAgentRun`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/client: streamAgentEventStreamUntilTerminal`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: streamAgentRunEventStreamUntilTerminal`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: streamAgentRunEventStream`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: streamAgentRunHitlResponseEventStreamUntilTerminal`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: streamAgentRunHitlResponseEventStream`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentRunContinuationOptions`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: AgentRunIdleReconnectOptions`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: CancelAgentRunRequest`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/client: StreamAgentEventsUntilTerminalRequest`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: StreamAgentRunEventsRequest`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: StreamAgentRunEventsUntilTerminalRequest`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: StreamAgentRunHitlResponseEventsRequest`
+  Breaking API: `Removed export: @yolk-sdk/agent/client: StreamAgentRunHitlResponseEventsUntilTerminalRequest`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: instructionMessages`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: RunInstruction`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/loop: run`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: AgentLoopRunId`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/loop: ModelStepConfig`
+  Breaking API: `Removed export: @yolk-sdk/agent/loop: RunConfig`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: SubagentCompleted`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: SubagentStarted`
+  Breaking API: `Removed export: @yolk-sdk/agent/protocol: makeSubagentRunId`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: NoteFrom`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: NoteFrom`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: NoteFromSubagent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: NoteFromSubagent`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: NoteReplyTo`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: NoteReplyTo`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: AgentStatusTree`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: AgentStatusTree`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: SubagentStatusEntry`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/protocol: SubagentStatusEntry`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: initialAgentStatusTree`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/protocol: reconcileAgentStatus`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/runtime: RuntimeRequest`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/runtime: RuntimeRequest`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/runtime: AppendInputRuntimeRequest`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/runtime: AppendHitlResponseRuntimeRequest`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: latestIncompleteRuntimeRun`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/runtime: replayRuntimeSessionEvents`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: RunAwaitingInput`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: RunCompleted`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: RunFailed`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: RunInterrupted`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: RunStarted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/runtime: RuntimeSessionEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/runtime: RuntimeSessionEvent`
+  Breaking API: `Removed export: @yolk-sdk/agent/runtime: IncompleteRuntimeRun`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/tools: subagentResultFromEvents`
+  Breaking API: `Removed export: @yolk-sdk/agent/tools: subagentToolRunId`
+  Breaking API: `Removed export: @yolk-sdk/agent/tools: SubagentRunError`
+  Breaking API: `Removed export: @yolk-sdk/agent/tools: SubagentRunResult`
+  Breaking API: `Removed export: @yolk-sdk/agent/tools: SubagentRunStatus`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/tools: SubagentToolResultInput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: useAgentChat`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: initialAgentChatState`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: markChatRunStart`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: reduceAgentChatState`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatEventProjectionStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatExecutionOutput`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatExecutionOutput`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatExecutionOutputSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatExecutionsSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatMessageSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatNoteSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatStateSchema`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatStepStartSchema`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatEventProjectionState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatMessage`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatNote`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatState`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatStepStart`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: AgentExecutionRun`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentExecutions`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatAction`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatAction`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: AgentChatDeleteTurnResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: AgentChatSessionEvent`
+  Breaking API: `Incompatible type: @yolk-sdk/agent/react: AgentChatSessionEvent`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: TurnDeleted`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: appendProtocolMessage`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: applyAgentEventToChatMessages`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: buildAgentChatMessages`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: deleteChatTurn`
+  Breaking API: `Removed export: @yolk-sdk/agent/react: DeleteChatTurnResult`
+  Breaking API: `Incompatible value: @yolk-sdk/agent/react: markChatError`
+
+### Patch Changes
+
+- c1c5d56: Two published types named things that did not exist, which `skipLibCheck` hides: the value was `any` in every host.
+
+  - `@yolk-sdk/agent/react`: `state.sessionEvents` of `useAgentChat` is typed again. Code that relied on `any` there may show type errors. `UseAgentChatResult` names what the hook returns.
+  - `@yolk-sdk/vercel-workflows`: the Cloudflare stores no longer ask Cloudflare's module for a type it does not have.
+
 ## 0.1.0-canary.196
 
 ### Patch Changes
