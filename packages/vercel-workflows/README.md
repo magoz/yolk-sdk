@@ -278,7 +278,7 @@ and request ids shape them:
   alone. A token that several pauses share (one per run or session) delivers a late duplicate of an
   earlier answer (a client retry, a double submit) to the next pause as its answer. Give every
   `awaitingInput` a token no earlier pause of the run used, for example
-  `hitl:${runId}:${input.turn ?? 0}:${input.hitlResponses?.length ?? 0}` (the model step's number
+  `hitl:${runId}:${input.step ?? 0}:${input.hitlResponses?.length ?? 0}` (the model step's number
   and how many answers the batch already took; a token built only from pending request ids repeats
   when a request re-pends after an invalid answer). Store it with the pending state you persist
   before `AgentAwaitingInput`, and resume the stored pause the answer names (next rule). The loop
@@ -378,10 +378,10 @@ const sequenced =
 eventSequence = sequenced.nextEventSequence
 ```
 
-`encode` turns the event into the JSON object to save, because saved names can differ from the names
-in code (`docs/adr/0026-saved-names.md`): `Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent`
-events, `Effect.succeed` for events that already are JSON objects. If you save the result of
-`sequenceDurableAgentEvent` yourself, pass it the encoded event.
+`encode` turns the event into the JSON object to save and fails on an invalid one:
+`Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent` events, `Effect.succeed` for events that
+already are JSON objects. If you save the result of `sequenceDurableAgentEvent` yourself, pass it
+the encoded event.
 
 A rejected write fails with `DurableAgentEventWriteError`: its `message` is the rejection's message
 (or `String(rejection)`), and `cause` is the rejection itself.

@@ -30,13 +30,114 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
-### Next canary: step, turn and round
+### Next canary: saved names follow code
+
+What Yolk saves and sends now has the names the code has. Canary.197 renamed the code to step, turn
+and round and kept the old names in JSON; this release changes the JSON too. **Stored data has to be
+converted once, and there is no way back without a backup.** No Yolk code reads the old names.
+
+If you store nothing, deploy server and clients together and rename the strings in the table.
+
+If you store events, transcripts, chat state, session events, tool results or statuses:
+
+1. Let running turns and Workflow runs end, or cancel them, Workflow runs that wait for a person too.
+   The platform holds their state, so nothing converts it. A Workflow run that goes on under the new
+   code counts its steps from `NaN` without an error. A paused turn you store yourself converts and
+   continues.
+2. Stop every writer: servers, workers, queues.
+3. Back up what you are about to convert.
+4. Convert each stored value once, with the function for its kind, and record that it is done, in the
+   same transaction where you can.
+5. Deploy server and clients together. Open tabs have to reload.
+
+```ts
+import { Effect } from 'effect'
+import {
+  convertSavedAgentMessage,
+  convertSavedRuntimeSessionEvent
+} from '@yolk-sdk/agent/convert-saved-names'
+
+const convertRow = (row: { readonly event: unknown }) =>
+  Effect.fromResult(convertSavedRuntimeSessionEvent(row.event)).pipe(
+    Effect.map(event => ({ ...row, event }))
+  )
+
+const convertTranscript = (messages: ReadonlyArray<unknown>) =>
+  Effect.forEach(messages, message => Effect.fromResult(convertSavedAgentMessage(message)))
+```
+
+| Stored value                                                         | Function                                                 |
+| -------------------------------------------------------------------- | -------------------------------------------------------- |
+| `AgentEvent`: an event log, a line of a stream you keep              | `convertSavedAgentEvent`                                 |
+| `AgentMessage`: a transcript                                         | `convertSavedAgentMessage`                               |
+| `RuntimeSessionEvent`: the `event` of each `SessionEventStore` entry | `convertSavedRuntimeSessionEvent`                        |
+| `AgentChatSessionEvent`                                              | `convertSavedChatSessionEvent`                           |
+| `AgentChatState`, `AgentChatEventProjectionState`                    | `convertSavedChatState`, `convertSavedChatProjection`    |
+| `AgentChatMessage` by itself                                         | `convertSavedChatMessage`                                |
+| `ToolResult`: the `outcome.result` of a tool ledger entry            | `convertSavedToolResult`                                 |
+| `AgentStatus`, `AgentStatusTree`                                     | `convertSavedAgentStatus`, `convertSavedAgentStatusTree` |
+| `SubagentStatusEntry`                                                | `convertSavedSubagentStatusEntry`                        |
+
+Each takes parsed JSON and returns a `Result` with JSON. A `structuredClone` store, such as Durable
+Object storage, can hold `undefined`, which is not JSON: pass
+`JSON.parse(JSON.stringify(value))`. A refused value fails with `SavedNamesConversionError`: its
+`reason` is `AlreadyNew` or `NotRecognized`, its `path` says where, and it never holds the value.
+
+- **Run it exactly once.** A value that changed is refused a second time. A value with nothing to
+  rename passes both times, so the refusal does not replace your own record.
+- **It keeps what it does not know**: unknown keys, tool parameters, a tool's own output,
+  annotations and provider metadata. Ids stay, such as `turn-0` of a stored round. So does text the
+  model read, such as `parent_run_id=…` in a subagent's acknowledgement.
+- **It cannot convert** the state and streams a Workflow platform holds, your own columns and JSON
+  paths (`event->>'runId'`, an index on `_tag`), or JSON you built yourself from Yolk's values. A
+  finished run's stream can no longer be replayed by the new client.
+- Do not count on a decode error to find what you missed. An old text delta still decodes and loses
+  its `executionTurn`, because only an optional name changed.
+- A stored note is rendered with `in_reply_to_turn` from now on, so the prompt cache misses once in a
+  conversation that has one. With Claude's `prefixMismatchBehavior: 'error'` the request can be
+  refused: drop the `replay` of the reasoning that follows such a note when you convert.
+
+| Before                                                                                      | After                                                                                             | Where                                                  |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `TurnStart`, `TurnEnd`                                                                      | `StepStart`, `StepEnd`                                                                            | event tags                                             |
+| `turn`                                                                                      | `step`                                                                                            | those two, `LLMStreamStart`, `LLMStreamEnd`            |
+| `turns`                                                                                     | `steps`                                                                                           | `AgentEnd`, `AgentAwaitingInput`                       |
+| `executionTurn`                                                                             | `executionStep`                                                                                   | every event, `DurableAgentEvent` too                   |
+| `max_turns`                                                                                 | `max_steps`                                                                                       | `abortReason`                                          |
+| `subagentRunId`                                                                             | `subagentTurnId`                                                                                  | `SubagentStarted`, `SubagentCompleted`, status entries |
+| `parentRunId`                                                                               | `parentTurnId`                                                                                    | a note's `from` and `inReplyTo`                        |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and `runId` | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted` and `turnId` | runtime session events                                 |
+| `TurnDeleted`, `turnStartMessageId`                                                         | `RoundDeleted`, `roundStartMessageId`                                                             | chat session events                                    |
+| `turnId`                                                                                    | `roundId`                                                                                         | chat messages                                          |
+| `turnStart` with `turn`, `run`, `hasRunOutput`                                              | `stepStart` with `step`, `turn`, `hasTurnOutput`                                                  | chat state and projection                              |
+| `closedThroughTurn`, `turn`                                                                 | `closedThroughStep`, `step`                                                                       | chat executions                                        |
+| `subagent_run_id`, `turns`                                                                  | `subagent_turn_id`, `steps`                                                                       | `structuredContent` of a subagent's result             |
+| `parent_run_id`                                                                             | `parent_turn_id`                                                                                  | the same, accepted or observed, and the text of one    |
+| `in_reply_to_run`                                                                           | `in_reply_to_turn`                                                                                | a note's tag in the prompt                             |
+| `turn-0`, `error-turn`                                                                      | `round-0`, `error-round`                                                                          | new round ids                                          |
+| `Agent run aborted: max_turns`, `Agent run request failed`, `missing_run_id`                | `Agent turn aborted: max_steps`, `Agent turn request failed`, `missing_turn_id`                   | error texts and causes                                 |
+| `turn`, `turns`, `maxTurns`, `MaxTurnsExceeded`                                             | `step`, `steps`, `maxSteps`, `MaxStepsExceeded`                                                   | the Workflow loop's inputs and results                 |
+
+- These keep their names, because they are not a step, turn or round of Yolk: `workflow_run_id` and
+  the `x-workflow-run-id` header, the Cloudflare runtime's tables and keys, the harness's `runId`,
+  tool runs, and voice turns.
+- If your host makes `subagent_observation` results itself, write `subagent_turn_id` and
+  `parent_turn_id`. With the old key the loop takes the observation for the child's end. If your
+  lookup tool takes a parent's id under the old name, an old acknowledgement in the transcript still
+  tells the model that name.
+- In a Workflow step, return `step` where you returned `turn`, and `steps` in `awaitingInput`.
+- Decoding an event twice works again, and `sequenceDurableAgentEvent` takes any event: the encoded
+  one is still what you save.
+- The compiler does not check strings: search for the old names in SQL, JSON paths, prompts,
+  dashboards and log queries.
+
+### Canary.197: step, turn and round
 
 One word had two meanings and one thing had two names. In code now, a **step** is one model call and
 its tool calls (it was a turn), a **turn** is the agent's whole response (it was a run), and a
 **round** is a person's message with the turns that answer it (deleting one was `deleteChatTurn`).
-**Saved and sent data does not change**: stored sessions, open tabs and running workflows keep
-working, and JSON keeps names such as `TurnStart`, `runId` and `turnId`.
+**Saved and sent data does not change** in canary.197: JSON keeps names such as `TurnStart`, `runId`
+and `turnId`. The release after it [changes them too](#next-canary-saved-names-follow-code).
 
 Rename in this order: steps, then rounds, then turns. Some old names come back with another meaning.
 `turnId` was the round of a chat message and is now the turn of a session event;
@@ -107,7 +208,7 @@ Turns:
   one), nor a field added to a spread in a conditional, such as
   `id === undefined ? input : { ...input, parentRunId: id }`.
 
-### Next canary: events are encoded before they are saved
+### Canary.197: events are encoded before they are saved
 
 What Yolk saves and sends does not change, but hosts have to encode events, because the renames
 above are in code only.
@@ -120,7 +221,7 @@ above are in code only.
 - The client validates a request's messages and HITL responses before sending them. An invalid one
   fails with `AgentTransportError` instead of reaching your server.
 
-### Next canary: optional fields say when they take `undefined`
+### Canary.197: optional fields say when they take `undefined`
 
 An optional input that accepts `undefined` now has the type `field?: T | undefined`. This matters
 only if you compile with `exactOptionalPropertyTypes`: where you copy such a field into your own
@@ -131,7 +232,7 @@ type, add `| undefined` there or leave the field out when it is not set.
 - `CodeModeCatalogSummary` rejects a namespace with `description: undefined`. Leave it out.
 - The compiler refuses an unknown `protocol` for OpenCode Go. It was an `LLMError` before.
 
-### Next canary: a plan review's answers speak of that review
+### Canary.197: a plan review's answers speak of that review
 
 If your code or your tests match the text of a [staged plan](./agent/tools-hitl) review, update it.
 Prefer the `state` and call statuses in `structuredContent`, which keep their names.

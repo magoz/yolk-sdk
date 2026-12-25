@@ -1035,7 +1035,7 @@ const observation = ToolResult.make({
   content: 'Child is still running; use the recovery handle to observe it later.',
   structuredContent: {
     type: 'subagent_observation',
-    subagent_run_id: `subagent:${input.call.id}`,
+    subagent_turn_id: `subagent:${input.call.id}`,
     workflow_run_id: hostChildRunId,
     status: 'running',
     done: false
@@ -1044,7 +1044,7 @@ const observation = ToolResult.make({
 ```
 
 Use `running` only when known; report uncertainty truthfully otherwise. The loop suppresses
-`SubagentCompleted` only when the marker is `subagent_observation` and `subagent_run_id` matches
+`SubagentCompleted` only when the marker is `subagent_observation` and `subagent_turn_id` matches
 `subagent:<originalCallId>` for that `subagent` call. A mismatched ID does not suppress completion.
 The observation still emits `ToolExecutionCompleted` for the call, not child completion, and adds
 no nested usage. Return a recovery handle only after host ownership checks.

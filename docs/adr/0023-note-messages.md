@@ -42,7 +42,7 @@ request that ends on an assistant turn on Claude 4.6 and later.
   closed tag per kind built from the typed fields, `sent_at` from `createdAtMs` (`noteText`):
 
   ```xml
-  <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">…</subagent_result>
+  <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_turn="turn_1">…</subagent_result>
   <agent_message from="Home" session="s1">…</agent_message>
   <parent_message>…</parent_message>
   <wake schedule="Check invoices" schedule_id="sch_1" outcome="matched">…</wake>

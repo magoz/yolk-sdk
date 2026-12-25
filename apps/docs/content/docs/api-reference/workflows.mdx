@@ -19,7 +19,7 @@ Use `@yolk-sdk/vercel-workflows` or the equivalent `@yolk-sdk/vercel-workflows/w
 `WorkflowStepResult` and `VercelAgentWorkflowRunResult` are both types and constructor values
 on the package root and `@yolk-sdk/vercel-workflows/workflow`. Use
 `WorkflowStepResult.Success({ value })` / `.Failure({ error })` for settled steps and
-`VercelAgentWorkflowRunResult.Completed({ turns, state })` or its failure variants for terminal results.
+`VercelAgentWorkflowRunResult.Completed({ steps, state })` or its failure variants for terminal results.
 Their `$is(tag)` helpers narrow to a specific variant.
 
 ## Independent child helpers
@@ -205,7 +205,7 @@ See [Cloudflare runtime](../vercel-workflows/cloudflare) for wiring.
 | `ToolBatchStepFailed` | tool callback failed after retries  |
 | `AwaitInputFailed`    | HITL hook failed or missing handler |
 | `CloseStreamFailed`   | close callback failed after retries |
-| `MaxTurnsExceeded`    | exceeded `maxSteps`                 |
+| `MaxStepsExceeded`    | exceeded `maxSteps`                 |
 
 ## Harness constructors
 
