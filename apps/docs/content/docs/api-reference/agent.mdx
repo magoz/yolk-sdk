@@ -626,7 +626,9 @@ table of names.
 | `convertSavedAgentStatus`, `convertSavedSubagentStatusEntry`, `convertSavedAgentStatusTree` | an `AgentStatus`, `SubagentStatusEntry`, `AgentStatusTree`       |
 | `SavedNamesConversionError`                                                                 | the refusal: `reason` (`AlreadyNew`, `NotRecognized`) and `path` |
 
-Each is `(saved: unknown) => Result<Json, SavedNamesConversionError>`: parsed JSON in, JSON out.
+Each is `(saved: unknown, options?: ConvertSavedOptions) => Result<Json, SavedNamesConversionError>`:
+parsed JSON in, JSON out. `ConvertSavedOptions.isSubagentContent(content, toolCallId)` says whether a
+host tool's `structuredContent` is a subagent's result where the conversion cannot tell.
 
 ## OAuth
 

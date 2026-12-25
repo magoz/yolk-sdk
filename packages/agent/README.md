@@ -1784,7 +1784,8 @@ implementation bugs outside typed tool execution.
 - `@yolk-sdk/agent/classification` is provider-neutral (no Node, React, or provider code); provider
   subpaths supply `ClassifierModel` layers.
 - `@yolk-sdk/agent/chat` is the framework-neutral chat projection: it never imports React.
-- `@yolk-sdk/agent/convert-saved-names` is for a host's migration only. No Yolk code imports it.
+- `@yolk-sdk/agent/convert-saved-names` is for a host's migration only. No Yolk code imports it. It
+  leaves a tool's own output alone; name what it cannot tell with `isSubagentContent`.
 - `@yolk-sdk/agent/react` is headless and uses React as an optional peer; it re-exports
   `@yolk-sdk/agent/chat` and adds `useAgentChat`.
 - Provider subpaths own vendor wire/auth mechanics only; hosts own token storage, refresh, routing,

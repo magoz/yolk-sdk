@@ -83,7 +83,7 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   and `executionStep` (its `step`, a non-negative safe integer or sequencing throws; it must equal
   the model call's `LLMStreamStart.step`: clients that missed the start start the step from it, and
   a lower step drops the execution as stale), both removed without it, and, on every event,
-  `streamId` (so a terminal event closes its own run), which `@yolk-sdk/agent` clients route by;
+  `streamId` (so a terminal event closes its own turn), which `@yolk-sdk/agent` clients route by;
   without it a re-execution's different answer reuses the first one's ids and de-dupe splices them.
   Host events (promoted user messages, the terminal event written after the commit) never carry it,
   and a receipt replay rewrites only that terminal event. Without it ids are unchanged. Tool-batch

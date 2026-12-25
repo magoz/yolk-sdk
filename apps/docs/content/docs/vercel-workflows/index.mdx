@@ -108,7 +108,7 @@ ran for each step in which a newer execution superseded an older one (limits: a 
 user message shows both answers; a client that connects mid-step starts each execution's step from
 its first event (`executionStep`), so it cannot tell which of two executions streaming at once
 started later and shows the one it saw first as superseded until the terminal event; the committed
-answer is matched by value across the run; call ids reused across steps can mix calls in model
+answer is matched by value across the turn; call ids reused across steps can mix calls in model
 events without `executionStep` until the client sees a step start). Tool-batch steps are out of scope (read calls are
 not ledgered and can rerun differently). Upgrade clients with the server: older clients show both
 executions back to back.

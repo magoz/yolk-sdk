@@ -25,7 +25,10 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   saves; only ever add lines.
 - `src/convert-saved-names` (`@yolk-sdk/agent/convert-saved-names`) converts what canary.196 and
   canary.197 saved, once, in a host's migration. No other code imports it (boundary rule). It goes
-  by tag and position and refuses what is already new or neither format. Its Schemas are today's, so
+  by tag and position (a chat message's `note` by its `role`), and tells a subagent's
+  `structuredContent` by the SDK's own checks: the call's `subagent:<call id>` with the `type`, or
+  every field of a finished result. A look-alike stays as it is; the host names exceptions with
+  `isSubagentContent`. It refuses what is already new or neither format. Its Schemas are today's, so
   a new required field makes it refuse old data: give it that field or delete it.
 - Chat state Schemas live in `src/chat/chat-schemas.ts` (the list is there; the generic
   `AgentExecutionsSchema(output)` sits in `client/executions.ts` beside its hand-written type): the

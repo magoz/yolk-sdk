@@ -23,9 +23,18 @@ release.
 - No code reads the old format. There is no fallback, no alias and no union of both.
 - `@yolk-sdk/agent/convert-saved-names` converts what canary.196 and canary.197 saved, for a host's
   migration. It is pure, takes and returns JSON, and no Yolk code imports it (a package boundary
-  rule). It goes by tag and position, never by guessing from a key: a tool's own `turn` is not ours.
-  It refuses a value that already has the new names, or is neither format, with a
+  rule). It goes by tag and position, never by a key alone: a tool's own `turn` is not ours. It
+  refuses a value that already has the new names, or is neither format, with a
   `SavedNamesConversionError` that says where and never holds the value.
+- A tool's `structuredContent` has no tag and no fixed position, so a subagent's result is told
+  apart by what the SDK itself asks of one: the id `subagent:<call id>` of the call it answers, with
+  the `type` of an acceptance (and its `status`) or an observation, or with every field of a
+  finished result. Under an id the host chose, a finished result also needs the text Yolk puts
+  around it. An observation's nested result follows the same rule. What does not meet it stays byte
+  for byte, and a provider's own tool result is never looked at, because Yolk makes subagent results
+  for host calls only. A host that knows better says so per content (`isSubagentContent`: Yolk's, or
+  not); the conversion does not guess, because a wrong rename damages a tool's data and a missed one
+  can still be found.
 - What was saved keeps its content. Ids stay (`turn-0` stays the id of a stored round), and so does
   text a model read, such as `parent_run_id=…` in a subagent's acknowledgement.
 - What is saved or sent still goes through its Schema's encode, never a plain `JSON.stringify`: the
