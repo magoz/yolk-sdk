@@ -274,6 +274,11 @@ Stage the file before running the comparison locally. Only added changesets rela
 base count. Stale and duplicate diagnostics fail. Reviewers verify approval, the migration and notes
 for compatible additions. The check cannot establish approval or judge note quality.
 
+`pnpm packages:types` compiles a host that imports every built subpath, with `skipLibCheck` off and
+with and without the strict flags hosts use. A name the declaration bundler lost, or one only a
+private `.d.ts` declares, is silently `any` in a host otherwise. `packages:report` (every pull
+request) and `packages:publint` (every release) run it.
+
 `pnpm packages:report` builds the packages and reports uncompressed `dist` size and median import
 cost for one consumer entry per package. Hosted checks keep the report for 30 days. Compare timing
 against the Effect baseline on the same runner. Times include measurement overhead and have no fixed

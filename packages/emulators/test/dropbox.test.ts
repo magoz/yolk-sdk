@@ -391,7 +391,7 @@ describe('fail closed', () => {
           new Request(url, {
             method,
             headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: (method === 'GET' ? undefined : '{}') ?? null
+            body: method === 'GET' ? null : '{}'
           })
         )
 
@@ -1481,7 +1481,7 @@ describe('seeds and the control plane', () => {
         target.fetch(
           new Request(`${api}/_emulate/${path}`, {
             method,
-            body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+            body: body === undefined ? null : JSON.stringify(body)
           })
         )
 

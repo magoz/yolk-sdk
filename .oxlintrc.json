@@ -302,14 +302,6 @@
   },
   "overrides": [
     {
-      // Tests throw values a model, server or tool could throw.
-      "files": ["**/*.test.{ts,tsx}"],
-      "rules": {
-        "typescript/only-throw-error": "off",
-        "typescript/prefer-promise-reject-errors": "off"
-      }
-    },
-    {
       "files": ["**/*.{js,jsx,mjs,cjs}"],
       "rules": {
         "no-unused-vars": ["warn", {}]

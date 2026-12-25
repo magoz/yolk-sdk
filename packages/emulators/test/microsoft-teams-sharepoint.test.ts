@@ -52,7 +52,7 @@ const send = (target: MicrosoftEmulator, request: MicrosoftRecordedExchange['req
     new Request(request.url, {
       method: request.method,
       headers: { ...request.headers, authorization: `Bearer ${token}` },
-      body: (request.body === undefined ? undefined : JSON.stringify(request.body)) ?? null
+      body: request.body === undefined ? null : JSON.stringify(request.body)
     })
   )
 
@@ -375,7 +375,7 @@ describe('Microsoft Teams and SharePoint site refusals', () => {
               'content-type': 'application/json',
               authorization: `Bearer ${token}`
             },
-            body: (refusal.body === undefined ? undefined : JSON.stringify(refusal.body)) ?? null
+            body: refusal.body === undefined ? null : JSON.stringify(refusal.body)
           })
         )
 

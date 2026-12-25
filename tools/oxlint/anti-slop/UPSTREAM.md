@@ -50,11 +50,11 @@ git -C /tmp/anti-slop-upstream archive c44ef22ca116d0ba62a3ff663a0bd13a3f3fa40b 
 ```
 
 The initial copy was byte-compared against canonical `src/` plus root `LICENSE` before the
-spacing-CLI deviation. Reconstruct local source by extracting `src/` and applying the
-deviation above, then adding root LICENSE and this record.
+spacing-CLI deviation. Reconstruct local source by extracting `src/` and applying
+deviations 1 and 4 above, then adding root LICENSE and this record.
 The immutable git object is the recoverable base; no second active plugin source tree is kept.
 Future updates: recover base, stage incoming separately, compare base→local and base→incoming,
-merge reviewed changes, retain the local spacing-CLI deviation and both licenses, run
+merge reviewed changes, retain local deviations 1 and 4 and both licenses, run
 upstream/CLI/root-reachability/Oxfmt-convergence/local-plugin tests and `pnpm tsc`.
 Never overwrite the local tree blindly.
 Record unresolved conflicts; partial updates keep this whole-install baseline and list individual

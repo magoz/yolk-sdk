@@ -171,7 +171,7 @@ export type ToolBatchConfig = {
   readonly inputs?: Readonly<Record<string, InputToolHandler>> | undefined
   /** Server-side interaction preflight by tool name (from ResolvedToolSet.interactions). */
   readonly interactions?: Readonly<Record<string, InteractionPreflight>> | undefined
-  readonly interactionHost?: InteractionHost | undefined
+  readonly interactionHost?: InteractionHost
   /** Change previewers of approval-gated tools by tool name (from
    * ResolvedToolSet.approvalPreviews).
    */

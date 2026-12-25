@@ -40,11 +40,11 @@ type ProviderErrorInfoInput = {
   readonly provider: string
   readonly kind: ProviderFailureKind
   readonly limit?: ProviderErrorInfo['limit']
-  readonly status?: number | undefined
-  readonly providerCode?: string | undefined
+  readonly status?: number
+  readonly providerCode?: string
   readonly retryAfterMs?: number | undefined
-  readonly quotaResetsAtMs?: number | undefined
-  readonly stream?: ProviderStreamDiagnostics | undefined
+  readonly quotaResetsAtMs?: number
+  readonly stream?: ProviderStreamDiagnostics
 }
 
 export type ProviderLlmErrorCause = Extract<
@@ -388,12 +388,12 @@ export const providerFailureCause = (kind: ProviderFailureKind): ProviderLlmErro
 type ProviderErrorInfoFields = {
   provider: ProviderErrorInfoInput['provider']
   kind: ProviderErrorInfoInput['kind']
-  limit?: ProviderErrorInfo['limit']
-  status?: ProviderErrorInfoInput['status']
-  providerCode?: ProviderErrorInfoInput['providerCode']
-  retryAfterMs?: ProviderErrorInfoInput['retryAfterMs']
-  quotaResetsAtMs?: ProviderErrorInfoInput['quotaResetsAtMs']
-  stream?: ProviderErrorInfoInput['stream']
+  limit?: Exclude<ProviderErrorInfo['limit'], undefined>
+  status?: Exclude<ProviderErrorInfoInput['status'], undefined>
+  providerCode?: Exclude<ProviderErrorInfoInput['providerCode'], undefined>
+  retryAfterMs?: Exclude<ProviderErrorInfoInput['retryAfterMs'], undefined> | undefined
+  quotaResetsAtMs?: Exclude<ProviderErrorInfoInput['quotaResetsAtMs'], undefined>
+  stream?: Exclude<ProviderErrorInfoInput['stream'], undefined>
 }
 
 export const providerErrorInfo = (input: ProviderErrorInfoInput) =>

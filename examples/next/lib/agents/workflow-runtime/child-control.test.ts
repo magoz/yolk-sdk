@@ -139,9 +139,7 @@ const capturingRuntimeFactoryLayer = Layer.succeed(AgentTextRuntimeFactory, {
                 description: params.description,
                 prompt: params.prompt,
                 subagent_type: params.subagent_type,
-                model:
-                  'model' in params && Predicate.isString(params.model) ? params.model : undefined,
-                background: 'background' in params && params.background === true ? true : undefined
+                background: 'background' in params && params.background === true
               }
             })
           }

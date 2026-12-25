@@ -150,7 +150,7 @@ export type StreamCloudflareAgentEventsRequest = {
   readonly hitlResponses?: ReadonlyArray<HitlResponse> | undefined
   readonly model?: string | undefined
   readonly reasoningEffort?: AgentReasoningEffort | undefined
-  readonly signal?: AbortSignal
+  readonly signal?: AbortSignal | undefined
 }
 
 const defaultEndpoint = '/api/agent'

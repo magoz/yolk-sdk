@@ -318,7 +318,7 @@ const replay = async (target: LinkedInSearchEmulator, fixture: Fixture) => {
       new Request(exchange.request.url, {
         method: exchange.request.method,
         headers,
-        body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+        body: body === undefined ? null : JSON.stringify(body)
       })
     )
 
@@ -1288,7 +1288,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${exa}/_emulate/${path}`, {
           method,
-          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+          body: body === undefined ? null : JSON.stringify(body)
         })
       )
 

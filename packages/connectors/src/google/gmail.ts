@@ -729,7 +729,7 @@ type GmailGetAttachmentOutputFields = {
   readonly data: GmailGetAttachmentOutput['data']
   readonly contentBase64: GmailGetAttachmentOutput['contentBase64']
   filename?: string
-  mimeType?: string
+  mimeType?: string | undefined
 }
 
 /** The model-facing `gmail.get_attachment` output (ADR 0009): the bytes travel as a file. */
@@ -874,7 +874,7 @@ const decodeGmailTextBody = (part: Schema.JsonObject) => {
 type GmailThreadAttachmentFields = {
   partId?: string
   filename?: string
-  mimeType?: string
+  mimeType?: string | undefined
   size?: number
   attachmentId?: string
   inline?: boolean

@@ -240,7 +240,7 @@ describe('fixture envelopes', () => {
             new Request(exchange.request.url, {
               method: exchange.request.method,
               headers,
-              body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+              body: body === undefined ? null : JSON.stringify(body)
             })
           )
 
@@ -1045,7 +1045,7 @@ describe('seeds and the control plane', () => {
           target.fetch(
             new Request(`${origin}/_emulate/${path}`, {
               method,
-              body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+              body: body === undefined ? null : JSON.stringify(body)
             })
           )
 

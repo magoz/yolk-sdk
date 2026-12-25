@@ -265,12 +265,10 @@ type AnthropicRequestBody = {
   readonly system: ReadonlyArray<AnthropicSystemBlock>
   readonly messages: ReadonlyArray<AnthropicMessage>
   readonly max_tokens: number
-  readonly output_config?:
-    | {
-        readonly effort: AnthropicEffort
-      }
-    | undefined
-  readonly thinking?: AnthropicThinkingRequest | undefined
+  readonly output_config?: {
+    readonly effort: AnthropicEffort
+  }
+  readonly thinking?: AnthropicThinkingRequest
   readonly stream?: true
   readonly tools?: ReadonlyArray<AnthropicTool>
   readonly tool_choice?: { readonly type: 'none' }
@@ -1862,8 +1860,8 @@ export const toAnthropicRequestBody = (
       system: ReadonlyArray<AnthropicSystemBlock>
       messages: ReadonlyArray<AnthropicMessage>
       max_tokens: number
-      output_config?: AnthropicRequestBody['output_config']
-      thinking?: AnthropicRequestBody['thinking']
+      output_config?: Exclude<AnthropicRequestBody['output_config'], undefined>
+      thinking?: Exclude<AnthropicRequestBody['thinking'], undefined>
     }
 
     const baseBody: AnthropicBaseRequestBodyFields = {

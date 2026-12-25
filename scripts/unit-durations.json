@@ -1,6 +1,5 @@
 {
   "examples/next/lib/agents/workflow-runtime/workflow-host.test.ts": 1925,
-  "packages/agent/test/chat/exact-optional-consumer.test.ts": 860,
   "packages/agent/test/client/transport.test.ts": 1887,
   "packages/agent/test/loop/run.test.ts": 535,
   "packages/agent/test/property/agent-loop-hitl.property.test.ts": 1836,

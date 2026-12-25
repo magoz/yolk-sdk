@@ -38,7 +38,7 @@ const InputOTPSlot = React.forwardRef<
   const inputOTPContext = React.useContext(OTPInputContext)
   const slot = inputOTPContext.slots[index]
 
-  if (slot === undefined) return null
+  if (slot === undefined) throw new Error(`There is no OTP slot ${index}`)
 
   const { char, hasFakeCaret, isActive } = slot
 

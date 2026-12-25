@@ -37,6 +37,7 @@ import {
   initialAgentChatState,
   reduceAgentChatState
 } from '../chat/chat-core.ts'
+import type { AgentChatState } from '../chat/chat-schemas.ts'
 import {
   DeleteChatRoundResult,
   EditChatUserMessageResult,
@@ -97,6 +98,39 @@ const transcriptFromChatMessages = (messages: ReadonlyArray<AgentMessage>) => {
     : Option.some<AgentTranscript>([first, ...messages.slice(1)])
 }
 
+/**
+ * What `useAgentChat` returns. Written out, since the declaration bundler loses names in the
+ * inferred type (`pnpm packages:types` checks the built one).
+ */
+export type UseAgentChatResult = {
+  readonly state: AgentChatState
+  readonly chatMessages: AgentChatState['chatMessages']
+  readonly messages: Array<AgentMessage>
+  readonly hasReasoningSummary: boolean
+  readonly status: AgentChatState['status']
+  readonly subagents: AgentChatState['subagents']
+  readonly isRunning: boolean
+  readonly isWaiting: boolean
+  readonly canSubmitText: (value: string) => boolean
+  readonly canSubmitContent: (content: Content) => boolean
+  readonly canSubmitHitlResponse: () => boolean
+  readonly submitMessage: (message: UserMessage) => AgentChatSubmitResult
+  readonly submitText: (value: string) => AgentChatSubmitResult
+  readonly submitToolApprovalResponse: (
+    response: ToolApprovalResponse
+  ) => AgentChatHitlResponseResult
+  readonly submitQuestionResponse: (response: QuestionResponse) => AgentChatHitlResponseResult
+  readonly submitInputResponse: (response: InputResponse) => AgentChatHitlResponseResult
+  readonly submitInteractionResponse: (response: InteractionResponse) => AgentChatHitlResponseResult
+  readonly deleteRound: (messageId: string) => AgentChatDeleteRoundResult
+  readonly regenerateFrom: (messageId: string) => AgentChatRegenerateResult
+  readonly editUserMessage: (messageId: string, content: Content) => AgentChatEditUserMessageResult
+  readonly stop: () => void
+  readonly applyEvent: (event: AgentEvent) => void
+  readonly appendMessage: (message: AgentMessage) => void
+  readonly fail: (message: string) => void
+}
+
 export function useAgentChat({
   sessionId,
   endpoint,
@@ -108,7 +142,7 @@ export function useAgentChat({
   onError,
   onAbort,
   nowMs = defaultNowMs
-}: UseAgentChatOptions) {
+}: UseAgentChatOptions): UseAgentChatResult {
   const [state, dispatch] = useReducer(reduceAgentChatState, initialMessages ?? [], messages =>
     messages.reduce(
       (current, message) =>

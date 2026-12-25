@@ -204,6 +204,8 @@ const run = (cwd: string, file: string, args: ReadonlyArray<string>) =>
       new Promise<string>((resolve, reject) => {
         execFile(file, [...args], { cwd }, (error, stdout) => {
           if (error === null) resolve(stdout.trim())
+          // Not an Error, on purpose.
+          // eslint-disable-next-line typescript/prefer-promise-reject-errors
           else reject(error)
         })
       })

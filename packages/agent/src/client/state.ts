@@ -54,40 +54,40 @@ export type AgentToolRun =
       readonly toolCallId: string
       readonly reason: string
       /** The approval request it denies, when that was seen (it names the denied call). */
-      readonly request?: ToolApprovalRequest
+      readonly request?: ToolApprovalRequest | undefined
     }
   | { readonly _tag: 'QuestionRequested'; readonly request: QuestionRequest }
   | {
       readonly _tag: 'QuestionAnswered'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest
+      readonly request?: QuestionRequest | undefined
     }
   | {
       readonly _tag: 'QuestionCancelled'
       readonly response: QuestionResponse
-      readonly request?: QuestionRequest
+      readonly request?: QuestionRequest | undefined
     }
   | { readonly _tag: 'InputRequested'; readonly request: InputRequest }
   | {
       readonly _tag: 'InputSubmitted'
       readonly response: InputResponse
-      readonly request?: InputRequest
+      readonly request?: InputRequest | undefined
     }
   | {
       readonly _tag: 'InputCancelled'
       readonly response: InputResponse
-      readonly request?: InputRequest
+      readonly request?: InputRequest | undefined
     }
   | { readonly _tag: 'InteractionRequested'; readonly request: InteractionRequest }
   | {
       readonly _tag: 'InteractionSubmitted'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest
+      readonly request?: InteractionRequest | undefined
     }
   | {
       readonly _tag: 'InteractionCancelled'
       readonly response: InteractionResponse
-      readonly request?: InteractionRequest
+      readonly request?: InteractionRequest | undefined
     }
   | {
       readonly _tag: 'Executing'
@@ -191,7 +191,7 @@ export type AgentClientModelStepStart = {
    * A terminal event or user message followed the start: a later start of the same step number is
    * a new step (a turn that numbers its steps afresh), not a retry of this one.
    */
-  readonly closed?: true | undefined
+  readonly closed?: true
   readonly turn?: undefined
   /**
    * The starts of the earlier steps seen since `AgentStart` (oldest first; absent in states built
@@ -199,7 +199,7 @@ export type AgentClientModelStepStart = {
    * `firstRun` up to the next start's, so a reconciled earlier step (`AgentAwaitingInput`,
    * `AgentEnd`) only changes its own runs.
    */
-  readonly earlier?: ReadonlyArray<AgentClientEarlierStepStart> | undefined
+  readonly earlier?: ReadonlyArray<AgentClientEarlierStepStart>
 }
 
 /**

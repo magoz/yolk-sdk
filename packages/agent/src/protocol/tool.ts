@@ -496,8 +496,8 @@ export class QuestionAnswer extends Schema.Class<QuestionAnswer>('QuestionAnswer
 
 export type PlainQuestionAnswer = {
   readonly questionId: string
-  readonly optionIds?: ReadonlyArray<string> | undefined
-  readonly customAnswer?: string | undefined
+  readonly optionIds?: ReadonlyArray<string>
+  readonly customAnswer?: string
 }
 
 export const QuestionResponseOutcome = Schema.Literals(['answered', 'cancelled'])
@@ -578,32 +578,32 @@ export type PlainHitlResponse = Data.TaggedEnum<{
     readonly toolCallId: string
     readonly outcome: QuestionResponseOutcome
     readonly source: HitlResponseSource
-    readonly answers?: ReadonlyArray<PlainQuestionAnswer> | undefined
-    readonly reason?: string | undefined
+    readonly answers?: ReadonlyArray<PlainQuestionAnswer>
+    readonly reason?: string
   }
   ToolApprovalResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly decision: ToolApprovalDecision
     readonly source: HitlResponseSource
-    readonly reason?: string | undefined
+    readonly reason?: string
   }
   InputResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly outcome: InputResponseOutcome
     readonly source: HitlResponseSource
-    readonly data?: Schema.Json | undefined
-    readonly reason?: string | undefined
+    readonly data?: Schema.Json
+    readonly reason?: string
   }
   InteractionResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly outcome: InteractionResponseOutcome
     readonly source: HitlResponseSource
-    readonly actionId?: string | undefined
-    readonly data?: Schema.Json | undefined
-    readonly reason?: string | undefined
+    readonly actionId?: string
+    readonly data?: Schema.Json
+    readonly reason?: string
   }
 }>
 
@@ -630,15 +630,15 @@ export type QuestionResponseStructuredContent = {
   readonly type: 'question_response'
   readonly outcome: QuestionResponseOutcome
   readonly answers: ReadonlyArray<PlainQuestionAnswer>
-  readonly reason?: string | undefined
+  readonly reason?: string
   readonly source: HitlResponseSource
 }
 
 export const plainQuestionAnswer = (answer: QuestionAnswer): PlainQuestionAnswer => {
   type PlainQuestionAnswerFields = {
     questionId: PlainQuestionAnswer['questionId']
-    optionIds?: PlainQuestionAnswer['optionIds']
-    customAnswer?: PlainQuestionAnswer['customAnswer']
+    optionIds?: Exclude<PlainQuestionAnswer['optionIds'], undefined>
+    customAnswer?: Exclude<PlainQuestionAnswer['customAnswer'], undefined>
   }
 
   const fields: PlainQuestionAnswerFields = {
@@ -662,8 +662,8 @@ export const plainQuestionResponse = (response: QuestionResponse): PlainQuestion
     toolCallId: PlainQuestionResponse['toolCallId']
     outcome: PlainQuestionResponse['outcome']
     source: PlainQuestionResponse['source']
-    answers?: PlainQuestionResponse['answers']
-    reason?: PlainQuestionResponse['reason']
+    answers?: Exclude<PlainQuestionResponse['answers'], undefined>
+    reason?: Exclude<PlainQuestionResponse['reason'], undefined>
   }
 
   const fields: PlainQuestionResponseFields = {
@@ -692,7 +692,7 @@ export const plainToolApprovalResponse = (
     toolCallId: PlainToolApprovalResponse['toolCallId']
     decision: PlainToolApprovalResponse['decision']
     source: PlainToolApprovalResponse['source']
-    reason?: PlainToolApprovalResponse['reason']
+    reason?: Exclude<PlainToolApprovalResponse['reason'], undefined>
   }
 
   const fields: PlainToolApprovalResponseFields = {
@@ -715,8 +715,8 @@ export const plainInputResponse = (response: InputResponse): PlainInputResponse 
     toolCallId: PlainInputResponse['toolCallId']
     outcome: PlainInputResponse['outcome']
     source: PlainInputResponse['source']
-    data?: PlainInputResponse['data']
-    reason?: PlainInputResponse['reason']
+    data?: Exclude<PlainInputResponse['data'], undefined>
+    reason?: Exclude<PlainInputResponse['reason'], undefined>
   }
 
   const fields: PlainInputResponseFields = {
@@ -745,9 +745,9 @@ export const plainInteractionResponse = (
     toolCallId: PlainInteractionResponse['toolCallId']
     outcome: PlainInteractionResponse['outcome']
     source: PlainInteractionResponse['source']
-    actionId?: PlainInteractionResponse['actionId']
-    data?: PlainInteractionResponse['data']
-    reason?: PlainInteractionResponse['reason']
+    actionId?: Exclude<PlainInteractionResponse['actionId'], undefined>
+    data?: Exclude<PlainInteractionResponse['data'], undefined>
+    reason?: Exclude<PlainInteractionResponse['reason'], undefined>
   }
 
   const fields: PlainInteractionResponseFields = {
@@ -785,8 +785,8 @@ export type InputResponseStructuredContent = {
   readonly type: 'input_response'
   readonly name: string
   readonly outcome: InputResponseOutcome
-  readonly data?: Schema.Json | undefined
-  readonly reason?: string | undefined
+  readonly data?: Schema.Json
+  readonly reason?: string
   readonly source: HitlResponseSource
 }
 
@@ -798,8 +798,8 @@ export const inputResponseStructuredContent = (
     type: 'input_response'
     name: InputResponseStructuredContent['name']
     outcome: InputResponseStructuredContent['outcome']
-    data?: InputResponseStructuredContent['data']
-    reason?: InputResponseStructuredContent['reason']
+    data?: Exclude<InputResponseStructuredContent['data'], undefined>
+    reason?: Exclude<InputResponseStructuredContent['reason'], undefined>
   }
 
   const fields: InputResponseStructuredContentFields = {
@@ -836,7 +836,7 @@ export const questionResponseStructuredContent = (
     type: 'question_response'
     outcome: QuestionResponseStructuredContent['outcome']
     answers: QuestionResponseStructuredContent['answers']
-    reason?: QuestionResponseStructuredContent['reason']
+    reason?: Exclude<QuestionResponseStructuredContent['reason'], undefined>
   }
 
   const fields: QuestionResponseStructuredContentPrefix = {
@@ -1325,9 +1325,9 @@ export type InteractionResponseStructuredContent = {
   readonly type: 'interaction_response'
   readonly name: string
   readonly outcome: InteractionResponseOutcome
-  readonly actionId?: string | undefined
-  readonly data?: Schema.Json | undefined
-  readonly reason?: string | undefined
+  readonly actionId?: string
+  readonly data?: Schema.Json
+  readonly reason?: string
   readonly source: HitlResponseSource
 }
 
@@ -1339,9 +1339,9 @@ export const interactionResponseStructuredContent = (
     type: 'interaction_response'
     name: InteractionResponseStructuredContent['name']
     outcome: InteractionResponseStructuredContent['outcome']
-    actionId?: InteractionResponseStructuredContent['actionId']
-    data?: InteractionResponseStructuredContent['data']
-    reason?: InteractionResponseStructuredContent['reason']
+    actionId?: Exclude<InteractionResponseStructuredContent['actionId'], undefined>
+    data?: Exclude<InteractionResponseStructuredContent['data'], undefined>
+    reason?: Exclude<InteractionResponseStructuredContent['reason'], undefined>
   }
 
   const fields: InteractionResponseStructuredContentFields = {

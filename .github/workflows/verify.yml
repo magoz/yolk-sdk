@@ -75,6 +75,7 @@ jobs:
         shell: bash
         run: |
           pnpm packages:build
+          pnpm packages:types
           pnpm --silent packages:import-cost --report | tee "$RUNNER_TEMP/packages.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: matrix.suite == 'packages:report'

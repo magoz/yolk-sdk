@@ -50,9 +50,9 @@ export type SubagentToolParams = {
   readonly description: string
   readonly prompt: string
   readonly subagent_type: string
-  readonly model?: string | undefined
+  readonly model?: string
   readonly reasoning_effort?: AgentReasoningEffort
-  readonly background?: boolean | undefined
+  readonly background?: boolean
 }
 
 export type SubagentDefinition = {
@@ -152,15 +152,15 @@ type SubagentProviderMetadataFields = {
 
 type SubagentUsageInputMetadataFields = {
   readonly total: number
-  uncached?: number | undefined
-  cache_read?: number | undefined
-  cache_write?: number | undefined
+  uncached?: number
+  cache_read?: number
+  cache_write?: number
 }
 
 type SubagentUsageOutputMetadataFields = {
   readonly total: number
-  text?: number | undefined
-  reasoning?: number | undefined
+  text?: number
+  reasoning?: number
 }
 
 type SubagentUsageMetadataFields = {
@@ -577,7 +577,7 @@ const SubagentStructuredUsage = Schema.Struct({
 })
 
 const subagentAgentInputUsageFromMetadata = (
-  usage: SubagentUsageMetadataFields
+  usage: typeof SubagentUsageMetadata.Type
 ): SubagentAgentInputUsageFields => {
   const input: SubagentAgentInputUsageFields = {
     total: usage.input.total
@@ -599,7 +599,7 @@ const subagentAgentInputUsageFromMetadata = (
 }
 
 const subagentAgentOutputUsageFromMetadata = (
-  usage: SubagentUsageMetadataFields
+  usage: typeof SubagentUsageMetadata.Type
 ): SubagentAgentOutputUsageFields => {
   const output: SubagentAgentOutputUsageFields = {
     total: usage.output.total

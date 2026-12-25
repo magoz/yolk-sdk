@@ -268,7 +268,7 @@ const replay = async (target: KieEmulator, fixture: Fixture) => {
       new Request(exchange.request.url, {
         method: exchange.request.method,
         headers,
-        body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+        body: body === undefined ? null : JSON.stringify(body)
       })
     )
 

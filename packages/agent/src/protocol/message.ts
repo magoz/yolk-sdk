@@ -374,7 +374,7 @@ export const resolveMessagesAttachmentSources = <E, R>(
 export type DanglingHostToolCall = {
   readonly call: ToolCall
   readonly assistantMessageIndex: number
-  readonly beforeMessageIndex?: number | undefined
+  readonly beforeMessageIndex?: number
 }
 
 export type TranscriptInvariantValidation =
@@ -442,7 +442,7 @@ const danglingHostToolCall = (
   type DanglingHostToolCallFields = {
     call: DanglingHostToolCall['call']
     assistantMessageIndex: DanglingHostToolCall['assistantMessageIndex']
-    beforeMessageIndex?: DanglingHostToolCall['beforeMessageIndex']
+    beforeMessageIndex?: Exclude<DanglingHostToolCall['beforeMessageIndex'], undefined>
   }
 
   const fields: DanglingHostToolCallFields = {

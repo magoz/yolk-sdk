@@ -226,7 +226,7 @@ export type ToolPlanOptions = {
    * and call id when provider call ids repeat across steps. Empty or untrimmed ids disable `stage`
    * for that call.
    */
-  readonly planId?: ((input: { readonly call: ToolCall }) => string) | undefined
+  readonly planId?: (input: { readonly call: ToolCall }) => string
 }
 
 /**

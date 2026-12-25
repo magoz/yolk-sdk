@@ -146,20 +146,16 @@ type AnthropicRequestBody = {
   readonly system: ReadonlyArray<AnthropicTextBlock>
   readonly messages: ReadonlyArray<AnthropicMessage>
   readonly max_tokens: number
-  readonly output_config?:
-    | { readonly effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' }
-    | undefined
-  readonly thinking?:
-    | {
-        readonly type: 'adaptive'
-        readonly display: AnthropicClaudeThinkingConfig['display']
-        readonly block_binding?: {
-          readonly prefix_mismatch_behavior: NonNullable<
-            AnthropicClaudeThinkingConfig['prefixMismatchBehavior']
-          >
-        }
-      }
-    | undefined
+  readonly output_config?: { readonly effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' }
+  readonly thinking?: {
+    readonly type: 'adaptive'
+    readonly display: AnthropicClaudeThinkingConfig['display']
+    readonly block_binding?: {
+      readonly prefix_mismatch_behavior: NonNullable<
+        AnthropicClaudeThinkingConfig['prefixMismatchBehavior']
+      >
+    }
+  }
   readonly stream?: true
   readonly tools?: ReadonlyArray<AnthropicTool>
   readonly tool_choice?: { readonly type: 'none' }

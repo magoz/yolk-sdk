@@ -113,7 +113,7 @@ export const ToolRunState = Data.taggedEnum<ToolRunState>()
  * Other items of the same message (reasoning, tool runs) find it through `messageId`.
  */
 export type AgentChatItemEnvelope = {
-  readonly createdAtMs?: number | undefined
+  readonly createdAtMs?: number
   readonly author?: MessageAuthor
   readonly annotations?: MessageAnnotations
 }
@@ -419,7 +419,7 @@ const textItemFromPart = (
 }
 
 type ChatItemEnvelopeFields = {
-  createdAtMs?: number | undefined
+  createdAtMs?: number
   author?: MessageAuthor
   annotations?: MessageAnnotations
 }

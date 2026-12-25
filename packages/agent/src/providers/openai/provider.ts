@@ -233,7 +233,7 @@ export type OpenAiProviderConfig = {
    * Selects the compatible endpoint's output-limit parameter. Defaults to `max_completion_tokens`.
    */
   readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens'
-  readonly extraHeaders?: Readonly<Record<string, string>> | undefined
+  readonly extraHeaders?: Readonly<Record<string, string>>
   /**
    * Admitted portable JSON-object extras. Runtime still snapshots and validates
    * untyped input. Canonical model/messages/limit/stream/tools keys are omitted
@@ -252,12 +252,12 @@ export type OpenAiProviderConfig = {
    */
   readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit'
   /** Preserve compatible models' reasoning_content output and assistant replay. */
-  readonly reasoningContent?: boolean | undefined
+  readonly reasoningContent?: boolean
   /**
    * Request incremental server-sent deltas instead of one JSON body. Hosts
    * must only enable this against endpoints that serve chat SSE.
    */
-  readonly streaming?: boolean | undefined
+  readonly streaming?: boolean
   /** Enables native PDF file parts for compatible Chat Completions endpoints. */
   readonly supportsPdfAttachments?: boolean
   /** Customizes safe error metadata for a branded OpenAI-compatible endpoint. */
@@ -345,9 +345,9 @@ type ResolvePdfUrl = (url: string) => Effect.Effect<string, LLMError>
 
 type OpenAiRequestBodyConfig = {
   readonly maxCompletionTokens: number
-  readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens' | undefined
+  readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens'
   readonly extraBody?: unknown
-  readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit' | undefined
+  readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit'
   readonly reasoningContent?: boolean
   readonly streaming?: boolean
   readonly supportsPdfAttachments?: boolean
@@ -358,9 +358,9 @@ type OpenAiRequestBodyConfig = {
 type OpenAiRequestBodyConfigFields = {
   maxCompletionTokens: number
   providerName: string
-  completionTokenField?: OpenAiRequestBodyConfig['completionTokenField']
-  extraBody?: OpenAiRequestBodyConfig['extraBody']
-  reasoningEffortFormat?: OpenAiRequestBodyConfig['reasoningEffortFormat']
+  completionTokenField?: Exclude<OpenAiRequestBodyConfig['completionTokenField'], undefined>
+  extraBody?: Exclude<OpenAiRequestBodyConfig['extraBody'], undefined>
+  reasoningEffortFormat?: Exclude<OpenAiRequestBodyConfig['reasoningEffortFormat'], undefined>
   reasoningContent?: boolean
   streaming?: boolean
   supportsPdfAttachments?: boolean

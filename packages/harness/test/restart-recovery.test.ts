@@ -289,7 +289,7 @@ const snapshotLayer = (
     readonly save: (snapshot: DurableRunStoreSnapshot) => Effect.Effect<void>
   },
   drain: Drain,
-  options: { readonly maxResumeAttempts?: number } = {},
+  options: { readonly maxResumeAttempts?: number | undefined } = {},
   wrap: (store: Layer.Layer<RunStore>) => Layer.Layer<RunStore> = store => store
 ) =>
   makeDriverLayer({ drain, ...options }).pipe(

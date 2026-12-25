@@ -536,6 +536,8 @@ const processesWith = (marker: string) =>
       new Promise<ReadonlyArray<RunningProcess>>((settle, refuse) => {
         execFile('ps', ['-ww', '-eo', 'pid=,args='], (error, stdout) => {
           if (error !== null) {
+            // Not an Error, on purpose.
+            // eslint-disable-next-line typescript/prefer-promise-reject-errors
             refuse(error)
 
             return

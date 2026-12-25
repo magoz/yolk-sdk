@@ -69,7 +69,7 @@ const chatJson = (json: string) =>
     Effect.map(state => ({
       ...state,
       seenEventIds: Array.isArray(state['seenEventIds'])
-        ? state['seenEventIds'].map(String).sort()
+        ? [...state['seenEventIds']].sort((a, b) => (String(a) < String(b) ? -1 : 1))
         : []
     }))
   )

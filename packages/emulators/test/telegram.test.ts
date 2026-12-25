@@ -922,7 +922,7 @@ describe('seeds and control plane', () => {
       target.fetch(
         new Request(`${origin}/_emulate/${path}`, {
           method,
-          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+          body: body === undefined ? null : JSON.stringify(body)
         })
       )
 

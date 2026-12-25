@@ -1985,7 +1985,11 @@ export const EmailConnector = defineConnector({
 /** The checked request an attachment read sends to the host's client. */
 const attachmentRequest = (
   integration: ConnectorIntegration,
-  input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
+  input: {
+    readonly messageId: string
+    readonly attachmentId: string
+    readonly folder?: string | undefined
+  },
   budget: ConnectorFileTransferBudget
 ) =>
   Effect.gen(function* () {
@@ -2037,7 +2041,11 @@ const AttachmentMetadata = Schema.Struct({
 /** Host-only attachment retrieval; old EmailClient adapters and base64 action remain unchanged. */
 export const downloadEmailAttachment = (
   integration: ConnectorIntegration,
-  input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
+  input: {
+    readonly messageId: string
+    readonly attachmentId: string
+    readonly folder?: string | undefined
+  },
   budget: ConnectorFileTransferBudget
 ) =>
   Effect.gen(function* () {
@@ -2086,7 +2094,11 @@ export interface EmailAttachmentStream extends ConnectorFileStream<ConnectorFile
  */
 export const streamEmailAttachment = (
   integration: ConnectorIntegration,
-  input: { readonly messageId: string; readonly attachmentId: string; readonly folder?: string },
+  input: {
+    readonly messageId: string
+    readonly attachmentId: string
+    readonly folder?: string | undefined
+  },
   budget: ConnectorFileTransferBudget
 ): Effect.Effect<
   EmailAttachmentStream,

@@ -1087,11 +1087,12 @@ const compileOutputValidator = (
 ): OutputValidator | undefined => {
   if (tool.outputSchema === undefined) return undefined
 
+  // The SDK's type for a JSON Schema has no room for a `$schema` that is set to `undefined`.
   const { $schema, ...schema } = tool.outputSchema
 
   try {
     return fromJsonSchema(
-      $schema === undefined ? schema : { ...schema, $schema },
+      $schema === undefined ? schema : { $schema, ...schema },
       options?.sdk?.jsonSchemaValidator
     )['~standard']
   } catch (error) {

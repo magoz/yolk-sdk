@@ -30,7 +30,7 @@ export type VercelAgentWorkflowModelStepResult = {
   readonly toolCalls: ReadonlyArray<unknown>
   readonly usage: unknown
   readonly turn: number
-  readonly eventSequence?: number | undefined
+  readonly eventSequence?: number
 }
 
 export type VercelAgentWorkflowToolBatchStepInput = {
@@ -64,7 +64,7 @@ export type VercelAgentWorkflowAwaitingInput = {
   readonly messages: ReadonlyArray<unknown>
   readonly usage: unknown
   readonly turns: number
-  readonly eventSequence?: number | undefined
+  readonly eventSequence?: number
 }
 
 export type VercelAgentWorkflowToolBatchStepResult = {

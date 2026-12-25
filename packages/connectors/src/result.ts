@@ -11,7 +11,7 @@ export class ProviderFailure extends Schema.Class<ProviderFailure>('ProviderFail
 export type ProviderFailureInput = {
   readonly code: string
   readonly message: string
-  readonly status?: number
+  readonly status?: number | undefined
   readonly retryAfterMs?: number | undefined
   readonly underlying?: unknown
 }

@@ -660,7 +660,7 @@ export type MakeContentToolOptions<
   Context,
   ParamsSchema extends ToolParamsSchema
 > = MakeToolBaseOptions<Context, ParamsSchema> & {
-  readonly output?: never | undefined
+  readonly output?: never
   readonly render?: never
   readonly execute: MakeToolExecute<Context, ParamsSchema, ToolContent>
 }

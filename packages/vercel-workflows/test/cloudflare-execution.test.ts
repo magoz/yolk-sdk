@@ -523,6 +523,8 @@ describe('WorkflowExecution', () => {
 
         // A fetch given the signal rejects with its reason when the run is cancelled.
         await new Promise<never>((_, reject) => {
+          // Not an Error, on purpose.
+          // eslint-disable-next-line typescript/prefer-promise-reject-errors
           signal.addEventListener('abort', () => reject(signal.reason), { once: true })
         })
       })

@@ -181,7 +181,7 @@ describe('resolveTools exposure rules', () => {
   const rawDef = (fields: {
     readonly name: string
     readonly callableBy?: ToolDef['callableBy'] | undefined
-    readonly discovery?: ToolDef['discovery']
+    readonly discovery?: ToolDef['discovery'] | undefined
     readonly approval?: ToolApprovalPolicy | undefined
     readonly input?: InputDescriptor
   }) => ToolDef.make({ description: 'raw', parameters: { type: 'object' }, ...fields })

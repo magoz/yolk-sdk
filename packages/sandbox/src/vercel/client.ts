@@ -288,6 +288,8 @@ type CommonCreateOptions = {
 }
 
 const commonCreateOptions = (input: VercelSandboxCreateInput) => {
+  const { env, networkPolicy, snapshotExpirationMs, keepLastSnapshots } = input
+
   const options: CommonCreateOptions = {
     name: input.name,
     ports: [...input.ports],
@@ -296,16 +298,14 @@ const commonCreateOptions = (input: VercelSandboxCreateInput) => {
     persistent: input.persistent
   }
 
-  if (input.env !== undefined) options.env = { ...input.env }
+  if (env !== undefined) options.env = { ...env }
 
-  if (input.networkPolicy !== undefined) options.networkPolicy = input.networkPolicy
+  if (networkPolicy !== undefined) options.networkPolicy = networkPolicy
 
-  if (input.snapshotExpirationMs !== undefined) {
-    options.snapshotExpiration = input.snapshotExpirationMs
-  }
+  if (snapshotExpirationMs !== undefined) options.snapshotExpiration = snapshotExpirationMs
 
-  if (input.keepLastSnapshots !== undefined) {
-    options.keepLastSnapshots = retentionObject(input.keepLastSnapshots)
+  if (keepLastSnapshots !== undefined) {
+    options.keepLastSnapshots = retentionObject(keepLastSnapshots)
   }
 
   return options

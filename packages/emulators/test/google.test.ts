@@ -2954,7 +2954,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${apisOrigin}/_emulate/${route}`, {
           method,
-          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
+          body: body === undefined ? null : JSON.stringify(body)
         })
       )
 

@@ -259,15 +259,15 @@ type PlanOptionFields = {
   store: ToolPlanStore
   maxCalls?: number
   maxArgsBytes?: number
-  planId?: ToolPlanOptions['planId']
+  planId?: Exclude<ToolPlanOptions['planId'], undefined>
 }
 
 type LedgerOptionFields = {
   store: ToolLedgerOptions['store']
-  isLedgered?: ToolLedgerOptions['isLedgered']
+  isLedgered?: Exclude<ToolLedgerOptions['isLedgered'], undefined>
   maxWaitMs?: number
   maxResultBytes?: number
-  onLedgerDecision?: ToolLedgerOptions['onLedgerDecision']
+  onLedgerDecision?: Exclude<ToolLedgerOptions['onLedgerDecision'], undefined>
 }
 
 type ResolveOptionFields = {

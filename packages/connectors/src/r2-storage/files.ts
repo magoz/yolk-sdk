@@ -63,7 +63,7 @@ export const r2SingleUploadMaxBytes = 100_000_000
 export interface R2GetObjectInput {
   readonly bucket: string
   readonly key: string
-  readonly expectedEtag?: string
+  readonly expectedEtag?: string | undefined
 }
 
 export interface R2CreateObjectInput {
