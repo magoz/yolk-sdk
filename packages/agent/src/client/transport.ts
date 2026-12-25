@@ -580,7 +580,9 @@ const makeClientInputJson = (
 
     const failure = 'Could not serialize WebSocket HITL response'
 
-    const input: AgentWebSocketClientMessage = yield* Match.value(hitlResponse).pipe(
+    const checked = yield* makeRequest(HitlResponse, hitlResponse, failure)
+
+    const input: AgentWebSocketClientMessage = yield* Match.value(checked).pipe(
       Match.tag('ToolApprovalResponse', response =>
         makeRequest(ToolApprovalResponseInput, { response, ...options }, failure)
       ),

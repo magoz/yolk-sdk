@@ -1315,6 +1315,11 @@ describe('collectAgentEvents', () => {
       enumerable: true
     })
 
+    const unknownResponse = Object.defineProperty(structuredClone(response), '_tag', {
+      value: 'UnknownResponse',
+      enumerable: true
+    })
+
     try {
       for (const input of [
         { messages: transcriptOf(invalidMessage()), field: 'createdAtMs' },
@@ -1322,6 +1327,11 @@ describe('collectAgentEvents', () => {
           messages: transcriptOf(UserMessage.make({ content: 'hello' })),
           hitlResponses: [invalidResponse],
           field: 'reason'
+        },
+        {
+          messages: transcriptOf(UserMessage.make({ content: 'hello' })),
+          hitlResponses: [unknownResponse],
+          field: 'ToolApprovalResponse'
         }
       ]) {
         FakeWebSocket.instances = []
