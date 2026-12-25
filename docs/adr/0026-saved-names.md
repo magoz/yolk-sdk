@@ -33,9 +33,10 @@ host to migrate stored sessions, and a rollback would no longer read what the ne
   required fields and with all of them, a run that pauses and resumes, the chat states it folds
   into, a chat state from before `executions`, subagent results, and every saved name that uses the
   loop's words, read from the exported Schemas. A name of the loop that is not recorded fails the
-  test too, so a forgotten mapping cannot pass. `packages/vercel-workflows/test/saved-names.test.ts`
-  feeds recorded step results and SQLite rows to today's code and compares what it saves. Recorded
-  lines are only ever added, never edited or regenerated.
+  test too, so a renamed field without its mapping fails.
+  `packages/vercel-workflows/test/saved-names.test.ts` feeds recorded step results and SQLite rows
+  to today's code and compares what it saves. Recorded lines are only ever added, never edited or
+  regenerated.
 
 Rejected: writing new names and reading both. Old tabs and rolled-back servers would meet names they
 do not know, and stored data would hold two spellings for good.
@@ -43,6 +44,7 @@ do not know, and stored data would hold two spellings for good.
 ## Consequences
 
 - The client validates a request's messages before sending it. A plain object of the right form is
-  sent as its Schema class would be; an invalid one fails with `AgentTransportError`.
+  sent as its Schema class would be, its keys in the Schema's order; an invalid one fails with
+  `AgentTransportError`.
 - The recorded files show that names are kept, not that every host encodes. Hosts that write events
   themselves use `Schema.encodeEffect(AgentEvent)`.

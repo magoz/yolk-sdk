@@ -57,6 +57,13 @@ type CapturedRequest = {
 const encodeEvent = (event: unknown) =>
   Effect.runSync(Schema.encodeUnknownEffect(Schema.fromJsonString(AgentEvent))(event))
 
+/** A message whose `createdAtMs` is a string, as untyped storage could return it. */
+const invalidMessage = () =>
+  Object.defineProperty(structuredClone(UserMessage.make({ content: 'hello' })), 'createdAtMs', {
+    value: 'yesterday',
+    enumerable: true
+  })
+
 const encodeServerMessage = (message: AgentWebSocketServerMessage) =>
   Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketServerMessage))(message))
 
@@ -192,11 +199,11 @@ describe('collectAgentEvents', () => {
       '{"sessionId":"session_1","messages":[{"_tag":"User","author":{"displayName":"Anna"},"content":"hello"}]}'
     )
 
-    const invalid = { ...structuredClone(message), createdAtMs: JSON.parse('"yesterday"') }
-    const error = await Effect.runPromise(send([invalid]).pipe(Effect.flip))
+    const error = await Effect.runPromise(send([invalidMessage()]).pipe(Effect.flip))
 
     expect(error._tag).toBe('AgentTransportError')
     expect(error.message).toContain('Could not serialize agent request')
+    expect(error.message).toContain('createdAtMs')
     expect(requests).toHaveLength(1)
   })
 
@@ -1291,6 +1298,64 @@ describe('collectAgentEvents', () => {
       })
     }
   })
+
+  it('fails, and sends nothing, for an invalid WebSocket message or response', async () => {
+    const originalWebSocket = globalThis.WebSocket
+    Object.defineProperty(globalThis, 'WebSocket', { value: FakeWebSocket, configurable: true })
+
+    const response = ToolApprovalResponse.make({
+      requestId: 'approval:call_1',
+      toolCallId: 'call_1',
+      decision: 'approved',
+      source: 'user'
+    })
+
+    const invalidResponse = Object.defineProperty(structuredClone(response), 'reason', {
+      value: 1,
+      enumerable: true
+    })
+
+    try {
+      for (const input of [
+        { messages: transcriptOf(invalidMessage()), field: 'createdAtMs' },
+        {
+          messages: transcriptOf(UserMessage.make({ content: 'hello' })),
+          hitlResponses: [invalidResponse],
+          field: 'reason'
+        }
+      ]) {
+        FakeWebSocket.instances = []
+
+        const failure = Effect.runPromise(
+          Stream.runCollect(
+            streamCloudflareAgentEventStream({
+              webSocketUrl: 'wss://worker.example/connect/session_1',
+              messages: input.messages,
+              hitlResponses: input.hitlResponses
+            })
+          ).pipe(Effect.flip)
+        )
+
+        await waitForSocket()
+
+        const socket = firstSocket()
+        socket.emitMessage(SessionSnapshot.make({ revision: 7, messages: [] }))
+
+        const error = await failure
+
+        expect(error._tag).toBe('AgentTransportError')
+        expect(error.message).toContain('Could not serialize WebSocket')
+        expect(error.message).toContain(input.field)
+        expect(socket.sent).toEqual([])
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'WebSocket', {
+        value: originalWebSocket,
+        configurable: true
+      })
+    }
+  })
+
   it('sends the latest user input, never a later host instruction', async () => {
     const originalWebSocket = globalThis.WebSocket
     FakeWebSocket.instances = []

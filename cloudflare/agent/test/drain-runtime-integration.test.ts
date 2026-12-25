@@ -40,7 +40,6 @@ import {
   type RuntimeSessionEventLog
 } from '@yolk-sdk/agent/runtime'
 import {
-  AgentMessage,
   AgentWebSocketClientMessage,
   InputResponse,
   InputResponseInput,
@@ -56,6 +55,7 @@ import {
   ToolResult,
   UserMessage,
   type AgentEvent,
+  type AgentMessage,
   type HitlRequest
 } from '@yolk-sdk/agent/protocol'
 import { makeInputToolModule, resolveTools } from '@yolk-sdk/agent/tools'
@@ -242,17 +242,11 @@ const makeRuntimeLayer = (input: {
     makeDurableObjectSessionEventStoreLayer(sessionId, input.eventStorage)
   )
 
-const hydrateSnapshot = (log: RuntimeSessionEventLog) =>
-  Schema.decodeUnknownEffect(Schema.Array(AgentMessage))(
-    replayRuntimeSessionEvents(log.events)
-  ).pipe(
-    Effect.map(messages =>
-      SessionSnapshot.make({
-        revision: log.revision,
-        messages
-      })
-    )
-  )
+const snapshotOf = (log: RuntimeSessionEventLog) =>
+  SessionSnapshot.make({
+    revision: log.revision,
+    messages: replayRuntimeSessionEvents(log.events)
+  })
 
 const startOwnedAppend = (input: {
   readonly live: LiveDrain
@@ -726,7 +720,7 @@ describe('Cloudflare drain-runtime composition', () => {
               expect(yield* driver.isActive(sessionId)).toBe(false)
               expect(yield* Ref.get(drainStarts)).toBe(0)
               expect(yield* Ref.get(requests)).toEqual([])
-              const snapshot = yield* hydrateSnapshot(once)
+              const snapshot = snapshotOf(once)
               expect(snapshot.revision).toBe(3)
               expect(snapshot.messages).toEqual([orphanedInput])
 
@@ -892,7 +886,7 @@ describe('Cloudflare drain-runtime composition', () => {
               ])
               expect(waiting.revision).toBe(3)
               expect(Option.isNone(latestIncompleteRuntimeRun(waiting.events))).toBe(true)
-              const snapshot = yield* hydrateSnapshot(waiting)
+              const snapshot = snapshotOf(waiting)
               expect(snapshot.revision).toBe(3)
               expect(snapshot.messages).toEqual([input, weatherAssistant])
 

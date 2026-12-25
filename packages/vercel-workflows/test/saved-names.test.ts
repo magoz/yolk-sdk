@@ -1,7 +1,12 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { makeSqliteRunStore } from '../src/cloudflare/sqlite-store.ts'
-import { runVercelAgentWorkflow, type VercelAgentWorkflowLoopConfig } from '../src/workflow.ts'
+import { makeHookIndex, makeSqliteRunStore } from '../src/cloudflare/sqlite-store.ts'
+import {
+  runVercelAgentWorkflow,
+  type VercelAgentWorkflowLoopConfig,
+  type VercelAgentWorkflowModelStepResult,
+  type VercelAgentWorkflowToolBatchStepResult
+} from '../src/workflow.ts'
 import { makeSqliteSql } from './cloudflare-fakes.ts'
 
 // The platform saves step inputs, step results and the run result as they are, and a run can
@@ -67,6 +72,36 @@ const savedBy = async (input: {
 }
 
 describe('workflow state saved names', () => {
+  // The loop passes some fields on without reading them. Typed here, a renamed field no longer
+  // matches its recorded string.
+  it('types step results by their recorded names', () => {
+    const model: VercelAgentWorkflowModelStepResult = {
+      done: false,
+      messages: ['request', 'answer'],
+      createdMessages: ['answer'],
+      toolCalls: ['call'],
+      usage: 'usage',
+      turn: 1,
+      eventSequence: 3
+    }
+
+    const paused: VercelAgentWorkflowToolBatchStepResult = {
+      messages: [],
+      createdMessages: ['answer'],
+      awaitingInput: {
+        hookToken: 'hook',
+        requests: ['request'],
+        messages: ['answer'],
+        usage: 'usage',
+        turns: 1,
+        eventSequence: 4
+      }
+    }
+
+    expect(JSON.stringify(model)).toBe(modelResult)
+    expect(JSON.stringify(paused)).toBe(pausedToolsResult)
+  })
+
   it('reads saved step results and passes on the recorded state', async () => {
     const { steps, result } = await savedBy({
       model: [modelResult, doneModelResult],
@@ -164,5 +199,15 @@ describe('Cloudflare workflow run saved names', () => {
     expect(store.readSleep('sleep#0')).toBe(5)
     expect(store.readPendingHook('hook-1')).toBe('hook#0')
     expect(store.isStreamClosed()).toBe(true)
+  })
+  it('reads the row of a hook index stored by canary.196', () => {
+    const database = new DatabaseSync(':memory:')
+
+    database.exec(`
+      CREATE TABLE wf_hook_run (id INTEGER PRIMARY KEY CHECK (id = 1), run_id TEXT NOT NULL);
+      INSERT INTO wf_hook_run VALUES (1, 'run-1');
+    `)
+
+    expect(makeHookIndex(makeSqliteSql(database)).read()).toBe('run-1')
   })
 })

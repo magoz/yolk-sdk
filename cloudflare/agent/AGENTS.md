@@ -53,8 +53,8 @@ Cloudflare app for the Yolk durable agent runtime.
   `expectedRevision?`, `model?`, `reasoningEffort?`); keep schemas in `@yolk-sdk/agent/protocol`.
 - App-generated session ids should be URL-safe; raw `:` in `/connect/:sessionId` breaks browser
   WS/Worker routing.
-- DO storage returns plain structured-clone objects; hydrate protocol messages with Schema before
-  `SessionSnapshot.make`.
+- DO storage returns plain structured-clone objects; `makeRuntimeEventLogStorage` decodes the event
+  log, messages included, so never decode them again.
 - Use bootstrap-injected skillsets or generated fallback; never add Node filesystem adapters to
   Worker/DO code.
 - Prefer typed protocol events over app-local render models.
