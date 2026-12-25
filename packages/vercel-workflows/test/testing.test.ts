@@ -273,7 +273,7 @@ describe('TestWorkflowWorld with runVercelAgentWorkflow close', () => {
         await writer.write('AgentEnd')
         writer.releaseLock()
 
-        return { done: true, messages: [], createdMessages: [], toolCalls: [], usage: {}, turn: 1 }
+        return { done: true, messages: [], createdMessages: [], toolCalls: [], usage: {}, step: 1 }
       },
       { maxRetries: 0 }
     )

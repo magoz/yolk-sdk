@@ -34,13 +34,13 @@ describe('durable workflow agent events', () => {
       text: 'hej',
       eventId: 'workflow:run-1:2:3:step-1:1',
       executionId: 'step-1:1',
-      executionTurn: 2,
+      executionStep: 2,
       streamId: 'workflow:run-1'
     })
     expect(sequenced('step-1:2').event.eventId).toBe('workflow:run-1:2:3:step-1:2')
     expect(sequenced(undefined).event.eventId).toBe('workflow:run-1:2:3')
     expect(Object.hasOwn(sequenced(undefined).event, 'executionId')).toBe(false)
-    expect(Object.hasOwn(sequenced(undefined).event, 'executionTurn')).toBe(false)
+    expect(Object.hasOwn(sequenced(undefined).event, 'executionStep')).toBe(false)
     expect(sequenced('step-1:1').nextEventSequence).toBe(4)
   })
 
@@ -49,7 +49,7 @@ describe('durable workflow agent events', () => {
       _tag: 'LLMTextDelta',
       text: 'hej',
       executionId: 'old',
-      executionTurn: 9,
+      executionStep: 9,
       streamId: 'other'
     }
 
@@ -76,7 +76,7 @@ describe('durable workflow agent events', () => {
     })
 
     expect(tagged.event.executionId).toBe('step-1:2')
-    expect(tagged.event.executionTurn).toBe(1)
+    expect(tagged.event.executionStep).toBe(1)
     expect(tagged.event.streamId).toBe('workflow:run-1')
 
     // A tagged event names its step, so the step must be one a client can start.
@@ -303,18 +303,6 @@ describe('durable workflow agent events', () => {
     )
   })
 
-  it('takes an encoded event only: a decoded one can hold executionStep', () => {
-    const decoded = { _tag: 'LLMTextDelta', text: 'hej', executionStep: 1 }
-
-    sequenceDurableAgentEvent({
-      state: makeDurableAgentEventSequencerState(),
-      streamId: 'workflow:run-1',
-      step: 1,
-      // @ts-expect-error `executionStep` is the name in code; saved events have `executionTurn`.
-      event: decoded
-    })
-  })
-
   it('writes the encoded event, never the event as it is in code', async () => {
     const chunks: Array<Uint8Array> = []
 
@@ -334,19 +322,19 @@ describe('durable workflow agent events', () => {
         event: { step: 1 }
       })
 
-    const result = await Effect.runPromise(write(event => Effect.succeed({ turn: event.step })))
+    const result = await Effect.runPromise(write(event => Effect.succeed({ encoded: event.step })))
     const failure = await Effect.runPromise(write(() => Effect.fail('invalid')).pipe(Effect.flip))
 
     writer.releaseLock()
 
     expect(result.event).toEqual({
-      turn: 1,
+      encoded: 1,
       eventId: 'workflow:run-1:1:0',
       streamId: 'workflow:run-1'
     })
     expect(failure).toBe('invalid')
     expect(chunks.map(chunk => new TextDecoder().decode(chunk))).toEqual([
-      '{"turn":1,"eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
+      '{"encoded":1,"eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
     ])
   })
 
@@ -368,14 +356,14 @@ describe('durable workflow agent events', () => {
         state: makeDurableAgentEventSequencerState(4),
         streamId: 'workflow:run-1',
         step: 1,
-        event: { _tag: 'LLMStreamEnd', turn: 1, usageUnavailable: true }
+        event: { _tag: 'LLMStreamEnd', step: 1, usageUnavailable: true }
       })
     )
 
     writer.releaseLock()
 
     expect(chunks.map(chunk => new TextDecoder().decode(chunk))).toEqual([
-      '{"_tag":"LLMStreamEnd","turn":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}\n'
+      '{"_tag":"LLMStreamEnd","step":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}\n'
     ])
   })
 

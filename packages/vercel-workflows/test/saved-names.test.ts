@@ -10,18 +10,18 @@ import {
 import { makeSqliteSql } from './cloudflare-fakes.ts'
 
 // The platform saves step inputs, step results and the run result as they are, and a run can
-// outlive the deployment that started it. Nothing encodes them, so their names in code are the
-// saved names (ADR 0026). Every string here is what canary.196 saved: never edit one. Step results
+// outlive the deployment that started it: a renamed field strands the runs in flight (ADR 0028).
+// Every string here is what the loop saves: change one only in a release that says so. Step results
 // are parsed from strings, so renaming a field in code cannot rename it here.
 
 const modelResult =
-  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","turn":1,"eventSequence":3}'
+  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","step":1,"eventSequence":3}'
 
 const doneModelResult =
-  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","turn":2,"eventSequence":6}'
+  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","step":2,"eventSequence":6}'
 
 const pausedToolsResult =
-  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}}'
+  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4}}'
 
 const toolsResult =
   '{"messages":["result"],"createdMessages":["answer","result"],"usage":"usage","eventSequence":5}'
@@ -81,7 +81,7 @@ describe('workflow state saved names', () => {
       createdMessages: ['answer'],
       toolCalls: ['call'],
       usage: 'usage',
-      turn: 1,
+      step: 1,
       eventSequence: 3
     }
 
@@ -93,7 +93,7 @@ describe('workflow state saved names', () => {
         requests: ['request'],
         messages: ['answer'],
         usage: 'usage',
-        turns: 1,
+        steps: 1,
         eventSequence: 4
       }
     }
@@ -109,14 +109,14 @@ describe('workflow state saved names', () => {
     })
 
     expect(steps).toEqual([
-      '{"context":"context","state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0}}',
-      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":[],"usage":"usage","turn":1,"eventSequence":3}',
-      '{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}',
-      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":["approved"],"usage":"usage","turn":1,"eventSequence":4,"awaitingRequests":["request"]}',
-      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5}}'
+      '{"context":"context","state":{"request":"request","createdMessages":[],"step":1,"eventSequence":0}}',
+      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":[],"usage":"usage","step":1,"eventSequence":3}',
+      '{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4}',
+      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":["approved"],"usage":"usage","step":1,"eventSequence":4,"awaitingRequests":["request"]}',
+      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","step":2,"eventSequence":5}}'
     ])
     expect(result).toBe(
-      '{"turns":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"Completed"}'
+      '{"steps":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":2,"eventSequence":6},"_tag":"Completed"}'
     )
   })
 
@@ -124,12 +124,12 @@ describe('workflow state saved names', () => {
     [
       'a model step',
       { model: [], tools: [] },
-      '{"turn":1,"error":{},"state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0},"_tag":"ModelStepFailed"}'
+      '{"step":1,"error":{},"state":{"request":"request","createdMessages":[],"step":1,"eventSequence":0},"_tag":"ModelStepFailed"}'
     ],
     [
       'a tool batch step',
       { model: [modelResult], tools: [] },
-      '{"turn":1,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":3},"_tag":"ToolBatchStepFailed"}'
+      '{"step":1,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":1,"eventSequence":3},"_tag":"ToolBatchStepFailed"}'
     ],
     [
       'waiting for input',
@@ -138,7 +138,7 @@ describe('workflow state saved names', () => {
         tools: [pausedToolsResult],
         awaitInput: () => Promise.reject(new Error('failed'))
       },
-      '{"turn":1,"error":{},"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":4},"_tag":"AwaitInputFailed"}'
+      '{"step":1,"error":{},"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":1,"eventSequence":4},"_tag":"AwaitInputFailed"}'
     ],
     [
       'closing the stream',
@@ -147,12 +147,12 @@ describe('workflow state saved names', () => {
         tools: [],
         closeStream: () => Promise.reject(new Error('failed'))
       },
-      '{"turns":2,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"CloseStreamFailed"}'
+      '{"steps":2,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":2,"eventSequence":6},"_tag":"CloseStreamFailed"}'
     ],
     [
       'the limit',
       { model: [modelResult], tools: [toolsResult], limits: { maxSteps: 1 } },
-      '{"maxTurns":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5},"_tag":"MaxTurnsExceeded"}'
+      '{"maxSteps":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","step":2,"eventSequence":5},"_tag":"MaxStepsExceeded"}'
     ]
   ])('returns the recorded result when %s ends the run', async (_, input, recorded) => {
     const { result } = await savedBy(input)
@@ -161,6 +161,7 @@ describe('workflow state saved names', () => {
   })
 })
 
+// Workflow's own words (its run and step): the names canary.196 stored are the names today.
 describe('Cloudflare workflow run saved names', () => {
   it('reads the rows of a run stored by canary.196', () => {
     const database = new DatabaseSync(':memory:')
