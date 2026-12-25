@@ -4,7 +4,13 @@ export type DurableAgentEventSequencerState = {
   readonly eventSequence: number
 }
 
-export type DurableAgentEvent<Event extends object = object> = Event & {
+/** Set or removed by the sequencer on every event, whatever the event had there. */
+type SequencerField = 'eventId' | 'executionId' | 'executionStep' | 'streamId'
+
+/** Distributes over a union, so each event keeps its own fields. */
+type WithoutSequencerFields<Event> = Event extends unknown ? Omit<Event, SequencerField> : never
+
+export type DurableAgentEvent<Event extends object = object> = WithoutSequencerFields<Event> & {
   readonly eventId: string
   readonly createdAtMs?: number
   /** Set from `SequenceDurableAgentEventInput.executionId`; clients route live events by it. */
@@ -151,13 +157,17 @@ export const durableAgentEventId = (input: DurableAgentEventIdInput) =>
 
 const isNonBlankTrimmed = (value: string) => value.length > 0 && value.trim() === value
 
-export const sequenceDurableAgentEvent = <Event extends object>(
+// The body works on any object; the first signature says what it returns for the caller's event.
+export function sequenceDurableAgentEvent<Event extends object>(
   input: SequenceDurableAgentEventInput<Event>
-): SequencedDurableAgentEvent<Event> => {
+): SequencedDurableAgentEvent<Event>
+export function sequenceDurableAgentEvent(
+  input: SequenceDurableAgentEventInput
+): SequencedDurableAgentEvent {
   const eventSequence = input.state.eventSequence
   const nextEventSequence = eventSequence + 1
 
-  type SequencedDurableAgentEventFields = Event & {
+  type SequencedDurableAgentEventFields = {
     eventId: string
     createdAtMs?: number
     executionId?: string

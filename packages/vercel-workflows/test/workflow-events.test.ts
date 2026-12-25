@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Cause, Effect, Exit } from 'effect'
 import {
   commitThenWriteTerminalEvent,
@@ -9,7 +9,8 @@ import {
 } from '../src/workflow.ts'
 import {
   CommitThenWriteTerminalEventResult,
-  DurableAgentEventWriteError
+  DurableAgentEventWriteError,
+  type DurableAgentEvent
 } from '../src/workflow-events.ts'
 
 describe('durable workflow agent events', () => {
@@ -301,6 +302,54 @@ describe('durable workflow agent events', () => {
     expect(new TextDecoder().decode(firstChunk)).toBe(
       '{"_tag":"LLMTextDelta","text":"hej","eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
     )
+  })
+
+  it('types the fields the sequencer owns by what it does with them, not by the event', () => {
+    type Saved =
+      | {
+          readonly _tag: 'A'
+          readonly text: string
+          readonly eventId: 'old'
+          readonly executionId: string
+          readonly executionStep: number
+          readonly streamId: string
+          readonly createdAtMs: number
+        }
+      | { readonly _tag: 'B'; readonly usage: number }
+
+    const saved: Saved = {
+      _tag: 'A',
+      text: 'hej',
+      eventId: 'old',
+      executionId: 'old',
+      executionStep: 1,
+      streamId: 'old',
+      createdAtMs: 1
+    }
+
+    const { event } = sequenceDurableAgentEvent<Saved>({
+      state: makeDurableAgentEventSequencerState(),
+      streamId: ' blank ',
+      step: 1,
+      event: saved
+    })
+
+    expect(event).toEqual({ _tag: 'A', text: 'hej', eventId: ' blank :1:0', createdAtMs: 1 })
+
+    expectTypeOf(event).toEqualTypeOf<DurableAgentEvent<Saved>>()
+
+    // Read from the member that has the fields: over the union, the other one hides a wrong type.
+    type A = Extract<typeof event, { readonly _tag: 'A' }>
+
+    expectTypeOf<A['eventId']>().toEqualTypeOf<string>()
+    expectTypeOf<A['executionId']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<A['executionStep']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<A['streamId']>().toEqualTypeOf<string | undefined>()
+    // Each member keeps its own fields: a union is not reduced to what its members share.
+    expectTypeOf<A['text']>().toEqualTypeOf<string>()
+    expectTypeOf<Extract<typeof event, { readonly _tag: 'B' }>['usage']>().toEqualTypeOf<number>()
+    // Kept from the event unless the input sets it.
+    expectTypeOf<A['createdAtMs']>().toEqualTypeOf<number>()
   })
 
   it('writes the encoded event, never the event as it is in code', async () => {
