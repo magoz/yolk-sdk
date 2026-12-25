@@ -7,7 +7,7 @@ export type VercelAgentWorkflowInput = {
 
 /**
  * What the platform saves between steps, as it is: a renamed field here or in the types below
- * strands the runs in flight (ADR 0028). `step` is the model step's number, `steps` how many ran.
+ * fails the runs in flight (ADR 0028). `step` is the model step's number, `steps` how many ran.
  */
 export type SerializableWorkflowState = {
   readonly request: unknown
@@ -184,6 +184,73 @@ export const settleWorkflowStep = <A>(promise: Promise<A>): Promise<WorkflowStep
 const workflowMaxStepsError = (maxSteps: number) =>
   new Error(`Vercel agent workflow exceeded max steps: ${maxSteps}`)
 
+type FieldCheck = readonly [field: string, isValid: boolean]
+
+const isCount = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0
+
+const isOptionalCount = (value: unknown) => value === undefined || isCount(value)
+
+/** Every field the loop counts, branches on, spreads or returns. `usage` is the host's own. */
+const modelStepChecks = (result: VercelAgentWorkflowModelStepResult): ReadonlyArray<FieldCheck> => [
+  ['done', Predicate.isBoolean(result.done)],
+  ['messages', Array.isArray(result.messages)],
+  ['createdMessages', Array.isArray(result.createdMessages)],
+  ['toolCalls', Array.isArray(result.toolCalls)],
+  ['step', isCount(result.step)],
+  ['eventSequence', isOptionalCount(result.eventSequence)]
+]
+
+const awaitingInputChecks = (
+  awaitingInput: VercelAgentWorkflowAwaitingInput | undefined
+): ReadonlyArray<FieldCheck> => {
+  if (awaitingInput === undefined) return []
+
+  if (!Predicate.isObject(awaitingInput)) return [['awaitingInput', false]]
+
+  return [
+    ['awaitingInput.hookToken', Predicate.isString(awaitingInput.hookToken)],
+    ['awaitingInput.requests', Array.isArray(awaitingInput.requests)],
+    ['awaitingInput.messages', Array.isArray(awaitingInput.messages)],
+    ['awaitingInput.steps', isCount(awaitingInput.steps)],
+    ['awaitingInput.eventSequence', isOptionalCount(awaitingInput.eventSequence)]
+  ]
+}
+
+const toolBatchChecks = (
+  result: VercelAgentWorkflowToolBatchStepResult
+): ReadonlyArray<FieldCheck> => [
+  ['messages', Array.isArray(result.messages)],
+  ['createdMessages', Array.isArray(result.createdMessages)],
+  ['eventSequence', isOptionalCount(result.eventSequence)],
+  ...awaitingInputChecks(result.awaitingInput)
+]
+
+/**
+ * A step result comes back from the platform as an earlier deployment may have saved it, so its
+ * type is a claim. One of another shape fails its step here (ADR 0028); without this the loop would
+ * count from `NaN` and complete. It is checked after the retries: a retry would run the step's work
+ * again for a result that is already saved.
+ */
+const refuseInvalidResult = <A>(
+  result: WorkflowStepResult<A>,
+  what: string,
+  checks: (value: A) => ReadonlyArray<FieldCheck>
+): WorkflowStepResult<A> => {
+  if (Predicate.isTagged(result, 'Failure')) return result
+
+  const invalid = Predicate.isObject(result.value)
+    ? checks(result.value).find(([, isValid]) => !isValid)?.[0]
+    : 'value'
+
+  return invalid === undefined
+    ? result
+    : WorkflowStepResult.Failure<A>({
+        error: new Error(
+          `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${invalid}\`. An older version saved it. Start the run again.`
+        )
+      })
+}
+
 const writeErrorSafely = (writeError: (error: unknown) => Promise<void>, error: unknown) =>
   writeError(error).catch(() => undefined)
 
@@ -254,8 +321,12 @@ export async function runVercelAgentWorkflow(
   const maxSteps = maxWorkflowSteps(configuredMaxSteps)
 
   for (let count = 0; count < maxSteps; count++) {
-    const modelResult = await settleWorkflowStep(
-      retryWorkflowStep(() => runModelStep({ context: input.context, state }), modelStepRetry)
+    const modelResult = refuseInvalidResult(
+      await settleWorkflowStep(
+        retryWorkflowStep(() => runModelStep({ context: input.context, state }), modelStepRetry)
+      ),
+      'model step',
+      modelStepChecks
     )
 
     if (Predicate.isTagged(modelResult, 'Failure')) {
@@ -345,8 +416,12 @@ export async function runVercelAgentWorkflow(
         toolAwaitingRequests
       )
 
-      const toolsResult = await settleWorkflowStep(
-        retryWorkflowStep(() => runToolBatchStep(stepInput), toolBatchStepRetry)
+      const toolsResult = refuseInvalidResult(
+        await settleWorkflowStep(
+          retryWorkflowStep(() => runToolBatchStep(stepInput), toolBatchStepRetry)
+        ),
+        'tool batch',
+        toolBatchChecks
       )
 
       if (Predicate.isTagged(toolsResult, 'Failure')) {

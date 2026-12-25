@@ -69,7 +69,9 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   `writeDurableAgentEvent`, and `commitThenWriteTerminalEvent`; hosts own storage policy.
 - Saved names are the names in code (ADR 0028): `writeDurableAgentEvent` requires the host's
   `encode`, and the platform saves the step input, step result and run result as they are, so
-  renaming a field strands the runs in flight (`test/saved-names.test.ts`).
+  renaming a field fails the runs in flight (`test/saved-names.test.ts`). The loop checks every step
+  result's shape before it reads it (`refuseInvalidResult`): a new field it counts, spreads or
+  returns joins the checks, and a check never looks for an old name.
 - Host-provided durable `streamId`s must be scoped to one independent run/session; clients de-dupe
   by `eventId`, so duplicate ids across runs drop legitimate live events.
 - Every execution of a step starts from the same `eventSequence`, so every event a model call
