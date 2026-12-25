@@ -736,18 +736,19 @@ const resolveHostTools = (context: HostContext) =>
   at-least-once). With a tool ledger, each apply runs behind a ledger entry for the review call: a
   redelivery waits for the running apply (up to the ledger's `maxWaitMs` or `deadline`) and returns
   its real outcome. If the wait ends first, or the apply crashed, it returns an `unknown` outcome
-  listing each staged call (or `failed` when Yolk proves nothing ran); a call is `not_run` only when Yolk can prove it never ran and never
-  will, otherwise `unknown`. When the plan cannot be read, only the selected calls are
-  listed, with `toolName` `unknown tool`; when the selection cannot, every call of the plan is. The
-  apply is never run twice. Give the ledger wait room for your
-  largest plan.
+  listing each staged call (or `failed` when Yolk proves nothing ran for this review); a call is
+  `not_run` only when Yolk can prove it never ran for this review and never will, otherwise
+  `unknown`. When the plan cannot be read or is gone, only the selected calls are listed, with
+  `toolName` `unknown tool` unless the ledger names it; when the selection cannot be read, every
+  call of the plan is; with neither, only the calls the ledger recorded are, perhaps none, and the
+  text says that others may have been applied. The apply is never run twice. Give the ledger wait
+  room for your largest plan.
 - A plan store outage is never a verdict: loop preflight fails the batch with an `unavailable`
   `ToolError` (retry the step; the review stays accepted), admission answers
   `InteractionAdmissionError` `unavailable`, and an outage that starts mid-step fails the call
   closed. Once the receipt is claimed, an outage ends that review attempt with `failed` and nothing
   applied by it: when reading the receipt or plan or claiming the apply's ledger entry failed, Yolk
-  reads the plan again and tells the model whether a new review can still apply it (another review
-  may have claimed it meanwhile), or that it could not tell; when claiming the plan itself failed,
+  reads the plan again (for at most 5 s) and tells the model whether a new review can still apply it (another review may have claimed it meanwhile), or that it could not tell; when claiming the plan itself failed,
   the plan may now be locked against further reviews. A delivery that finds
   the receipt already started or settled by another delivery reports that outcome instead of an
   invalid-arguments error.

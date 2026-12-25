@@ -53,7 +53,8 @@ import {
   type ToolPlanPreviewPage,
   type ToolPlanRuntime,
   type ToolPlanStaging,
-  type ToolPlanStore
+  type ToolPlanStore,
+  type StoredToolPlan
 } from './plan.ts'
 import { sha256HexSync } from './sha256.ts'
 import { toolSearchTokens } from './tool-search.ts'
@@ -358,10 +359,11 @@ export const makeToolPlanStaging = <Context>(
     )
 })
 
-/** Bound of the plan store read behind an abandoned call's result, like one tool ledger store
- * write (`toolLedgerCompleteTimeoutMs`); it only cuts interruptible store work (`ToolPlanStore`).
+/** Bound of a plan store read that only adds to an answer already known (an abandoned call's plan,
+ * a refusal's advice), like one tool ledger store write (`toolLedgerCompleteTimeoutMs`); it only
+ * cuts interruptible store work (`ToolPlanStore`).
  */
-const abandonedPlanReadTimeoutMs = toolLedgerCompleteTimeoutMs
+const advisoryPlanReadTimeoutMs = toolLedgerCompleteTimeoutMs
 
 /**
  * The plan a nested-access call saved before it was abandoned, as its result would have named it
@@ -369,7 +371,7 @@ const abandonedPlanReadTimeoutMs = toolLedgerCompleteTimeoutMs
  * that call (`plans.planId({ call })`, default the call id), never from the call's arguments.
  * `undefined` when the store holds no such plan (the script never saved one), or holds one in
  * another scope, failing the integrity checks, or already claimed by a review. A store failure,
- * or a read slower than `abandonedPlanReadTimeoutMs`, is logged and gives `undefined`: an
+ * or a read slower than `advisoryPlanReadTimeoutMs`, is logged and gives `undefined`: an
  * unreviewed plan is inert, so the abandoned result stays as it was.
  */
 export const savedToolPlanRef = <Context>(
@@ -383,12 +385,12 @@ export const savedToolPlanRef = <Context>(
 
     return resolution.store.get(planId).pipe(
       Effect.timeoutOrElse({
-        duration: Duration.millis(abandonedPlanReadTimeoutMs),
+        duration: Duration.millis(advisoryPlanReadTimeoutMs),
         orElse: () =>
           Effect.fail(
             new ToolPlanStoreError({
               cause: 'storage',
-              message: `timed out after ${abandonedPlanReadTimeoutMs} ms`
+              message: `timed out after ${advisoryPlanReadTimeoutMs} ms`
             })
           )
       }),
@@ -518,7 +520,7 @@ const refusedResult = (planId: string, message: string): ToolPlanApplyResult => 
 
   return {
     outcome: 'failed',
-    content: `Plan ${planId} was not applied: ${message} Nothing was applied by this review.`,
+    content: `This review of plan ${planId} applied nothing: ${message}`,
     structuredContent
   }
 }
@@ -690,7 +692,9 @@ export const makeToolPlanRuntime = <Context>(
 
         if (stored.claimedBy !== undefined)
           return Effect.fail(
-            invalid(`Plan ${planId} was already claimed by a review; it cannot be applied again.`)
+            invalid(
+              `Plan ${planId} was already claimed by a review; a plan is applied at most once.`
+            )
           )
 
         return Effect.succeed(plan)
@@ -767,6 +771,8 @@ export const makeToolPlanRuntime = <Context>(
     readonly submissionId: string
     readonly planId: string | undefined
     readonly plan: ToolPlan | undefined
+    /** Without `plan`: the store answered that it holds none, rather than failing. */
+    readonly planGone?: boolean
     readonly claimedBy: string | undefined
     readonly selection: ReadonlyArray<string> | undefined
     readonly entries: ReadonlyArray<ToolLedgerEntry> | undefined
@@ -777,8 +783,10 @@ export const makeToolPlanRuntime = <Context>(
     const fromEntry = (key: string, entry: ToolLedgerEntry) =>
       callOutcome({ key, toolName: entry.toolName, callId: entry.key, ...ledgerCallFields(entry) })
 
+    const otherOwner = input.claimedBy !== undefined && input.claimedBy !== input.submissionId
+
     const neverRuns = (staged: StagedCall | undefined, callId: string) => {
-      if (input.claimedBy !== undefined && input.claimedBy !== input.submissionId) return true
+      if (otherOwner) return true
 
       if (input.basis === 'fenced') return true
 
@@ -831,15 +839,17 @@ export const makeToolPlanRuntime = <Context>(
               )
             ) ?? [])
 
+    const planUnread = input.planGone === true ? 'was not found' : 'could not be read'
+
     const unread = Match.value({
       plan: plan === undefined,
       selection: selection === undefined
     }).pipe(
       Match.when({ plan: true, selection: true }, () => [
-        'The plan and the selection could not be read: any selected call that is not listed may already have been applied.'
+        `The plan ${planUnread}, and the selection could not be read: any selected call that is not listed may already have been applied.`
       ]),
       Match.when({ plan: true }, () => [
-        'The plan could not be read: only the selected calls are listed.'
+        `The plan ${planUnread}: only the selected calls are listed.`
       ]),
       Match.when({ selection: true }, () => [
         'The selection could not be read: calls it left out are listed as if they were selected.'
@@ -848,7 +858,9 @@ export const makeToolPlanRuntime = <Context>(
     )
 
     const counts = countsOf(calls)
-    const label = input.planId ?? `of review ${reviewCall.id}`
+
+    const review =
+      input.planId === undefined ? 'This review' : `This review of plan ${input.planId}`
 
     // Known no effect only when every listed call provably never ran.
     const nothingRan =
@@ -859,17 +871,16 @@ export const makeToolPlanRuntime = <Context>(
       Match.when(
         'fenced',
         () =>
-          `Applying plan ${label} never started: the execution that accepted the review stopped before applying any call. Nothing was applied, and nothing will run for this review.`
+          `${review} never started applying it: the execution that accepted the review stopped before any call. It applied nothing, and nothing will run for it.`
       ),
       Match.when(
         'ended',
-        () =>
-          `Applying plan ${label} stopped unexpectedly before recording an outcome. It was not run again.`
+        () => `${review} stopped unexpectedly before recording an outcome. It was not run again.`
       ),
       Match.when(
         'uncertain',
         () =>
-          `Applying plan ${label} has no recorded outcome: an earlier execution started applying it and may still be running (or it crashed). It was not run again here.`
+          `${review} has no recorded outcome: an earlier execution of it started and may still be running (or it crashed). It was not run again here.`
       ),
       Match.exhaustive
     )
@@ -896,10 +907,12 @@ export const makeToolPlanRuntime = <Context>(
     return {
       outcome: nothingRan ? 'failed' : 'unknown',
       content: [
-        header,
+        otherOwner
+          ? `${header} Another review claimed the plan, so this one cannot apply it.`
+          : header,
         body,
         ...unread,
-        'Unknown calls may have been applied, possibly by an execution that is still running; calls not started were not applied and will not run for this review. Verify the current state before staging any of them again.'
+        'Unknown calls may have been applied, possibly by an execution that is still running; calls not started were not applied by this review and never will be. Verify the current state before staging any of them again.'
       ].join('\n\n'),
       structuredContent: entries === undefined ? { ...outcome, ledgerUnavailable: true } : outcome
     }
@@ -948,10 +961,9 @@ export const makeToolPlanRuntime = <Context>(
       const planId = Option.getOrUndefined(decodeReviewParams(reviewCall.params))?.planId
 
       // Best-effort reads: a failing read only makes the listing less precise, never empty.
-      const stored =
-        planId === undefined
-          ? undefined
-          : yield* store.get(planId).pipe(Effect.orElseSucceed(() => undefined))
+      const first = planId === undefined ? undefined : yield* store.get(planId).pipe(Effect.result)
+
+      const stored = first !== undefined && Result.isSuccess(first) ? first.success : undefined
 
       const receipt = yield* resolution.host
         .read(interactionRequestId(reviewCall))
@@ -965,14 +977,16 @@ export const makeToolPlanRuntime = <Context>(
       const listingOf = (
         basis: ListingBasis,
         entries: ReadonlyArray<ToolLedgerEntry> | undefined,
-        claimedBy: string | undefined = stored?.claimedBy
+        known: StoredToolPlan | undefined = stored,
+        planGone: boolean = first !== undefined && Result.isSuccess(first)
       ) =>
         listing({
           reviewCall,
           submissionId,
           planId,
-          plan: stored?.plan,
-          claimedBy,
+          plan: known?.plan,
+          planGone,
+          claimedBy: known?.claimedBy,
           selection,
           entries,
           basis
@@ -994,23 +1008,24 @@ export const makeToolPlanRuntime = <Context>(
         const current =
           planId === undefined ? undefined : yield* store.get(planId).pipe(Effect.result)
 
-        const claimedBy =
-          current !== undefined && Result.isSuccess(current)
-            ? current.success?.claimedBy
-            : stored?.claimedBy
+        const latest =
+          current !== undefined && Result.isSuccess(current) ? current.success : undefined
 
         const proven =
           resolution.fence !== undefined &&
-          current !== undefined &&
-          Result.isSuccess(current) &&
-          current.success !== undefined &&
-          stored?.plan !== undefined &&
+          latest !== undefined &&
           selection !== undefined &&
-          claimedBy !== submissionId &&
+          latest.claimedBy !== submissionId &&
           entries !== undefined &&
           entries.length === 0
 
-        return listingOf(proven ? 'fenced' : 'uncertain', entries, claimedBy)
+        // The later read is the better one, also when the first one failed.
+        return listingOf(
+          proven ? 'fenced' : 'uncertain',
+          entries,
+          latest ?? stored,
+          [first, current].some(read => read !== undefined && Result.isSuccess(read))
+        )
       })
 
       return yield* fenced({
@@ -1029,14 +1044,20 @@ export const makeToolPlanRuntime = <Context>(
 
       // An outage before this review claimed the plan proves nothing about other reviews, one of
       // which may own it by now: only a read says whether a new review can still apply it.
+      // That read often meets the outage again, and the refusal is known without it: it is bounded.
       const refusedByOutage = (message: string) =>
         load(input).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(advisoryPlanReadTimeoutMs),
+            orElse: () =>
+              Effect.fail(new InteractionHostError({ cause: 'storage', message: 'timed out' }))
+          }),
           Effect.match({
             onSuccess: () => reviewAgain,
             onFailure: error =>
               Predicate.isTagged(error, 'InteractionHostError')
                 ? maybeReviewAgain
-                : `A new review cannot apply it: ${error.message}`
+                : `A new review of the same plan cannot apply it: ${error.message}`
           }),
           Effect.map(advice => refusedResult(planId, `${message}. ${advice}`))
         )
@@ -1053,7 +1074,7 @@ export const makeToolPlanRuntime = <Context>(
         )
 
       if (!receiptMatches(receipt.success, { ...input, reviewToolName: resolution.reviewToolName }))
-        return yield* refused('no accepted review of this plan and selection was found.')
+        return yield* refused('its call has no accepted review of this plan and selection.')
 
       const stored = yield* store.get(planId).pipe(Effect.result)
 

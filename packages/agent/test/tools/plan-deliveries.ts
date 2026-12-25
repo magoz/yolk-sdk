@@ -77,10 +77,10 @@ export type PlanAnswer = {
   /** The staged keys of `calls`, as positions in the plan. */
   readonly positions: ReadonlyArray<number>
   /**
-   * Whether it says a new review can still apply the plan: a read found it unclaimed (`yes`), or
-   * only this review is known not to have claimed it (`maybe`).
+   * Whether it says a new review can still apply the plan: a read found it unclaimed (`yes`), only
+   * this review is known not to have claimed it (`maybe`), or a review has claimed it (`no`).
    */
-  readonly reviewable: 'yes' | 'maybe' | 'unsaid'
+  readonly reviewable: 'yes' | 'maybe' | 'no' | 'unsaid'
   readonly ledgerUnavailable: boolean
 }
 
@@ -128,16 +128,19 @@ export type BrokenPort =
   | 'fence'
   /** The fence's entry is handed over once its lease ended. */
   | 'noTakeover'
+  /** An applied call whose recorded outcome is a failure is claimed again. */
+  | 'failedKept'
   /** Each delivery resolves with a ledger scope of its own. */
   | 'oneScope'
 
 export type PlanDeliveriesOptions = {
   /**
-   * A ledger that records the applied calls, one whose policy leaves them out, or none. The policy
-   * that leaves them out ledgers only calls whose `readCall` is absent (`ToolLedgerPolicyInput`):
-   * whoever asks it without that field gets another answer than the dispatch did.
+   * A ledger that records the applied calls (`calls`), one whose policy leaves every tool out
+   * (`fence-only`), or none. The policy of `untold-only` leaves the calls out too, but ledgers one
+   * whose `readCall` is absent (`ToolLedgerPolicyInput`): whoever asks it without that field gets
+   * another answer than the dispatch did.
    */
-  readonly ledger: 'calls' | 'fence-only' | 'none'
+  readonly ledger: 'calls' | 'fence-only' | 'untold-only' | 'none'
   readonly broken?: ReadonlyArray<BrokenPort>
 }
 
@@ -192,21 +195,24 @@ const reviewableIn = (text: string): PlanAnswer['reviewable'] =>
     ? 'yes'
     : text.includes('a new one can still apply it')
       ? 'maybe'
-      : 'unsaid'
+      : /already claimed (by a review|this plan)|Another review claimed the plan/.test(text)
+        ? 'no'
+        : 'unsaid'
+
+const textOf = (result: ToolResult) =>
+  Predicate.isString(result.content) ? result.content : contentText(result.content)
 
 /** Reads a review result as the model sees it. */
 export const planAnswer = (result: ToolResult): Effect.Effect<PlanAnswer> =>
   Schema.decodeUnknownEffect(AnswerContent)(result.structuredContent).pipe(
     Effect.orDie,
     Effect.map(({ outcome, result: described }) => {
-      const text = Predicate.isString(result.content) ? result.content : contentText(result.content)
-
       return {
         outcome,
         state: described?.state ?? 'undescribed',
         calls: described?.calls.map(call => call.status) ?? [],
         positions: described?.calls.map(call => Number(call.key.replace(`${planId}/s`, ''))) ?? [],
-        reviewable: reviewableIn(text),
+        reviewable: reviewableIn(textOf(result)),
         ledgerUnavailable: described?.ledgerUnavailable === true
       }
     })
@@ -228,6 +234,8 @@ type Gate = { readonly op: PlanOp; readonly release: Deferred.Deferred<'ok' | Fa
 /** One delivery of an approved review. */
 export type PlanDelivery = {
   readonly phase: () => DeliveryPhase
+  /** The text it answered with. */
+  readonly text: () => string | undefined
   /**
    * Lets the operation it stopped at go as `outcome` says, and runs it to its next stop. While it
    * runs, the ledger's `complete`s go as `records` says (every retry alike), and the reads of
@@ -341,7 +349,9 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         heartbeatIntervalMs: planLedgerTiming.heartbeat,
         pollIntervalMs: planLedgerTiming.poll,
         maxWaitMs: planLedgerTiming.maxWait,
-        isLedgered: input => options.ledger === 'calls' || input.readCall === undefined
+        isLedgered: input =>
+          options.ledger === 'calls' ||
+          (options.ledger === 'untold-only' && input.readCall === undefined)
       }
 
       const base = { interactionHost: ports.host, plans: { store: ports.plans } }
@@ -405,6 +415,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
       Effect.gen(function* () {
         const faults = makeFaults()
         let phase: DeliveryPhase = DeliveryPhase.Running()
+        let text: string | undefined
         let gate: Gate | undefined
         let records: 'ok' | Fault = 'ok'
         let lost = lostAtFirst
@@ -469,6 +480,13 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         const store: ToolLedgerStore = broken.has('oneScope')
           ? makeInMemoryToolLedgerStore({ scope: 'run' })
           : ledger
+
+        const claimCall = (claim: ToolLedgerClaim) =>
+          broken.has('failedKept') &&
+          Predicate.isTagged(claim, 'Completed') &&
+          Predicate.isTagged(claim.outcome, 'Failed')
+            ? ToolLedgerClaim.Fresh({ entry: claim.entry })
+            : claim
 
         const claimFence: ToolLedgerStore['claim'] = request =>
           store
@@ -543,7 +561,8 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
             ...store,
             claim: request => {
               // Applied calls are `<review call>/<n>`; the fence is the review call.
-              if (request.key.includes('/')) return alive(store.claim(request), ledgerDown)
+              if (request.key.includes('/'))
+                return alive(store.claim(request).pipe(Effect.map(claimCall)), ledgerDown)
 
               const claim = claimFence(request).pipe(
                 Effect.tap(claimed =>
@@ -592,6 +611,11 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         })
 
         const fiber = yield* toolSet.execute(review.call, { interaction: review.ref }).pipe(
+          Effect.tap(result =>
+            Effect.sync(() => {
+              text = textOf(result)
+            })
+          ),
           Effect.exit,
           Effect.flatMap(endedPhase),
           Effect.tap(ended =>
@@ -620,6 +644,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
 
         const delivery: PlanDelivery = {
           phase: () => phase,
+          text: () => text,
           step: (outcome = 'ok', recorded = 'ok', unread = 'none') =>
             Effect.gen(function* () {
               const stopped = gate
@@ -667,6 +692,10 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
       approve,
       deliver,
       put,
+      /** The host's retention removes the plan. */
+      expire: Effect.sync(() => {
+        plans = makeInMemoryToolPlanStore({ scope: 'conversation' })
+      }),
       deliveries,
       /** The effects that landed, in order: `<review call>/<staged position>:<resource>`. */
       effects,

@@ -34,16 +34,20 @@ import { propertyRuns, propertyTimeout } from './property-options'
  * before the plan's claim, the claim before any call), so the model follows it.
  *
  * The invariants are the TLA+ model's, checked on the model's states, which the code must match:
- * - `plan.applied-at-most-once`: no call's effect lands twice, and no two reviews both apply it.
+ * - `plan.applied-at-most-once`: no call is handed to the tool twice, and no two reviews both hand
+ *   it calls, whether or not an effect lands.
  * - `plan.only-approved`: only calls the review selected are handed to the tool, whether or not
  *   their effect lands, with the reviewed arguments.
- * - `plan.listing-true`: a call listed `not_run` or `skipped`, or of a review that failed, never
- *   ran for that review, nor does later; one listed `applied` did.
+ * - `plan.listing-true`: a call listed `not_run` or `skipped`, or of a review that failed, was
+ *   never handed to the tool for that review, nor is later; the effect of one listed `applied`
+ *   landed.
  * - `plan.listing-complete`: a listing names every selected call.
- * - `plan.still-reviewable`: when an answer says a read found the plan unclaimed, it was. A review
- *   may claim it later: the answer says "when last read".
  * - `plan.leaves-the-plan`: a review that says it did not claim the plan, or proved that nothing
- *   ran, never claims it.
+ *   ran, never claims it, and one that says another review did is right.
+ *
+ * That an answer offers the plan only when it was unclaimed (`StillReviewable` in the TLA+ model)
+ * is no invariant here: the model computes each answer from the plan's owner at that moment, so it
+ * could not break one. The comparison of the code's answer with the model's is the check.
  *
  * Left out: a listing with neither the plan nor the selection (`test/tools/plan-model.test.ts`), a
  * settlement that hangs until its own 5 s bound (time does not pass while one is in flight),
@@ -186,8 +190,6 @@ type State = {
   effects: Array<string>
   /** The calls handed to the tool. */
   attempts: Array<string>
-  /** An answer said a read found the plan unclaimed while a review owned it. */
-  overclaimed: boolean
   reviews: Array<Review>
   deliveries: Array<DeliveryState>
   /** What the last command reached, for the coverage gate. */
@@ -248,8 +250,10 @@ const workOn = (state: State) => {
     const review = reviewOf(delivery)
     const ledgerReads = hasLedger && reads.calls
 
+    const otherOwner = claimedBy !== nobody && claimedBy !== delivery.review
+
     const neverRuns =
-      (claimedBy !== nobody && claimedBy !== delivery.review) ||
+      otherOwner ||
       basis === 'fenced' ||
       (basis === 'ended' && state.ledger === 'calls' && ledgerReads && reads.plan)
 
@@ -282,7 +286,7 @@ const workOn = (state: State) => {
       state: 'interrupted',
       calls,
       positions,
-      reviewable: 'unsaid',
+      reviewable: otherOwner ? 'no' : 'unsaid',
       ledgerUnavailable: !ledgerReads
     }
   }
@@ -305,11 +309,9 @@ const workOn = (state: State) => {
    * apply the plan if a read finds it unclaimed, or, when that read fails too, if no other did.
    */
   const outage = (delivery: DeliveryState, lost: LostRead) => {
-    const reviewable = lost === 'plan' ? 'maybe' : state.claimedBy === nobody ? 'yes' : 'unsaid'
+    const reviewable = lost === 'plan' ? 'maybe' : state.claimedBy === nobody ? 'yes' : 'no'
 
-    note(`outage/${reviewable === 'unsaid' ? 'claimed' : reviewable}`)
-
-    if (reviewable === 'yes' && state.claimedBy !== nobody) state.overclaimed = true
+    note(`outage/${reviewable}`)
 
     toSettle(delivery, refused(reviewable))
   }
@@ -522,9 +524,12 @@ const workOn = (state: State) => {
 
           if (delivery.applies) delivery.phase = stopped('claim')
           else {
-            // It holds the fence no apply passed. Knowing the plan and the selection, with no call
-            // listed and the claim read again, nothing ran and nothing will.
-            const proven = delivery.readsPlan && delivery.readsSelection && lost !== 'plan'
+            // It holds the fence no apply passed. It reads the plan again, which makes up for a
+            // first read that failed. Knowing the plan and the selection, with no call listed and
+            // this review not the owner, nothing ran and nothing will.
+            const proven = delivery.readsSelection && lost !== 'plan'
+
+            delivery.readsPlan ||= lost !== 'plan'
 
             const answer = listing(
               delivery,
@@ -547,7 +552,7 @@ const workOn = (state: State) => {
         // "An outage claiming the plan settles it `failed` noting the plan may now be locked."
         if (failed || !free) {
           note(failed ? `claim/${outcome}` : 'claim/taken')
-          applied(delivery, refused('unsaid'), records)
+          applied(delivery, refused(failed ? 'unsaid' : 'no'), records)
 
           return
         }
@@ -763,28 +768,20 @@ const stepOf = (before: State, command: PlanCommand) => {
 
 /** The TLA+ model's invariants, over everything each review was told. */
 const brokenPromise = (state: State): string | undefined => {
-  const effectsOf = (review: number) =>
-    state.effects.filter(effect => effect.startsWith(`${review}/`))
+  const attemptsOf = (review: number) =>
+    state.attempts.filter(attempt => attempt.startsWith(`${review}/`))
 
-  const applying = state.reviews.filter((_, review) => effectsOf(review).length > 0)
+  const applying = state.reviews.filter((_, review) => attemptsOf(review).length > 0)
 
-  if (new Set(state.effects).size !== state.effects.length || applying.length > 1)
+  if (new Set(state.attempts).size !== state.attempts.length || applying.length > 1)
     return 'plan.applied-at-most-once'
 
-  if (state.overclaimed) return 'plan.still-reviewable'
-
   for (const [review, { keys, answer }] of state.reviews.entries()) {
-    const effects = effectsOf(review)
-    const ran = (position: number) => effects.includes(`${review}/${position}:r${position}`)
+    const attempts = attemptsOf(review)
+    const nameOf = (position: number) => `${review}/${position}:r${position}`
+    const approved = keys.map(nameOf)
 
-    const approved = keys.map(position => `${review}/${position}:r${position}`)
-
-    if (
-      state.attempts.some(
-        attempt => attempt.startsWith(`${review}/`) && !approved.includes(attempt)
-      )
-    )
-      return 'plan.only-approved'
+    if (attempts.some(attempt => !approved.includes(attempt))) return 'plan.only-approved'
 
     const told = state.deliveries.flatMap(delivery =>
       delivery.review === review && DeliveryPhase.$is('Answered')(delivery.phase)
@@ -794,14 +791,14 @@ const brokenPromise = (state: State): string | undefined => {
 
     for (const said of answer === null ? told : [...told, answer]) {
       const untrue = said.calls.some((status, index) => {
-        const position = said.positions[index] ?? 0
+        const name = nameOf(said.positions[index] ?? 0)
 
         return status === 'applied'
-          ? !ran(position)
-          : (status === 'not_run' || status === 'skipped') && ran(position)
+          ? !state.effects.includes(name)
+          : (status === 'not_run' || status === 'skipped') && attempts.includes(name)
       })
 
-      if (untrue || (said.outcome === 'failed' && effects.length > 0)) return 'plan.listing-true'
+      if (untrue || (said.outcome === 'failed' && attempts.length > 0)) return 'plan.listing-true'
 
       if (said.state === 'interrupted' && !keys.every(key => said.positions.includes(key)))
         return 'plan.listing-complete'
@@ -810,6 +807,8 @@ const brokenPromise = (state: State): string | undefined => {
         said.reviewable !== 'unsaid' || (said.state === 'interrupted' && said.outcome === 'failed')
 
       if (leaves && state.claimedBy === review) return 'plan.leaves-the-plan'
+
+      if (said.reviewable === 'no' && state.claimedBy === nobody) return 'plan.leaves-the-plan'
     }
   }
 
@@ -823,7 +822,6 @@ const planModel = (ledger: Ledger): Model<State, PlanCommand, PlanResponse, Obse
     claimedBy: nobody,
     effects: [],
     attempts: [],
-    overclaimed: false,
     reviews: [],
     deliveries: [],
     note: 'quiet'
@@ -1060,7 +1058,7 @@ const states = [
   'settle/ambiguous',
   // The refusal's read finds the plan unclaimed, owned by another review, or fails.
   'outage/yes',
-  'outage/claimed',
+  'outage/no',
   'outage/maybe',
   'crash/claim:apply',
   'crash/call:apply',
@@ -1105,7 +1103,8 @@ const suites: ReadonlyArray<Suite> = [
     states: [...fenceStates, 'record/call-failed']
   },
   {
-    ledger: 'fence-only',
+    // The policy that also tells a call it is not told about from one that writes.
+    ledger: 'untold-only',
     name: 'with a ledger whose policy leaves the staged tool out',
     responses: fenceResponses,
     states: fenceStates

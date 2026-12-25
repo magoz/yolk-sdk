@@ -236,7 +236,8 @@ List each committed model here with its promise.
     (`StagedPlanPutResetsClaim.cfg`). A redelivery of one review is stopped by the receipt's claim,
     and, where a host breaks that, by the fence, by the plan's claim answering `same`, or by the
     calls' own ledger entries, each enough by itself (`StagedPlanOnlyFence.cfg`,
-    `StagedPlanOnlySame.cfg`, `StagedPlanOnlyCallLedger.cfg`).
+    `StagedPlanOnlySame.cfg`, `StagedPlanOnlyCallLedger.cfg`). At most once counts attempts, not
+    effects: a call that failed is not tried again (`StagedPlanFailedRetried.cfg`).
   - The fence is what makes a redelivery's `not_run` true (`StagedPlanNoFence.cfg`), as long as an
     ended lease is never taken over (`StagedPlanFenceTakenOver.cfg`) and every delivery uses one
     ledger scope, the host's part (`StagedPlanScopeSplit.cfg`).

@@ -325,27 +325,39 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
     })
   )
 
-  // Two configurations share this trace. The policy ledgers only calls it is not told about
-  // (`readCall` absent), so the dispatch, which tells it, runs the staged calls without entries.
-  // `StagedPlanMissingEntryTrusted`: a missing entry proves nothing for an unledgered tool.
-  // `StagedPlanSealAsksOtherwise`: nor when the seal asks the policy without telling it, as it did
-  // before #567, and takes the call for a ledgered one that never started.
-  it.effect('StagedPlanSealAsksOtherwise: an unledgered call lands, then the apply ends', () =>
+  // An unledgered call lands, unanswered, and the apply ends; the redelivery's answer.
+  const landedUnledgered = (ledger: PlanDeliveriesOptions['ledger']) =>
     Effect.gen(function* () {
-      const env = yield* setup('fence-only')
+      const env = yield* setup(ledger)
       const review = yield* approved(env, 'review_1', [1, 2])
       const delivery = yield* env.deliver(review)
 
-      // `Take`, `Read`, `ApplyFence`, `Own`, `Call`, `Run`: the effect lands, unanswered.
+      // `Take`, `Read`, `ApplyFence`, `Own`, `Call`, `Run`.
       yield* until(delivery, 'call')
       yield* delivery.step('held')
       expect(env.effects).toEqual(['review_1/1:r1'])
 
       // `Interrupt`, `Seal`.
       yield* delivery.interrupt
-
       expect(env.receiptOf(review)?.status).toBe('settled')
-      expect(yield* answerOf(yield* env.deliver(review))).toMatchObject({
+
+      return yield* answerOf(yield* env.deliver(review))
+    })
+
+  it.effect('StagedPlanMissingEntryTrusted: the policy ledgers nothing, the seal asks it', () =>
+    Effect.gen(function* () {
+      expect(yield* landedUnledgered('fence-only')).toMatchObject({
+        outcome: 'unknown',
+        calls: ['unknown', 'unknown']
+      })
+    })
+  )
+
+  // The policy ledgers only calls it is not told about (`readCall` absent). The dispatch tells it;
+  // before #567 the seal did not, and took the call for a ledgered one that never started.
+  it.effect('StagedPlanSealAsksOtherwise: the policy tells an untold call from a write', () =>
+    Effect.gen(function* () {
+      expect(yield* landedUnledgered('untold-only')).toMatchObject({
         outcome: 'unknown',
         calls: ['unknown', 'unknown']
       })
@@ -400,6 +412,105 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
     })
   )
 
+  it.effect('a plan the fence’s second read finds is listed, and proves nothing ran', () =>
+    Effect.gen(function* () {
+      const env = yield* setup('calls')
+      const review = yield* approved(env, 'review_1', [1])
+      const first = yield* env.deliver(review)
+
+      yield* until(first, 'fence')
+      yield* first.crash
+
+      // `Look`, losing its read of the plan; `ReplayFence`, `ProofCalls`, `ProofClaim`.
+      const second = yield* env.deliver(review, 'plan')
+
+      expect(yield* answerOf(second)).toMatchObject({
+        outcome: 'failed',
+        positions: [1, 2],
+        calls: ['not_run', 'skipped']
+      })
+      expect(second.text()).not.toContain('could not be read')
+    })
+  )
+
+  it.effect('a plan that is gone is said to be not found, not unreadable', () =>
+    Effect.gen(function* () {
+      const env = yield* setup('none')
+      const review = yield* approved(env, 'review_1', [1])
+      const first = yield* env.deliver(review)
+
+      yield* until(first, 'call')
+      yield* first.step('held')
+      yield* first.crash
+      yield* env.expire
+
+      const second = yield* env.deliver(review)
+
+      expect(yield* answerOf(second)).toMatchObject({ positions: [1], calls: ['unknown'] })
+      expect(second.text()).toContain('The plan was not found: only the selected calls are listed.')
+    })
+  )
+
+  // Both reviews validate; the first starts its receipt and dies before the fence; the second
+  // applies the plan. The first one's redelivery holds the fence: it knows of its own review only.
+  it.effect('the fence’s proof speaks of its own review, and names the plan’s owner', () =>
+    Effect.gen(function* () {
+      const env = yield* setup('calls')
+      const review = yield* approved(env, 'review_1', [1])
+      const first = yield* env.deliver(review)
+      const second = yield* env.deliver(yield* approved(env, 'review_2', [1, 2]))
+
+      yield* until(first, 'fence')
+      yield* first.crash
+      yield* answerOf(second)
+      expect(env.effects).toEqual(['review_2/1:r1', 'review_2/2:r2'])
+
+      const redelivered = yield* env.deliver(review)
+
+      expect(yield* answerOf(redelivered)).toMatchObject({ outcome: 'failed', reviewable: 'no' })
+      expect(redelivered.text()).toBe(
+        [
+          'This review of plan script_1 never started applying it: the execution that accepted the review stopped before any call. It applied nothing, and nothing will run for it. Another review claimed the plan, so this one cannot apply it.',
+          'Calls as recorded now (none were undone): 0 applied, 0 failed, 0 unknown, 1 not started.\n- script_1/s1 link: not run',
+          'Unknown calls may have been applied, possibly by an execution that is still running; calls not started were not applied by this review and never will be. Verify the current state before staging any of them again.'
+        ].join('\n\n')
+      )
+    })
+  )
+
+  it.effect('StagedPlanFailedRetried: a call that failed is not tried again', () =>
+    Effect.gen(function* () {
+      const replay = (...broken: ReadonlyArray<BrokenPort>) =>
+        Effect.gen(function* () {
+          // Two deliveries apply, with only the calls' own ledger entries left.
+          const env = yield* setup('calls', 'receiptClaim', 'fence', 'planClaim', ...broken)
+          const review = yield* approved(env, 'review_1', [1])
+          const first = yield* env.deliver(review)
+          const second = yield* env.deliver(review)
+
+          // `Take`, `Read`, `Own`, `Call`, `Run` failing without an effect, `Return`.
+          yield* until(first, 'call')
+          yield* first.step('fail')
+
+          // `Take`, `Read`, `Own`, `Call`: the entry's failure is replayed.
+          for (let steps = 0; steps < 20 && isStopped(second.phase()); steps++) yield* second.step()
+
+          return env
+        })
+
+      const env = yield* replay()
+
+      expect(env.attempts).toEqual(['review_1/1:r1'])
+      expect(env.effects).toEqual([])
+
+      // One effect, but two attempts: at most once is about both.
+      const without = yield* replay('failedKept')
+
+      expect(without.attempts).toEqual(['review_1/1:r1', 'review_1/1:r1'])
+      expect(without.effects).toEqual(['review_1/1:r1'])
+    })
+  )
+
   it.effect('StagedPlanUnreadUnlisted: an apply seals with the plan unread', () =>
     Effect.gen(function* () {
       const env = yield* setup('fence-only')
@@ -427,7 +538,10 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
         yield* until(second, op)
         yield* second.step('fail')
 
-        expect(yield* answerOf(second)).toMatchObject({ state: 'refused', reviewable: 'unsaid' })
+        expect(yield* answerOf(second)).toMatchObject({ state: 'refused', reviewable: 'no' })
+        expect(second.text()).toBe(
+          `This review of plan script_1 applied nothing: ${op === 'read' ? 'the plan store is unavailable (plans are down)' : 'the tool ledger is unavailable (The tool ledger is unavailable (ledger is down); review_plan was not run.)'}. A new review of the same plan cannot apply it: Plan script_1 was already claimed by a review; a plan is applied at most once.`
+        )
         expect(env.effects).toEqual(['review_1/1:r1', 'review_1/2:r2'])
 
         // When that read fails too, it says only what it knows.

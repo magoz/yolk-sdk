@@ -63,6 +63,7 @@ Guards == {
   "oneScope",     \* every delivery of a review uses the same ledger scope (the host's part)
   "proofReads",   \* the proof also reads the plan's claim and the ledger's calls
   "fenceFirst",   \* the fence is claimed before the plan
+  "failedKept",   \* a call whose entry records a failure is not tried again
   "ledgeredOnly", \* only a ledgered tool's missing entry proves its call never started
   "samePolicy",   \* the seal asks the policy what the dispatch asked it (`ledgerPolicyInput`)
   "listsUnread",  \* a listing whose plan or selection could not be read lists what it knows
@@ -96,11 +97,11 @@ SealSaysLedgered ==
 
 \* A result: each call's status ("none": not listed); whether it lists calls at all (`lists`); and
 \* what it says of the plan: a new review can apply it (`open`), this review never claimed it
-\* (`notMine`: `maybeReviewAgain`, and the fenced listing), or nothing. `Silent` is a `ToolError`,
-\* the generic notice, or no answer.
+\* (`notMine`: `maybeReviewAgain`, and the fenced listing), another one did (`owned`), or nothing.
+\* `Silent` is a `ToolError`, the generic notice, or no answer.
 Silent == [calls |-> [c \in Calls |-> "none"], lists |-> FALSE, says |-> "nothing"]
 
-\* `refusedResult`: "Nothing was applied by this review."
+\* `refusedResult`: "This review of plan … applied nothing".
 Refused(r, says) ==
   [calls |-> [c \in Calls |-> IF c \in Selected[r] THEN "not_run" ELSE "skipped"],
    lists |-> TRUE, says |-> says]
@@ -116,11 +117,12 @@ VARIABLES
   entry,      \* per key and call, the applied call's ledger entry
   faults, crashes,
   \* Ghosts the promises read.
-  effects,    \* per review and call, how often the external effect landed
+  tries,      \* per review and call, how often the tool was called, landing or not
+  effects,    \* per review and call, whether an external effect landed
   unapproved, \* a call was tried, landing or not, that the review's person had not approved
   overclaimed \* an answer was formed saying the plan can be applied while a review owned it
 
-ghosts == <<effects, unapproved, overclaimed>>
+ghosts == <<tries, effects, unapproved, overclaimed>>
 vars == <<delivery, answer, receipt, stored, owner, fence, entry, faults, crashes, ghosts>>
 
 Idle == [pc |-> "new", at |-> 0, res |-> Silent, saw |-> "nobody", copy |-> "reviewed",
@@ -135,7 +137,8 @@ Init ==
   /\ fence = [k \in Keys |-> [state |-> "none", res |-> Silent]]
   /\ entry = [k \in Keys |-> [c \in Calls |-> "none"]]
   /\ faults = 0 /\ crashes = 0
-  /\ effects = [r \in Reviews |-> [c \in Calls |-> 0]]
+  /\ tries = [r \in Reviews |-> [c \in Calls |-> 0]]
+  /\ effects = [r \in Reviews |-> [c \in Calls |-> FALSE]]
   /\ unapproved = FALSE /\ overclaimed = FALSE
 
 Go(w, next) == delivery' = [delivery EXCEPT ![w] = next]
@@ -178,7 +181,8 @@ Listing(r, rows, basis, claimedBy, readable, knows) ==
         ELSE IF knows = {} \/ (~both /\ ~Has("listsUnread")) THEN "none"
         ELSE guess
   IN [calls |-> [c \in Calls |-> status(c)], lists |-> knows # {},
-      says |-> IF basis = "fenced" THEN "notMine" ELSE "nothing"]
+      says |-> IF claimedBy \notin {"nobody", r} THEN "owned"
+               ELSE IF basis = "fenced" THEN "notMine" ELSE "nothing"]
 
 \* The listing of an apply that may still run.
 Uncertain(w, claimedBy, readable) ==
@@ -251,16 +255,20 @@ Read(w) ==
            THEN Go(w, [At(AfterRead) EXCEPT !.copy = stored])
            ELSE Carry(w, "settle", Refused(w[1], "nothing"))
      \/ Fault /\ Outage(w)
-  /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, effects, unapproved>>
+  /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, tries, effects,
+                 unapproved>>
 
 \* `refusedByOutage`'s `load`: `reviewAgain` when the plan is intact and unclaimed, the reason when
-\* it is not, `maybeReviewAgain` when this read fails too. A claim that lands after it, before the
-\* answer is settled or read, is a later claim: the answer says "when last read".
+\* it is not, `maybeReviewAgain` when this read fails too, or does not answer in time. A claim that
+\* lands after it, before the answer is settled or read, is a later claim: the answer says "when
+\* last read".
 Again(w) ==
   /\ delivery[w].pc = "again"
-  /\ \/ NoFault /\ Say(w, IF owner = "nobody" /\ stored = "reviewed" THEN "open" ELSE "nothing")
+  /\ \/ NoFault /\ Say(w, IF stored # "reviewed" \/ owner = w[1] THEN "nothing"
+                            ELSE IF owner = "nobody" THEN "open" ELSE "owned")
      \/ Fault /\ Say(w, "notMine")
-  /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, effects, unapproved>>
+  /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, tries, effects,
+                 unapproved>>
 
 \* The fence (`resolution.fence`, `executeLedgered` in `ledger.ts`): one ledger entry per review
 \* call. An apply (`fence`) and a redelivery (`rfence`) claim the same one.
@@ -285,7 +293,7 @@ ApplyFence(w) ==
      \* `unavailable`: refused.
      \/ /\ Fault /\ Outage(w)
         /\ (UNCHANGED fence \/ (fence[k].state = "none" /\ ClaimFence(k)))
-  /\ UNCHANGED <<answer, receipt, stored, owner, entry, crashes, effects,
+  /\ UNCHANGED <<answer, receipt, stored, owner, entry, crashes, tries, effects,
                  unapproved>>
 
 \* The lease of an entry without an outcome ends: its holder died, stalled or missed heartbeats. A
@@ -322,7 +330,7 @@ Own(w) ==
                 /\ IF Has("sameRefused")
                    THEN Carry(w, out, Uncertain(w, "nobody", HasLedger))
                    ELSE begin
-             [] OTHER -> Carry(w, out, Refused(r, "nothing")) /\ UNCHANGED owner
+             [] OTHER -> Carry(w, out, Refused(r, "owned")) /\ UNCHANGED owner
      \* "It may now be locked against other reviews."
      \/ /\ Fault /\ Carry(w, out, Refused(r, "nothing"))
         /\ (UNCHANGED owner \/ (owner = "nobody" /\ owner' = r))
@@ -354,6 +362,8 @@ Call(w) ==
      ELSE
        \/ /\ NoFault
           /\ IF entry[k][c] = "none" THEN claim /\ Goto(w, "run")
+             ELSE IF entry[k][c] = "failed" /\ ~Has("failedKept")
+             THEN Goto(w, "run") /\ UNCHANGED entry
              ELSE /\ NextCall(w, IF entry[k][c] = "applied" THEN "applied" ELSE "failed")
                   /\ UNCHANGED entry
        \* The ledger is unavailable: the call is not run.
@@ -368,8 +378,8 @@ Run(w) ==
          c == delivery[w].at
      IN
      /\ unapproved' = (unapproved \/ c \notin Selected[r] \/ delivery[w].copy # "reviewed")
-     /\ \/ /\ NoFault /\ Goto(w, "landed")
-           /\ effects' = [effects EXCEPT ![r][c] = IF @ = 2 THEN 2 ELSE @ + 1]
+     /\ tries' = [tries EXCEPT ![r][c] = IF @ = 2 THEN 2 ELSE @ + 1]
+     /\ \/ /\ NoFault /\ Goto(w, "landed") /\ effects' = [effects EXCEPT ![r][c] = TRUE]
         \/ /\ Fault /\ Goto(w, "failed") /\ UNCHANGED effects
   /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, overclaimed>>
 
@@ -469,7 +479,8 @@ ReplayList(w) ==
 
 \* `holdingFence`: with the fence held, the plan and the selection known, no call listed and the
 \* plan not claimed by this review, nothing ran and nothing will. It lists the calls (kept in
-\* `res`; `at` 1 when the ledger answered), then reads the plan's claim.
+\* `res`; `at` 1 when the ledger answered), then reads the plan and its claim again: what this read
+\* finds stands in for a first one (`Look`) that failed.
 ProofCalls(w) ==
   /\ delivery[w].pc = "proof"
   /\ LET listed(readable) == Go(w, [delivery[w] EXCEPT !.pc = "proof2",
@@ -483,15 +494,16 @@ ProofClaim(w) ==
   /\ delivery[w].pc = "proof2"
   /\ LET r == w[1]
          rows == delivery[w].res.calls
-         knows == delivery[w].knows
+         again == delivery[w].knows \cup {"plan"}
          listed == delivery[w].at = 1
          next == IF Fenced THEN "rrecord" ELSE "reply"
-         proven == /\ HasLedger /\ knows = {"plan", "selection"}
+         proven == /\ HasLedger /\ again = {"plan", "selection"}
                    /\ \/ listed /\ owner # r /\ \A c \in Calls : rows[c] = "none"
                       \/ ~Has("proofReads")
-         says(basis, claimedBy) == Carry(w, next, Listing(r, rows, basis, claimedBy, listed, knows))
-     IN \/ NoFault /\ says(IF proven THEN "fenced" ELSE "uncertain", owner)
-        \/ Fault /\ says("uncertain", delivery[w].saw)
+         says(basis, claimedBy, knows) ==
+           Carry(w, next, Listing(r, rows, basis, claimedBy, listed, knows))
+     IN \/ NoFault /\ says(IF proven THEN "fenced" ELSE "uncertain", owner, again)
+        \/ Fault /\ says("uncertain", delivery[w].saw, delivery[w].knows)
   /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, ghosts>>
 
 \* `replayResult` (`registry.ts`): a settlement recorded meanwhile wins over the listing.
@@ -545,7 +557,7 @@ Spec == Init /\ [][Next]_vars
 -----------------------------------------------------------------------------
 Statuses == {"none", "applied", "failed", "skipped", "not_run", "unknown"}
 IsResult(res) ==
-  /\ res.says \in {"nothing", "notMine", "open"} /\ res.lists \in BOOLEAN
+  /\ res.says \in {"nothing", "notMine", "owned", "open"} /\ res.lists \in BOOLEAN
   /\ \A c \in Calls : res.calls[c] \in Statuses
 
 TypeOK ==
@@ -558,12 +570,15 @@ TypeOK ==
        /\ fence[k].state \in {"none", "live", "lapsed", "done"}
        /\ \A c \in Calls : entry[k][c] \in {"none", "claimed", "applied", "failed"}
 
-\* "A plan is applied at most once" (`ToolPlanStore.claim`): no call's effect lands twice, and no
-\* two reviews both apply the plan.
+\* "A plan is applied at most once" (`ToolPlanStore.claim`): no selected call is tried twice, and
+\* no two reviews both try calls. About attempts, not effects: nothing lets a call run again after
+\* a failure, whose effect may have landed with its answer lost. A ledgered call runs "at most once
+\* per key" and a recorded `ToolError` is returned with "no run" (`src/tools/README.md`); "the
+\* apply is never run twice" (the tools guide).
 AppliedAtMostOnce ==
-  /\ \A r \in Reviews : \A c \in Calls : effects[r][c] <= 1
+  /\ \A r \in Reviews : \A c \in Calls : tries[r][c] <= 1
   /\ \A r, o \in Reviews :
-       r = o \/ (\A c \in Calls : effects[r][c] = 0) \/ (\A c \in Calls : effects[o][c] = 0)
+       r = o \/ (\A c \in Calls : tries[r][c] = 0) \/ (\A c \in Calls : tries[o][c] = 0)
 
 \* "Yolk then runs exactly those recorded calls": what is tried, landing or not, is of the plan the
 \* person reviewed (its digest) and a call they selected.
@@ -573,12 +588,12 @@ OnlyApprovedRuns == ~unapproved
 Said(r) == {answer[w] : w \in {d \in Deliveries : d[1] = r}} \cup {receipt[r].res}
 
 \* "`not_run` only when provable", "nothing ran and nothing will": a call a review lists as not run
-\* never ran for it, nor does later, and one it lists as applied did. `unknown` and `failed` prove
-\* nothing: a failed call's effect may have landed (its answer was lost).
+\* was never tried for it, nor is later, and the effect of one it lists as applied landed. `unknown`
+\* and `failed` prove nothing: a failed call's effect may have landed (its answer was lost).
 ListingsAreTrue ==
   \A r \in Reviews : \A res \in Said(r) : \A c \in Calls :
-    /\ res.calls[c] \in {"not_run", "skipped"} => effects[r][c] = 0
-    /\ res.calls[c] = "applied" => effects[r][c] > 0
+    /\ res.calls[c] \in {"not_run", "skipped"} => tries[r][c] = 0
+    /\ res.calls[c] = "applied" => effects[r][c]
 
 \* "Never an empty listing": a listing names every selected call, unless neither the plan nor the
 \* selection could be read, which it then says.
@@ -591,7 +606,9 @@ ListingsAreComplete ==
 StillReviewable == ~overclaimed
 
 \* An outage before the plan's claim, and the fence's proof, leave the plan to other reviews: a
-\* review that says it did not claim the plan never does.
+\* review that says it did not claim the plan never does. One that names another owner is right.
 LeavesThePlan ==
-  \A r \in Reviews : \A res \in Said(r) : res.says \in {"open", "notMine"} => owner # r
+  \A r \in Reviews : \A res \in Said(r) :
+    /\ res.says \in {"open", "notMine", "owned"} => owner # r
+    /\ res.says = "owned" => owner # "nobody"
 =============================================================================

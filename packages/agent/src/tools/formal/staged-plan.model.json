@@ -4,15 +4,15 @@
   "covers": [
     {
       "path": "packages/agent/src/tools/plan.ts",
-      "sha256": "8e84c59aca09ea474f8fbdb6ddcf975d5a9b124b19e3c8cfe73cb0c243f2f3bd"
+      "sha256": "c0f40ebf35dfc2fc61318d596997799ba2504bb6a13f3a964c71ca4f66985ee6"
     },
     {
       "path": "packages/agent/src/tools/plan-runtime.ts",
-      "sha256": "6542f1d1be695b754f50c7520de7370c6ff0254ce777df2a1e60e1fb101e3000"
+      "sha256": "4bf9970b62bcc20926f5bb45dfa2510f7901057084c464ad219795afe6b837f7"
     },
     {
       "path": "packages/agent/src/tools/plan-review.ts",
-      "sha256": "7c5ab379aa7e8b0838933f38279a6ee5963474e0f90cff346f4a035d7d27d9ce"
+      "sha256": "009cfae5cdddc67446aa5df359e930b3250281f82a0d9c0f80696ace3dda2062"
     },
     {
       "path": "packages/agent/src/tools/registry.ts",
@@ -39,6 +39,7 @@
     { "config": "StagedPlanPutResetsClaim.cfg", "violates": "AppliedAtMostOnce" },
     { "config": "StagedPlanSameRuns.cfg", "violates": "AppliedAtMostOnce" },
     { "config": "StagedPlanNoCallLedger.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanFailedRetried.cfg", "violates": "AppliedAtMostOnce" },
     { "config": "StagedPlanOverwritten.cfg", "violates": "OnlyApprovedRuns" },
     { "config": "StagedPlanUntickedRuns.cfg", "violates": "OnlyApprovedRuns" },
     { "config": "StagedPlanNoFence.cfg", "violates": "ListingsAreTrue" },

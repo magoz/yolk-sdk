@@ -155,15 +155,17 @@ the plan unnamed: an unreviewed plan is inert.
   expiry or a timed-out wait does not prove the apply stopped, and it may still reach that call.
   Without a ledger there is no fence and selected calls without proof are `unknown`, with
   `ledgerUnavailable`. A read that fails makes the listing less precise, never empty: without the
-  plan it lists the selected calls (tool `unknown tool`), without the selection every call of the
-  plan, and says so. Only with neither does it list just what the ledger recorded, perhaps nothing,
-  saying that calls it does not list may have been applied. The ledger policy is asked the same
-  about a call here as when the call was dispatched, so a call it left out is never taken for one
-  that did not start. A defect or interruption seals the receipt with the apply's own listing
-  (`unknownOutcome` phase `seal`): the description has its own 3 s bound (falling back to the
-  generic notice) and settlement keeps its full 5 s. Interactions gain an optional
-  `unknownOutcome({ call, submissionId, phase })` hook for this; in phase `replay` it may return an
-  `outcome` the registration proves from its own durable record (here, the fence).
+  plan (unreadable, or not found) it lists the selected calls (tool `unknown tool`, unless the
+  ledger names it), without the selection every call of the plan, and says so. A redelivery that
+  holds the fence reads the plan again, and uses that read when the first one failed. Only with
+  neither does it list just what the ledger recorded, perhaps nothing, saying that calls it does not
+  list may have been applied. The ledger policy is asked the same about a call here as when the call
+  was dispatched, so a call it left out is never taken for one that did not start. A defect or
+  interruption seals the receipt with the apply's own listing (`unknownOutcome` phase `seal`): the
+  description has its own 3 s bound (falling back to the generic notice) and settlement keeps its
+  full 5 s. Interactions gain an optional `unknownOutcome({ call, submissionId, phase })` hook for
+  this; in phase `replay` it may return an `outcome` the registration proves from its own durable
+  record (here, the fence).
 - **Storage outages are never verdicts**: plan store errors in call validation and admission are
   `InteractionHostError`s (protocol `InteractionCallValidator`). Loop preflight fails the batch
   closed (`prepareToolBatch` fails with `ToolError` `unavailable`, like `loadInteractionReceipts`),
@@ -175,8 +177,9 @@ the plan unnamed: an unreviewed plan is inert.
   settles it `failed` with nothing applied by this review. Another review may own the plan by then,
   so the answer rests on a read of its own: a plan found intact and unclaimed "can still be applied
   unless another review claims it first"; for one that is not, it gives the reason; and when that
-  read fails too, a new review can apply it "if no other review did" claim it. An outage claiming
-  the plan settles it `failed` noting the plan may now be locked. No call runs in either case.
+  read fails too, or takes longer than 5 s (`toolLedgerCompleteTimeoutMs`: the refusal is known
+  without it), a new review can apply it "if no other review did" claim it. An outage claiming the
+  plan settles it `failed` noting the plan may now be locked. No call runs in either case.
 - **Concurrent deliveries**: when an accepted review's call or selection no longer validates,
   preflight still dispatches it, and the executor re-reads the receipt before reporting a validation
   error: a receipt another delivery started or settled meanwhile yields that outcome (`unknown` or
@@ -203,6 +206,9 @@ the plan unnamed: an unreviewed plan is inert.
   the receipt to stop the model and the browser, not host code (which can call any tool directly).
   Submission ids must be unique within the plan store's scope: a reused id would make `claim` answer
   `same` for an unrelated review.
+- **Whose state an answer names**: a refusal, a proof and a listing know what this review did, not
+  what became of the plan, so they say "this review" ("This review of plan … applied nothing"). They
+  speak of the plan only from a read of its claim, and name another review that claimed it.
 - **Bounded text**: results count applied and skipped calls and list at most 50 other calls;
   `structuredContent.result.calls` keeps every call.
 - **Cancel** applies nothing. Deny-all is cancel; an empty selection is invalid.

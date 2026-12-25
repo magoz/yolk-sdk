@@ -1430,9 +1430,11 @@ mode.
   `previewToolPlan`. Plan previews come from the tool's `changePreview` (see Tool change previews);
   `ok` entries keep `params` with `preview` or `previewError`, `status: 'error'` is only for keys
   outside the plan or tools no longer stageable.
-- An answer about a plan or a call says only what a read or the fence proved. A failed read never
-  empties a listing, and `ledgered` asks the ledger policy through `ledgerPolicyInput`, as the
-  dispatch does.
+- An answer about a plan or a call says only what a read or the fence proved: what this review did
+  is "this review" in its text, and the plan or another review is named only from a read of the
+  claim. A read that only adds to a known answer is bounded (`advisoryPlanReadTimeoutMs`). A failed
+  read never empties a listing, and `ledgered` asks the ledger policy through `ledgerPolicyInput`,
+  as the dispatch does.
 - `src/tools/formal/` models the claims, the fence, the refusals and the listings in TLA+; editing
   `plan.ts`, `plan-runtime.ts`, `plan-review.ts`, `ledger.ts` or `registry.ts` fails
   `pnpm models:check` until the model is re-checked (`patterns/FORMAL_VERIFICATION.md`). In
