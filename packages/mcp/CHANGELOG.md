@@ -1,5 +1,14 @@
 # @yolk-sdk/mcp
 
+## 0.1.0-canary.196
+
+### Patch Changes
+
+- cd67f2f: Advance in lockstep with Fastmail scheduled sends. No code changes in these packages.
+- Updated dependencies [cd67f2f]
+  - @yolk-sdk/agent@0.1.0-canary.196
+  - @yolk-sdk/conformance@0.1.0-canary.196
+
 ## 0.1.0-canary.195
 
 ### Patch Changes
