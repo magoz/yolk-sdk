@@ -1,3 +1,5 @@
+import { Match } from 'effect'
+
 // Address headers (`From`, `To`, …) as Gmail returns them, read by RFC 5322's structure: a name may
 // hold a comma, an address or a quote, and none of those is a recipient.
 
@@ -31,36 +33,36 @@ const commentEnd = (value: string, start: number) => {
   return undefined
 }
 
-/** The quoted string or comment opened at `index`; undefined when none is, or it never ends. */
-const enclosedAt = (value: string, index: number): HeaderPiece | undefined => {
-  if (value[index] === '"') {
-    const end = quoteEnd(value, index)
-
-    return end === undefined ? undefined : { text: value.slice(index, end), kind: 'quoted' }
-  }
-
-  if (value[index] === '(') {
-    const end = commentEnd(value, index)
-
-    return end === undefined ? undefined : { text: value.slice(index, end), kind: 'comment' }
-  }
-
-  return undefined
-}
-
-/** A header's pieces. A quote or parenthesis nothing closes is an ordinary character. */
+/**
+ * A header's pieces, in one pass. A quote or parenthesis nothing closes is an ordinary character,
+ * and so is every later one of its kind: a long run of them is not searched again and again.
+ */
 const headerPieces = (value: string) => {
   const pieces: Array<HeaderPiece> = []
+  let quotesClose = true
+  let commentsClose = true
   let index = 0
 
   while (index < value.length) {
-    const piece: HeaderPiece = enclosedAt(value, index) ?? {
-      text: value.charAt(index),
-      kind: 'text'
-    }
+    const char = value.charAt(index)
+    const quoted = char === '"' && quotesClose ? quoteEnd(value, index) : undefined
+    const comment = char === '(' && commentsClose ? commentEnd(value, index) : undefined
 
-    pieces.push(piece)
-    index += piece.text.length
+    if (char === '"' && quoted === undefined) quotesClose = false
+
+    if (char === '(' && comment === undefined) commentsClose = false
+
+    const end = quoted ?? comment ?? index + 1
+
+    pieces.push({
+      text: value.slice(index, end),
+      kind: Match.value({ quoted, comment }).pipe(
+        Match.when({ quoted: Match.defined }, () => 'quoted' as const),
+        Match.when({ comment: Match.defined }, () => 'comment' as const),
+        Match.orElse(() => 'text' as const)
+      )
+    })
+    index = end
   }
 
   return pieces
@@ -82,6 +84,7 @@ export const splitAddresses = (value: string | undefined) => {
   const lastGroupEnd = lastMark(pieces, ';')
   const addresses: Array<string> = []
   let current = ''
+  let hasAt = false
   let inAngle = false
   let inGroup = false
 
@@ -89,15 +92,18 @@ export const splitAddresses = (value: string | undefined) => {
     if (current.trim() !== '') addresses.push(current.trim())
 
     current = ''
+    hasAt = false
   }
 
   pieces.forEach((piece, index) => {
     if (isMark(piece, '<') && index < lastClose) inAngle = true
     else if (isMark(piece, '>')) inAngle = false
 
+    if (isMark(piece, '@')) hasAt = true
+
     if (inAngle) current += piece.text
     else if (isMark(piece, ',')) finish()
-    else if (isMark(piece, ':') && index < lastGroupEnd && !current.includes('@')) {
+    else if (isMark(piece, ':') && index < lastGroupEnd && !hasAt) {
       current = ''
       inGroup = true
     } else if (isMark(piece, ';') && inGroup) {
@@ -110,42 +116,72 @@ export const splitAddresses = (value: string | undefined) => {
   return addresses
 }
 
-/**
- * The email address in one of `splitAddresses`' entries, in lower case: what the last angle
- * brackets outside a quoted name or comment hold, else the entry without its comments.
- */
-export const extractEmailAddress = (value: string) => {
-  const pieces = headerPieces(value)
-  const open = lastMark(pieces, '<')
-  const close = lastMark(pieces, '>')
-  const address = open !== -1 && close > open ? pieces.slice(open + 1, close) : pieces
-
-  return address
-    .filter(piece => piece.kind !== 'comment')
+const textOf = (pieces: ReadonlyArray<HeaderPiece>) =>
+  pieces
     .map(piece => piece.text)
     .join('')
     .trim()
-    .toLowerCase()
+
+/** What may not stand in a name outside quotes: a reader would take it for structure. */
+const nameMarks = new Set(['<', '>', '@', ',', ';', ':', '"', '(', ')'])
+
+/**
+ * The name and email address in one of `splitAddresses`' entries: the address is what the last
+ * angle brackets outside a quoted name or comment hold, else the entry without its comments. The
+ * name is fit to be written before the address again, quoted when it holds a mark of structure.
+ */
+export const mailboxOf = (value: string) => {
+  const pieces = headerPieces(value)
+  const open = lastMark(pieces, '<')
+  const close = lastMark(pieces, '>')
+  const isBracketed = open !== -1 && close > open
+  const namePieces = isBracketed ? pieces.slice(0, open) : []
+  const name = textOf(namePieces)
+
+  const isUnsafe = namePieces.some(piece => piece.kind === 'text' && nameMarks.has(piece.text))
+
+  return {
+    name: isUnsafe ? `"${name.replace(/["\\]/gu, String.raw`\$&`)}"` : name,
+    email: textOf(
+      (isBracketed ? pieces.slice(open + 1, close) : pieces).filter(
+        piece => piece.kind !== 'comment'
+      )
+    )
+  }
 }
 
-/** Gmail ignores the dots of a gmail.com name, and googlemail.com is the same domain. */
-const withoutGmailDots = (email: string) => {
-  const [name = '', domain] = email.split(/@(?=[^@]*$)/u)
+/** One of `splitAddresses`' entries as it is written in a header. */
+export const writtenAddress = (value: string) => {
+  const { name, email } = mailboxOf(value)
+
+  return name === '' ? email : `${name} <${email}>`
+}
+
+/** The email address in one of `splitAddresses`' entries, in lower case. */
+export const extractEmailAddress = (value: string) => mailboxOf(value).email.toLowerCase()
+
+/**
+ * The account an address reaches, `+tag` left out if asked. Gmail ignores the dots of a gmail.com
+ * name, and googlemail.com is the same domain.
+ */
+const accountOf = (email: string, withTag: boolean) => {
+  const at = email.lastIndexOf('@')
+  const domain = email.slice(at + 1)
+  const tag = withTag ? -1 : email.indexOf('+')
+  const name = email.slice(0, tag === -1 || tag > at ? Math.max(at, 0) : tag)
 
   return domain === 'gmail.com' || domain === 'googlemail.com'
     ? `${name.replaceAll('.', '')}@gmail.com`
-    : email
+    : `${name}@${domain}`
 }
 
-/** Whether an address reaches the account that has `ownEmails`, also by a `+tag` of one of them. */
+/** Whether an address reaches the account with `ownEmails`, also by a `+tag` of one of them. */
 export const reachesOwner = (ownEmails: ReadonlySet<string>) => {
-  const own = new Set([...ownEmails].map(withoutGmailDots))
+  const own = new Set([...ownEmails].map(email => accountOf(email, true)))
 
   return (address: string) => {
     const email = extractEmailAddress(address)
 
-    return [email, email.replace(/\+[^@]*(?=@[^@]*$)/u, '')].some(form =>
-      own.has(withoutGmailDots(form))
-    )
+    return own.has(accountOf(email, true)) || own.has(accountOf(email, false))
   }
 }

@@ -20,7 +20,13 @@ import {
   type ConnectorHttpClientApi
 } from '../http.ts'
 import { ActionResult } from '../result.ts'
-import { extractEmailAddress, reachesOwner, splitAddresses } from './gmail-addresses.ts'
+import {
+  extractEmailAddress,
+  mailboxOf,
+  reachesOwner,
+  splitAddresses,
+  writtenAddress
+} from './gmail-addresses.ts'
 import { gmailDraftMime, gmailDraftMixedPieces } from './gmail-draft-mime.ts'
 import type { ConnectorFileTransferError, ConnectorUploadBody } from '../file-transfer.ts'
 import { StreamedMimePiece, streamedMime } from '../mime-stream.ts'
@@ -1203,6 +1209,13 @@ const composeGmailQuery = (input: {
   return `(${input.query}) ${suffix}`
 }
 
+/** An address header, left out when it names nobody (none given, or only an empty group). */
+const addressLine = (name: 'To' | 'Cc' | 'Bcc', addresses: ReadonlyArray<string>) => {
+  const list = encodeAddressList(addresses)
+
+  return list === '' ? [] : [`${name}: ${list}`]
+}
+
 /** A draft's address, subject, and threading header lines. */
 const draftHeaderLines = (input: {
   readonly to: ReadonlyArray<string>
@@ -1214,9 +1227,9 @@ const draftHeaderLines = (input: {
   readonly references?: string | undefined
 }): ReadonlyArray<string> => [
   ...(input.from === undefined ? [] : [`From: ${encodeEmailAddress(input.from)}`]),
-  ...(input.to.length === 0 ? [] : [`To: ${encodeAddressList(input.to)}`]),
-  ...(input.cc === undefined ? [] : [`Cc: ${encodeAddressList(input.cc)}`]),
-  ...(input.bcc === undefined ? [] : [`Bcc: ${encodeAddressList(input.bcc)}`]),
+  ...addressLine('To', input.to),
+  ...addressLine('Cc', input.cc ?? []),
+  ...addressLine('Bcc', input.bcc ?? []),
   `Subject: ${encodeRfc2047(input.subject)}`,
   ...(input.inReplyTo === undefined ? [] : [`In-Reply-To: ${sanitizeHeader(input.inReplyTo)}`]),
   ...(input.references === undefined ? [] : [`References: ${sanitizeHeader(input.references)}`])
@@ -1412,19 +1425,14 @@ const encodeRfc2047 = (value: string) => {
 }
 
 const encodeEmailAddress = (address: string) => {
-  const trimmed = sanitizeHeader(address)
-  const angleIndex = trimmed.lastIndexOf('<')
+  const safeAddress = sanitizeHeader(address)
+  const { name, email } = mailboxOf(safeAddress)
 
-  if (angleIndex <= 0) return trimmed
+  if (hasOnlyAscii(name)) return writtenAddress(safeAddress)
 
-  const displayPart = trimmed.slice(0, angleIndex).trim()
-  const emailPart = trimmed.slice(angleIndex)
+  const unquoted = /^"(.*)"$/u.exec(name)?.[1]?.replace(/\\(.)/gu, '$1') ?? name
 
-  if (displayPart === '') return emailPart
-
-  const name = displayPart.replace(/^"(.*)"$/, '$1')
-
-  return hasOnlyAscii(name) ? trimmed : `${encodeRfc2047(name)} ${emailPart}`
+  return `${encodeRfc2047(unquoted)} <${email}>`
 }
 
 const encodeAddressList = (addresses: ReadonlyArray<string>) =>
@@ -1488,9 +1496,10 @@ const fetchSendAsEmails = (token: string) =>
   })
 
 const validateFromAddress = (fromAddress: string, sendAsEmails: ReadonlySet<string>) => {
-  const email = extractEmailAddress(fromAddress)
+  const isOne = splitAddresses(fromAddress).length === 1
 
-  if (sendAsEmails.has(email)) return ActionResult.success(fromAddress)
+  if (isOne && sendAsEmails.has(extractEmailAddress(fromAddress)))
+    return ActionResult.success(fromAddress)
 
   const available = [...sendAsEmails].sort().join(', ')
   const suffix = available === '' ? '' : ` Available addresses: ${available}`
@@ -1530,9 +1539,9 @@ const detectReplyFromAddress = (
 }
 
 const headerAddresses = (message: GmailMessageOutput, name: string) =>
-  splitAddresses(headerValue(message, name)).filter(address =>
-    extractEmailAddress(address).includes('@')
-  )
+  splitAddresses(headerValue(message, name))
+    .map(writtenAddress)
+    .filter(address => extractEmailAddress(address).includes('@'))
 
 const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
   const seen = new Set<string>()
@@ -2402,6 +2411,14 @@ const gmailDraftReplyEnvelope = (
 
     if (Predicate.isTagged(sendAsEmails, 'Failure')) return sendAsEmails
 
+    // Gmail always lists the account's own address: an empty list is an answer that says nothing.
+    if (sendAsEmails.value.size === 0) {
+      return ActionResult.failure({
+        code: 'gmail_list_send_as_failed',
+        message: 'Gmail list send-as aliases failed: the answer named no address'
+      })
+    }
+
     if (requestedFrom !== undefined) {
       const fromValidation = validateFromAddress(requestedFrom, sendAsEmails.value)
 
@@ -2428,7 +2445,7 @@ const gmailDraftReplyEnvelope = (
       cc,
       headers: draftHeaderLines({
         to,
-        cc: cc.length === 0 ? undefined : cc,
+        cc,
         subject: replySubject(headerValue(original, 'Subject')),
         from: fromAddress,
         inReplyTo: messageId,

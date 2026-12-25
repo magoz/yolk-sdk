@@ -410,7 +410,7 @@ immediate permanent deletion, not trash, and claims no backup erasure.
 | Sent by the user (`SENT`) | its To recipients                      | its Cc recipients              |
 | Leaves nobody to answer   | the user (its Reply-To, else its From) | none                           |
 
-- The user's own addresses (the account, its send-as aliases and their `+tag` forms) are left out, and
+- The user's own addresses (the account, its send-as aliases, their `+tag` forms and, at gmail.com, other dots) are left out, and
   nobody is named twice. A header that names only the user is passed over for the next one.
 - A message From the user counts as sent by them only with Gmail's `SENT` label. A contact form that
   sends as the user through another service is answered at its Reply-To. One that sends through the

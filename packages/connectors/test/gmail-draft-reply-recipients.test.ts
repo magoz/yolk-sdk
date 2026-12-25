@@ -16,7 +16,9 @@ import {
 import {
   GmailDraftReplyInput,
   GoogleConnector,
+  gmailDraftComposeAction,
   gmailDraftReplyAction,
+  gmailDraftUpdateAction,
   googleOAuthSlotId,
   replyGmailDraftStreamed
 } from '@yolk-sdk/connectors/google'
@@ -45,6 +47,7 @@ type Mailbox = {
   /** The body of Gmail's answer to the write. */
   readonly answer?: string
   readonly sendAsStatus?: number
+  readonly sendAs?: unknown
 }
 
 /** A mailbox with the alias sales@example.com, holding one original message. */
@@ -53,15 +56,15 @@ const makeMailbox = ({
   labelIds,
   owner = 'me@example.com',
   answer = JSON.stringify(draftAnswer),
-  sendAsStatus = 200
+  sendAsStatus = 200,
+  sendAs = { sendAs: [{ sendAsEmail: owner }, { sendAsEmail: 'sales@example.com' }] }
 }: Mailbox) => {
   const written: Array<string> = []
 
   const read = (url: string) => {
     if (url.endsWith('/profile')) return { emailAddress: owner }
 
-    if (url.endsWith('/settings/sendAs'))
-      return { sendAs: [{ sendAsEmail: owner }, { sendAsEmail: 'sales@example.com' }] }
+    if (url.endsWith('/settings/sendAs')) return sendAs
 
     return {
       id: 'm-1',
@@ -87,7 +90,7 @@ const makeMailbox = ({
     Layer.succeed(ConnectorHttpClient, {
       request: request =>
         Effect.gen(function* () {
-          if (request.method === 'POST') {
+          if (request.method !== 'GET') {
             const { message } = yield* Schema.decodeUnknownEffect(DraftWrite)(request.body).pipe(
               Effect.orDie
             )
@@ -98,7 +101,7 @@ const makeMailbox = ({
           return ConnectorHttpResponse.make({
             status: request.url.endsWith('/settings/sendAs') ? sendAsStatus : 200,
             headers: {},
-            body: request.method === 'POST' ? answer : JSON.stringify(read(request.url))
+            body: request.method !== 'GET' ? answer : JSON.stringify(read(request.url))
           })
         })
     }),
@@ -290,8 +293,20 @@ const cases: ReadonlyArray<Case> = [
   {
     name: 'a quote nothing closes',
     original: { From: `5" pipes <pipes@example.org>`, To: `me@example.com, ${bob}` },
-    sender: ['5" pipes <pipes@example.org>'],
-    all: { to: ['5" pipes <pipes@example.org>'], cc: [bob] }
+    sender: [String.raw`"5\" pipes" <pipes@example.org>`],
+    all: { to: [String.raw`"5\" pipes" <pipes@example.org>`], cc: [bob] }
+  },
+  {
+    name: 'a comment after the address that holds another',
+    original: { From: 'Al <al@example.org> (via <list@example.org>)', To: 'me@example.com' },
+    sender: ['Al <al@example.org>'],
+    all: { to: ['Al <al@example.org>'], cc: [] }
+  },
+  {
+    name: 'a group whose quoted name is an address',
+    original: { From: alice, To: `"team@example.org": me@example.com, ${bob};` },
+    sender: [alice],
+    all: { to: [alice], cc: [bob] }
   },
   {
     name: 'a group with the owner in it',
@@ -440,28 +455,55 @@ describe('gmail.draft_reply recipients', () => {
     )
   }
 
-  it.effect('writes nothing when the send-as aliases cannot be read', () =>
+  for (const [name, sendAs] of [
+    ['fail', { sendAsStatus: 503 }],
+    ['come back empty', { sendAs: {} }],
+    ['name no address', { sendAs: { sendAs: [{}] } }]
+  ] as const) {
+    it.effect(`writes nothing when the send-as aliases ${name}`, () =>
+      Effect.gen(function* () {
+        const input = { messageId: 'm-1', body: 'Done.' }
+        const original = { From: alice, 'Reply-To': 'sales@example.com', To: 'me@example.com' }
+        const held = makeMailbox({ original, ...sendAs })
+        const streamed = makeMailbox({ original, ...sendAs })
+
+        const results = [
+          yield* gmailDraftReplyAction
+            .execute({ integration, input })
+            .pipe(Effect.provide(held.layer)),
+          yield* replyStreamed(input).pipe(Effect.provide(streamed.layer))
+        ]
+
+        for (const result of results) {
+          expect(result).toMatchObject({
+            _tag: 'Failure',
+            error: { code: 'gmail_list_send_as_failed' }
+          })
+        }
+
+        expect([...held.written, ...streamed.written]).toEqual([])
+      })
+    )
+  }
+
+  it.effect('reads a header of nothing but openings at once', () =>
     Effect.gen(function* () {
-      const input = { messageId: 'm-1', body: 'Done.' }
-      const original = { From: alice, 'Reply-To': 'sales@example.com', To: 'me@example.com' }
-      const held = makeMailbox({ original, sendAsStatus: 503 })
-      const streamed = makeMailbox({ original, sendAsStatus: 503 })
+      const long = 200_000
+      const started = performance.now()
 
-      const results = [
-        yield* gmailDraftReplyAction
-          .execute({ integration, input })
-          .pipe(Effect.provide(held.layer)),
-        yield* replyStreamed(input).pipe(Effect.provide(streamed.layer))
-      ]
-
-      for (const result of results) {
-        expect(result).toMatchObject({
-          _tag: 'Failure',
-          error: { code: 'gmail_list_send_as_failed' }
+      for (const run of ['(', '"('.repeat(2), String.raw`\"`, '+']) {
+        const { layer, written } = makeMailbox({
+          original: { From: alice, To: `"${run.repeat(long)}, ${bob}` }
         })
+
+        yield* gmailDraftReplyAction
+          .execute({ integration, input: { messageId: 'm-1', body: 'Done.' } })
+          .pipe(Effect.provide(layer))
+        expect(envelopeOf(written[0])).toContain(`To: ${alice}`)
       }
 
-      expect([...held.written, ...streamed.written]).toEqual([])
+      // Seconds even on a slow runner; a search from every opening takes minutes.
+      expect(performance.now() - started).toBeLessThan(20_000)
     })
   )
 
@@ -476,6 +518,67 @@ describe('gmail.draft_reply recipients', () => {
       expect(envelopeOf(written[0]).filter(line => /^(?:To|Cc):/u.test(line))).toEqual([
         `To: ${alice}`
       ])
+    })
+  )
+})
+
+describe('Gmail draft addresses', () => {
+  const written = (to: ReadonlyArray<string>, from?: string) =>
+    Effect.gen(function* () {
+      const composed = makeMailbox({ original: {} })
+      const updated = makeMailbox({ original: {} })
+      const input = { to, subject: 'Plan', body: 'Done.', from }
+
+      const result = yield* gmailDraftComposeAction
+        .execute({ integration, input })
+        .pipe(Effect.provide(composed.layer))
+
+      yield* gmailDraftUpdateAction
+        .execute({ integration, input: { ...input, draftId: 'r-1' } })
+        .pipe(Effect.provide(updated.layer))
+
+      expect(updated.written.map(envelopeOf)).toEqual(composed.written.map(envelopeOf))
+
+      return { result, envelope: envelopeOf(composed.written[0]) }
+    })
+
+  it.effect('writes the address a reader takes, whatever its name holds', () =>
+    Effect.gen(function* () {
+      const { envelope } = yield* written([
+        `Åsa <asa@example.org> (via <list@example.org>), "Kim, Office" <kim@example.org>`,
+        `5" pipes <pipes@example.org>`,
+        `Team: ${bob}, ${carol};`
+      ])
+
+      expect(envelope[0]).toBe(
+        [
+          'To: =?UTF-8?B?w4VzYQ==?= <asa@example.org>',
+          '"Kim, Office" <kim@example.org>',
+          String.raw`"5\" pipes" <pipes@example.org>`,
+          bob,
+          carol
+        ].join(', ')
+      )
+    })
+  )
+
+  it.effect('leaves out a header that names nobody', () =>
+    Effect.gen(function* () {
+      const { envelope } = yield* written(['undisclosed-recipients:;'])
+
+      expect(envelope).toEqual(['Subject: Plan'])
+    })
+  )
+
+  it.effect('refuses a From of more than one address', () =>
+    Effect.gen(function* () {
+      const { result, envelope } = yield* written([bob], `${alice}, Me <me@example.com>`)
+
+      expect(result).toMatchObject({
+        _tag: 'Failure',
+        error: { code: 'gmail_from_not_configured' }
+      })
+      expect(envelope).toEqual([''])
     })
   )
 })

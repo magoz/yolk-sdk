@@ -520,12 +520,12 @@ while `GoogleCombinedOAuthCredentialSlot` contains the existing broad-consent sc
 
 `gmail.draft_reply` answers only the sender: To is the original's Reply-To, else its From, or, for a
 message the user sent (Gmail's `SENT` label), its To recipients. `replyAll: true` also puts the
-other To and Cc recipients in Cc. The user's own addresses (the account, its send-as aliases and
-their `+tag` forms) are left out unless the reply would otherwise have no recipient; when the
-aliases cannot be read, nothing is written. The output (`GmailDraftReplyOutput`) is Gmail's draft
-`id`, its `message` when Gmail returns it, and the draft's `to` and `cc`. An accepted write whose
-answer cannot be read is an unknown outcome: check the drafts before trying again.
-`replyGmailDraftStreamed` does the same.
+other To and Cc recipients in Cc. The user's own addresses (the account, its send-as aliases, their
+`+tag` forms and, at gmail.com, other dots) are left out unless the reply would otherwise have no
+recipient; when the aliases cannot be read, nothing is written. The output (`GmailDraftReplyOutput`)
+is Gmail's draft `id`, its `message` when Gmail returns it, and the draft's `to` and `cc`. An
+accepted write whose answer cannot be read is an unknown outcome: check the drafts before trying
+again. `replyGmailDraftStreamed` does the same.
 
 Gmail draft compose, update, and reply inputs also take an optional `contentType`
 (`GmailDraftContentType`: `'text' | 'html'`; `text` when omitted). A `text` body is sent as 7-bit
