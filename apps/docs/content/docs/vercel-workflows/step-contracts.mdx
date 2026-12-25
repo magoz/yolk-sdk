@@ -180,8 +180,8 @@ with `VercelAgentWorkflowRunResult.Completed({ steps, state })` and siblings, or
 | Tag                   | Meaning                                                   |
 | --------------------- | --------------------------------------------------------- |
 | `Completed`           | model ended and `closeStream` succeeded                   |
-| `ModelStepFailed`     | model step exhausted retries                              |
-| `ToolBatchStepFailed` | tool batch step exhausted retries                         |
+| `ModelStepFailed`     | model step exhausted retries, or its result is not valid  |
+| `ToolBatchStepFailed` | tool batch exhausted retries, or its result is not valid  |
 | `AwaitInputFailed`    | final HITL hook/resume failure; unlike a successful pause |
 | `CloseStreamFailed`   | terminal model step succeeded but every close failed      |
 | `MaxStepsExceeded`    | loop exceeded `maxSteps`                                  |

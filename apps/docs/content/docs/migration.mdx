@@ -42,8 +42,8 @@ If you store events, transcripts, chat state, session events, tool results or st
 
 1. Let running turns and Workflow runs end, or cancel them, Workflow runs that wait for a person too.
    The platform holds their state, so nothing converts it. A Workflow run that goes on under the new
-   code counts its steps from `NaN` without an error. A paused turn you store yourself converts and
-   continues.
+   code fails with `ModelStepFailed` and an error that says to start it again. A paused turn you store
+   yourself converts and continues.
 2. Stop every writer: servers, workers, queues.
 3. Back up what you are about to convert.
 4. Convert each stored value once, with the function for its kind, and record that it is done, in the
@@ -125,7 +125,9 @@ Object storage, can hold `undefined`, which is not JSON: pass
   `parent_turn_id`. With the old key the loop takes the observation for the child's end. If your
   lookup tool takes a parent's id under the old name, an old acknowledgement in the transcript still
   tells the model that name.
-- In a Workflow step, return `step` where you returned `turn`, and `steps` in `awaitingInput`.
+- In a Workflow step, return `step` where you returned `turn`, and `steps` in `awaitingInput`. The
+  loop now checks the shape of each step result and fails the step when a field is missing or has
+  another type. Check `step` in your own steps too where you read it from the state they are given.
 - Decoding an event twice works again, and `sequenceDurableAgentEvent` takes any event: the encoded
   one is still what you save.
 - The compiler does not check strings: search for the old names in SQL, JSON paths, prompts,

@@ -31,6 +31,11 @@ release.
 - What is saved or sent still goes through its Schema's encode, never a plain `JSON.stringify`: the
   chat's sets and options have a JSON form of their own, and an invalid value fails where it is
   written. `writeDurableAgentEvent` still requires `encode`.
+- The Workflow loop checks the shape of every step result before it reads it, because the platform
+  returns what an earlier deployment saved and no Schema decodes it. A result whose fields are not
+  what its type says fails its step (`ModelStepFailed`, `ToolBatchStepFailed`) and is not retried.
+  The check knows no old name. Before it, a result without `step` made the loop count from `NaN` and
+  complete.
 - `AgentClientState` (`@yolk-sdk/agent/client`) is still not a saved format. It has no Schema, and
   its names can change in any release.
 
@@ -80,8 +85,8 @@ formats until every value had been read.
 
 1. Let running turns and Workflow runs end, or cancel them, Workflow runs that wait for a person
    too. The platform holds their state, so nothing here converts it. A run that goes on under the
-   new code finds no `step` in the results saved before and counts from `NaN`, without an error from
-   the loop. A paused turn that the host stores itself converts and continues.
+   new code fails at the first result saved before, with an error that says to start it again. A
+   paused turn that the host stores itself converts and continues.
 2. Stop every writer. Back up.
 3. Convert each stored value once, with the function for its kind. Record that it is done, in the
    same transaction where the store allows it: a second pass is refused for a value that changed,

@@ -10,6 +10,7 @@ Alchemy state is local under `.alchemy/state` for now.
 - Incoming WebSocket text becomes a `UserMessage`.
 - `@yolk-sdk/agent/runtime` runs in input mode.
 - DO storage persists the protocol transcript.
+- Sessions saved by canary.197 or before are not read (ADR 0028); start a new session.
 - Smoke and unbootstrapped sessions use a faux provider for deterministic infra/runtime validation.
 - Bootstrapped sessions select Anthropic Claude or OpenAI Codex from app-provided model/token broker
   configuration.

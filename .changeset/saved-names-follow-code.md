@@ -13,7 +13,7 @@ Saved and sent names are now the names in code (ADR 0028). Canary.197 renamed th
 - A note's tag names its turn as `in_reply_to_turn` (was `in_reply_to_run`), so a conversation that has one misses its prompt cache once.
 - New round ids of the chat are `round-0` (were `turn-0`); stored ones stay.
 - Error texts say turn and step: `Agent turn aborted: max_steps`, `Agent turn request failed`. The transport's cause `missing_run_id` is `missing_turn_id`.
-- `@yolk-sdk/vercel-workflows`: the loop's state, step inputs, step results and run results have `step` and `steps` (were `turn` and `turns`), and `MaxTurnsExceeded` with `maxTurns` is `MaxStepsExceeded` with `maxSteps`. The sequencer sets `executionStep` (was `executionTurn`). A run that started before the upgrade cannot go on after it.
+- `@yolk-sdk/vercel-workflows`: the loop's state, step inputs, step results and run results have `step` and `steps` (were `turn` and `turns`), and `MaxTurnsExceeded` with `maxTurns` is `MaxStepsExceeded` with `maxSteps`. The sequencer sets `executionStep` (was `executionTurn`). A run that started before the upgrade fails after it: the loop checks the shape of every step result (`step`, `eventSequence`, `done`, the message and call lists, `awaitingInput`) and ends with `ModelStepFailed` or `ToolBatchStepFailed` and an error that says to start the run again. It does not retry such a result.
 - Decoding an event you already decoded works again, and `sequenceDurableAgentEvent` accepts any event object.
 
 Breaking API: `Incompatible value: @yolk-sdk/agent/chat: AgentChatEventProjectionStateSchema`
