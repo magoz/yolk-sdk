@@ -237,7 +237,8 @@ Take(w) ==
   /\ UNCHANGED <<stored, owner, fence, entry, crashes, ghosts>>
 
 -----------------------------------------------------------------------------
-\* `apply`, before the fence: reads the started receipt and the plan, and checks the plan's digest.
+\* `apply`, before the fence: reads the started receipt and the plan, checks the plan's digest, and
+\* refuses a plan it finds another review owns.
 AfterRead == IF Fenced /\ Has("fenceFirst") THEN "fence" ELSE "own"
 
 \* `refusedByOutage`: a read of the receipt or the plan, or the fence, failed before this review
@@ -252,7 +253,9 @@ Read(w) ==
   /\ delivery[w].pc = "read"
   /\ \/ /\ NoFault /\ UNCHANGED overclaimed
         /\ IF stored = "reviewed" \/ ~Has("digest")
-           THEN Go(w, [At(AfterRead) EXCEPT !.copy = stored])
+           THEN IF owner \in {"nobody", w[1]}
+                THEN Go(w, [At(AfterRead) EXCEPT !.copy = stored])
+                ELSE Carry(w, "settle", Refused(w[1], "owned"))
            ELSE Carry(w, "settle", Refused(w[1], "nothing"))
      \/ Fault /\ Outage(w)
   /\ UNCHANGED <<answer, receipt, stored, owner, fence, entry, crashes, tries, effects,

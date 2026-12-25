@@ -509,6 +509,8 @@ const reviewAgain =
 const maybeReviewAgain =
   'This review did not claim the plan. If no other review did, a new one can still apply it (call the review tool again).'
 
+const claimedByAnother = 'another review already claimed this plan; a plan is applied at most once.'
+
 const refusedResult = (planId: string, message: string): ToolPlanApplyResult => {
   const structuredContent: ToolPlanOutcome = {
     type: 'tool_plan_outcome',
@@ -1099,6 +1101,13 @@ export const makeToolPlanRuntime = <Context>(
       if (input.keys.some(key => !plan.calls.some(call => call.key === key)))
         return yield* refused('the selection names calls that are not in the plan.')
 
+      // A claim is never released, so this review can never apply the plan. Refusing here keeps
+      // what this read saw: after it, an outage could leave only "if no other review did".
+      const claimedBy = stored.success?.claimedBy
+
+      if (claimedBy !== undefined && claimedBy !== input.submissionId)
+        return yield* refused(claimedByAnother)
+
       const uncertain = (entries: ReadonlyArray<ToolLedgerEntry> | undefined) =>
         listing({
           reviewCall,
@@ -1122,10 +1131,7 @@ export const makeToolPlanRuntime = <Context>(
             `the plan could not be claimed (${claim.failure.message}); it may now be locked against other reviews.`
           )
 
-        if (claim.success === 'taken')
-          return yield* refused(
-            'another review already claimed this plan; a plan is applied at most once.'
-          )
+        if (claim.success === 'taken') return yield* refused(claimedByAnother)
 
         // Claimed earlier outside this fence: never run again.
         if (claim.success === 'same') return uncertain(yield* listNested(reviewCall))

@@ -499,7 +499,10 @@ const workOn = (state: State) => {
       }),
       Match.when('read', () => {
         if (failed) outage(delivery, lost)
-        else {
+        else if (state.claimedBy !== nobody && state.claimedBy !== delivery.review) {
+          note('read/taken')
+          toSettle(delivery, refused('no'))
+        } else {
           delivery.since = state.now
           delivery.phase = stopped(hasLedger ? 'fence' : 'claim')
         }
@@ -1053,6 +1056,7 @@ const states = [
   'receipt/ambiguous',
   'claim/ambiguous',
   'claim/taken',
+  'read/taken',
   'call/answer-lost',
   'settle/fail',
   'settle/ambiguous',

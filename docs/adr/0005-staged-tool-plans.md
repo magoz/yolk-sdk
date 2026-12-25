@@ -179,7 +179,9 @@ the plan unnamed: an unreviewed plan is inert.
   unless another review claims it first"; for one that is not, it gives the reason; and when that
   read fails too, or takes longer than 5 s (`toolLedgerCompleteTimeoutMs`: the refusal is known
   without it), a new review can apply it "if no other review did" claim it. An outage claiming the
-  plan settles it `failed` noting the plan may now be locked. No call runs in either case.
+  plan settles it `failed` noting the plan may now be locked. No call runs in either case. An apply
+  whose read of the plan finds another review's claim refuses there, before the fence: a claim is
+  never released, and a later outage must not blur what it saw.
 - **Concurrent deliveries**: when an accepted review's call or selection no longer validates,
   preflight still dispatches it, and the executor re-reads the receipt before reporting a validation
   error: a receipt another delivery started or settled meanwhile yields that outcome (`unknown` or

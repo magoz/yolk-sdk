@@ -4,11 +4,11 @@
   "covers": [
     {
       "path": "packages/agent/src/tools/plan.ts",
-      "sha256": "c0f40ebf35dfc2fc61318d596997799ba2504bb6a13f3a964c71ca4f66985ee6"
+      "sha256": "cbc3472d5f86fb3f86eeec66ffdf12c58bae84ca60ebf3790427919bd5552715"
     },
     {
       "path": "packages/agent/src/tools/plan-runtime.ts",
-      "sha256": "4bf9970b62bcc20926f5bb45dfa2510f7901057084c464ad219795afe6b837f7"
+      "sha256": "0be07d413f531fa65f2890989ce3c5a44f1bbb27386ba01e790cc29e7da3b560"
     },
     {
       "path": "packages/agent/src/tools/plan-review.ts",

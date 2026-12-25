@@ -81,11 +81,14 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
       const first = yield* env.deliver(yield* approved(env, 'review_1', [1, 2]))
       const second = yield* env.deliver(yield* approved(env, 'review_2', [2]))
 
+      // `Take`, `Read`, `ApplyFence`: it read the plan before the first one owned it.
+      yield* until(second, 'claim')
+
       // `Take`, `Read`, `ApplyFence`, `Own`, `Call`, `Run`.
       yield* until(first, 'call')
       yield* first.step()
 
-      // `Take`, `Read`, `ApplyFence`, `Own`: each review has a fence and call entries of its own.
+      // `Own`: each review has a fence and call entries of its own.
       const refused = yield* answerOf(second)
 
       yield* answerOf(first)
@@ -530,12 +533,13 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
         const first = yield* env.deliver(yield* approved(env, 'review_1', [1, 2]))
         const second = yield* env.deliver(yield* approved(env, 'review_2', [1, 2]))
 
+        yield* until(second, op)
+
         // `Take`, `Read`, `ApplyFence`, `Own`: the other review owns the plan (here, to its end).
         yield* answerOf(first)
 
-        // `Take`, `Read` (or `ApplyFence`) failing: before #567 it said, without reading it, that
-        // the plan could still be applied.
-        yield* until(second, op)
+        // `Read` (or `ApplyFence`) failing: before #567 it said, without reading it, that the plan
+        // could still be applied.
         yield* second.step('fail')
 
         expect(yield* answerOf(second)).toMatchObject({ state: 'refused', reviewable: 'no' })
@@ -553,6 +557,27 @@ describe('the staged plan model’s counterexamples, replayed on the code', () =
 
         expect(yield* answerOf(alone)).toMatchObject({ state: 'refused', reviewable: 'maybe' })
       }
+    })
+  )
+
+  it.effect('a review that read another’s claim refuses there, before the fence', () =>
+    Effect.gen(function* () {
+      const env = yield* setup('calls')
+      const first = yield* env.deliver(yield* approved(env, 'review_1', [1, 2]))
+      const second = yield* env.deliver(yield* approved(env, 'review_2', [1, 2]))
+
+      yield* answerOf(first)
+      yield* until(second, 'read')
+      // `Read` finds the plan owned. Going on to the fence, an outage there and of the plan would
+      // have it say "if no other review did", though it had seen that one did.
+      yield* second.step()
+
+      expect(second.phase()).toEqual({ _tag: 'Stopped', op: 'settle' })
+      expect(yield* answerOf(second)).toMatchObject({ state: 'refused', reviewable: 'no' })
+      expect(second.text()).toBe(
+        'This review of plan script_1 applied nothing: another review already claimed this plan; a plan is applied at most once.'
+      )
+      expect(env.effects).toEqual(['review_1/1:r1', 'review_1/2:r2'])
     })
   )
 
