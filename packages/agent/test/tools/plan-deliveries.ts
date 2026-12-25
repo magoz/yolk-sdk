@@ -53,9 +53,12 @@ import { makeFakeInteractionHost } from './interaction-host.ts'
  * Deliveries of a staged plan's reviews, one port operation at a time, for the replays of the TLA+
  * model (`plan-model.test.ts`) and the model-based suite (`property/plan-apply.property.test.ts`).
  * Each delivery is a process of its own: it resolves the real tools over the shared stores, and
- * stops before each operation the protocol orders, until `step` lets that one happen, fail before
- * its effect, or fail after it. The stores are the package's memory implementations; the
- * interaction host is the tests' reference host.
+ * stops at the operations of `PlanOp`, until `step` lets that one happen, fail before its effect,
+ * or fail after it. What runs between two stops is not interleaved with other deliveries: the
+ * first receipt read, the validation's plan reads, the reads behind a listing or a refusal, a
+ * call's own ledger claim, and every `complete`, heartbeat and later poll of the ledger. The reads
+ * and the `complete`s among them can be made to fail (`LostRead`, `records`). The stores are the
+ * package's memory implementations; the interaction host is the tests' reference host.
  */
 
 /**
@@ -69,10 +72,16 @@ export type PlanOp = 'receipt' | 'read' | 'fence' | 'claim' | 'call' | 'answer' 
 export type PlanAnswer = {
   readonly outcome: InteractionBusinessOutcome
   readonly state: ToolPlanOutcome['state'] | 'undescribed'
-  /** Each staged call's status, in staged order. */
+  /** Each listed call's status, in staged order. */
   readonly calls: ReadonlyArray<string>
-  /** It says the plan can still be applied by a new review. */
-  readonly reviewable: boolean
+  /** The staged keys of `calls`, as positions in the plan. */
+  readonly positions: ReadonlyArray<number>
+  /**
+   * Whether it says a new review can still apply the plan: a read found it unclaimed (`yes`), or
+   * only this review is known not to have claimed it (`maybe`).
+   */
+  readonly reviewable: 'yes' | 'maybe' | 'unsaid'
+  readonly ledgerUnavailable: boolean
 }
 
 /**
@@ -97,6 +106,12 @@ const isStopped = DeliveryPhase.$is('Stopped')
 export type StepOutcome = 'ok' | Fault | 'held'
 
 /**
+ * The reads that fail while a delivery runs to its next stop: of the plan, of the receipt (after
+ * the first one, which starts the delivery), of `both`, or of the ledger's calls.
+ */
+export type LostRead = 'none' | 'plan' | 'receipt' | 'both' | 'calls'
+
+/**
  * Port contracts a replay breaks on purpose, to show the model's counterexample on the code. Each
  * is a guard of `StagedPlan.tla` the host's side keeps.
  */
@@ -105,8 +120,10 @@ export type BrokenPort =
   | 'receiptClaim'
   /** `ToolPlanStore.claim` answers `claimed` to every submission. */
   | 'planClaim'
-  /** `ToolPlanStore.put` overwrites the stored plan. */
+  /** `ToolPlanStore.put` overwrites the stored plan, keeping its claim. */
   | 'putCompares'
+  /** `ToolPlanStore.put` writes the plan again, losing its claim. */
+  | 'putKeepsClaim'
   /** The fence's ledger entry is claimed by every delivery. */
   | 'fence'
   /** The fence's entry is handed over once its lease ended. */
@@ -115,7 +132,11 @@ export type BrokenPort =
   | 'oneScope'
 
 export type PlanDeliveriesOptions = {
-  /** A ledger that records the applied calls, one whose policy leaves them out, or none. */
+  /**
+   * A ledger that records the applied calls, one whose policy leaves them out, or none. The policy
+   * that leaves them out ledgers only calls whose `readCall` is absent (`ToolLedgerPolicyInput`):
+   * whoever asks it without that field gets another answer than the dispatch did.
+   */
   readonly ledger: 'calls' | 'fence-only' | 'none'
   readonly broken?: ReadonlyArray<BrokenPort>
 }
@@ -166,6 +187,13 @@ const AnswerContent = Schema.Struct({
   result: Schema.optional(ToolPlanOutcome)
 })
 
+const reviewableIn = (text: string): PlanAnswer['reviewable'] =>
+  text.includes('It can still be applied')
+    ? 'yes'
+    : text.includes('a new one can still apply it')
+      ? 'maybe'
+      : 'unsaid'
+
 /** Reads a review result as the model sees it. */
 export const planAnswer = (result: ToolResult): Effect.Effect<PlanAnswer> =>
   Schema.decodeUnknownEffect(AnswerContent)(result.structuredContent).pipe(
@@ -177,7 +205,9 @@ export const planAnswer = (result: ToolResult): Effect.Effect<PlanAnswer> =>
         outcome,
         state: described?.state ?? 'undescribed',
         calls: described?.calls.map(call => call.status) ?? [],
-        reviewable: text.includes('can still be applied')
+        positions: described?.calls.map(call => Number(call.key.replace(`${planId}/s`, ''))) ?? [],
+        reviewable: reviewableIn(text),
+        ledgerUnavailable: described?.ledgerUnavailable === true
       }
     })
   )
@@ -200,9 +230,14 @@ export type PlanDelivery = {
   readonly phase: () => DeliveryPhase
   /**
    * Lets the operation it stopped at go as `outcome` says, and runs it to its next stop. While it
-   * runs, the ledger's `complete`s go as `records` says (every retry alike).
+   * runs, the ledger's `complete`s go as `records` says (every retry alike), and the reads of
+   * `lost` fail.
    */
-  readonly step: (outcome?: StepOutcome, records?: 'ok' | Fault) => Effect.Effect<DeliveryPhase>
+  readonly step: (
+    outcome?: StepOutcome,
+    records?: 'ok' | Fault,
+    lost?: LostRead
+  ) => Effect.Effect<DeliveryPhase>
   /** The process dies: none of its operations take effect any more. */
   readonly crash: Effect.Effect<void>
   /**
@@ -222,10 +257,11 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
     const scope = yield* Effect.scope
     const broken = new Set(options.broken ?? [])
     const fake = makeFakeInteractionHost()
-    const plans = makeInMemoryToolPlanStore({ scope: 'conversation' })
+    let plans = makeInMemoryToolPlanStore({ scope: 'conversation' })
     const ledger = makeInMemoryToolLedgerStore({ scope: 'run' })
     const tokens = new Map<string, string>()
     const effects: Array<string> = []
+    const attempts: Array<string> = []
     const deliveries: Array<PlanDelivery> = []
     const claims: Array<string> = []
     let overwritten: ToolPlan | undefined
@@ -254,11 +290,18 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
 
     /** A script delivered again saves its plan: `put`, as the staging builder's `finish` does. */
     const put = (plan: ToolPlan) =>
-      broken.has('putCompares')
-        ? Effect.sync(() => {
-            overwritten = plan
-          })
-        : plans.put(plan)
+      Effect.suspend(() => {
+        if (broken.has('putCompares')) {
+          overwritten = plan
+
+          return Effect.void
+        }
+
+        if (broken.has('putKeepsClaim'))
+          plans = makeInMemoryToolPlanStore({ scope: 'conversation' })
+
+        return plans.put(plan)
+      })
 
     /** Resolves the tools with `host`, `store` and `ledgerStore`, as one process does. */
     const resolve = (ports: {
@@ -275,13 +318,17 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         approval: ToolApprovalPolicy.make({ mode: 'manual' }),
         staging: {},
         execute: ({ call, params }) =>
-          ports
-            .call(Effect.sync(() => void effects.push(`${call.id}:${params.resource}`)))
-            .pipe(
-              Effect.as(
-                ToolResult.make({ toolCallId: call.id, content: `linked ${params.resource}` })
-              )
+          Effect.suspend(() => {
+            const name = `${call.id}:${params.resource}`
+
+            attempts.push(name)
+
+            return ports.call(Effect.sync(() => void effects.push(name)))
+          }).pipe(
+            Effect.as(
+              ToolResult.make({ toolCallId: call.id, content: `linked ${params.resource}` })
             )
+          )
       })
 
       const modules: ReadonlyArray<ToolModule<undefined>> = [
@@ -294,7 +341,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         heartbeatIntervalMs: planLedgerTiming.heartbeat,
         pollIntervalMs: planLedgerTiming.poll,
         maxWaitMs: planLedgerTiming.maxWait,
-        isLedgered: () => options.ledger === 'calls'
+        isLedgered: input => options.ledger === 'calls' || input.readCall === undefined
       }
 
       const base = { interactionHost: ports.host, plans: { store: ports.plans } }
@@ -351,13 +398,18 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         return Result.isSuccess(accepted) ? { call, ref: accepted.success } : undefined
       })
 
-    const deliver = (review: { readonly call: ToolCall; readonly ref: InteractionRef }) =>
+    const deliver = (
+      review: { readonly call: ToolCall; readonly ref: InteractionRef },
+      lostAtFirst: LostRead = 'none'
+    ) =>
       Effect.gen(function* () {
         const faults = makeFaults()
         let phase: DeliveryPhase = DeliveryPhase.Running()
         let gate: Gate | undefined
         let records: 'ok' | Fault = 'ok'
+        let lost = lostAtFirst
         let held = false
+        let delivered = false
         let started = false
         let read = false
         let fenced = false
@@ -432,7 +484,22 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
 
         const toolSet = yield* resolve({
           host: {
-            read: slot => alive(fake.host.read(slot), hostDown),
+            read: slot =>
+              alive(
+                Effect.suspend(() => {
+                  const fails = delivered && (lost === 'receipt' || lost === 'both')
+
+                  delivered = true
+
+                  if (!fails) return fake.host.read(slot)
+
+                  // An apply that cannot read its receipt never gets to the stop at the plan.
+                  read = started
+
+                  return Effect.fail(hostDown())
+                }),
+                hostDown
+              ),
             claim: ref => at('receipt', claimReceipt(ref), hostDown),
             settle: (token, outcome) => {
               // Only the first settlement stops: after a fault the code seals the receipt.
@@ -446,11 +513,17 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
             }
           },
           plans: {
-            scope: plans.scope,
+            scope: 'conversation',
             put,
             get: id => {
               // The apply's own read is the first one after it started the receipt.
-              if (!started || read) return alive(get(id), plansDown)
+              if (!started || read)
+                return alive(
+                  Effect.suspend(() =>
+                    lost === 'plan' || lost === 'both' ? Effect.fail(plansDown()) : get(id)
+                  ),
+                  plansDown
+                )
 
               read = true
 
@@ -459,7 +532,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
             claim: input =>
               at(
                 'claim',
-                plans.claim(input).pipe(
+                Effect.suspend(() => plans.claim(input)).pipe(
                   Effect.map(claim => (broken.has('planClaim') ? 'claimed' : claim)),
                   Effect.tap(claim => Effect.sync(() => void claims.push(claim)))
                 ),
@@ -499,7 +572,13 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
                 }),
                 ledgerDown
               ),
-            list: parentKey => alive(store.list(parentKey), ledgerDown)
+            list: parentKey =>
+              alive(
+                Effect.suspend(() =>
+                  lost === 'calls' ? Effect.fail(ledgerDown()) : store.list(parentKey)
+                ),
+                ledgerDown
+              )
           },
           call: effect =>
             Effect.gen(function* () {
@@ -524,6 +603,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
         )
 
         yield* settle
+        lost = 'none'
 
         /** Ends the delivery; the operation it stopped at goes as `pending` says, if it is a wait
          * the interruption does not cut.
@@ -540,7 +620,7 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
 
         const delivery: PlanDelivery = {
           phase: () => phase,
-          step: (outcome = 'ok', recorded = 'ok') =>
+          step: (outcome = 'ok', recorded = 'ok', unread = 'none') =>
             Effect.gen(function* () {
               const stopped = gate
 
@@ -549,12 +629,14 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
               gate = undefined
               phase = DeliveryPhase.Running()
               records = recorded
+              lost = unread
               held = outcome === 'held' && stopped.op === 'call'
 
               yield* Deferred.succeed(stopped.release, outcome === 'held' ? 'ok' : outcome)
               yield* settle
 
               records = 'ok'
+              lost = 'none'
 
               return phase
             }),
@@ -588,10 +670,12 @@ export const makePlanDeliveries = (options: PlanDeliveriesOptions) =>
       deliveries,
       /** The effects that landed, in order: `<review call>/<staged position>:<resource>`. */
       effects,
+      /** The calls handed to the tool, in order, whether or not their effect landed. */
+      attempts,
       /** What each plan claim answered. */
       claims,
       /** The submission that claimed the plan. */
-      claimedBy: plans.get(planId).pipe(
+      claimedBy: Effect.suspend(() => plans.get(planId)).pipe(
         Effect.orDie,
         Effect.map(stored => stored?.claimedBy)
       ),

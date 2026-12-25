@@ -139,7 +139,7 @@ the plan unnamed: an unreviewed plan is inert.
     not claimed by this review, the ledger lists no call of it, the plan and selection are known):
     nothing ran and nothing will (an apply that arrives later replays that result instead of
     running), so it reports every selected call `not_run` with outcome `failed` (known no effect;
-    the plan stays unclaimed and reviewable);
+    this review never claims the plan, which another review may own or claim);
   - otherwise (the wait ends while the apply still runs, or its lease expired) falls back to the
     listing below.
 - **Fence scope (host requirement)**: every execution of a review call must resolve with the same
@@ -154,11 +154,16 @@ the plan unnamed: an unreviewed plan is inert.
   seal, for a tool the ledger records). While an apply may still be running it is `unknown`: a lease
   expiry or a timed-out wait does not prove the apply stopped, and it may still reach that call.
   Without a ledger there is no fence and selected calls without proof are `unknown`, with
-  `ledgerUnavailable` (never an empty listing). A defect or interruption seals the receipt with the
-  apply's own listing (`unknownOutcome` phase `seal`): the description has its own 3 s bound
-  (falling back to the generic notice) and settlement keeps its full 5 s. Interactions gain an
-  optional `unknownOutcome({ call, submissionId, phase })` hook for this; in phase `replay` it may
-  return an `outcome` the registration proves from its own durable record (here, the fence).
+  `ledgerUnavailable`. A read that fails makes the listing less precise, never empty: without the
+  plan it lists the selected calls (tool `unknown tool`), without the selection every call of the
+  plan, and says so. Only with neither does it list just what the ledger recorded, perhaps nothing,
+  saying that calls it does not list may have been applied. The ledger policy is asked the same
+  about a call here as when the call was dispatched, so a call it left out is never taken for one
+  that did not start. A defect or interruption seals the receipt with the apply's own listing
+  (`unknownOutcome` phase `seal`): the description has its own 3 s bound (falling back to the
+  generic notice) and settlement keeps its full 5 s. Interactions gain an optional
+  `unknownOutcome({ call, submissionId, phase })` hook for this; in phase `replay` it may return an
+  `outcome` the registration proves from its own durable record (here, the fence).
 - **Storage outages are never verdicts**: plan store errors in call validation and admission are
   `InteractionHostError`s (protocol `InteractionCallValidator`). Loop preflight fails the batch
   closed (`prepareToolBatch` fails with `ToolError` `unavailable`, like `loadInteractionReceipts`),
@@ -167,9 +172,11 @@ the plan unnamed: an unreviewed plan is inert.
   closed as a model-visible `unavailable` `ToolError`, as ledger claim failures do; nothing runs and
   the review stays accepted. After the receipt claim the review attempt cannot be retried (a started
   receipt is never taken over): an outage reading the receipt or plan, or claiming the fence,
-  settles it `failed` with nothing applied and tells the model the plan is unchanged and can be
-  reviewed again; an outage claiming the plan settles it `failed` noting the plan may now be locked.
-  No call runs in either case.
+  settles it `failed` with nothing applied by this review. Another review may own the plan by then,
+  so the answer rests on a read of its own: a plan found intact and unclaimed "can still be applied
+  unless another review claims it first"; for one that is not, it gives the reason; and when that
+  read fails too, a new review can apply it "if no other review did" claim it. An outage claiming
+  the plan settles it `failed` noting the plan may now be locked. No call runs in either case.
 - **Concurrent deliveries**: when an accepted review's call or selection no longer validates,
   preflight still dispatches it, and the executor re-reads the receipt before reporting a validation
   error: a receipt another delivery started or settled meanwhile yields that outcome (`unknown` or

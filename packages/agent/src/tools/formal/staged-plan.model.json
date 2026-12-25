@@ -1,24 +1,34 @@
 {
   "spec": "StagedPlan.tla",
-  "promise": "An approved staged plan is applied at most once, runs only the reviewed calls a person selected, and no answer says a call was not run, or the plan can still be reviewed, when that is not so.",
+  "promise": "An approved staged plan is applied at most once, runs only the reviewed calls a person selected, and no answer says a call was not run, leaves a selected call out, or offers the plan to a new review, when that is not so.",
   "covers": [
     {
       "path": "packages/agent/src/tools/plan.ts",
-      "sha256": "fb02d89956e3834068f63d209d646426229f66ea51d32a54d5eee1fbccc9dd24"
+      "sha256": "58e3de0a20c124c7cb730ac53c0cdb0be9d2369f14c1c4117f0a545fd05878dc"
     },
     {
       "path": "packages/agent/src/tools/plan-runtime.ts",
-      "sha256": "207e1a69cb62e53a82482d0351ea55238aa1aa76330b21b5cb39c4bb85adc653"
+      "sha256": "b0672636b0f470a1d97cf242b611da440acc9f146e482bfde329c57d0322ba01"
+    },
+    {
+      "path": "packages/agent/src/tools/plan-review.ts",
+      "sha256": "7c5ab379aa7e8b0838933f38279a6ee5963474e0f90cff346f4a035d7d27d9ce"
+    },
+    {
+      "path": "packages/agent/src/tools/registry.ts",
+      "sha256": "80ef2269a79359ea9284379cd95fd430086243066a4327c9efa40d1db1c2a206"
     },
     {
       "path": "packages/agent/src/tools/ledger.ts",
-      "sha256": "8bfc58dcea5cc4db9f8090db1615f8f11f7b391f9eb429b1ab637a4fc21b1c0a"
+      "sha256": "c9f7437a41fe3f3fc6f50b64ed5848d6974986299ce2a4419d9edd5acc2cfd12"
     }
   ],
   "checks": [
     { "config": "StagedPlan.cfg" },
     { "config": "StagedPlanNoLedger.cfg" },
+    { "config": "StagedPlanTwoFaults.cfg" },
     { "config": "StagedPlanCallsUnledgered.cfg" },
+    { "config": "StagedPlanPolicyTellsAbsent.cfg" },
     { "config": "StagedPlanProofUnread.cfg" },
     { "config": "StagedPlanOnlyFence.cfg" },
     { "config": "StagedPlanOnlySame.cfg" },
@@ -26,14 +36,19 @@
     { "config": "StagedPlanDigestUnread.cfg" },
     { "config": "StagedPlanPutOverwrites.cfg" },
     { "config": "StagedPlanClaimUnconditional.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanPutResetsClaim.cfg", "violates": "AppliedAtMostOnce" },
     { "config": "StagedPlanSameRuns.cfg", "violates": "AppliedAtMostOnce" },
     { "config": "StagedPlanNoCallLedger.cfg", "violates": "AppliedAtMostOnce" },
+    { "config": "StagedPlanOverwritten.cfg", "violates": "OnlyApprovedRuns" },
+    { "config": "StagedPlanUntickedRuns.cfg", "violates": "OnlyApprovedRuns" },
     { "config": "StagedPlanNoFence.cfg", "violates": "ListingsAreTrue" },
     { "config": "StagedPlanFenceTakenOver.cfg", "violates": "ListingsAreTrue" },
     { "config": "StagedPlanScopeSplit.cfg", "violates": "ListingsAreTrue" },
     { "config": "StagedPlanTwoAppliersList.cfg", "violates": "ListingsAreTrue" },
     { "config": "StagedPlanMissingEntryTrusted.cfg", "violates": "ListingsAreTrue" },
-    { "config": "StagedPlanFenceSecond.cfg", "violates": "StillReviewable" },
-    { "config": "StagedPlanOverwritten.cfg", "violates": "OnlyApprovedRuns" }
+    { "config": "StagedPlanSealAsksOtherwise.cfg", "violates": "ListingsAreTrue" },
+    { "config": "StagedPlanUnreadUnlisted.cfg", "violates": "ListingsAreComplete" },
+    { "config": "StagedPlanOutageSaysOpen.cfg", "violates": "StillReviewable" },
+    { "config": "StagedPlanFenceSecond.cfg", "violates": "LeavesThePlan" }
   ]
 }

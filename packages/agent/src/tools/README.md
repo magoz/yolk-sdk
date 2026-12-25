@@ -213,7 +213,8 @@ const resolveStepTools = Effect.gen(function* () {
   `NestedToolCallRecord.access` as `read`. It sees the call as the handler does (strict-mode `null`s
   on optional fields omitted) and must be pure. Applied plan calls and background activations keep
   their tool's access.
-- Override the policy with `isLedgered` (add your own delegation tools, for example
+- Override the policy with `isLedgered` (a pure function: an interrupted plan review asks it again
+  about the same call; add your own delegation tools, for example
   `input => defaultToolLedgerPolicy(input) || input.call.name === 'delegate'`), and the timing with
   `leaseMs` (30 s), `heartbeatIntervalMs` (a third of the lease; clamped, see below),
   `pollIntervalMs` (1 s), `maxWaitMs` (150 s from the first claim; the polls after it stay within

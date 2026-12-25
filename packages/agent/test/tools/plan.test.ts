@@ -993,7 +993,7 @@ describe('plan review', () => {
       expect(wrongDigest.message).toContain('planDigest does not match')
       expect(missing.message).toContain('was not found')
       expect(malformed.message).toContain('planDigest')
-      expect(claimed.message).toContain('already reviewed and applied')
+      expect(claimed.message).toContain('already claimed by a review')
     })
   )
 
@@ -1033,7 +1033,7 @@ describe('plan review', () => {
       const second = yield* env.toolSet.execute(call, { interaction: ref }).pipe(Effect.flip)
 
       expect(second.cause).toBe('validation')
-      expect(second.message).toContain('already reviewed and applied')
+      expect(second.message).toContain('already claimed by a review')
       expect(env.applied).toHaveLength(1)
     })
   )
@@ -1770,7 +1770,7 @@ describe('review resilience', () => {
       expect(env.applied).toHaveLength(1)
       // Without a receipt, a call for an applied plan is still rejected up front.
       expect(unclaimed.callsToExecute).toEqual([])
-      expect(JSON.stringify(unclaimed.resultMessages)).toContain('already reviewed and applied')
+      expect(JSON.stringify(unclaimed.resultMessages)).toContain('already claimed by a review')
     })
   )
 })
@@ -2143,7 +2143,9 @@ describe('review hardening', () => {
 
         expect(failed.outcome).toBe('failed')
         expect(failed.result?.state).toBe('refused')
-        expect(textOf(failedResult)).toContain('The plan is unchanged and can still be applied')
+        expect(textOf(failedResult)).toContain(
+          'If no other review did, a new one can still apply it'
+        )
         expect(env.fake.receiptFor(ref.slot)?.status).toBe('settled')
         expect((yield* outcomeOf(result)).outcome).toBe('completed')
         expect(env.applied.map(item => item.resource)).toEqual(['r1'])
@@ -2186,7 +2188,7 @@ describe('outages after the receipt claim', () => {
       }, true)
 
       expect(outcome.outcome).toBe('failed')
-      expect(text).toContain('The plan is unchanged and can still be applied')
+      expect(text).toContain('unchanged and unclaimed when last read. It can still be applied')
       expect(env.applied).toEqual([])
       expect((yield* env.store.get(plan.id))?.claimedBy).toBeUndefined()
     })

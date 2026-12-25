@@ -342,6 +342,7 @@ export type ToolPlanCallStatus = typeof ToolPlanCallStatus.Type
 export const ToolPlanCallOutcome = Schema.Struct({
   /** The staged key (`<planId>/s<n>`). */
   key: Schema.String,
+  /** `unknown tool` when the plan that names it could not be read (an `interrupted` outcome). */
   toolName: Schema.String,
   status: ToolPlanCallStatus,
   /** Ledger key of the applied call (`<reviewCallId>/<n>`), only when it was attempted
@@ -372,9 +373,11 @@ export type ToolPlanCallCounts = typeof ToolPlanCallCounts.Type
  * `structuredContent.result` of a plan review's `interaction_outcome`: `applied` (the selection
  * ran; per-call statuses), `refused` (nothing was applied: plan missing, changed, already applied,
  * or no accepted review), or `interrupted` (an earlier execution started applying and recorded no
- * outcome; calls are listed from the tool ledger and the receipt's selection, with
- * `ledgerUnavailable` when there is no ledger). Plain JSON; decode it with this Schema across
- * process or network boundaries.
+ * outcome; calls are listed from the plan, the tool ledger and the receipt's selection, with
+ * `ledgerUnavailable` when there is no ledger or it cannot be read). An `interrupted` outcome whose
+ * plan could not be read lists only the selected calls, one whose selection could not be read
+ * every call of the plan, and one with neither only the calls the ledger recorded, perhaps none.
+ * Plain JSON; decode it with this Schema across process or network boundaries.
  */
 export const ToolPlanOutcome = Schema.Struct({
   type: Schema.Literal('tool_plan_outcome'),

@@ -9,6 +9,8 @@ import {
   planAnswer,
   planLedgerTiming,
   planOf,
+  reviewedPlan,
+  type LostRead,
   type PlanAnswer,
   type PlanDeliveriesOptions,
   type PlanDelivery,
@@ -19,9 +21,10 @@ import { propertyRuns, propertyTimeout } from './property-options'
 /*
  * A model-based test of applying a staged plan (ADR 0005; `src/tools/plan-runtime.ts` through
  * `resolveTools` and the plan review tool). A person approves a plan of two calls in up to two
- * reviews, and they are delivered up to five times in all: deliveries stop before each port
- * operation (`test/tools/plan-deliveries.ts`), so the commands choose how they interleave, which
- * operation fails before or after its effect, and where a delivery crashes or is interrupted.
+ * reviews, and they are delivered up to five times in all: deliveries stop at the operations
+ * `PlanOp` names (`test/tools/plan-deliveries.ts`, which also says what runs between two stops), so
+ * the commands choose how those interleave, which operation fails before or after its effect, which
+ * reads between them fail, and where a delivery crashes or is interrupted.
  *
  * The model is the ADR's, not the code's: the steps of "Apply", the fence's cases ("Apply fence"),
  * what a listing may conclude ("Listing without an outcome"), and what an outage settles ("Storage
@@ -32,14 +35,20 @@ import { propertyRuns, propertyTimeout } from './property-options'
  *
  * The invariants are the TLA+ model's, checked on the model's states, which the code must match:
  * - `plan.applied-at-most-once`: no call's effect lands twice, and no two reviews both apply it.
- * - `plan.only-approved`: only calls the review selected run, with the reviewed arguments.
+ * - `plan.only-approved`: only calls the review selected are handed to the tool, whether or not
+ *   their effect lands, with the reviewed arguments.
  * - `plan.listing-true`: a call listed `not_run` or `skipped`, or of a review that failed, never
  *   ran for that review, nor does later; one listed `applied` did.
- * - `plan.still-reviewable`: a review that says the plan can be reviewed again never claims it.
+ * - `plan.listing-complete`: a listing names every selected call.
+ * - `plan.still-reviewable`: when an answer says a read found the plan unclaimed, it was. A review
+ *   may claim it later: the answer says "when last read".
+ * - `plan.leaves-the-plan`: a review that says it did not claim the plan, or proved that nothing
+ *   ran, never claims it.
  *
- * Left out: a plan or ledger read that fails (the TLA+ model has them), a settlement that hangs
- * until its own 5 s bound (time does not pass while one is in flight), prechecks, `beforeCall`,
- * `onFailure: 'continue'`, and calls that pause for input (`test/tools/plan.test.ts`).
+ * Left out: a listing with neither the plan nor the selection (`test/tools/plan-model.test.ts`), a
+ * settlement that hangs until its own 5 s bound (time does not pass while one is in flight),
+ * prechecks, `beforeCall`, `onFailure: 'continue'`, and calls that pause for input
+ * (`test/tools/plan.test.ts`).
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -53,8 +62,11 @@ const Approve = Schema.TaggedStruct('Approve', {
   keys: Schema.Literals(['both', 'first', 'second'])
 })
 
+/** The reads that fail while the command runs (`LostRead`). */
+const Lost = Schema.Literals(['none', 'plan', 'receipt', 'calls'])
+
 /** The platform delivers a review's step: the first time, or again. */
-const Deliver = Schema.TaggedStruct('Deliver', { review: pick })
+const Deliver = Schema.TaggedStruct('Deliver', { review: pick, lost: Lost })
 
 /** How an operation goes: `held` lands an external call's effect and keeps its answer back. */
 const Outcome = Schema.Literals(['ok', 'fail', 'ambiguous', 'held'])
@@ -62,7 +74,12 @@ const Outcome = Schema.Literals(['ok', 'fail', 'ambiguous', 'held'])
 const Records = Schema.Literals(['ok', 'fail', 'ambiguous'])
 
 /** A stopped delivery's operation happens, and what the ledger records meanwhile may fail. */
-const Step = Schema.TaggedStruct('Step', { delivery: pick, outcome: Outcome, records: Records })
+const Step = Schema.TaggedStruct('Step', {
+  delivery: pick,
+  outcome: Outcome,
+  records: Records,
+  lost: Lost
+})
 
 /** A delivery's process dies, or its step is interrupted. */
 const End = Schema.TaggedStruct('End', {
@@ -70,11 +87,11 @@ const End = Schema.TaggedStruct('End', {
   how: Schema.Literals(['crash', 'interrupt'])
 })
 
-/** The script that staged the plan runs again and stages another one under the same id. */
-const Restage = Schema.TaggedStruct('Restage', {})
+/** The script that staged the plan runs again, and stages the same one or another under its id. */
+const Restage = Schema.TaggedStruct('Restage', { plan: Schema.Literals(['same', 'other']) })
 
-/** Time passes: one poll, or longer than a lease. */
-const Wait = Schema.TaggedStruct('Wait', { seconds: Schema.Literals([1, 31]) })
+/** Time passes: one poll, longer than a lease, or longer than a wait behind the fence. */
+const Wait = Schema.TaggedStruct('Wait', { seconds: Schema.Literals([1, 31, 61]) })
 
 const PlanCommand = Schema.Union([Approve, Deliver, Step, End, Restage, Wait])
 
@@ -99,6 +116,7 @@ const phaseResponse = (phase: DeliveryPhase) =>
 
 type Observation = {
   readonly effects: ReadonlyArray<string>
+  readonly attempts: ReadonlyArray<string>
   /** The review that claimed the plan (its number), or -1. */
   readonly claimedBy: number
   readonly receipts: ReadonlyArray<{
@@ -148,7 +166,9 @@ type DeliveryState = {
   phase: DeliveryPhase
   /** It started the receipt, so it applies the plan; the others only report on it. */
   applies: boolean
-  /** The plan's claim when a redelivery first read it. */
+  /** What a redelivery could read first: the plan (with its claim, `saw`) and the selection. */
+  readsPlan: boolean
+  readsSelection: boolean
   saw: number
   /** When it reached the fence: its wait and its lease count from there. */
   since: number
@@ -164,6 +184,10 @@ type State = {
   now: number
   claimedBy: number
   effects: Array<string>
+  /** The calls handed to the tool. */
+  attempts: Array<string>
+  /** An answer said a read found the plan unclaimed while a review owned it. */
+  overclaimed: boolean
   reviews: Array<Review>
   deliveries: Array<DeliveryState>
   /** What the last command reached, for the coverage gate. */
@@ -174,11 +198,13 @@ const maxReviews = 2
 
 const maxDeliveries = 5
 
-const refused = (reviewable: boolean): PlanAnswer => ({
+const refused = (reviewable: PlanAnswer['reviewable']): PlanAnswer => ({
   outcome: 'failed',
   state: 'refused',
   calls: [],
-  reviewable
+  positions: [],
+  reviewable,
+  ledgerUnavailable: false
 })
 
 const stopped = (op: PlanOp) => DeliveryPhase.Stopped({ op })
@@ -186,6 +212,17 @@ const stopped = (op: PlanOp) => DeliveryPhase.Stopped({ op })
 /** One command's work on a copy of the state (`structuredClone`), in the ADR's terms. */
 const workOn = (state: State) => {
   const hasLedger = state.ledger !== 'none'
+
+  /** Names what the command reached, for the coverage gate: the first cause wins. */
+  const note = (reached: string) => {
+    if (state.note === 'quiet') state.note = reached
+  }
+
+  const roleOf = (delivery: DeliveryState) => (delivery.applies ? 'apply' : 'redelivery')
+
+  /** Where a delivery ended: before the receipt's claim it has no role yet. */
+  const placeOf = (delivery: DeliveryState, op: PlanOp | undefined) =>
+    op === 'receipt' ? op : `${op ?? 'waiting'}:${roleOf(delivery)}`
 
   const reviewOf = (delivery: DeliveryState): Review => {
     const review = state.reviews[delivery.review]
@@ -198,22 +235,32 @@ const workOn = (state: State) => {
   /**
    * "Listing without an outcome": ledger entries give a call's status; a selected call without one
    * is `not_run` only when another review owns the plan, the fence proves it (`fenced`), or the
-   * apply itself ended and the ledger records the tool (`ended`). Else it is `unknown`.
+   * apply itself ended and the ledger records the tool (`ended`). Else it is `unknown`. A read that
+   * failed makes it less precise, "never an empty listing": without the plan it names the selected
+   * calls, without the selection every call.
    */
   const listing = (
     delivery: DeliveryState,
     basis: 'fenced' | 'ended' | 'uncertain',
-    claimedBy: number
+    claimedBy: number,
+    reads: { readonly plan: boolean; readonly selection: boolean; readonly calls: boolean }
   ): PlanAnswer => {
     const review = reviewOf(delivery)
+    const ledgerReads = hasLedger && reads.calls
 
     const neverRuns =
       (claimedBy !== nobody && claimedBy !== delivery.review) ||
       basis === 'fenced' ||
-      (basis === 'ended' && state.ledger === 'calls')
+      (basis === 'ended' && state.ledger === 'calls' && ledgerReads && reads.plan)
 
-    const calls = review.entries.map((entry, index) => {
-      if (!review.keys.includes(index + 1)) return 'skipped'
+    const positions = [1, 2].filter(
+      position => reads.plan || !reads.selection || review.keys.includes(position)
+    )
+
+    const calls = positions.map(position => {
+      if (reads.selection && !review.keys.includes(position)) return 'skipped'
+
+      const entry = ledgerReads ? (review.entries[position - 1] ?? 'none') : 'none'
 
       if (entry === 'claimed') return 'unknown'
 
@@ -224,23 +271,47 @@ const workOn = (state: State) => {
 
     const nothingRan = calls.every(call => call === 'not_run' || call === 'skipped')
 
+    if (!reads.plan) note(`listing/plan-unread:${roleOf(delivery)}`)
+
+    if (!reads.selection) note(`listing/selection-unread:${roleOf(delivery)}`)
+
+    if (hasLedger && !reads.calls) note(`listing/calls-unread:${roleOf(delivery)}`)
+
     return {
       outcome: basis !== 'ended' && nothingRan ? 'failed' : 'unknown',
       state: 'interrupted',
       calls,
-      reviewable: false
+      positions,
+      reviewable: 'unsaid',
+      ledgerUnavailable: !ledgerReads
     }
   }
 
   /** A redelivery answers: "or the receipt's settlement, when recorded meanwhile". */
-  const reply = (delivery: DeliveryState, answer: PlanAnswer) => {
-    delivery.phase = DeliveryPhase.Answered({ answer: reviewOf(delivery).answer ?? answer })
+  const reply = (delivery: DeliveryState, answer: PlanAnswer, lost: LostRead) => {
+    const settled = lost === 'receipt' ? null : reviewOf(delivery).answer
+
+    delivery.phase = DeliveryPhase.Answered({ answer: settled ?? answer })
   }
 
   /** The apply's result, about to settle the receipt. */
   const toSettle = (delivery: DeliveryState, result: PlanAnswer) => {
     delivery.result = result
     delivery.phase = stopped('settle')
+  }
+
+  /**
+   * An outage before this review claimed the plan: nothing was applied by it, and a new review can
+   * apply the plan if a read finds it unclaimed, or, when that read fails too, if no other did.
+   */
+  const outage = (delivery: DeliveryState, lost: LostRead) => {
+    const reviewable = lost === 'plan' ? 'maybe' : state.claimedBy === nobody ? 'yes' : 'unsaid'
+
+    note(`outage/${reviewable === 'unsaid' ? 'claimed' : reviewable}`)
+
+    if (reviewable === 'yes' && state.claimedBy !== nobody) state.overclaimed = true
+
+    toSettle(delivery, refused(reviewable))
   }
 
   const settleReceipt = (delivery: DeliveryState, answer: PlanAnswer) => {
@@ -260,6 +331,9 @@ const workOn = (state: State) => {
 
     if (review.fence.state !== 'held') return
 
+    // Over what led to it: that is reached without this failure too.
+    if (records === 'fail') state.note = `record/fence-failed:${roleOf(delivery)}`
+
     review.fence =
       records === 'fail' ? { ...review.fence, beatsFrom: null } : { state: 'done', answer }
   }
@@ -273,8 +347,10 @@ const workOn = (state: State) => {
   }
 
   /** A redelivery found the receipt started: it never applies. */
-  const look = (delivery: DeliveryState) => {
-    delivery.saw = state.claimedBy
+  const look = (delivery: DeliveryState, lost: LostRead) => {
+    delivery.readsPlan = lost !== 'plan'
+    delivery.readsSelection = lost !== 'receipt'
+    delivery.saw = delivery.readsPlan ? state.claimedBy : nobody
     delivery.since = state.now
 
     if (hasLedger) {
@@ -284,21 +360,37 @@ const workOn = (state: State) => {
     }
 
     // "Without a ledger there is no fence": nothing is proven but another review's claim.
-    reply(delivery, listing(delivery, 'uncertain', state.claimedBy))
+    reply(delivery, listing(delivery, 'uncertain', delivery.saw, readsOf(delivery, lost)), lost)
   }
 
-  const uncertain = (delivery: DeliveryState) => {
-    state.note = 'fence/listed'
+  const readsOf = (delivery: DeliveryState, lost: LostRead) => ({
+    plan: delivery.readsPlan,
+    selection: delivery.readsSelection,
+    calls: lost !== 'calls'
+  })
 
-    if (delivery.applies) toSettle(delivery, listing(delivery, 'uncertain', nobody))
-    else reply(delivery, listing(delivery, 'uncertain', delivery.saw))
-  }
+  /** Behind a fence that failed, whose lease ended (`expired`), or whose wait did (`timed-out`). */
+  const uncertain = (
+    delivery: DeliveryState,
+    cause: 'failed' | 'expired' | 'timed-out',
+    lost: LostRead
+  ) => {
+    note(`fence/${cause}:${roleOf(delivery)}`)
 
-  const replayed = (delivery: DeliveryState, answer: PlanAnswer) => {
-    state.note = 'fence/replayed'
+    const claimedBy = delivery.applies ? nobody : delivery.saw
+    const answer = listing(delivery, 'uncertain', claimedBy, readsOf(delivery, lost))
 
     if (delivery.applies) toSettle(delivery, answer)
-    else reply(delivery, answer)
+    else reply(delivery, answer, lost)
+  }
+
+  const replayed = (delivery: DeliveryState, answer: PlanAnswer, lost: LostRead) => {
+    const proof = answer.state === 'interrupted' && answer.outcome === 'failed'
+
+    note(`fence/${proof ? 'replayed-proof' : 'replayed'}:${roleOf(delivery)}`)
+
+    if (delivery.applies) toSettle(delivery, answer)
+    else reply(delivery, answer, lost)
   }
 
   /** The apply behind the fence ended with `result`. */
@@ -311,14 +403,18 @@ const workOn = (state: State) => {
     toSettle(delivery, result)
   }
 
-  const start = (delivery: DeliveryState) => {
+  const start = (delivery: DeliveryState, lost: LostRead) => {
     const review = reviewOf(delivery)
 
     if (review.receipt === 'settled') {
       if (review.answer !== null) delivery.phase = DeliveryPhase.Answered({ answer: review.answer })
-    } else if (review.receipt === 'started') look(delivery)
+    } else if (review.receipt === 'started') look(delivery, lost)
+    // "An outage fails closed as a model-visible `unavailable` `ToolError`": nothing is consumed.
+    else if (lost === 'plan') delivery.phase = DeliveryPhase.Failed({ cause: 'unavailable' })
     else if (state.claimedBy !== nobody)
-      delivery.phase = DeliveryPhase.Failed({ cause: 'validation' })
+      delivery.phase = DeliveryPhase.Failed({
+        cause: lost === 'receipt' ? 'execution' : 'validation'
+      })
     else delivery.phase = stopped('receipt')
   }
 
@@ -331,7 +427,10 @@ const workOn = (state: State) => {
     const review = reviewOf(delivery)
     const position = delivery.position
 
-    if (state.ledger === 'calls' && records !== 'fail') review.entries[position - 1] = status
+    if (state.ledger === 'calls') {
+      if (records === 'fail') note('record/call-failed')
+      else review.entries[position - 1] = status
+    }
 
     delivery.calls[position - 1] = status
 
@@ -345,14 +444,25 @@ const workOn = (state: State) => {
 
     applied(
       delivery,
-      { outcome: 'completed', state: 'applied', calls: [...delivery.calls], reviewable: false },
+      {
+        outcome: 'completed',
+        state: 'applied',
+        calls: [...delivery.calls],
+        positions: [1, 2],
+        reviewable: 'unsaid',
+        ledgerUnavailable: false
+      },
       records
     )
   }
 
+  const callName = ({ review, position }: DeliveryState) =>
+    `${review}/${position}:${resources[position - 1]}`
+
   const toCall = (delivery: DeliveryState, position: number) => {
     delivery.position = position
     delivery.phase = stopped('call')
+    state.attempts.push(callName(delivery))
 
     if (state.ledger === 'calls') reviewOf(delivery).entries[position - 1] = 'claimed'
   }
@@ -361,8 +471,7 @@ const workOn = (state: State) => {
   const step = (
     delivery: DeliveryState,
     op: PlanOp,
-    outcome: typeof Outcome.Type,
-    records: typeof Records.Type
+    { outcome, records, lost }: Pick<typeof Step.Type, 'outcome' | 'records' | 'lost'>
   ) => {
     const review = reviewOf(delivery)
     const failed = outcome === 'fail' || outcome === 'ambiguous'
@@ -371,19 +480,23 @@ const workOn = (state: State) => {
     Match.value(op).pipe(
       Match.when('receipt', () => {
         if (failed) {
-          if (lands && review.receipt === 'accepted') review.receipt = 'started'
+          if (lands && review.receipt === 'accepted') {
+            review.receipt = 'started'
+            note('receipt/ambiguous')
+          }
 
           delivery.phase = DeliveryPhase.Failed({ cause: 'execution' })
         } else if (review.receipt === 'accepted') {
           review.receipt = 'started'
           delivery.applies = true
-          delivery.phase = stopped('read')
-        } else start(delivery)
+
+          // The apply reads its receipt again first.
+          if (lost === 'receipt') outage(delivery, lost)
+          else delivery.phase = stopped('read')
+        } else start(delivery, lost)
       }),
-      // "An outage reading the receipt or plan […] settles it `failed` with nothing applied and
-      // tells the model the plan is unchanged and can be reviewed again."
       Match.when('read', () => {
-        if (failed) toSettle(delivery, refused(true))
+        if (failed) outage(delivery, lost)
         else {
           delivery.since = state.now
           delivery.phase = stopped(hasLedger ? 'fence' : 'claim')
@@ -395,27 +508,34 @@ const workOn = (state: State) => {
         if (failed) {
           if (lands && fence.state === 'none') claimFence(delivery, false)
 
-          if (delivery.applies) toSettle(delivery, refused(true))
-          else uncertain(delivery)
-        } else if (fence.state === 'done') replayed(delivery, fence.answer)
+          if (delivery.applies) outage(delivery, lost)
+          else uncertain(delivery, 'failed', lost)
+        } else if (fence.state === 'done') replayed(delivery, fence.answer, lost)
         else if (fence.state === 'held') {
           // Classified at the time the claim was sent. The wait counts from there too.
-          if (fence.expiresAt <= delivery.since) uncertain(delivery)
+          if (fence.expiresAt <= delivery.since) uncertain(delivery, 'expired', lost)
           else if (state.now - delivery.since >= planLedgerTiming.maxWait / 1_000)
-            uncertain(delivery)
+            uncertain(delivery, 'timed-out', lost)
           else delivery.phase = DeliveryPhase.Waiting()
         } else {
           claimFence(delivery, true)
 
           if (delivery.applies) delivery.phase = stopped('claim')
           else {
-            // It holds the fence no apply passed: nothing ran, and nothing will.
-            state.note = 'fence/proven'
+            // It holds the fence no apply passed. Knowing the plan and the selection, with no call
+            // listed and the claim read again, nothing ran and nothing will.
+            const proven = delivery.readsPlan && delivery.readsSelection && lost !== 'plan'
 
-            const answer = listing(delivery, 'fenced', state.claimedBy)
+            const answer = listing(
+              delivery,
+              proven && lost !== 'calls' ? 'fenced' : 'uncertain',
+              lost === 'plan' ? delivery.saw : state.claimedBy,
+              readsOf(delivery, lost)
+            )
 
             recordFence(delivery, answer, records)
-            reply(delivery, answer)
+            note(answer.outcome === 'failed' ? 'fence/proven' : 'fence/unproven')
+            reply(delivery, answer, lost)
           }
         }
       }),
@@ -426,9 +546,8 @@ const workOn = (state: State) => {
 
         // "An outage claiming the plan settles it `failed` noting the plan may now be locked."
         if (failed || !free) {
-          if (!failed) state.note = 'claim/taken'
-
-          applied(delivery, refused(false), records)
+          note(failed ? `claim/${outcome}` : 'claim/taken')
+          applied(delivery, refused('unsaid'), records)
 
           return
         }
@@ -441,19 +560,30 @@ const workOn = (state: State) => {
         toCall(delivery, first)
       }),
       Match.when('call', () => {
-        if (lands)
-          state.effects.push(
-            `${delivery.review}/${delivery.position}:${resources[delivery.position - 1]}`
-          )
+        if (lands) state.effects.push(callName(delivery))
+
+        if (outcome === 'ambiguous') note('call/answer-lost')
 
         if (outcome === 'held') delivery.phase = stopped('answer')
         else callEnded(delivery, failed ? 'failed' : 'applied', records)
       }),
       // A lost answer: "A `ToolError` from an applied call is reported `failed`".
-      Match.when('answer', () => callEnded(delivery, failed ? 'failed' : 'applied', records)),
+      Match.when('answer', () => {
+        if (failed) note('call/answer-lost')
+
+        callEnded(delivery, failed ? 'failed' : 'applied', records)
+      }),
       Match.when('settle', () => {
+        if (failed) note(`settle/${outcome}`)
+
         // A settlement that failed before its effect seals the receipt with the apply's listing.
-        const answer = lands ? delivery.result : listing(delivery, 'ended', state.claimedBy)
+        const answer = lands
+          ? delivery.result
+          : listing(delivery, 'ended', lost === 'plan' ? nobody : state.claimedBy, {
+              plan: lost !== 'plan',
+              selection: lost !== 'receipt',
+              calls: lost !== 'calls'
+            })
 
         if (answer === null) return
 
@@ -476,9 +606,13 @@ const workOn = (state: State) => {
     if (how === 'interrupt' && delivery.applies) {
       const landed = op === 'settle' ? delivery.result : null
 
-      settleReceipt(delivery, landed ?? listing(delivery, 'ended', state.claimedBy))
-      state.note = 'sealed'
-    } else state.note = `crashed/${op ?? 'waiting'}`
+      note(`sealed/${op ?? 'waiting'}`)
+      settleReceipt(
+        delivery,
+        landed ??
+          listing(delivery, 'ended', state.claimedBy, { plan: true, selection: true, calls: true })
+      )
+    } else note(`${how}/${placeOf(delivery, op)}`)
 
     delivery.phase = DeliveryPhase.Ended()
   }
@@ -504,9 +638,10 @@ const workOn = (state: State) => {
       const poll = (delivery: DeliveryState) => {
         const fence = reviewOf(delivery).fence
 
-        if (fence.state === 'done') replayed(delivery, fence.answer)
-        else if (last(delivery) || (fence.state === 'held' && fence.expiresAt <= state.now))
-          uncertain(delivery)
+        if (fence.state === 'done') replayed(delivery, fence.answer, 'none')
+        else if (fence.state === 'held' && fence.expiresAt <= state.now)
+          uncertain(delivery, 'expired', 'none')
+        else if (last(delivery)) uncertain(delivery, 'timed-out', 'none')
       }
 
       waiting.filter(last).forEach(poll)
@@ -562,7 +697,7 @@ const stepOf = (before: State, command: PlanCommand) => {
 
       return respond('Approved')
     },
-    Deliver: ({ review }) => {
+    Deliver: ({ review, lost }) => {
       const picked = pickFrom([...state.reviews.keys()], review)
 
       if (picked === undefined || state.deliveries.length >= maxDeliveries)
@@ -572,6 +707,8 @@ const stepOf = (before: State, command: PlanCommand) => {
         review: picked,
         phase: DeliveryPhase.Running(),
         applies: false,
+        readsPlan: true,
+        readsSelection: true,
         saw: nobody,
         since: state.now,
         position: 0,
@@ -580,11 +717,11 @@ const stepOf = (before: State, command: PlanCommand) => {
       }
 
       state.deliveries.push(delivery)
-      work.start(delivery)
+      work.start(delivery, lost)
 
       return phaseResponse(delivery.phase)
     },
-    Step: ({ delivery, outcome, records }) => {
+    Step: ({ delivery, ...going }) => {
       const picked = pickFrom(
         state.deliveries.filter(({ phase }) => stoppedOp(phase) !== undefined),
         delivery
@@ -594,7 +731,7 @@ const stepOf = (before: State, command: PlanCommand) => {
 
       if (picked === undefined || op === undefined) return respond('Nothing')
 
-      work.step(picked, op, outcome, records)
+      work.step(picked, op, going)
 
       return phaseResponse(picked.phase)
     },
@@ -610,7 +747,8 @@ const stepOf = (before: State, command: PlanCommand) => {
 
       return respond(how)
     },
-    Restage: () => respond('Conflict'),
+    // Neither changes the stored plan or its claim.
+    Restage: ({ plan }) => respond(plan === 'same' ? 'Saved' : 'Conflict'),
     Wait: ({ seconds }) => {
       if (state.deliveries.some(({ phase }) => isSettling(phase))) return respond('Nothing')
 
@@ -633,11 +771,20 @@ const brokenPromise = (state: State): string | undefined => {
   if (new Set(state.effects).size !== state.effects.length || applying.length > 1)
     return 'plan.applied-at-most-once'
 
+  if (state.overclaimed) return 'plan.still-reviewable'
+
   for (const [review, { keys, answer }] of state.reviews.entries()) {
     const effects = effectsOf(review)
     const ran = (position: number) => effects.includes(`${review}/${position}:r${position}`)
 
-    if (effects.length !== keys.filter(ran).length) return 'plan.only-approved'
+    const approved = keys.map(position => `${review}/${position}:r${position}`)
+
+    if (
+      state.attempts.some(
+        attempt => attempt.startsWith(`${review}/`) && !approved.includes(attempt)
+      )
+    )
+      return 'plan.only-approved'
 
     const told = state.deliveries.flatMap(delivery =>
       delivery.review === review && DeliveryPhase.$is('Answered')(delivery.phase)
@@ -646,18 +793,23 @@ const brokenPromise = (state: State): string | undefined => {
     )
 
     for (const said of answer === null ? told : [...told, answer]) {
-      const untrue = said.calls.some((status, index) =>
-        status === 'applied'
-          ? !ran(index + 1)
-          : (status === 'not_run' || status === 'skipped') && ran(index + 1)
-      )
+      const untrue = said.calls.some((status, index) => {
+        const position = said.positions[index] ?? 0
+
+        return status === 'applied'
+          ? !ran(position)
+          : (status === 'not_run' || status === 'skipped') && ran(position)
+      })
 
       if (untrue || (said.outcome === 'failed' && effects.length > 0)) return 'plan.listing-true'
 
-      const reviewable =
-        said.reviewable || (said.state === 'interrupted' && said.outcome === 'failed')
+      if (said.state === 'interrupted' && !keys.every(key => said.positions.includes(key)))
+        return 'plan.listing-complete'
 
-      if (reviewable && state.claimedBy === review) return 'plan.still-reviewable'
+      const leaves =
+        said.reviewable !== 'unsaid' || (said.state === 'interrupted' && said.outcome === 'failed')
+
+      if (leaves && state.claimedBy === review) return 'plan.leaves-the-plan'
     }
   }
 
@@ -670,6 +822,8 @@ const planModel = (ledger: Ledger): Model<State, PlanCommand, PlanResponse, Obse
     now: 0,
     claimedBy: nobody,
     effects: [],
+    attempts: [],
+    overclaimed: false,
     reviews: [],
     deliveries: [],
     note: 'quiet'
@@ -677,6 +831,7 @@ const planModel = (ledger: Ledger): Model<State, PlanCommand, PlanResponse, Obse
   step: stepOf,
   observe: state => ({
     effects: state.effects,
+    attempts: state.attempts,
     claimedBy: state.claimedBy,
     receipts: state.reviews.map(({ receipt, answer }) => ({ status: receipt, answer })),
     deliveries: state.deliveries.map(({ phase }) => phase)
@@ -720,22 +875,22 @@ const planDriver = (
 
               return respond('Approved')
             }),
-          Deliver: ({ review }) =>
+          Deliver: ({ review, lost }) =>
             Effect.gen(function* () {
               const picked = pickFrom(reviews, review)
 
               if (picked === undefined || env.deliveries.length >= maxDeliveries)
                 return respond('Nothing')
 
-              return phaseResponse((yield* env.deliver(picked)).phase())
+              return phaseResponse((yield* env.deliver(picked, lost)).phase())
             }),
-          Step: ({ delivery, outcome, records }) =>
+          Step: ({ delivery, outcome, records, lost }) =>
             Effect.gen(function* () {
               const picked = pickDelivery(phase => stoppedOp(phase) !== undefined, delivery)
 
               return picked === undefined
                 ? respond('Nothing')
-                : phaseResponse(yield* picked.step(outcome, records))
+                : phaseResponse(yield* picked.step(outcome, records, lost))
             }),
           End: ({ delivery, how }) =>
             Effect.gen(function* () {
@@ -747,10 +902,10 @@ const planDriver = (
 
               return respond(how)
             }),
-          Restage: () =>
-            env.put(planOf(['r1', 'r3'])).pipe(
+          Restage: ({ plan }) =>
+            env.put(plan === 'same' ? reviewedPlan : planOf(['r1', 'r3'])).pipe(
               Effect.exit,
-              Effect.map(exit => respond(Exit.isSuccess(exit) ? 'Overwritten' : 'Conflict'))
+              Effect.map(exit => respond(Exit.isSuccess(exit) ? 'Saved' : 'Conflict'))
             ),
           Wait: ({ seconds }) =>
             env.deliveries.some(delivery => isSettling(delivery.phase()))
@@ -783,6 +938,7 @@ const planDriver = (
 
         return {
           effects: [...env.effects],
+          attempts: [...env.attempts],
           claimedBy: reviews.findIndex(({ ref }) => ref.submissionId === claimedBy),
           receipts,
           deliveries: env.deliveries.map(delivery => delivery.phase())
@@ -803,6 +959,8 @@ const Draw = Schema.Struct({
   how: End.fields.how,
   outcome: Outcome,
   records: Records,
+  lost: Lost,
+  plan: Restage.fields.plan,
   seconds: Wait.fields.seconds
 })
 
@@ -822,14 +980,22 @@ const weights: ReadonlyArray<readonly [number, (draw: Draw) => PlanCommand]> = [
       Step.make({
         delivery: draw.target,
         outcome: outcomes[draw.fault % 5] ?? draw.outcome,
-        records: draw.fault % 7 === 6 ? draw.records : 'ok'
+        records: draw.fault % 7 === 6 ? draw.records : 'ok',
+        lost: draw.fault % 4 === 3 ? draw.lost : 'none'
       })
   ],
-  [12, draw => Deliver.make({ review: draw.target })],
+  [
+    12,
+    draw =>
+      Deliver.make({
+        review: draw.target,
+        lost: draw.fault % 4 === 3 ? draw.lost : 'none'
+      })
+  ],
   [10, draw => Wait.make({ seconds: draw.seconds })],
   [10, draw => End.make({ delivery: draw.target, how: draw.how })],
   [4, draw => Approve.make({ keys: draw.keys })],
-  [2, () => Restage.make({})]
+  [4, draw => Restage.make({ plan: draw.plan })]
 ]
 
 const totalWeight = weights.reduce((total, [weight]) => total + weight, 0)
@@ -843,7 +1009,7 @@ const commandOf = (draw: Draw): PlanCommand => {
     rest -= weight
   }
 
-  return Restage.make({})
+  return Restage.make({ plan: draw.plan })
 }
 
 /** How a run starts: one review, one redelivered at once, or two approved together. */
@@ -851,17 +1017,17 @@ const Opening = Schema.Literals(['one', 'redelivered', 'two'])
 
 const openingOf = (opening: typeof Opening.Type, keys: Draw['keys']): ReadonlyArray<PlanCommand> =>
   Match.value(opening).pipe(
-    Match.when('one', () => [Approve.make({ keys }), Deliver.make({ review: 0 })]),
+    Match.when('one', () => [Approve.make({ keys }), Deliver.make({ review: 0, lost: 'none' })]),
     Match.when('redelivered', () => [
       Approve.make({ keys }),
-      Deliver.make({ review: 0 }),
-      Deliver.make({ review: 0 })
+      Deliver.make({ review: 0, lost: 'none' }),
+      Deliver.make({ review: 0, lost: 'none' })
     ]),
     Match.when('two', () => [
       Approve.make({ keys: 'both' }),
       Approve.make({ keys }),
-      Deliver.make({ review: 0 }),
-      Deliver.make({ review: 1 })
+      Deliver.make({ review: 0, lost: 'none' }),
+      Deliver.make({ review: 1, lost: 'none' })
     ]),
     Match.exhaustive
   )
@@ -875,7 +1041,7 @@ const commands = Arbitrary.all({
   })
 }).pipe(Arbitrary.map(({ opening, keys, rest }) => [...openingOf(opening, keys), ...rest]))
 
-const planRuns = Math.max(300, propertyRuns)
+const planRuns = Math.max(500, propertyRuns)
 
 type Suite = {
   readonly ledger: Ledger
@@ -884,6 +1050,46 @@ type Suite = {
   readonly states: ReadonlyArray<string>
 }
 
+/** On every host: each failure by its cause, and each place where an apply can end. */
+const states = [
+  'receipt/ambiguous',
+  'claim/ambiguous',
+  'claim/taken',
+  'call/answer-lost',
+  'settle/fail',
+  'settle/ambiguous',
+  // The refusal's read finds the plan unclaimed, owned by another review, or fails.
+  'outage/yes',
+  'outage/claimed',
+  'outage/maybe',
+  'crash/claim:apply',
+  'crash/call:apply',
+  'crash/answer:apply',
+  'crash/settle:apply',
+  'sealed/claim',
+  'sealed/call',
+  'sealed/answer',
+  'sealed/settle',
+  'listing/plan-unread:redelivery',
+  'listing/selection-unread:redelivery'
+]
+
+/** With a ledger: each way through the fence, by who takes it. */
+const fenceStates = [
+  'fence/proven',
+  'fence/failed:redelivery',
+  'fence/replayed:redelivery',
+  // An apply that arrives after a redelivery proved that nothing ran.
+  'fence/replayed-proof:apply',
+  'fence/expired:apply',
+  'fence/expired:redelivery',
+  'fence/timed-out:redelivery',
+  'record/fence-failed:apply',
+  'record/fence-failed:redelivery',
+  'listing/calls-unread:redelivery',
+  'crash/waiting:redelivery'
+]
+
 const fenceResponses = [
   'Step->Waiting',
   // The fence proves nothing ran, and lists what it cannot prove.
@@ -891,14 +1097,12 @@ const fenceResponses = [
   'Step->interrupted:unknown'
 ]
 
-const fenceStates = ['fence/proven', 'fence/replayed', 'fence/listed', 'crashed/waiting']
-
 const suites: ReadonlyArray<Suite> = [
   {
     ledger: 'calls',
     name: 'with a tool ledger',
     responses: fenceResponses,
-    states: fenceStates
+    states: [...fenceStates, 'record/call-failed']
   },
   {
     ledger: 'fence-only',
@@ -935,22 +1139,17 @@ describe('applying a staged plan (model-based testing)', () => {
             responses: [
               'Approve->Refused',
               'Deliver->Failed:validation',
+              'Deliver->Failed:unavailable',
               'Deliver->applied:completed',
+              'Restage->Saved',
+              'Restage->Conflict',
               'Step->Failed:execution',
               'Step->Stopped:answer',
               'Step->applied:completed',
               'Step->refused:failed',
               ...suite.responses
             ],
-            states: [
-              'claim/taken',
-              'crashed/claim',
-              'crashed/call',
-              'crashed/answer',
-              'crashed/settle',
-              'sealed',
-              ...suite.states
-            ]
+            states: [...states, ...suite.states]
           })
         }),
       propertyTimeout(planRuns)

@@ -418,6 +418,9 @@ export const savedToolPlanRef = <Context>(
 
 const invalid = (message: string) => new InteractionValidationError({ message })
 
+/** The tool of a listed call when the plan that names it could not be read. */
+const unreadToolName = 'unknown tool'
+
 /** What a listing may conclude about selected calls without a ledger entry (see `listing`). */
 type ListingBasis = 'fenced' | 'ended' | 'uncertain'
 
@@ -494,11 +497,15 @@ const inputRequiredLines = (calls: ReadonlyArray<ToolPlanCallOutcome>) => {
   return refs.length === 0 ? [] : [inputRequiredNotice(refs)]
 }
 
-/** Appended to refusals caused by an outage before the plan was claimed: the review attempt
- * ended, but the plan is intact and a new review can apply it.
+/** Appended to refusals caused by an outage before this review claimed the plan, once a read found
+ * the plan intact and unclaimed. Another review can still claim it after that read.
  */
 const reviewAgain =
-  'The plan is unchanged and can still be applied: open a new review (call the review tool again).'
+  'The plan was unchanged and unclaimed when last read. It can still be applied unless another review claims it first: open a new review (call the review tool again).'
+
+/** Instead of `reviewAgain` when the plan could not be read either: another review may own it. */
+const maybeReviewAgain =
+  'This review did not claim the plan. If no other review did, a new one can still apply it (call the review tool again).'
 
 const refusedResult = (planId: string, message: string): ToolPlanApplyResult => {
   const structuredContent: ToolPlanOutcome = {
@@ -511,7 +518,7 @@ const refusedResult = (planId: string, message: string): ToolPlanApplyResult => 
 
   return {
     outcome: 'failed',
-    content: `Plan ${planId} was not applied: ${message} Nothing was applied.`,
+    content: `Plan ${planId} was not applied: ${message} Nothing was applied by this review.`,
     structuredContent
   }
 }
@@ -683,7 +690,7 @@ export const makeToolPlanRuntime = <Context>(
 
         if (stored.claimedBy !== undefined)
           return Effect.fail(
-            invalid(`Plan ${planId} was already reviewed and applied; it cannot be applied again.`)
+            invalid(`Plan ${planId} was already claimed by a review; it cannot be applied again.`)
           )
 
         return Effect.succeed(plan)
@@ -770,12 +777,12 @@ export const makeToolPlanRuntime = <Context>(
     const fromEntry = (key: string, entry: ToolLedgerEntry) =>
       callOutcome({ key, toolName: entry.toolName, callId: entry.key, ...ledgerCallFields(entry) })
 
-    const neverRuns = (staged: StagedCall, callId: string) => {
+    const neverRuns = (staged: StagedCall | undefined, callId: string) => {
       if (input.claimedBy !== undefined && input.claimedBy !== input.submissionId) return true
 
       if (input.basis === 'fenced') return true
 
-      if (input.basis === 'uncertain' || entries === undefined) return false
+      if (input.basis === 'uncertain' || entries === undefined || staged === undefined) return false
 
       const registration = resolution.stageable(staged.toolName)
 
@@ -789,28 +796,56 @@ export const makeToolPlanRuntime = <Context>(
       )
     }
 
+    // The call staged at `position` (1-based); `staged` is absent when the plan was not read.
+    const listed = (key: string, position: number, staged: StagedCall | undefined) => {
+      const base = { key, toolName: staged?.toolName ?? unreadToolName }
+
+      if (selection !== undefined && !selection.includes(key))
+        return callOutcome({ ...base, status: 'skipped' })
+
+      const callId = `${reviewCall.id}/${position}`
+      const entry = entries?.find(candidate => candidate.key === callId)
+
+      if (entry !== undefined) return fromEntry(key, entry)
+
+      return callOutcome({ ...base, status: neverRuns(staged, callId) ? 'not_run' : 'unknown' })
+    }
+
+    // A failed read makes the listing less precise, never empty while the plan or the selection is
+    // known. Staged keys and ledger keys end in the same position (`<planId>/s<n>`,
+    // `<reviewCallId>/<n>`).
     const calls =
-      plan !== undefined && selection !== undefined
-        ? plan.calls.map((staged, position) => {
-            const base = { key: staged.key, toolName: staged.toolName }
+      plan !== undefined
+        ? plan.calls.map((staged, index) => listed(staged.key, index + 1, staged))
+        : selection !== undefined
+          ? selection
+              .map(key => ({ key, position: Number(key.slice(key.lastIndexOf('/s') + 2)) }))
+              .toSorted((left, right) => left.position - right.position)
+              .map(({ key, position }) => listed(key, position, undefined))
+          : (entries?.map(entry =>
+              fromEntry(
+                input.planId === undefined
+                  ? entry.key
+                  : `${input.planId}/s${entry.key.slice(entry.key.lastIndexOf('/') + 1)}`,
+                entry
+              )
+            ) ?? [])
 
-            if (!selection.includes(staged.key)) return callOutcome({ ...base, status: 'skipped' })
-
-            const callId = `${reviewCall.id}/${position + 1}`
-            const entry = entries?.find(candidate => candidate.key === callId)
-
-            if (entry !== undefined) return fromEntry(staged.key, entry)
-
-            return callOutcome({
-              ...base,
-              status: neverRuns(staged, callId) ? 'not_run' : 'unknown'
-            })
-          })
-        : (entries?.map(entry => {
-            const position = Number(entry.key.slice(entry.key.lastIndexOf('/') + 1))
-
-            return fromEntry(plan?.calls[position - 1]?.key ?? entry.key, entry)
-          }) ?? [])
+    const unread = Match.value({
+      plan: plan === undefined,
+      selection: selection === undefined
+    }).pipe(
+      Match.when({ plan: true, selection: true }, () => [
+        'The plan and the selection could not be read: any selected call that is not listed may already have been applied.'
+      ]),
+      Match.when({ plan: true }, () => [
+        'The plan could not be read: only the selected calls are listed.'
+      ]),
+      Match.when({ selection: true }, () => [
+        'The selection could not be read: calls it left out are listed as if they were selected.'
+      ]),
+      Match.orElse(() => [])
+    )
 
     const counts = countsOf(calls)
     const label = input.planId ?? `of review ${reviewCall.id}`
@@ -863,6 +898,7 @@ export const makeToolPlanRuntime = <Context>(
       content: [
         header,
         body,
+        ...unread,
         'Unknown calls may have been applied, possibly by an execution that is still running; calls not started were not applied and will not run for this review. Verify the current state before staging any of them again.'
       ].join('\n\n'),
       structuredContent: entries === undefined ? { ...outcome, ledgerUnavailable: true } : outcome
@@ -991,6 +1027,20 @@ export const makeToolPlanRuntime = <Context>(
       const { planId, reviewCall } = input
       const refused = (message: string) => Effect.succeed(refusedResult(planId, message))
 
+      // An outage before this review claimed the plan proves nothing about other reviews, one of
+      // which may own it by now: only a read says whether a new review can still apply it.
+      const refusedByOutage = (message: string) =>
+        load(input).pipe(
+          Effect.match({
+            onSuccess: () => reviewAgain,
+            onFailure: error =>
+              Predicate.isTagged(error, 'InteractionHostError')
+                ? maybeReviewAgain
+                : `A new review cannot apply it: ${error.message}`
+          }),
+          Effect.map(advice => refusedResult(planId, `${message}. ${advice}`))
+        )
+
       // The privileged executor re-reads the receipt: nothing runs without the person's accepted,
       // started review of exactly this plan, digest, and selection.
       const receipt = yield* resolution.host
@@ -998,8 +1048,8 @@ export const makeToolPlanRuntime = <Context>(
         .pipe(Effect.result)
 
       if (Result.isFailure(receipt))
-        return yield* refused(
-          `the review receipt could not be read (${receipt.failure.message}). ${reviewAgain}`
+        return yield* refusedByOutage(
+          `the review receipt could not be read (${receipt.failure.message})`
         )
 
       if (!receiptMatches(receipt.success, { ...input, reviewToolName: resolution.reviewToolName }))
@@ -1008,9 +1058,7 @@ export const makeToolPlanRuntime = <Context>(
       const stored = yield* store.get(planId).pipe(Effect.result)
 
       if (Result.isFailure(stored))
-        return yield* refused(
-          `the plan store is unavailable (${stored.failure.message}). ${reviewAgain}`
-        )
+        return yield* refusedByOutage(`the plan store is unavailable (${stored.failure.message})`)
 
       const plan = stored.success?.plan
 
@@ -1166,8 +1214,7 @@ export const makeToolPlanRuntime = <Context>(
         reviewCall,
         execute: run,
         uncertain,
-        unavailable: message =>
-          refused(`the tool ledger is unavailable (${message}). ${reviewAgain}`)
+        unavailable: message => refusedByOutage(`the tool ledger is unavailable (${message})`)
       })
     })
 
