@@ -14,6 +14,8 @@ import { SessionEventStore } from '@yolk-sdk/agent/runtime'
 ```
 
 The store must support loading a session event log and appending new events with revision checks.
+Encode each event through `RuntimeSessionEvent` when you save it and decode it when you load it; see
+[Implement a session store](./durable-session-store).
 
 ## Append user input
 

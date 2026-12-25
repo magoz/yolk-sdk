@@ -63,7 +63,8 @@ The existing `resolveContentAttachmentSources` handles a single `Content`. All t
 receives every media part, including `Url` and `InlineBase64` sources; it decides which to keep,
 replace, or reject. Calls are sequential, with no SDK deduplication or cache. Opaque tool parameters,
 structured results, annotations, and provider metadata are preserved, not recursively interpreted
-as content. Decode untrusted transcripts with `AgentMessage` before invoking these typed helpers.
+as content. Decode stored or untrusted transcripts with `AgentMessage` before invoking these typed
+helpers, and encode messages with it when you save them.
 
 This fragment wires host-owned authorization and signing around a provider. Supply the declared
 host functions and provide their Effect services at your application boundary. The signing function

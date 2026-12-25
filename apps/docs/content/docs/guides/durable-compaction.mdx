@@ -42,6 +42,19 @@ pnpm add @yolk-sdk/agent@canary effect@4.2.2
 Store raw protocol messages and compaction payloads as first-class rows. Do not overwrite older
 messages with the summary.
 
+Encode each message through its Schema when you save it, and decode it when you load it: some fields
+have another name in JSON than in code.
+
+```ts
+import * as Schema from 'effect/Schema'
+import { AgentMessage } from '@yolk-sdk/agent/protocol'
+
+const MessageJson = Schema.fromJsonString(AgentMessage)
+
+const encodeMessage = Schema.encodeEffect(MessageJson)
+const decodeMessage = Schema.decodeEffect(MessageJson)
+```
+
 This is a host-owned shape, not an SDK schema:
 
 ```ts

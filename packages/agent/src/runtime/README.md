@@ -22,7 +22,8 @@ and runtime does not load or persist session state.
 Use `AppendInput` when the host wants durable runtime persistence. Runtime:
 
 1. loads the prior `SessionEventStore` log,
-2. replays protocol `AgentMessage` values from `InputAppended` and `TurnCompleted`,
+2. replays protocol `AgentMessage` values from `InputAppended`, `TurnCompleted` and
+   `TurnAwaitingInput`,
 3. appends `InputAppended` and `TurnStarted`,
 4. runs the loop,
 5. appends `TurnCompleted`, `TurnAwaitingInput`, or `TurnFailed`.

@@ -71,26 +71,27 @@ Rounds:
 
 Turns:
 
-| Before                                                                                                                               | After                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                    | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
-| `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                    | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
-| `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                      | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
-| `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and the `AgentRun` types of the client | the same with `AgentTurn`                                                                      |
-| `runEndpoint`, `onRunId`                                                                                                             | `turnEndpoint`, `onTurnId`                                                                     |
-| `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                       | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
-| `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                            | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
-| `AgentExecutionRun`                                                                                                                  | `AgentExecutionTurn`                                                                           |
-| `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                             | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
-| `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                         | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
-| `runActive` of `reconcileAgentStatus`                                                                                                | `turnActive`                                                                                   |
+| Before                                                                                                                                                | After                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                                     | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
+| `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                                     | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
+| `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                                       | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
+| `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and every other client function or type with `AgentRun` | the same with `AgentTurn`                                                                      |
+| `runEndpoint`, `onRunId`                                                                                                                              | `turnEndpoint`, `onTurnId`                                                                     |
+| `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                                        | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
+| `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                                             | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
+| `AgentExecutionRun`                                                                                                                                   | `AgentExecutionTurn`                                                                           |
+| `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                                              | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
+| `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                                          | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
+| `runActive` of `reconcileAgentStatus`                                                                                                                 | `turnActive`                                                                                   |
 
 - Tool runs (`AgentToolRun`, `toolRuns`), the harness's `runId` and Workflow's run keep their names.
-  So do error texts (`Agent run aborted: max_turns`) and the names inside `structuredContent`
+  So do the error texts that are saved (`Agent run aborted: max_turns`) and the names inside `structuredContent`
   (`subagent_run_id`, `parent_run_id`).
-- The runtime session events, `SubagentStatusEntry`, `NoteFromSubagent`, `NoteReplyTo` and chat
-  messages now have other names in code than in JSON. Encode them through their Schema before you
-  save or send them, and decode what you read.
+- What you save or send has other names in code than in JSON: events, messages with notes, chat
+  messages, chat state and projections, chat session events (`RoundDeleted`), runtime session events
+  and `SubagentStatusEntry`. Encode them through their Schema before you save or send them, and
+  decode what you read.
 - Workflow step inputs, step results and run results keep `turn`, `turns`, `maxTurns` and
   `MaxTurnsExceeded`, because the platform saves them as they are.
 - Protocol events, the five `Turn…` session events and `RoundDeleted` are plain objects, no longer
@@ -108,10 +109,11 @@ Turns:
 
 ### Next canary: events are encoded before they are saved
 
-What Yolk saves and sends does not change, but hosts have to encode events, because an upcoming
-release renames some of them in code only.
+What Yolk saves and sends does not change, but hosts have to encode events, because the renames
+above are in code only.
 
-- Pass `encode: Schema.encodeEffect(AgentEvent)` to `writeDurableAgentEvent`.
+- Pass `encode: Schema.encodeEffect(AgentEvent)` to `writeDurableAgentEvent`. Its error joins the
+  function's errors, and the `event` it returns is the encoded one.
 - Where you write events yourself, replace `JSON.stringify(event)` with
   `yield* Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)` inside `Effect.gen`. Encode
   an event before `sequenceDurableAgentEvent` if you save its result.

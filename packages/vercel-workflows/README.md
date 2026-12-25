@@ -492,7 +492,7 @@ Open cases:
   new `eventId` between two executions of a step; hosts that replay a promoted steer under a
   deterministic `eventId` (de-duplicated by the client) are not affected. A client that connects
   mid-step never saw the executions' starts: each starts its step from its first event
-  (`executionTurn`), the one seen first counting as the older execution. The committed answer is
+  (`executionStep`), the one seen first counting as the older execution. The committed answer is
   matched by value among the run's messages, not per step: an uncommitted answer equal to another
   committed message of the run (same text, same call ids) counts as committed. Providers can reuse
   call ids across steps: the chat projections match a step's tool events only after the latest step
@@ -503,7 +503,7 @@ Open cases:
   turn's tool batch before its next model step stays on the paused call (#352); a host that rebuilds
   its state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
   `markChatTurnStart` / `markAgentTurnStart` (#355). A client that joined mid-step, or rebuilt from
-  a snapshot taken mid-step, starts that step from its first tagged event (`executionTurn`), and its
+  a snapshot taken mid-step, starts that step from its first tagged event (`executionStep`), and its
   host events find calls in the snapshot as the same call. The limit left: model events without
   `executionId` before the next start still apply as replays, where a reused id can update an
   earlier step's call or run. A client that never saw a later step's start has no bound on where a

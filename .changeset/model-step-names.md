@@ -4,7 +4,7 @@
 '@yolk-sdk/vercel-workflows': minor
 ---
 
-One model call is now a step everywhere in code; it was a turn. Saved and sent data does not change (ADR 0027).
+One model call is now a step in the agent loop, its events, the chat and client state, the harness and the Workflow loop; it was a turn. Providers' and voice turns keep their word. Saved and sent data does not change (ADR 0027).
 
 | Before                                                                                                                                                      | After                                                   |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |

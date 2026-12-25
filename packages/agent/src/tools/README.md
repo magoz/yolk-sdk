@@ -300,7 +300,7 @@ fields; omission lets the host inherit its current runtime settings. Model ids a
 values. Reasoning effort values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
 
 Use `makeNonRecursiveSubagentToolModule` for the top-level agent so nested subagents do not receive
-`subagent` again:
+`subagent` again. `resolveSubagentToolSet` and `subagentSystemPrompt` are the host's own functions:
 
 ```ts
 import { Clock, Effect, Stream } from 'effect'

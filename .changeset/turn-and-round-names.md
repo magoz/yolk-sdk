@@ -4,7 +4,7 @@
 '@yolk-sdk/vercel-workflows': minor
 ---
 
-The agent's whole response is now a turn everywhere in code; it was a run. A person's message with the turns that answer it is a round; the chat called it a turn. Saved and sent data does not change (ADR 0027).
+The agent's whole response is now a turn in code; it was a run. A person's message with the turns that answer it is a round; the chat called it a turn. Saved and sent data does not change (ADR 0027).
 
 Rename the steps of this release first, then the rounds, then the turns: `turnId` and `AgentClientTurnStart` come back with another meaning.
 
@@ -19,22 +19,23 @@ Rounds:
 
 Turns:
 
-| Before                                                                                                                               | After                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                    | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
-| `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                    | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
-| `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                      | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
-| `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and the `AgentRun` types of the client | the same with `AgentTurn`                                                                      |
-| `runEndpoint`, `onRunId`                                                                                                             | `turnEndpoint`, `onTurnId`                                                                     |
-| `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                       | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
-| `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                            | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
-| `AgentExecutionRun`                                                                                                                  | `AgentExecutionTurn`                                                                           |
-| `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                             | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
-| `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                         | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
-| `runActive` of `reconcileAgentStatus`                                                                                                | `turnActive`                                                                                   |
+| Before                                                                                                                                                | After                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and their `runId`                                                     | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`, `turnId` |
+| `runId` of `RuntimeRequest`; `latestIncompleteRuntimeRun`, `IncompleteRuntimeRun`                                                                     | `turnId`; `latestIncompleteRuntimeTurn`, `IncompleteRuntimeTurn`                               |
+| `RunConfig`, `RunInstruction`, `AgentLoopRunId`                                                                                                       | `TurnConfig`, `TurnInstruction`, `AgentLoopTurnId`                                             |
+| `streamAgentRun…`, `cancelAgentRun`, `agentRun…FromHeaders`, `agentRunEndpointWithStartIndex` and every other client function or type with `AgentRun` | the same with `AgentTurn`                                                                      |
+| `runEndpoint`, `onRunId`                                                                                                                              | `turnEndpoint`, `onTurnId`                                                                     |
+| `markChatRunStart`, `markAgentRunStart`, `AgentClientRunStart`                                                                                        | `markChatTurnStart`, `markAgentTurnStart`, `AgentClientTurnStart`                              |
+| `run` and `hasRunOutput` of the chat's `turnStart`, `run` of the client's                                                                             | `turn` and `hasTurnOutput` of `stepStart`, `turn`                                              |
+| `AgentExecutionRun`                                                                                                                                   | `AgentExecutionTurn`                                                                           |
+| `subagentRunId`, `parentRunId`, `makeSubagentRunId`, `subagentToolRunId`                                                                              | `subagentTurnId`, `parentTurnId`, `makeSubagentTurnId`, `subagentToolTurnId`                   |
+| `SubagentRunResult`, `SubagentRunError`, `SubagentRunStatus`                                                                                          | `SubagentTurnResult`, `SubagentTurnError`, `SubagentTurnStatus`                                |
+| `runActive` of `reconcileAgentStatus`                                                                                                                 | `turnActive`                                                                                   |
 
-- `AgentToolRun` and `toolRuns`, the harness's `runId` and Workflow's run keep their names. So do error texts and the names inside `structuredContent`.
-- The runtime session events, `SubagentStatusEntry`, `NoteFromSubagent`, `NoteReplyTo` and chat messages now have other names in code than in JSON. Encode them through their Schema before you save or send them.
+- `AgentToolRun` and `toolRuns`, the harness's `runId` and Workflow's run keep their names. So do the error texts that are saved, such as `Agent run aborted: max_turns`, and the names inside `structuredContent`. The `TypeError` of `sequenceDurableAgentEvent` for an invalid number now says `step`.
+- Events, messages with notes, chat messages, chat state and projections, chat session events, runtime session events and `SubagentStatusEntry` have other names in code than in JSON. Encode them through their Schema before you save or send them, and decode what you read.
+- `@yolk-sdk/codemode`: `codeModeCatalogInstruction` returns a `TurnInstruction` (was `RunInstruction`).
 - The five `Turn…` session events and `RoundDeleted` are plain objects, no longer class instances: use `TurnStarted.make(...)` and compare `_tag`. `InputAppended` and `HitlResponseAppended` stay classes.
 - The compiler misses an old name in a string, and in `{ ...input, parentRunId }` inside a conditional: search for the old names too.
 

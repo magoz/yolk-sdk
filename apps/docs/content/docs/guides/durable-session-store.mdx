@@ -56,7 +56,7 @@ const makeSessionStoreLayer = (db: HostSessionDb) =>
 
 `HostSessionDb` is app-owned. It should persist `RuntimeSessionEventLog` rows or an equivalent append-only representation.
 
-Encode each event when you save it and decode it when you load it. Stored events keep their names for good (`RunStarted`, `runId`), while code uses newer ones (`TurnStarted`, `turnId`). An event saved as it is in code cannot be read back:
+Encode each event when you save it and decode it when you load it. This release keeps the stored names (`RunStarted`, `runId`) while code uses others (`TurnStarted`, `turnId`), so an event saved as it is in code can become unreadable:
 
 ```ts
 import * as Schema from 'effect/Schema'
@@ -67,6 +67,8 @@ const EventJson = Schema.fromJsonString(RuntimeSessionEvent)
 const encodeEvent = Schema.encodeEffect(EventJson) // in saveSessionLog
 const decodeEvent = Schema.decodeEffect(EventJson) // in loadSessionLog
 ```
+
+In a JSON column, use `RuntimeSessionEvent` itself in place of `EventJson`.
 
 ## Use append mode
 
