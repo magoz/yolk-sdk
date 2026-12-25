@@ -168,6 +168,14 @@ describe('a subagent’s result Yolk made', () => {
     expect(Result.isFailure(again) ? again.failure.reason : 'converted').toBe('AlreadyNew')
   })
 
+  it('leaves a `workflow_run_id` in a finished result, where only a host writes one', () => {
+    const own = { workflow_run_id: 'theirs' }
+
+    expect(converted(result({ ...finished, ...own }))).toBe(
+      JSON.stringify(result({ ...renamed(finished), ...own }))
+    )
+  })
+
   it.each<[string, Schema.Json, Schema.Json]>([
     [
       'the child’s tool result',

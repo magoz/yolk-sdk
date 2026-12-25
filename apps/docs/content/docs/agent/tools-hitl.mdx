@@ -1002,7 +1002,7 @@ const execute = input =>
     const child = yield* hostStartChild(input)
     return makeSubagentAcceptedToolResult({
       callId: input.call.id,
-      workflowRunId: child.runId
+      hostRunId: child.runId
     })
   })
 ```
@@ -1036,7 +1036,7 @@ const observation = ToolResult.make({
   structuredContent: {
     type: 'subagent_observation',
     subagent_turn_id: `subagent:${input.call.id}`,
-    workflow_run_id: hostChildRunId,
+    host_run_id: hostChildRunId,
     status: 'running',
     done: false
   }

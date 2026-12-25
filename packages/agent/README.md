@@ -1495,10 +1495,10 @@ Recommended setup:
 
 Durable hosts may opt into `background: true` in the tool registration options. This advertises an
 optional model parameter `background`; inline hosts keep their existing schema and behavior. Return
-`makeSubagentAcceptedToolResult({ callId, workflowRunId, parentTurnId })` for background acceptance.
-The optional parent identity lets a later conversation turn address the original child. Keep
-acceptance independent of how quickly the child finishes. It emits normal tool completion but
-**not** `SubagentCompleted`, and carries no usage. Keep the logical `subagent:<toolCallId>` identity
+`makeSubagentAcceptedToolResult({ callId, hostRunId, parentTurnId })` for background acceptance. The
+optional parent identity lets a later conversation turn address the original child. Keep acceptance
+independent of how quickly the child finishes. It emits normal tool completion but **not**
+`SubagentCompleted`, and carries no usage. Keep the logical `subagent:<toolCallId>` identity
 separate from the physical Workflow id. Never append a second tool result for the original launch.
 Hosts may deliver findings automatically or expose host-owned status/wait tools whose observations
 do not masquerade as fresh child usage. The SDK registers none of those observation tools and

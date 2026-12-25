@@ -36,6 +36,9 @@ release.
   chat puts a host's result part in a `system` message, a provider's in the `assistant` message. A
   host that knows better says so per content (`isSubagentContent`: Yolk's, or not); the conversion
   does not guess, because a wrong rename damages a tool's data and a missed one can still be found.
+- `workflow_run_id` in what the agent package makes for a subagent is renamed too, though it is not
+  one of the three words: only a Workflow host has a Workflow run there, and others stored a
+  session's or a link's id under it. It is `host_run_id`.
 - What was saved keeps its content. Ids stay (`turn-0` stays the id of a stored round), and so does
   text a model read, such as `parent_run_id=…` in a subagent's acknowledgement.
 - What is saved or sent still goes through its Schema's encode, never a plain `JSON.stringify`: the
@@ -49,37 +52,38 @@ release.
 - `AgentClientState` (`@yolk-sdk/agent/client`) is still not a saved format. It has no Schema, and
   its names can change in any release.
 
-| Old                                                                                         | New                                                                                               | Where                                                      |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `TurnStart`, `TurnEnd`                                                                      | `StepStart`, `StepEnd`                                                                            | event tags                                                 |
-| `turn`                                                                                      | `step`                                                                                            | those two, `LLMStreamStart`, `LLMStreamEnd`                |
-| `turns`                                                                                     | `steps`                                                                                           | `AgentEnd`, `AgentAwaitingInput`                           |
-| `executionTurn`                                                                             | `executionStep`                                                                                   | every event, the sequencer's too                           |
-| `max_turns`                                                                                 | `max_steps`                                                                                       | `abortReason`                                              |
-| `subagentRunId`                                                                             | `subagentTurnId`                                                                                  | `SubagentStarted`, `SubagentCompleted`, status entries     |
-| `parentRunId`                                                                               | `parentTurnId`                                                                                    | a note's `from` (`Subagent`) and `inReplyTo`               |
-| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and `runId` | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted` and `turnId` | runtime session events                                     |
-| `TurnDeleted`, `turnStartMessageId`                                                         | `RoundDeleted`, `roundStartMessageId`                                                             | chat session events                                        |
-| `turnId`                                                                                    | `roundId`                                                                                         | chat messages                                              |
-| `turnStart` with `turn`, `run`, `hasRunOutput`                                              | `stepStart` with `step`, `turn`, `hasTurnOutput`                                                  | chat state and projection                                  |
-| `closedThroughTurn`, `turn`                                                                 | `closedThroughStep`, `step`                                                                       | chat executions                                            |
-| `subagent_run_id`, `turns`                                                                  | `subagent_turn_id`, `steps`                                                                       | `structuredContent` of a subagent's result                 |
-| `parent_run_id`                                                                             | `parent_turn_id`                                                                                  | the same, accepted and observed, and the acceptance's text |
-| `in_reply_to_run`                                                                           | `in_reply_to_turn`                                                                                | a note's tag                                               |
-| `turn-0`, `error-turn`, `draft-user-turn`, `draft-assistant-turn`                           | `round-0`, `error-round`, `draft-user-round`, `draft-assistant-round`                             | new round ids of the chat                                  |
-| `Agent run …`, `Invalid agent run …`, `missing_run_id`                                      | `Agent turn …`, `Invalid agent turn …`, `missing_turn_id`                                         | error texts and a transport cause                          |
-| `turn`, `turns`, `maxTurns`, `MaxTurnsExceeded`, `exceeded max turns`                       | `step`, `steps`, `maxSteps`, `MaxStepsExceeded`, `exceeded max steps`                             | the Workflow loop's state, step inputs and results         |
+| Old                                                                                         | New                                                                                               | Where                                                                 |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `TurnStart`, `TurnEnd`                                                                      | `StepStart`, `StepEnd`                                                                            | event tags                                                            |
+| `turn`                                                                                      | `step`                                                                                            | those two, `LLMStreamStart`, `LLMStreamEnd`                           |
+| `turns`                                                                                     | `steps`                                                                                           | `AgentEnd`, `AgentAwaitingInput`                                      |
+| `executionTurn`                                                                             | `executionStep`                                                                                   | every event, the sequencer's too                                      |
+| `max_turns`                                                                                 | `max_steps`                                                                                       | `abortReason`                                                         |
+| `subagentRunId`                                                                             | `subagentTurnId`                                                                                  | `SubagentStarted`, `SubagentCompleted`, status entries                |
+| `parentRunId`                                                                               | `parentTurnId`                                                                                    | a note's `from` (`Subagent`) and `inReplyTo`                          |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and `runId` | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted` and `turnId` | runtime session events                                                |
+| `TurnDeleted`, `turnStartMessageId`                                                         | `RoundDeleted`, `roundStartMessageId`                                                             | chat session events                                                   |
+| `turnId`                                                                                    | `roundId`                                                                                         | chat messages                                                         |
+| `turnStart` with `turn`, `run`, `hasRunOutput`                                              | `stepStart` with `step`, `turn`, `hasTurnOutput`                                                  | chat state and projection                                             |
+| `closedThroughTurn`, `turn`                                                                 | `closedThroughStep`, `step`                                                                       | chat executions                                                       |
+| `subagent_run_id`, `turns`                                                                  | `subagent_turn_id`, `steps`                                                                       | `structuredContent` of a subagent's result                            |
+| `parent_run_id`                                                                             | `parent_turn_id`                                                                                  | the same, accepted and observed, and the acceptance's text            |
+| `workflow_run_id`                                                                           | `host_run_id`                                                                                     | the same, accepted and observed: the host's id of what runs the child |
+| `in_reply_to_run`                                                                           | `in_reply_to_turn`                                                                                | a note's tag                                                          |
+| `turn-0`, `error-turn`, `draft-user-turn`, `draft-assistant-turn`                           | `round-0`, `error-round`, `draft-user-round`, `draft-assistant-round`                             | new round ids of the chat                                             |
+| `Agent run …`, `Invalid agent run …`, `missing_run_id`                                      | `Agent turn …`, `Invalid agent turn …`, `missing_turn_id`                                         | error texts and a transport cause                                     |
+| `turn`, `turns`, `maxTurns`, `MaxTurnsExceeded`, `exceeded max turns`                       | `step`, `steps`, `maxSteps`, `MaxStepsExceeded`, `exceeded max steps`                             | the Workflow loop's state, step inputs and results                    |
 
 These stay, because they mean something else:
 
-| Name                                                                       | Whose word it is                                                |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `workflow_run_id`, `x-workflow-run-id`, `VercelAgentWorkflowRunResult`     | Workflow's run                                                  |
-| `wf_run`, `run_id`, `run:args`, `journal:step:…`, `wf_hook_run`            | Workflow's run and step, in the Cloudflare runtime's SQLite     |
-| `runId`, `harness-run-store`, `DurableRunStoreSnapshot`                    | the harness's run: the key a host claims, often a whole session |
-| `AgentToolRun`, `toolRuns`, `not_run`                                      | a tool run, and the verb                                        |
-| `turnToolCalls`, `turnToolResults`, `turnDetection`                        | a voice turn                                                    |
-| `streamId:step:sequence` event ids, `subagent:<call id>`, tool ledger keys | no word of the loop in the format                               |
+| Name                                                                              | Whose word it is                                                |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `x-workflow-run-id`, `VercelAgentWorkflowRunResult`, a host's own `workflowRunId` | Workflow's run                                                  |
+| `wf_run`, `run_id`, `run:args`, `journal:step:…`, `wf_hook_run`                   | Workflow's run and step, in the Cloudflare runtime's SQLite     |
+| `runId`, `harness-run-store`, `DurableRunStoreSnapshot`                           | the harness's run: the key a host claims, often a whole session |
+| `AgentToolRun`, `toolRuns`, `not_run`                                             | a tool run, and the verb                                        |
+| `turnToolCalls`, `turnToolResults`, `turnDetection`                               | a voice turn                                                    |
+| `streamId:step:sequence` event ids, `subagent:<call id>`, tool ledger keys        | no word of the loop in the format                               |
 
 ## Why not keep both
 
