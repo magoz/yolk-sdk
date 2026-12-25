@@ -1,20 +1,68 @@
-import { Effect, Layer, Option } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import {
   appendRuntimeSessionEventsToLog,
   latestIncompleteRuntimeRun,
   RunInterrupted,
+  RuntimeSessionEvent,
   SessionConflictError,
   SessionEventStore,
+  SessionLoadError,
   SessionNotFoundError,
+  SessionSaveError,
   type RuntimeSessionEventLog
 } from '@yolk-sdk/agent/runtime'
 
 export const runtimeEventsStorageKey = 'runtime-events'
 
 export type RuntimeEventLogStorage = {
-  readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-  readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
+  readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined, SessionLoadError>
+  readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void, SessionSaveError>
 }
+
+const SavedRuntimeEventLog = Schema.Struct({
+  sessionId: Schema.String,
+  revision: Schema.Number,
+  events: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      sessionId: Schema.String,
+      revision: Schema.Number,
+      event: RuntimeSessionEvent
+    })
+  )
+})
+
+/**
+ * The log as Durable Object storage holds it: its encoded form, plain objects under the saved names
+ * (ADR 0026).
+ */
+export const makeRuntimeEventLogStorage = (
+  sessionId: string,
+  storage: {
+    readonly get: () => Effect.Effect<unknown>
+    readonly put: (saved: typeof SavedRuntimeEventLog.Encoded) => Effect.Effect<void>
+  }
+): RuntimeEventLogStorage => ({
+  get: () =>
+    storage
+      .get()
+      .pipe(
+        Effect.flatMap(saved =>
+          saved === undefined
+            ? Effect.undefined
+            : Schema.decodeUnknownEffect(SavedRuntimeEventLog)(saved).pipe(
+                Effect.mapError(
+                  error => new SessionLoadError({ sessionId, message: error.message })
+                )
+              )
+        )
+      ),
+  put: log =>
+    Schema.encodeEffect(SavedRuntimeEventLog)(log).pipe(
+      Effect.mapError(error => new SessionSaveError({ sessionId, message: error.message })),
+      Effect.flatMap(storage.put)
+    )
+})
 
 export const emptyRuntimeEventLog = (sessionId: string): RuntimeSessionEventLog => ({
   sessionId,
@@ -49,7 +97,9 @@ export const makeDurableObjectSessionEventStoreLayer = (
         ),
       append: input =>
         Effect.gen(function* () {
-          const current = yield* loadRuntimeEventLogOrEmpty(sessionId, storage)
+          const current = yield* loadRuntimeEventLogOrEmpty(sessionId, storage).pipe(
+            Effect.mapError(({ message }) => new SessionSaveError({ sessionId, message }))
+          )
 
           if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
             return yield* Effect.fail(

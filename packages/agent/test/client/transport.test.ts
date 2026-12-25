@@ -6,12 +6,15 @@ import {
   type HttpClientError,
   type HttpClientRequest
 } from 'effect/http'
+import * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AgentEnd,
   AgentError,
+  AgentEvent,
   AgentStart,
+  AgentWebSocketServerMessage,
   LLMStreamEnd,
   LLMTextDelta,
   InteractionResponse,
@@ -51,8 +54,21 @@ type CapturedRequest = {
   readonly request: HttpClientRequest.HttpClientRequest
 }
 
+const encodeEvent = (event: unknown) =>
+  Effect.runSync(Schema.encodeUnknownEffect(Schema.fromJsonString(AgentEvent))(event))
+
+/** A message whose `createdAtMs` is a string, as untyped storage could return it. */
+const invalidMessage = () =>
+  Object.defineProperty(structuredClone(UserMessage.make({ content: 'hello' })), 'createdAtMs', {
+    value: 'yesterday',
+    enumerable: true
+  })
+
+const encodeServerMessage = (message: AgentWebSocketServerMessage) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketServerMessage))(message))
+
 const encodeEvents = (events: ReadonlyArray<unknown>) =>
-  events.map(event => JSON.stringify(event)).join('\n')
+  events.map(event => encodeEvent(event)).join('\n')
 
 const hangingEventResponse = (events: ReadonlyArray<unknown>, init?: ResponseInit) =>
   new Response(
@@ -157,6 +173,38 @@ describe('collectAgentEvents', () => {
       JSON.stringify({ sessionId: 'session_1', messages, reasoningEffort: 'high' })
     )
     expect(Array.from(events)).toEqual(responseEvents)
+  })
+
+  // A clone keeps the type but not the class, as a message read from storage undecoded would.
+  it('sends a plain message as its Schema class would be, and refuses an invalid one', async () => {
+    const requests: Array<CapturedRequest> = []
+    const message = UserMessage.make({ content: 'hello', author: { displayName: 'Anna' } })
+
+    const send = (messages: AgentTranscript) =>
+      collectAgentEvents({
+        endpoint: '/api/agent',
+        sessionId: 'session_1',
+        messages,
+        httpClientLayer: makeHttpClientLayer(
+          new Response(
+            encodeEvents([AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage })])
+          ),
+          requests
+        )
+      })
+
+    await Effect.runPromise(send([structuredClone(message)]))
+
+    expect(readCapturedBody(requests)).toBe(
+      '{"sessionId":"session_1","messages":[{"_tag":"User","author":{"displayName":"Anna"},"content":"hello"}]}'
+    )
+
+    const error = await Effect.runPromise(send([invalidMessage()]).pipe(Effect.flip))
+
+    expect(error._tag).toBe('AgentTransportError')
+    expect(error.message).toContain('Could not serialize agent request')
+    expect(error.message).toContain('createdAtMs')
+    expect(requests).toHaveLength(1)
   })
 
   // The NDJSON lines `writeDurableAgentEvent` (@yolk-sdk/vercel-workflows) writes for a marked
@@ -1023,7 +1071,7 @@ describe('collectAgentEvents', () => {
     const response = new Response(
       new ReadableStream<Uint8Array>({
         start: controller => {
-          controller.enqueue(new TextEncoder().encode(`${JSON.stringify(AgentStart.make({}))}\n`))
+          controller.enqueue(new TextEncoder().encode(`${encodeEvent(AgentStart.make({}))}\n`))
         },
         cancel: () => {
           cancelled = true
@@ -1079,9 +1127,9 @@ describe('collectAgentEvents', () => {
         start: streamController => {
           controller = streamController
           streamController.enqueue(
-            new TextEncoder().encode(`${JSON.stringify(AgentStart.make({}))}\n`)
+            new TextEncoder().encode(`${encodeEvent(AgentStart.make({}))}\n`)
           )
-          streamController.enqueue(new TextEncoder().encode(`${JSON.stringify(awaitingInput)}\n`))
+          streamController.enqueue(new TextEncoder().encode(`${encodeEvent(awaitingInput)}\n`))
         },
         cancel: () => {
           cancelled = true
@@ -1250,6 +1298,74 @@ describe('collectAgentEvents', () => {
       })
     }
   })
+
+  it('fails, and sends nothing, for an invalid WebSocket message or response', async () => {
+    const originalWebSocket = globalThis.WebSocket
+    Object.defineProperty(globalThis, 'WebSocket', { value: FakeWebSocket, configurable: true })
+
+    const response = ToolApprovalResponse.make({
+      requestId: 'approval:call_1',
+      toolCallId: 'call_1',
+      decision: 'approved',
+      source: 'user'
+    })
+
+    const invalidResponse = Object.defineProperty(structuredClone(response), 'reason', {
+      value: 1,
+      enumerable: true
+    })
+
+    const unknownResponse = Object.defineProperty(structuredClone(response), '_tag', {
+      value: 'UnknownResponse',
+      enumerable: true
+    })
+
+    try {
+      for (const input of [
+        { messages: transcriptOf(invalidMessage()), field: 'createdAtMs' },
+        {
+          messages: transcriptOf(UserMessage.make({ content: 'hello' })),
+          hitlResponses: [invalidResponse],
+          field: 'reason'
+        },
+        {
+          messages: transcriptOf(UserMessage.make({ content: 'hello' })),
+          hitlResponses: [unknownResponse],
+          field: 'ToolApprovalResponse'
+        }
+      ]) {
+        FakeWebSocket.instances = []
+
+        const failure = Effect.runPromise(
+          Stream.runCollect(
+            streamCloudflareAgentEventStream({
+              webSocketUrl: 'wss://worker.example/connect/session_1',
+              messages: input.messages,
+              hitlResponses: input.hitlResponses
+            })
+          ).pipe(Effect.flip)
+        )
+
+        await waitForSocket()
+
+        const socket = firstSocket()
+        socket.emitMessage(SessionSnapshot.make({ revision: 7, messages: [] }))
+
+        const error = await failure
+
+        expect(error._tag).toBe('AgentTransportError')
+        expect(error.message).toContain('Could not serialize WebSocket')
+        expect(error.message).toContain(input.field)
+        expect(socket.sent).toEqual([])
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'WebSocket', {
+        value: originalWebSocket,
+        configurable: true
+      })
+    }
+  })
+
   it('sends the latest user input, never a later host instruction', async () => {
     const originalWebSocket = globalThis.WebSocket
     FakeWebSocket.instances = []
@@ -1372,8 +1488,8 @@ class FakeWebSocket {
     this.closeCalls.push({ code, reason })
   }
 
-  emitMessage(value: unknown) {
-    this.dispatch(new MessageEvent('message', { data: JSON.stringify(value) }))
+  emitMessage(value: AgentWebSocketServerMessage) {
+    this.dispatch(new MessageEvent('message', { data: encodeServerMessage(value) }))
   }
 
   private dispatch(event: Event) {

@@ -1,6 +1,8 @@
+import { Effect, Schema } from 'effect'
 import {
   AgentAwaitingInput,
   AgentEnd,
+  AgentEvent,
   AgentStart,
   InputCancelled,
   InputRequest,
@@ -11,6 +13,9 @@ import {
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
 import { test, expect } from '../fixtures'
+
+const encodeEvent = (event: AgentEvent) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event))
 
 const draft = {
   to: 'alex@example.com',
@@ -85,7 +90,7 @@ for (const scenario of ['submit', 'cancel', 'unsupported']) {
       await route.fulfill({
         status: 200,
         contentType: 'application/x-ndjson; charset=utf-8',
-        body: `${events.map(event => JSON.stringify(event)).join('\n')}\n`
+        body: `${events.map(event => encodeEvent(event)).join('\n')}\n`
       })
     })
 

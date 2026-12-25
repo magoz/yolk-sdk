@@ -3,9 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { Option, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 import {
   AgentEnd,
+  AgentEvent,
   AgentMessage,
   AgentStart,
   AssistantAgentMessage,
@@ -15,6 +16,9 @@ import {
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
 import { expect, test } from '../fixtures'
+
+const encodeEvent = (event: AgentEvent) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event))
 
 const decodeRequest = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -126,7 +130,7 @@ test('generated sends, Stops and transport failures preserve the transcript', as
 
         await route.fulfill({
           contentType: 'application/x-ndjson',
-          body: `${events.map(event => JSON.stringify(event)).join('\n')}\n`
+          body: `${events.map(event => encodeEvent(event)).join('\n')}\n`
         })
       })
 

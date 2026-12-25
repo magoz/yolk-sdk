@@ -368,6 +368,7 @@ const sequenced =
   yield *
   writeDurableAgentEvent({
     writer,
+    encode: Schema.encodeEffect(AgentEvent),
     event,
     streamId: `workflow:${runId}`,
     turn,
@@ -376,6 +377,11 @@ const sequenced =
 
 eventSequence = sequenced.nextEventSequence
 ```
+
+`encode` turns the event into the JSON object to save, because saved names can differ from the names
+in code (`docs/adr/0026-saved-names.md`): `Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent`
+events, `Effect.succeed` for events that already are JSON objects. If you save the result of
+`sequenceDurableAgentEvent` yourself, pass it the encoded event.
 
 A rejected write fails with `DurableAgentEventWriteError`: its `message` is the rejection's message
 (or `String(rejection)`), and `cause` is the rejection itself.
@@ -428,7 +434,7 @@ not ledgered and run again, so a re-executed batch can write a different result 
 const { stepId, attempt } = getStepMetadata()
 const executionId = `${stepId}:${attempt}:${crypto.randomUUID()}`
 
-yield * writeDurableAgentEvent({ writer, event, streamId, turn, executionId, state })
+yield * writeDurableAgentEvent({ writer, encode, event, streamId, turn, executionId, state })
 ```
 
 `@yolk-sdk/agent` clients (`reduceAgentEvents`, `applyAgentEventToChatProjection`, the
@@ -542,9 +548,16 @@ const result =
   commitThenWriteTerminalEvent({
     terminal,
     commit: persistState,
-    write: event => writeDurableAgentEvent({ writer, event, streamId, turn, state }),
+    write: event => writeDurableAgentEvent({ writer, encode, event, streamId, turn, state }),
     writeCommitError: error =>
-      writeDurableAgentEvent({ writer, event: commitErrorEvent(error), streamId, turn, state })
+      writeDurableAgentEvent({
+        writer,
+        encode,
+        event: commitErrorEvent(error),
+        streamId,
+        turn,
+        state
+      })
   })
 ```
 

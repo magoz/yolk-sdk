@@ -17,14 +17,12 @@ import {
   runRuntime,
   RuntimeRequest,
   type AppendHitlResponseRuntimeRequest,
-  type AppendInputRuntimeRequest,
-  type RuntimeSessionEventLog
+  type AppendInputRuntimeRequest
 } from '@yolk-sdk/agent/runtime'
 import { TokenBrokerRequest } from '@yolk-sdk/agent/oauth'
 import {
   AgentError,
   AgentEvent,
-  AgentMessage,
   AgentWebSocketClientMessage,
   SessionSnapshot,
   UserInput,
@@ -61,9 +59,9 @@ import { generatedSkillsetManifest } from './generated/skillset.ts'
 import {
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
+  makeRuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer,
-  runtimeEventsStorageKey,
-  type RuntimeEventLogStorage
+  runtimeEventsStorageKey
 } from './session-event-storage.ts'
 import {
   BootstrapRequest,
@@ -145,9 +143,6 @@ const tokenBrokerErrorMessage = (provider: string, status: number, body: string)
   return `Could not load ${provider} token: ${status} ${normalized}`
 }
 
-const replayHydratedMessages = (log: RuntimeSessionEventLog) =>
-  Schema.decodeUnknownEffect(Schema.Array(AgentMessage))(replayRuntimeSessionEvents(log.events))
-
 const makeFauxProviderLayer = Layer.succeed(
   LLMProvider,
   LLMProvider.of({
@@ -186,11 +181,10 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
       const withRuntime = Effect.provideService(RuntimeContext, yield* RuntimeContext)
       const sockets = new Map<string, Cloudflare.WebSocket>()
 
-      const runtimeEventLogStorage: RuntimeEventLogStorage = {
-        get: () =>
-          state.storage.get<RuntimeSessionEventLog>(runtimeEventsStorageKey).pipe(withRuntime),
-        put: log => state.storage.put(runtimeEventsStorageKey, log).pipe(withRuntime)
-      }
+      const runtimeEventLogStorage = makeRuntimeEventLogStorage(state.id.toString(), {
+        get: () => state.storage.get(runtimeEventsStorageKey).pipe(withRuntime),
+        put: saved => state.storage.put(runtimeEventsStorageKey, saved).pipe(withRuntime)
+      })
 
       const instanceScope = yield* Scope.make()
       const live = yield* Scope.provide(makeLiveDrain(), instanceScope)
@@ -491,8 +485,15 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
         ) => AppendInputRuntimeRequest | AppendHitlResponseRuntimeRequest
       ) {
         const prepareEpoch = yield* live.beginPrepare()
-        const log = yield* loadLogOrEmpty(sessionId)
-        const activeRun = latestIncompleteRuntimeRun(log.events)
+        const loaded = yield* loadLogOrEmpty(sessionId).pipe(Effect.result)
+
+        if (Predicate.isTagged(loaded, 'Failure')) {
+          yield* sendEvent(socket, toAgentError(loaded.failure))
+
+          return
+        }
+
+        const activeRun = latestIncompleteRuntimeRun(loaded.success.events)
 
         if (Option.isSome(activeRun) || (yield* driver.isActive(sessionId))) {
           yield* sendConflict(socket)
@@ -609,7 +610,7 @@ export default class YolkAgent extends Cloudflare.DurableObject<YolkAgent>()(
             interruptLatestIncompleteRun(sessionId, runtimeEventLogStorage)
           )
           const log = yield* loadLogOrEmpty(sessionId)
-          const messages = yield* replayHydratedMessages(log)
+          const messages = replayRuntimeSessionEvents(log.events)
 
           socket.serializeAttachment({ sessionId, socketId })
           sockets.set(socketId, socket)

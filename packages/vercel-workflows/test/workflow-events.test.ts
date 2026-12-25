@@ -240,6 +240,7 @@ describe('durable workflow agent events', () => {
     const writeWith = (rejection: unknown) =>
       Effect.runPromise(
         writeDurableAgentEvent({
+          encode: Effect.succeed,
           writer: new WritableStream<Uint8Array>({
             write: () => Promise.reject(rejection)
           }).getWriter(),
@@ -274,6 +275,7 @@ describe('durable workflow agent events', () => {
 
     const result = await Effect.runPromise(
       writeDurableAgentEvent({
+        encode: Effect.succeed,
         writer,
         state: makeDurableAgentEventSequencerState(),
         streamId: 'workflow:run-1',
@@ -301,6 +303,41 @@ describe('durable workflow agent events', () => {
     )
   })
 
+  it('writes the encoded event, never the event as it is in code', async () => {
+    const chunks: Array<Uint8Array> = []
+
+    const writer = new WritableStream<Uint8Array>({
+      write: chunk => {
+        chunks.push(chunk)
+      }
+    }).getWriter()
+
+    const write = (encode: (event: { readonly step: number }) => Effect.Effect<object, string>) =>
+      writeDurableAgentEvent({
+        writer,
+        encode,
+        state: makeDurableAgentEventSequencerState(),
+        streamId: 'workflow:run-1',
+        turn: 1,
+        event: { step: 1 }
+      })
+
+    const result = await Effect.runPromise(write(event => Effect.succeed({ turn: event.step })))
+    const failure = await Effect.runPromise(write(() => Effect.fail('invalid')).pipe(Effect.flip))
+
+    writer.releaseLock()
+
+    expect(result.event).toEqual({
+      turn: 1,
+      eventId: 'workflow:run-1:1:0',
+      streamId: 'workflow:run-1'
+    })
+    expect(failure).toBe('invalid')
+    expect(chunks.map(chunk => new TextDecoder().decode(chunk))).toEqual([
+      '{"turn":1,"eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
+    ])
+  })
+
   // `@yolk-sdk/agent` clients decode this exact line (its transport test reads it back): the
   // writer keeps an event's optional fields, such as the stream end usage mark.
   it('writes the stream end usage mark into the NDJSON line', async () => {
@@ -314,6 +351,7 @@ describe('durable workflow agent events', () => {
 
     await Effect.runPromise(
       writeDurableAgentEvent({
+        encode: Effect.succeed,
         writer,
         state: makeDurableAgentEventSequencerState(4),
         streamId: 'workflow:run-1',

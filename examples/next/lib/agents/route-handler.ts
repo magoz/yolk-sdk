@@ -5,10 +5,10 @@ import {
   attachmentSourceBase64,
   contentParts,
   type InputToolHandler,
+  AgentEvent,
   AgentMessage,
   AgentReasoningEffort,
   HitlResponse,
-  type AgentEvent,
   type AgentModelCapabilities,
   type ContentPart,
   type DocumentPart,
@@ -261,7 +261,7 @@ const recoverAgentStreamErrors = <R>(stream: Stream.Stream<AgentEvent, AgentStre
   )
 
 export const encodeAgentNdjsonEvent = (event: AgentEvent) =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(event).pipe(
+  Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event).pipe(
     Effect.mapError(
       error =>
         new AgentResponseEncodingError({

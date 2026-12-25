@@ -30,6 +30,18 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Next canary: events are encoded before they are saved
+
+What Yolk saves and sends does not change, but hosts have to encode events, because an upcoming
+release renames some of them in code only.
+
+- Pass `encode: Schema.encodeEffect(AgentEvent)` to `writeDurableAgentEvent`.
+- Where you write events yourself, replace `JSON.stringify(event)` with
+  `yield* Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event)` inside `Effect.gen`. Encode
+  an event before `sequenceDurableAgentEvent` if you save its result.
+- The client validates a request's messages and HITL responses before sending them. An invalid one
+  fails with `AgentTransportError` instead of reaching your server.
+
 ### Canary.196: Fastmail refuses a future-dated draft without its schedule
 
 `fastmail.send_verified_message` compares the draft's `Date`. If you save drafts dated in the future,

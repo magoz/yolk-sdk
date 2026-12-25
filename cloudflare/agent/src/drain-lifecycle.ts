@@ -205,7 +205,7 @@ export const makeLiveDrain = (options?: LiveDrainOptions) =>
             return yield* Effect.failCause(exit.cause)
           })
         ),
-      reconnect: (driver: DriverApi, sessionId: string, finalize: Effect.Effect<void>) =>
+      reconnect: <E>(driver: DriverApi, sessionId: string, finalize: Effect.Effect<void, E>) =>
         Effect.uninterruptibleMask(restore =>
           Effect.gen(function* () {
             const captured = yield* withGate(

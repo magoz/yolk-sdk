@@ -1,0 +1,13 @@
+{"_tag":"AgentStart","eventId":"run:1:1:9","createdAtMs":1781260200009,"streamId":"run:1"}
+{"_tag":"ToolApprovalGranted","toolCallId":"call_1","response":{"_tag":"ToolApprovalResponse","requestId":"approval:call_1","toolCallId":"call_1","decision":"approved","source":"user"},"eventId":"run:1:1:10","createdAtMs":1781260200010,"streamId":"run:1"}
+{"_tag":"ToolExecutionStarted","createdAtMs":1781260200011,"call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"eventId":"run:1:1:11","streamId":"run:1"}
+{"_tag":"ToolExecutionCompleted","createdAtMs":1781260200012,"call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"result":{"toolCallId":"call_1","content":"12C"},"eventId":"run:1:1:12","streamId":"run:1"}
+{"_tag":"TurnStart","turn":1,"eventId":"run:1:1:13","createdAtMs":1781260200013,"streamId":"run:1"}
+{"_tag":"LLMStreamStart","turn":1,"eventId":"run:1:1:14:step:2:a","createdAtMs":1781260200014,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"LLMTextDelta","text":"1","eventId":"run:1:1:15:step:2:a","createdAtMs":1781260200015,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"LLMTextDelta","text":"2","eventId":"run:1:1:16:step:2:a","createdAtMs":1781260200016,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"LLMTextDelta","text":"C","eventId":"run:1:1:17:step:2:a","createdAtMs":1781260200017,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"LLMStreamEnd","turn":1,"eventId":"run:1:1:18:step:2:a","createdAtMs":1781260200018,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"AssistantMessage","message":{"_tag":"Assistant","parts":[{"_tag":"Text","content":"12C"}]},"eventId":"run:1:1:19:step:2:a","createdAtMs":1781260200019,"executionId":"step:2:a","executionTurn":1,"streamId":"run:1"}
+{"_tag":"TurnEnd","turn":1,"reason":"stop","eventId":"run:1:1:20","createdAtMs":1781260200020,"streamId":"run:1"}
+{"_tag":"AgentEnd","messages":[{"_tag":"ToolResult","toolCallId":"call_1","content":"12C"},{"_tag":"Assistant","parts":[{"_tag":"Text","content":"12C"}]}],"turns":1,"usage":{"input":{"total":0},"output":{"total":0}},"eventId":"run:1:1:21","createdAtMs":1781260200021,"streamId":"run:1"}

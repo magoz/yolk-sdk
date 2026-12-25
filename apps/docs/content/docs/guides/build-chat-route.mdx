@@ -24,14 +24,24 @@ Your route should:
 ## Minimal route
 
 ```ts
-import { Effect, Layer, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { AgentEvent, AgentMessage } from '@yolk-sdk/agent/protocol'
 import { runRuntime } from '@yolk-sdk/agent/runtime'
 import { makeToolExecutorLayer, resolveTools } from '@yolk-sdk/agent/tools'
 
 const encoder = new TextEncoder()
+const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(AgentEvent))
+
+const ChatRequest = Schema.Struct({
+  sessionId: Schema.String,
+  messages: Schema.NonEmptyArray(AgentMessage),
+  model: Schema.optional(Schema.String)
+})
 
 export async function POST(request: Request) {
-  const input = await request.json()
+  const input = await Effect.runPromise(
+    Schema.decodeUnknownEffect(ChatRequest)(await request.json())
+  )
   const toolSet = await Effect.runPromise(
     resolveTools([HostToolModule], { sessionId: input.sessionId })
   )
@@ -55,9 +65,10 @@ export async function POST(request: Request) {
     start(controller) {
       Effect.runPromise(
         events.pipe(
-          Stream.runForEach(event =>
+          Stream.mapEffect(encodeEvent),
+          Stream.runForEach(line =>
             Effect.sync(() => {
-              controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+              controller.enqueue(encoder.encode(`${line}\n`))
             })
           ),
           Effect.provide(RuntimeLayer)
@@ -79,7 +90,7 @@ export async function POST(request: Request) {
 
 ## Production checklist
 
-- validate `input.messages` before calling the runtime
+- answer an invalid request with a 400 instead of letting the decode reject
 - choose tools from server-side policy, not client input
 - keep provider secrets server-side
 - map thrown stream errors to safe terminal `AgentError` events

@@ -1,8 +1,9 @@
 import { Buffer } from 'node:buffer'
-import { Option, Predicate } from 'effect'
+import { Effect, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   AgentEnd,
+  AgentEvent,
   AgentStart,
   UserMessage,
   contentParts,
@@ -10,14 +11,17 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import { test, expect } from '../fixtures'
 
+const encodeEvent = (event: AgentEvent) =>
+  Effect.runSync(Schema.encodeEffect(Schema.fromJsonString(AgentEvent))(event))
+
 const tinyPng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64'
 )
 
 const agentResponse = [
-  JSON.stringify(AgentStart.make({})),
-  JSON.stringify(AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage }))
+  encodeEvent(AgentStart.make({})),
+  encodeEvent(AgentEnd.make({ messages: [], turns: 1, usage: zeroAgentUsage }))
 ].join('\n')
 
 const capturedImageParts = (body: string) => {

@@ -87,7 +87,13 @@ import {
   type AgentMessage as AgentMessageType
 } from '../../src/protocol'
 
-const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(AgentEvent))
+
+const encodeMessage = Schema.encodeEffect(Schema.fromJsonString(AgentMessage))
+
+const encodeClientMessage = Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketClientMessage))
+
+const encodeServerMessage = Schema.encodeEffect(Schema.fromJsonString(AgentWebSocketServerMessage))
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
@@ -101,7 +107,7 @@ const decodeServerMessage = Schema.decodeUnknownEffect(AgentWebSocketServerMessa
 
 const roundTripEvent = (event: AgentEventType) =>
   Effect.gen(function* () {
-    const json = yield* encodeJson(event)
+    const json = yield* encodeEvent(event)
     const value = yield* decodeJson(json)
 
     return yield* decodeAgentEvent(value)
@@ -109,7 +115,7 @@ const roundTripEvent = (event: AgentEventType) =>
 
 const roundTripMessage = (message: AgentMessageType) =>
   Effect.gen(function* () {
-    const json = yield* encodeJson(message)
+    const json = yield* encodeMessage(message)
     const value = yield* decodeJson(json)
 
     return yield* decodeAgentMessage(value)
@@ -346,7 +352,7 @@ describe('protocol wire schemas', () => {
     Effect.gen(function* () {
       const marked = LLMStreamEnd.make({ turn: 2, usageUnavailable: true })
 
-      expect(yield* encodeJson(marked)).toBe(
+      expect(yield* encodeEvent(marked)).toBe(
         '{"_tag":"LLMStreamEnd","turn":2,"usageUnavailable":true}'
       )
       expect(yield* roundTripEvent(marked)).toEqual(marked)
@@ -356,7 +362,7 @@ describe('protocol wire schemas', () => {
       )
 
       expect(recordedBefore).toEqual(LLMStreamEnd.make({ turn: 2 }))
-      expect(yield* encodeJson(recordedBefore)).toBe('{"_tag":"LLMStreamEnd","turn":2}')
+      expect(yield* encodeEvent(recordedBefore)).toBe('{"_tag":"LLMStreamEnd","turn":2}')
     })
   )
 
@@ -445,7 +451,7 @@ describe('protocol wire schemas', () => {
 
       const decodedClientMessages = yield* Effect.forEach(clientMessages, message =>
         Effect.gen(function* () {
-          const json = yield* encodeJson(message)
+          const json = yield* encodeClientMessage(message)
           const value = yield* decodeJson(json)
 
           return yield* decodeClientMessage(value)
@@ -454,7 +460,7 @@ describe('protocol wire schemas', () => {
 
       const decodedServerMessages = yield* Effect.forEach(serverMessages, message =>
         Effect.gen(function* () {
-          const json = yield* encodeJson(message)
+          const json = yield* encodeServerMessage(message)
           const value = yield* decodeJson(json)
 
           return yield* decodeServerMessage(value)

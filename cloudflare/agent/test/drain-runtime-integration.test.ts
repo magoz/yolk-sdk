@@ -40,7 +40,6 @@ import {
   type RuntimeSessionEventLog
 } from '@yolk-sdk/agent/runtime'
 import {
-  AgentMessage,
   AgentWebSocketClientMessage,
   InputResponse,
   InputResponseInput,
@@ -56,6 +55,7 @@ import {
   ToolResult,
   UserMessage,
   type AgentEvent,
+  type AgentMessage,
   type HitlRequest
 } from '@yolk-sdk/agent/protocol'
 import { makeInputToolModule, resolveTools } from '@yolk-sdk/agent/tools'
@@ -67,6 +67,8 @@ import {
   emptyRuntimeEventLog,
   interruptLatestIncompleteRun,
   loadRuntimeEventLogOrEmpty,
+  makeRuntimeEventLogStorage,
+  type RuntimeEventLogStorage,
   makeDurableObjectSessionEventStoreLayer
 } from '../src/session-event-storage.ts'
 
@@ -150,7 +152,7 @@ const cloneValue = <A>(value: A): A => structuredClone(value)
 const makeCloningStores = () =>
   Effect.gen(function* () {
     const harness = yield* Ref.make<DurableRunStoreSnapshot | undefined>(undefined)
-    const events = yield* Ref.make<RuntimeSessionEventLog | undefined>(undefined)
+    const events = yield* Ref.make<unknown>(undefined)
 
     return {
       harness: {
@@ -159,13 +161,10 @@ const makeCloningStores = () =>
         ),
         save: (snapshot: DurableRunStoreSnapshot) => Ref.set(harness, cloneValue(snapshot))
       },
-      events: {
-        get: () =>
-          Ref.get(events).pipe(
-            Effect.map(value => (value === undefined ? undefined : cloneValue(value)))
-          ),
-        put: (log: RuntimeSessionEventLog) => Ref.set(events, cloneValue(log))
-      }
+      events: makeRuntimeEventLogStorage('session_1', {
+        get: () => Ref.get(events).pipe(Effect.map(cloneValue)),
+        put: saved => Ref.set(events, cloneValue(saved))
+      })
     }
   })
 
@@ -230,10 +229,7 @@ const makeRecordingToolLayer = (executed: Ref.Ref<ReadonlyArray<ToolCall>>) =>
   )
 
 const makeRuntimeLayer = (input: {
-  readonly eventStorage: {
-    readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-    readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
-  }
+  readonly eventStorage: RuntimeEventLogStorage
   readonly scripts: Ref.Ref<ReadonlyArray<ScriptedTurn>>
   readonly requests: Ref.Ref<ReadonlyArray<LLMRequest>>
   readonly executedTools: Ref.Ref<ReadonlyArray<ToolCall>>
@@ -246,25 +242,16 @@ const makeRuntimeLayer = (input: {
     makeDurableObjectSessionEventStoreLayer(sessionId, input.eventStorage)
   )
 
-const hydrateSnapshot = (log: RuntimeSessionEventLog) =>
-  Schema.decodeUnknownEffect(Schema.Array(AgentMessage))(
-    replayRuntimeSessionEvents(log.events)
-  ).pipe(
-    Effect.map(messages =>
-      SessionSnapshot.make({
-        revision: log.revision,
-        messages
-      })
-    )
-  )
+const snapshotOf = (log: RuntimeSessionEventLog) =>
+  SessionSnapshot.make({
+    revision: log.revision,
+    messages: replayRuntimeSessionEvents(log.events)
+  })
 
 const startOwnedAppend = (input: {
   readonly live: LiveDrain
   readonly driver: DriverApi
-  readonly eventStorage: {
-    readonly get: () => Effect.Effect<RuntimeSessionEventLog | undefined>
-    readonly put: (log: RuntimeSessionEventLog) => Effect.Effect<void>
-  }
+  readonly eventStorage: RuntimeEventLogStorage
   readonly socketId: string
   readonly request: AppendInputRuntimeRequest | AppendHitlResponseRuntimeRequest
   readonly config: RuntimeConfig
@@ -733,7 +720,7 @@ describe('Cloudflare drain-runtime composition', () => {
               expect(yield* driver.isActive(sessionId)).toBe(false)
               expect(yield* Ref.get(drainStarts)).toBe(0)
               expect(yield* Ref.get(requests)).toEqual([])
-              const snapshot = yield* hydrateSnapshot(once)
+              const snapshot = snapshotOf(once)
               expect(snapshot.revision).toBe(3)
               expect(snapshot.messages).toEqual([orphanedInput])
 
@@ -899,7 +886,7 @@ describe('Cloudflare drain-runtime composition', () => {
               ])
               expect(waiting.revision).toBe(3)
               expect(Option.isNone(latestIncompleteRuntimeRun(waiting.events))).toBe(true)
-              const snapshot = yield* hydrateSnapshot(waiting)
+              const snapshot = snapshotOf(waiting)
               expect(snapshot.revision).toBe(3)
               expect(snapshot.messages).toEqual([input, weatherAssistant])
 
