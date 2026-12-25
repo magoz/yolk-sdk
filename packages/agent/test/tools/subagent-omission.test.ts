@@ -892,7 +892,7 @@ describe('subagent omission contract', () => {
   it('omits parent_turn_id from accepted results until the getter supplies a value', () => {
     const omittedInput = Object.freeze({
       callId: 'call_accept',
-      workflowRunId: 'workflow_1'
+      hostRunId: 'workflow_1'
     } satisfies Parameters<typeof makeSubagentAcceptedToolResult>[0])
 
     const omitted = makeSubagentAcceptedToolResult(omittedInput)
@@ -905,11 +905,11 @@ describe('subagent omission contract', () => {
       'type',
       'status',
       'subagent_turn_id',
-      'workflow_run_id'
+      'host_run_id'
     ])
     expect(Object.hasOwn(omittedContent, 'parent_turn_id')).toBe(false)
     expect(JSON.stringify(omittedContent)).toBe(
-      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept","workflow_run_id":"workflow_1"}'
+      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept","host_run_id":"workflow_1"}'
     )
     expect(subagentUsageFromToolResult(omitted)).toBeUndefined()
 
@@ -917,7 +917,7 @@ describe('subagent omission contract', () => {
 
     const present = makeSubagentAcceptedToolResult({
       callId: 'call_accept_parent',
-      workflowRunId: 'workflow_2',
+      hostRunId: 'workflow_2',
       get parentTurnId() {
         reads.push('parentTurnId')
 
@@ -934,11 +934,11 @@ describe('subagent omission contract', () => {
       'type',
       'status',
       'subagent_turn_id',
-      'workflow_run_id',
+      'host_run_id',
       'parent_turn_id'
     ])
     expect(JSON.stringify(presentContent)).toBe(
-      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept_parent","workflow_run_id":"workflow_2","parent_turn_id":"parent_1"}'
+      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept_parent","host_run_id":"workflow_2","parent_turn_id":"parent_1"}'
     )
     expect(reads).toEqual(['parentTurnId', 'parentTurnId', 'parentTurnId', 'parentTurnId'])
   })

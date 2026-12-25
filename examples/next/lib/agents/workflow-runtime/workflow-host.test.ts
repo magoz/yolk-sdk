@@ -1250,7 +1250,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
         result: {
           isError: true,
           content: 'Child handle not found',
-          structuredContent: { workflow_run_id: null }
+          structuredContent: { host_run_id: null }
         }
       }
     )
@@ -1286,7 +1286,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
     expect(output.find(event => Predicate.isTagged(event, 'ToolExecutionCompleted'))).toMatchObject(
       {
         result: {
-          structuredContent: { type: 'subagent_accepted', workflow_run_id: childId(parent) }
+          structuredContent: { type: 'subagent_accepted', host_run_id: childId(parent) }
         }
       }
     )
@@ -1367,7 +1367,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
       {
         result: {
           content: expect.stringContaining('unconfirmed'),
-          structuredContent: { done: false, workflow_run_id: childId(parent) }
+          structuredContent: { done: false, host_run_id: childId(parent) }
         }
       }
     )
@@ -1408,7 +1408,7 @@ describe('actual Next Workflow host with fake external boundaries', () => {
           structuredContent: {
             type: 'subagent_observation',
             done: false,
-            workflow_run_id: childId(parent),
+            host_run_id: childId(parent),
             parent_turn_id: parent,
             tool_call_id: 'child-call'
           }

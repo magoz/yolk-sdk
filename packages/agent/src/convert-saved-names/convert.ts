@@ -274,9 +274,11 @@ const declaredKind = (content: JsonObject): SubagentContentKind => {
   return type === 'subagent_observation' ? 'Observation' : 'Finished'
 }
 
-const parentNames = {
+/** An acceptance and an observation: the child's id, its parent's, and the host's for its run. */
+const handleNames = {
   subagent_run_id: 'subagent_turn_id',
-  parent_run_id: 'parent_turn_id'
+  parent_run_id: 'parent_turn_id',
+  workflow_run_id: 'host_run_id'
 } satisfies Names
 
 const stringField = (value: JsonObject, key: string) => {
@@ -310,9 +312,9 @@ const convertKind = (
 ): Convert =>
   Match.value(kind).pipe(
     Match.when('Finished', () => object({ subagent_run_id: 'subagent_turn_id', turns: 'steps' })),
-    Match.when('Accepted', () => object(parentNames)),
+    Match.when('Accepted', () => object(handleNames)),
     Match.when('Observation', () =>
-      object(parentNames, { result: observedResult(content, calls) })
+      object(handleNames, { result: observedResult(content, calls) })
     ),
     Match.exhaustive
   )

@@ -262,7 +262,7 @@ describe('saved names', () => {
         }),
         makeSubagentAcceptedToolResult({
           callId: 'call_1',
-          workflowRunId: 'workflow-run-1',
+          hostRunId: 'workflow-run-1',
           parentTurnId: 'run:1'
         })
       ]

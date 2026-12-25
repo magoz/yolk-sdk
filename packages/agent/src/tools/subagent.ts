@@ -211,7 +211,8 @@ type SubagentAcceptedStructuredContentFields = {
   readonly type: 'subagent_accepted'
   readonly status: 'accepted'
   readonly subagent_turn_id: string
-  readonly workflow_run_id: string
+  /** The host's id of whatever runs the child (a Workflow run, a session, a link). */
+  readonly host_run_id: string
   parent_turn_id?: string
 }
 
@@ -776,14 +777,14 @@ export const makeSubagentToolResult = (input: SubagentToolResultInput) => {
 
 const subagentAcceptedStructuredContent = (input: {
   readonly callId: string
-  readonly workflowRunId: string
+  readonly hostRunId: string
   readonly parentTurnId?: string
 }): SubagentAcceptedStructuredContentFields => {
   const structuredContent: SubagentAcceptedStructuredContentFields = {
     type: 'subagent_accepted',
     status: 'accepted',
     subagent_turn_id: makeSubagentTurnId(input.callId),
-    workflow_run_id: input.workflowRunId
+    host_run_id: input.hostRunId
   }
 
   if (input.parentTurnId !== undefined) {
@@ -798,7 +799,7 @@ const subagentAcceptedStructuredContent = (input: {
  */
 export const makeSubagentAcceptedToolResult = (input: {
   readonly callId: string
-  readonly workflowRunId: string
+  readonly hostRunId: string
   readonly parentTurnId?: string
 }) =>
   ToolResult.make({

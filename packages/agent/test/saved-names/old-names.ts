@@ -38,6 +38,7 @@ const oldTags = new Map([
 const oldSubagentKeys = new Map([
   ['subagent_turn_id', 'subagent_run_id'],
   ['parent_turn_id', 'parent_run_id'],
+  ['host_run_id', 'workflow_run_id'],
   ['steps', 'turns']
 ])
 

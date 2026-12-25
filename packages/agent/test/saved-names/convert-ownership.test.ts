@@ -72,6 +72,7 @@ const without = (content: Content, key: string): Content =>
 const renames = new Map([
   ['subagent_run_id', 'subagent_turn_id'],
   ['parent_run_id', 'parent_turn_id'],
+  ['workflow_run_id', 'host_run_id'],
   ['turns', 'steps']
 ])
 
@@ -99,6 +100,8 @@ describe('a tool’s own output that looks like a subagent’s', () => {
     ['another type under the id', { ...finished, type: 'host_job', parent_run_id: 'mine' }],
     ['another id, every field', { ...finished, subagent_run_id: 'job-1', turns: 2 }],
     ['another status', { ...finished, status: 'running' }],
+    ['a run id beside another id', { ...accepted, subagent_run_id: 'x', workflow_run_id: 'mine' }],
+    ['a run id alone', { workflow_run_id: 'mine' }],
     ['a duration that does not add up', { ...finished, duration_ms: 24 }],
     ['`turns` that is no number', { ...finished, turns: ['x'] }],
     ['a usage of another form', { ...finished, usage: { tokens: 1 } }],

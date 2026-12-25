@@ -226,7 +226,7 @@ const controlFailureResult = (
       parent_turn_id: parentRunId,
       tool_call_id: childCallId,
       done: false,
-      workflow_run_id: null,
+      host_run_id: null,
       result: null
     }
   })
@@ -608,7 +608,7 @@ export async function childToolResultStep(input: {
       if (!input.lookup && input.background === true && input.child.workflowRunId !== null) {
         const accepted = {
           callId: input.callId,
-          workflowRunId: input.child.workflowRunId
+          hostRunId: input.child.workflowRunId
         }
 
         const acceptedInput =
@@ -644,7 +644,7 @@ export async function childToolResultStep(input: {
             parent_turn_id: input.parentRunId ?? null,
             tool_call_id: input.childCallId ?? input.callId,
             done: outcomeKnown,
-            workflow_run_id: input.child.workflowRunId,
+            host_run_id: input.child.workflowRunId,
             result: input.child.result
           }
         })

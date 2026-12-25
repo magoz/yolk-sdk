@@ -74,6 +74,7 @@ const foreign: Schema.JsonObject = {
   abortReason: 'max_turns',
   parent_run_id: 'theirs',
   subagent_run_id: 'not-ours',
+  workflow_run_id: 'theirs',
   nested: [{ turnId: 'theirs', parentRunId: 'theirs' }]
 }
 
@@ -103,6 +104,7 @@ const structuredContents = (toolCallId: string): ReadonlyArray<Schema.Json> => {
     subagent_turn_id: makeSubagentTurnId(toolCallId),
     parent_turn_id: 'turn-1',
     tool_call_id: 'call_0',
+    host_run_id: 'workflow-run-1',
     turns: 'the host’s own key'
   }
 
@@ -114,7 +116,7 @@ const structuredContents = (toolCallId: string): ReadonlyArray<Schema.Json> => {
       ...content(
         makeSubagentAcceptedToolResult({
           callId: 'call',
-          workflowRunId: 'workflow-run-1',
+          hostRunId: 'workflow-run-1',
           parentTurnId: 'turn-1'
         })
       ),
