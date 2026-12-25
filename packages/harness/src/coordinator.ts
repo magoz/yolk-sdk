@@ -73,12 +73,12 @@ export type Coordinator<Key, E, Reason = never> = {
 
 type Execution<E, Reason> = {
   readonly done: Deferred.Deferred<Exit.Exit<void, E>>
-  owner?: Fiber.Fiber<void>
+  owner?: Fiber.Fiber<void> | undefined
   request?: Fiber.Fiber<void>
   scope: Promotable
-  pendingWake?: Promotable
+  pendingWake?: Promotable | undefined
   stopping: boolean
-  interruptionReason?: Reason
+  interruptionReason?: Reason | undefined
 }
 
 const widerScope = (current: Promotable | undefined, next: Promotable): Promotable =>

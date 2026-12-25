@@ -339,7 +339,7 @@ export class EmailMoveInput extends Schema.Class<EmailMoveInput>('EmailMoveInput
 }) {}
 
 const moveRequiresDifferentFolder = Schema.makeFilter<{
-  readonly folder?: string
+  readonly folder?: string | undefined
   readonly destinationFolder: string
 }>(input =>
   (input.folder ?? 'INBOX') === input.destinationFolder
@@ -389,8 +389,8 @@ export class EmailModifyLabelsInput extends Schema.Class<EmailModifyLabelsInput>
 }) {}
 
 const modifyLabelsRequiresField = Schema.makeFilter<{
-  readonly addLabels?: ReadonlyArray<string>
-  readonly removeLabels?: ReadonlyArray<string>
+  readonly addLabels?: ReadonlyArray<string> | undefined
+  readonly removeLabels?: ReadonlyArray<string> | undefined
 }>(input =>
   input.addLabels === undefined && input.removeLabels === undefined
     ? {
@@ -746,9 +746,11 @@ export type EmailClientApi = {
   /** Optional host-only raw MIME attachment path. Bound actual decoded bytes while streaming,
    * preserve read flags (IMAP BODY.PEEK), cancel/release MIME streams, never base64 roundtrip.
    * POP3 may need a bounded full-message fetch. Host errors must contain codes only. */
-  readonly getAttachmentBytes?: (
-    input: EmailGetAttachmentRequest & { readonly maxBytes: number }
-  ) => Effect.Effect<EmailAttachmentBytesResult, ConnectorFileTransferError>
+  readonly getAttachmentBytes?:
+    | ((
+        input: EmailGetAttachmentRequest & { readonly maxBytes: number }
+      ) => Effect.Effect<EmailAttachmentBytesResult, ConnectorFileTransferError>)
+    | undefined
   /**
    * Optional host-only attachment stream: `getAttachmentBytes` without holding the attachment.
    * The body is the attachment's decoded bytes as the host reads them from the server (IMAP
@@ -757,16 +759,20 @@ export type EmailClientApi = {
    * with `response_too_large` (the SDK counts again), never a shorter success; `contentLength`
    * only when the host knows the decoded length. Host errors carry codes only.
    */
-  readonly streamAttachmentBytes?: (
-    input: EmailGetAttachmentRequest & { readonly maxBytes: number }
-  ) => Effect.Effect<EmailAttachmentStreamResult, ConnectorFileTransferError, Scope.Scope>
+  readonly streamAttachmentBytes?:
+    | ((
+        input: EmailGetAttachmentRequest & { readonly maxBytes: number }
+      ) => Effect.Effect<EmailAttachmentStreamResult, ConnectorFileTransferError, Scope.Scope>)
+    | undefined
   readonly listMessages: (
     input: EmailListMessagesRequest
   ) => Effect.Effect<ActionResult<EmailListMessagesOutput>, ConnectorError>
   /** Filter-aware list path. Filtered requests never fall back to listMessages. */
-  readonly listMessagesFiltered?: (
-    input: EmailListMessagesRequest
-  ) => Effect.Effect<ActionResult<EmailListMessagesOutput>, ConnectorError>
+  readonly listMessagesFiltered?:
+    | ((
+        input: EmailListMessagesRequest
+      ) => Effect.Effect<ActionResult<EmailListMessagesOutput>, ConnectorError>)
+    | undefined
   /**
    * Hosts MUST return the RFC 5322 message headers as `headers`: IMAP via `BODY.PEEK[HEADER]`,
    * POP3 via `TOP`. Return an empty array only when the server response contains no headers;
@@ -776,12 +782,16 @@ export type EmailClientApi = {
   readonly getMessage: (
     input: EmailGetMessageRequest
   ) => Effect.Effect<ActionResult<EmailGetMessageOutput>, ConnectorError>
-  readonly getAttachment?: (
-    input: EmailGetAttachmentRequest
-  ) => Effect.Effect<ActionResult<EmailGetAttachmentOutput>, ConnectorError>
-  readonly setRead?: (
-    input: EmailSetReadRequest
-  ) => Effect.Effect<ActionResult<EmailSetReadOutput>, ConnectorError>
+  readonly getAttachment?:
+    | ((
+        input: EmailGetAttachmentRequest
+      ) => Effect.Effect<ActionResult<EmailGetAttachmentOutput>, ConnectorError>)
+    | undefined
+  readonly setRead?:
+    | ((
+        input: EmailSetReadRequest
+      ) => Effect.Effect<ActionResult<EmailSetReadOutput>, ConnectorError>)
+    | undefined
   /**
    * Optional host-only IMAP flag mutation. Hosts resolve the UID from the opaque
    * `messageId` (which encodes UIDVALIDITY and UID) in `folder`, then set or clear the
@@ -790,15 +800,21 @@ export type EmailClientApi = {
    * `PERMANENTFLAGS` first and return an `ActionResult.failure` when the server does not
    * support the flag.
    */
-  readonly setFlag?: (
-    input: EmailSetFlagRequest
-  ) => Effect.Effect<ActionResult<EmailSetFlagOutput>, ConnectorError>
-  readonly trash?: (
-    input: EmailTrashRequest
-  ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>
-  readonly untrash?: (
-    input: EmailUntrashRequest
-  ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>
+  readonly setFlag?:
+    | ((
+        input: EmailSetFlagRequest
+      ) => Effect.Effect<ActionResult<EmailSetFlagOutput>, ConnectorError>)
+    | undefined
+  readonly trash?:
+    | ((
+        input: EmailTrashRequest
+      ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>)
+    | undefined
+  readonly untrash?:
+    | ((
+        input: EmailUntrashRequest
+      ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>)
+    | undefined
   /**
    * Optional host-only IMAP message relocation. Hosts resolve the UID from the opaque
    * `messageId` (which encodes UIDVALIDITY and UID) in `folder`, then move it to
@@ -809,9 +825,11 @@ export type EmailClientApi = {
    * must use destination UIDVALIDITY/UID when known; omit `messageId` and re-list the
    * destination when no reliable mapping is available, never reusing a stale source UID.
    */
-  readonly move?: (
-    input: EmailMoveRequest
-  ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>
+  readonly move?:
+    | ((
+        input: EmailMoveRequest
+      ) => Effect.Effect<ActionResult<EmailMoveMessageOutput>, ConnectorError>)
+    | undefined
   /**
    * Optional host-only IMAP keyword-label mutation. Hosts resolve the UID from the opaque
    * `messageId` (which encodes UIDVALIDITY and UID) in `folder`, then apply keyword changes
@@ -824,40 +842,56 @@ export type EmailClientApi = {
    * `messageId` plus the resulting keyword set as an Effect `Chunk` (for example via
    * `Chunk.fromIterable`), matching other `Chunk` domain outputs in this package.
    */
-  readonly modifyLabels?: (
-    input: EmailModifyLabelsRequest
-  ) => Effect.Effect<ActionResult<EmailModifyLabelsOutput>, ConnectorError>
+  readonly modifyLabels?:
+    | ((
+        input: EmailModifyLabelsRequest
+      ) => Effect.Effect<ActionResult<EmailModifyLabelsOutput>, ConnectorError>)
+    | undefined
   /**
    * Batch methods process one source folder and return one result for every requested ID. Result
    * codes are sanitized classifications only; never expose raw provider errors. `unknown` marks an
    * ambiguous outcome and `not_attempted` marks an ID the host did not try.
    */
-  readonly batchSetRead?: (
-    input: EmailBatchSetReadRequest
-  ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>
-  readonly batchSetFlag?: (
-    input: EmailBatchSetFlagRequest
-  ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>
-  readonly batchMove?: (
-    input: EmailBatchMoveRequest
-  ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>
-  readonly batchTrash?: (
-    input: EmailBatchTrashRequest
-  ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>
-  readonly batchUntrash?: (
-    input: EmailBatchUntrashRequest
-  ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>
-  readonly batchModifyLabels?: (
-    input: EmailBatchModifyLabelsRequest
-  ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>
+  readonly batchSetRead?:
+    | ((
+        input: EmailBatchSetReadRequest
+      ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>)
+    | undefined
+  readonly batchSetFlag?:
+    | ((
+        input: EmailBatchSetFlagRequest
+      ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>)
+    | undefined
+  readonly batchMove?:
+    | ((
+        input: EmailBatchMoveRequest
+      ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>)
+    | undefined
+  readonly batchTrash?:
+    | ((
+        input: EmailBatchTrashRequest
+      ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>)
+    | undefined
+  readonly batchUntrash?:
+    | ((
+        input: EmailBatchUntrashRequest
+      ) => Effect.Effect<ActionResult<EmailBatchMoveOutput>, ConnectorError>)
+    | undefined
+  readonly batchModifyLabels?:
+    | ((
+        input: EmailBatchModifyLabelsRequest
+      ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>)
+    | undefined
   /**
    * Permanently remove exactly the UID-scoped messages identified by messageIds from folder.
    * Hosts must never issue a blanket EXPUNGE and must not claim deletion from backups or provider
    * retention systems. Approval and authorization remain host policy.
    */
-  readonly deletePermanently?: (
-    input: EmailDeletePermanentlyRequest
-  ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>
+  readonly deletePermanently?:
+    | ((
+        input: EmailDeletePermanentlyRequest
+      ) => Effect.Effect<ActionResult<EmailBatchOperationOutput>, ConnectorError>)
+    | undefined
   readonly createDraft: (
     input: EmailCreateDraftRequest
   ) => Effect.Effect<ActionResult<EmailCreateDraftOutput>, ConnectorError>
@@ -1620,7 +1654,7 @@ type EmailBatchOutputContract = {
   readonly results: ReadonlyArray<{
     readonly messageId: string
     readonly status: EmailBatchOperationStatus
-    readonly folder?: string
+    readonly folder?: string | undefined
   }>
   readonly summary: {
     readonly requested: number

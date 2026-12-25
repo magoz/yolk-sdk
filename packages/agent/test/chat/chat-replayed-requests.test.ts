@@ -1,6 +1,6 @@
 import { Effect, Layer, Match, Predicate, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentAwaitingInput,
   AssistantAgentMessage,
@@ -530,7 +530,8 @@ describe('a request for a call still pending', () => {
     "adds a later step's call that reuses the id, leaving the settled one (%s)",
     replay => {
       const kind = question()
-      const settle = kind.settles[0]
+      const [settle] = kind.settles
+      assert(settle !== undefined)
 
       const later = ToolCall.make({ id: toolCallId, name: 'question', params: { topic: 'city' } })
 

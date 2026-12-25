@@ -44,17 +44,17 @@ export type RuntimeTranscript = readonly [AgentMessage, ...Array<AgentMessage>]
 export type RuntimeConfig = {
   readonly systemPrompt: string
   readonly tools: ReadonlyArray<ToolDef>
-  readonly hitlResponses?: ReadonlyArray<HitlResponse>
+  readonly hitlResponses?: ReadonlyArray<HitlResponse> | undefined
   /** Server-side input validators by tool name (from ResolvedToolSet.inputs). */
-  readonly inputs?: Readonly<Record<string, InputToolHandler>>
+  readonly inputs?: Readonly<Record<string, InputToolHandler>> | undefined
   /** Server-side interaction preflight by tool name (from ResolvedToolSet.interactions). */
-  readonly interactions?: Readonly<Record<string, InteractionPreflight>>
-  readonly interactionHost?: InteractionHost
+  readonly interactions?: Readonly<Record<string, InteractionPreflight>> | undefined
+  readonly interactionHost?: InteractionHost | undefined
   /** Change previewers by tool name (from ResolvedToolSet.approvalPreviews). */
   readonly approvalPreviews?: Readonly<Record<string, ToolApprovalPreviewer>>
   readonly model: string
-  readonly reasoningEffort?: AgentReasoningEffort
-  readonly capabilities?: AgentModelCapabilities
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
+  readonly capabilities?: AgentModelCapabilities | undefined
   /** Forwarded as `LLMRequest.cacheKey`; typically the session id. */
   readonly cacheKey?: string
   /** Host instructions kept current in the conversation (ADR 0007), for example
@@ -72,13 +72,13 @@ export type RuntimeRequest = Data.TaggedEnum<{
     readonly sessionId: string
     readonly input: AgentMessage
     readonly turnId: string
-    readonly expectedRevision?: SessionRevision
+    readonly expectedRevision?: SessionRevision | undefined
   }
   readonly AppendHitlResponse: {
     readonly sessionId: string
     readonly response: HitlResponse
     readonly turnId: string
-    readonly expectedRevision?: SessionRevision
+    readonly expectedRevision?: SessionRevision | undefined
   }
 }>
 

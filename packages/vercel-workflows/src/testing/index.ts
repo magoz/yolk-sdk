@@ -143,7 +143,7 @@ export type TestWorkflowWorldOptions = {
    * before the kept one starts (the platform may run them concurrently), so a discarded body that
    * never settles blocks the step.
    */
-  readonly discardStepExecution?: (step: TestWorkflowStepMetadata) => boolean
+  readonly discardStepExecution?: ((step: TestWorkflowStepMetadata) => boolean) | undefined
 }
 
 export type TestWorkflowStepFunction<TArgs extends ReadonlyArray<unknown>, TResult> = ((

@@ -49,7 +49,7 @@ export class UnsupportedFileFormatError extends Schema.TaggedError<UnsupportedFi
     mediaType: Schema.String
   }
 ) {
-  get message(): string {
+  override get message(): string {
     return `Unsupported file format: ${this.filename}`
   }
 }
@@ -75,7 +75,7 @@ export class SheetJsUnavailableError extends Schema.TaggedError<SheetJsUnavailab
     cause: Schema.optional(Schema.Unknown)
   }
 ) {
-  get message(): string {
+  override get message(): string {
     const problem = Match.value(this.reason).pipe(
       Match.when('missing', () => 'SheetJS (xlsx) is not installed'),
       Match.when(

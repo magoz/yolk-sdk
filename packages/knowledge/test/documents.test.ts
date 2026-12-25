@@ -172,8 +172,8 @@ describe('knowledge searching', () => {
           replacedChunkCount = input.chunks.length
         }),
       markDocumentReady: (input: {
-        readonly title?: string
-        readonly summary?: string
+        readonly title?: string | undefined
+        readonly summary?: string | undefined
         readonly chunkCount: number
       }) =>
         Effect.succeed({

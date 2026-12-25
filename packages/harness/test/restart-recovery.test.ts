@@ -89,7 +89,7 @@ const forwardDurableOptions = (options: {
   readonly load: Effect.Effect<DurableRunStoreSnapshot | undefined>
   readonly save: (snapshot: DurableRunStoreSnapshot) => Effect.Effect<void>
   readonly drain?: Drain
-  readonly maxResumeAttempts?: number
+  readonly maxResumeAttempts?: number | undefined
 }) => makeDurableObjectDriverLayer(options)
 
 const _omittedDriver = () => makeDriverLayer()

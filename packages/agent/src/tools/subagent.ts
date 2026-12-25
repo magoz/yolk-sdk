@@ -50,9 +50,9 @@ export type SubagentToolParams = {
   readonly description: string
   readonly prompt: string
   readonly subagent_type: string
-  readonly model?: string
+  readonly model?: string | undefined
   readonly reasoning_effort?: AgentReasoningEffort
-  readonly background?: boolean
+  readonly background?: boolean | undefined
 }
 
 export type SubagentDefinition = {
@@ -93,7 +93,7 @@ export type SubagentExecutionInput<Context> = {
 
 export type SubagentToolOptions<Context> = SubagentRuntimeSelectionOptions & {
   readonly subagents: ReadonlyArray<SubagentDefinition>
-  readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
+  readonly isEnabled?: ((context: Context) => Effect.Effect<boolean, ToolRegistryError>) | undefined
   readonly execute: (input: SubagentExecutionInput<Context>) => Effect.Effect<ToolResult, ToolError>
 }
 
@@ -101,7 +101,7 @@ export type SubagentTurnError = {
   readonly code: AgentErrorCode
   readonly message: string
   readonly retryable: boolean
-  readonly provider?: ProviderErrorInfo
+  readonly provider?: ProviderErrorInfo | undefined
 }
 
 export type SubagentTurnStatus = 'completed' | 'awaiting_input' | 'error'
@@ -124,12 +124,12 @@ export type SubagentToolResultInput = {
   readonly startedAtMs: number
   readonly endedAtMs: number
   readonly model: string
-  readonly reasoningEffort?: AgentReasoningEffort
-  readonly usage?: AgentUsage
-  readonly steps?: number
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
+  readonly usage?: AgentUsage | undefined
+  readonly steps?: number | undefined
   readonly status?: SubagentTurnStatus
-  readonly requests?: ReadonlyArray<HitlRequest>
-  readonly error?: SubagentTurnError
+  readonly requests?: ReadonlyArray<HitlRequest> | undefined
+  readonly error?: SubagentTurnError | undefined
   readonly isError?: boolean
 }
 
@@ -152,15 +152,15 @@ type SubagentProviderMetadataFields = {
 
 type SubagentUsageInputMetadataFields = {
   readonly total: number
-  uncached?: number
-  cache_read?: number
-  cache_write?: number
+  uncached?: number | undefined
+  cache_read?: number | undefined
+  cache_write?: number | undefined
 }
 
 type SubagentUsageOutputMetadataFields = {
   readonly total: number
-  text?: number
-  reasoning?: number
+  text?: number | undefined
+  reasoning?: number | undefined
 }
 
 type SubagentUsageMetadataFields = {

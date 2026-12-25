@@ -17,7 +17,7 @@ const SearchKnowledgeActionLayer = Layer.mergeAll(
 
 export const searchUserKnowledgeAction = async (input: {
   readonly query: string
-  readonly limit?: number
+  readonly limit?: number | undefined
 }): Promise<KnowledgeSearchActionResult> => {
   await cookies()
 

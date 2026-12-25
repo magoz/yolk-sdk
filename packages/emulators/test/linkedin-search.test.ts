@@ -84,7 +84,7 @@ type CallOptions = {
   readonly authorization?: string | null
   readonly contentType?: string
   readonly origin?: string
-  readonly headers?: Readonly<Record<string, string>>
+  readonly headers?: Readonly<Record<string, string>> | undefined
   readonly handler?: (request: Request) => Promise<Response>
 }
 
@@ -109,7 +109,9 @@ const call = (
   const requestUrl =
     options.origin === undefined ? url : url.replace(/^https:\/\/[^/]+/, options.origin)
 
-  return (options.handler ?? target.fetch)(new Request(requestUrl, { method, headers, body }))
+  return (options.handler ?? target.fetch)(
+    new Request(requestUrl, { method, headers, body: body ?? null })
+  )
 }
 
 /** The search body the connector sends. */
@@ -316,7 +318,7 @@ const replay = async (target: LinkedInSearchEmulator, fixture: Fixture) => {
       new Request(exchange.request.url, {
         method: exchange.request.method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
+        body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
       })
     )
 
@@ -1286,7 +1288,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${exa}/_emulate/${path}`, {
           method,
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
         })
       )
 

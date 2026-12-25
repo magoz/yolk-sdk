@@ -222,8 +222,8 @@ const applyModelStepEvent = (acc: ModelStepCollection, event: AgentEvent): Model
 export const collectModelStepAttempt = <E, R, E2 = never, R2 = never>(
   stream: Stream.Stream<AgentEvent, E, R>,
   options?: {
-    readonly onEvent?: (event: AgentEvent) => Effect.Effect<void, E2, R2>
-    readonly initialUsage?: AgentUsage
+    readonly onEvent?: ((event: AgentEvent) => Effect.Effect<void, E2, R2>) | undefined
+    readonly initialUsage?: AgentUsage | undefined
   }
 ): Effect.Effect<CollectModelStepAttemptResult<E, E2>, E | E2, R | R2> =>
   Effect.gen(function* () {

@@ -61,20 +61,20 @@ export type StreamAgentEventsRequest = {
   readonly endpoint?: string
   readonly sessionId: string
   readonly messages: AgentTranscript
-  readonly hitlResponses?: ReadonlyArray<HitlResponse>
-  readonly model?: string
-  readonly reasoningEffort?: AgentReasoningEffort
-  readonly signal?: AbortSignal
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
-  readonly onResponse?: (response: AgentHttpResponseInfo) => void
+  readonly hitlResponses?: ReadonlyArray<HitlResponse> | undefined
+  readonly model?: string | undefined
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
+  readonly signal?: AbortSignal | undefined
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
+  readonly onResponse?: ((response: AgentHttpResponseInfo) => void) | undefined
 }
 
 export type StreamAgentTurnEventsRequest = {
   readonly endpoint: string
-  readonly startIndex?: number
-  readonly signal?: AbortSignal
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
-  readonly onResponse?: (response: AgentHttpResponseInfo) => void
+  readonly startIndex?: number | undefined
+  readonly signal?: AbortSignal | undefined
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
+  readonly onResponse?: ((response: AgentHttpResponseInfo) => void) | undefined
 }
 
 export type StreamAgentTurnHitlResponseEventsRequest = {
@@ -87,10 +87,10 @@ export type StreamAgentTurnHitlResponseEventsRequest = {
    * write `endpoint` absolute, `//host/path` or `/path` (a path-relative one resolves against the
    * root), and expect its query re-serialized (`%20` becomes `+`).
    */
-  readonly pause?: string
-  readonly signal?: AbortSignal
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
-  readonly onResponse?: (response: AgentHttpResponseInfo) => void
+  readonly pause?: string | undefined
+  readonly signal?: AbortSignal | undefined
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
+  readonly onResponse?: ((response: AgentHttpResponseInfo) => void) | undefined
 }
 
 export type StreamAgentEventHandler = (event: AgentEventType, count: number) => void
@@ -101,9 +101,9 @@ export type AgentTurnIdleReconnectOptions = {
 }
 
 export type AgentTurnContinuationOptions = {
-  readonly continuationLimit?: number
-  readonly idleReconnect?: AgentTurnIdleReconnectOptions
-  readonly onEvent?: StreamAgentEventHandler
+  readonly continuationLimit?: number | undefined
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions | undefined
+  readonly onEvent?: StreamAgentEventHandler | undefined
 }
 
 export type StreamAgentEventsUntilTerminalRequest = StreamAgentEventsRequest &
@@ -120,7 +120,7 @@ export type StreamAgentTurnHitlResponseEventsUntilTerminalRequest =
 
 export type CancelAgentTurnRequest = {
   readonly endpoint: string
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
 }
 
 export type SubmitToolApprovalResponseRequest = StreamAgentEventsRequest & {
@@ -147,9 +147,9 @@ export type AgentHttpResponseInfo = {
 export type StreamCloudflareAgentEventsRequest = {
   readonly webSocketUrl: string
   readonly messages: AgentTranscript
-  readonly hitlResponses?: ReadonlyArray<HitlResponse>
-  readonly model?: string
-  readonly reasoningEffort?: AgentReasoningEffort
+  readonly hitlResponses?: ReadonlyArray<HitlResponse> | undefined
+  readonly model?: string | undefined
+  readonly reasoningEffort?: AgentReasoningEffort | undefined
   readonly signal?: AbortSignal
 }
 
@@ -931,8 +931,8 @@ const agentEvents = <E, R>(signals: Stream.Stream<AgentStreamSignal, E, R>) =>
 
 const streamAgentSignals = <E>(
   request: {
-    readonly signal?: AbortSignal
-    readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
+    readonly signal?: AbortSignal | undefined
+    readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
   },
   response: Effect.Effect<HttpClientResponse.HttpClientResponse, E, HttpClient.HttpClient>
 ) =>
@@ -991,9 +991,9 @@ type AgentTurnContinuationInput = AgentTurnContinuationOptions & {
   readonly startIndex: number | undefined
   readonly countOffset: number
   readonly terminal: boolean
-  readonly signal?: AbortSignal
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
-  readonly onResponse?: (response: AgentHttpResponseInfo) => void
+  readonly signal?: AbortSignal | undefined
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
+  readonly onResponse?: ((response: AgentHttpResponseInfo) => void) | undefined
 }
 
 const missingAgentTurnContinuationEndpointError = () =>
@@ -1066,8 +1066,8 @@ const drainAgentEventStream = (input: {
   readonly queue: Queue.Enqueue<AgentEventType>
   readonly stream: Stream.Stream<AgentStreamSignal, AgentTransportError, never>
   readonly countOffset: number
-  readonly idleReconnect?: AgentTurnIdleReconnectOptions
-  readonly onEvent?: StreamAgentEventHandler
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions | undefined
+  readonly onEvent?: StreamAgentEventHandler | undefined
 }): Effect.Effect<AgentEventChunkResult, AgentTransportError, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Scope.make()
@@ -1123,10 +1123,10 @@ const streamAgentTurnContinuationChunk = (input: {
   readonly startIndex: number | undefined
   readonly countOffset: number
   readonly signal: AbortSignal | undefined
-  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient>
-  readonly onResponse?: (response: AgentHttpResponseInfo) => void
-  readonly onEvent?: StreamAgentEventHandler
-  readonly idleReconnect?: AgentTurnIdleReconnectOptions
+  readonly httpClientLayer?: Layer.Layer<HttpClient.HttpClient> | undefined
+  readonly onResponse?: ((response: AgentHttpResponseInfo) => void) | undefined
+  readonly onEvent?: StreamAgentEventHandler | undefined
+  readonly idleReconnect?: AgentTurnIdleReconnectOptions | undefined
 }): Effect.Effect<AgentEventChunkResult, AgentTransportError, Scope.Scope> =>
   drainAgentEventStream({
     queue: input.queue,

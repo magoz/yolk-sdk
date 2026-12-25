@@ -1032,13 +1032,15 @@ const isReadableWorkspacePath = (context: ResolverContext, absolutePath: string)
 // The compiler APIs receive a host that cannot see outside the workspace:
 // file probes, reads, and directory scans return empty answers off-root, and
 // realpath never follows links (results are vetted by component checks).
-const resolutionHost = (context: ResolverContext): ts.ModuleResolutionHost => ({
-  fileExists: file => isReadableWorkspacePath(context, file) && ts.sys.fileExists(file),
-  readFile: file => (isReadableWorkspacePath(context, file) ? ts.sys.readFile(file) : undefined),
-  directoryExists: dir => isReadableWorkspacePath(context, dir) && ts.sys.directoryExists(dir),
+const resolutionHost = (context: ResolverContext) => ({
+  fileExists: (file: string) => isReadableWorkspacePath(context, file) && ts.sys.fileExists(file),
+  readFile: (file: string) =>
+    isReadableWorkspacePath(context, file) ? ts.sys.readFile(file) : undefined,
+  directoryExists: (dir: string) =>
+    isReadableWorkspacePath(context, dir) && ts.sys.directoryExists(dir),
   getCurrentDirectory: () => context.root,
-  realpath: file => file,
-  getDirectories: dir =>
+  realpath: (file: string) => file,
+  getDirectories: (dir: string) =>
     isReadableWorkspacePath(context, dir) && ts.sys.directoryExists(dir)
       ? readdirSync(dir, { withFileTypes: true })
           .filter(entry => entry.isDirectory() && !entry.isSymbolicLink())

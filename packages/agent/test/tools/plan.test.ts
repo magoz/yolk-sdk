@@ -227,7 +227,12 @@ type LinkToolOptions = {
 /** Toggles a plan store outage: every operation fails while `down`; with `getsLeft`, `get`
  * starts failing once that many more reads succeeded.
  */
-type Outage = { down: boolean; getsLeft?: number; claimDown?: boolean; fenceDown?: boolean }
+type Outage = {
+  down: boolean
+  getsLeft?: number | undefined
+  claimDown?: boolean
+  fenceDown?: boolean
+}
 
 const withOutage = (store: ToolPlanStore, outage: Outage): ToolPlanStore => {
   const down = () => new ToolPlanStoreError({ cause: 'storage', message: 'database is down' })

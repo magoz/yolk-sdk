@@ -22,9 +22,9 @@ export type FileInput = {
 
 export type ExtractedFileMetadata = {
   readonly format: ExtractedFileFormat
-  readonly title?: string
-  readonly pageCount?: number
-  readonly sheetNames?: ReadonlyArray<string>
+  readonly title?: string | undefined
+  readonly pageCount?: number | undefined
+  readonly sheetNames?: ReadonlyArray<string> | undefined
 }
 
 export type ExtractedFile = {

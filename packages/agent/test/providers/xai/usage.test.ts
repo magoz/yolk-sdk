@@ -393,13 +393,11 @@ describe('xAI Grok subscription usage', () => {
         'ProviderSubscriptionUsageRateLimitError',
         'ProviderSubscriptionUsageResponseError'
       ])
-      expect(Result.isFailure(results[2]) && results[2].failure).toMatchObject({
-        category: 'http',
-        status: 412
+      expect(results[2]).toMatchObject({
+        _tag: 'Failure',
+        failure: { category: 'http', status: 412 }
       })
-      expect(Result.isFailure(results[3]) && results[3].failure).toMatchObject({
-        retryAfterMs: 120_000
-      })
+      expect(results[3]).toMatchObject({ _tag: 'Failure', failure: { retryAfterMs: 120_000 } })
       expect(JSON.stringify(results)).not.toContain('private')
       expect(JSON.stringify(results)).not.toContain('No personal team')
     })

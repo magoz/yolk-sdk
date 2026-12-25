@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentEnd,
   AgentStart,
@@ -157,6 +157,8 @@ describe('chat projection identity', () => {
 
     // The newer execution's start removes the older one's message and nothing else.
     const [restart, ...rest] = stepEvents(1, 2)
+    assert(restart !== undefined)
+
     const restarted = stepAgentChatProjection(superseded, restart).projection
 
     expect(restarted.chatMessages).toHaveLength(start.chatMessages.length)
@@ -305,6 +307,7 @@ describe('chat projection identity', () => {
   it('says whether the message ids changed', () => {
     const start = projectionOf(history(3))
     const [streamStart, ...deltas] = stepEvents(1).slice(0, 3)
+    assert(streamStart !== undefined)
 
     const started = stepAgentChatProjectionAll(start, [streamStart, ...deltas.slice(0, 1)])
 

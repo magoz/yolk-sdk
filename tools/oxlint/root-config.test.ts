@@ -204,7 +204,7 @@ describe('root Oxlint config reachability', () => {
       upstreamCompilerRules['unsupported-syntax']
     )
     expect(hooksCompat.rules['use-memo']).toBe(upstreamCompilerRules['use-memo'])
-    expect(Predicate.isFunction(hooksCompat.rules['purity'].create)).toBe(true)
+    expect(Predicate.isFunction(hooksCompat.rules['purity']?.create)).toBe(true)
     expect(reactCompat.rules['no-deprecated']).toBe(react.rules['no-deprecated'])
     expect(COMPILER_RULES.map(([, severity]) => severity)).toEqual([
       'error',

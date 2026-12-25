@@ -211,8 +211,8 @@ type KnowledgeContextParams = typeof KnowledgeContextParams.Type
 
 export type KnowledgeListHandler = (input: {
   readonly userId: string
-  readonly query?: string
-  readonly availability?: KnowledgeAvailability
+  readonly query?: string | undefined
+  readonly availability?: KnowledgeAvailability | undefined
   readonly limit: number
 }) => Effect.Effect<ReadonlyArray<KnowledgeDocumentSummary>, KnowledgeToolError>
 
@@ -220,15 +220,15 @@ export type KnowledgeSearchHandler = (input: {
   readonly userId: string
   readonly query: string
   readonly limit: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
   readonly contextChunks: number
 }) => Effect.Effect<ReadonlyArray<KnowledgeSearchResult>, KnowledgeToolError>
 
 export type KnowledgeContextHandler = (input: {
   readonly userId: string
   readonly documentId: string
-  readonly chunkId?: string
-  readonly position?: number
+  readonly chunkId?: string | undefined
+  readonly position?: number | undefined
   readonly before: number
   readonly after: number
   readonly maxChars: number

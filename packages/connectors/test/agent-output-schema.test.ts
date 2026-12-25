@@ -47,7 +47,7 @@ const options = { integration: makeIntegration({ connectorId: 'test' }), layer: 
 
 type ActionOutputs = {
   readonly id: string
-  readonly description?: string
+  readonly description?: string | undefined
   readonly actions: ReadonlyArray<{ readonly id: string; readonly outputSchema: Schema.Top }>
 }
 

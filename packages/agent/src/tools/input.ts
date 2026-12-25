@@ -28,9 +28,9 @@ export type MakeInputToolOptions<ResponseSchema extends SyncSchema> = {
   /** Original server Effect Schema validating JSON user payloads. Never lowered for execution. */
   readonly response: ResponseSchema
   /** Stable app-owned renderer key. Defaults to 'custom'. */
-  readonly renderer?: string
-  readonly title?: string
-  readonly inputDescription?: string
+  readonly renderer?: string | undefined
+  readonly title?: string | undefined
+  readonly inputDescription?: string | undefined
   /** Model-visible content projection from the original JSON payload. Defaults to JSON text. */
   readonly formatContent?: InputContentFormatter
 }
@@ -50,16 +50,16 @@ type InputToolDefFields = {
 
 type InputDescriptorFields = {
   kind: string
-  title?: string
+  title?: string | undefined
   description?: string
-  schema?: ToolJsonSchema
+  schema?: ToolJsonSchema | undefined
 }
 
 const inputDescriptorFor = (options: {
-  readonly renderer?: string
-  readonly title?: string
-  readonly inputDescription?: string
-  readonly schema?: ToolJsonSchema
+  readonly renderer?: string | undefined
+  readonly title?: string | undefined
+  readonly inputDescription?: string | undefined
+  readonly schema?: ToolJsonSchema | undefined
 }) => {
   const fields: InputDescriptorFields = {
     kind: options.renderer ?? 'custom'
@@ -86,10 +86,10 @@ const inputDescriptorFor = (options: {
 export const makeInputToolDef = (input: {
   readonly name: string
   readonly description: string
-  readonly renderer?: string
-  readonly title?: string
-  readonly inputDescription?: string
-  readonly schema?: ToolJsonSchema
+  readonly renderer?: string | undefined
+  readonly title?: string | undefined
+  readonly inputDescription?: string | undefined
+  readonly schema?: ToolJsonSchema | undefined
   readonly callParameters?: ToolJsonSchema
 }): ToolDef => {
   type AdvertiseInputDefFields = {

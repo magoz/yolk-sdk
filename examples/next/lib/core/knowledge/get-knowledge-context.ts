@@ -69,8 +69,8 @@ const truncateText = (text: string, maxChars: number) => {
 export const getKnowledgeContext = (input: {
   readonly userId: string
   readonly documentId: string
-  readonly chunkId?: string
-  readonly position?: number
+  readonly chunkId?: string | undefined
+  readonly position?: number | undefined
   readonly before?: number
   readonly after?: number
   readonly maxChars?: number

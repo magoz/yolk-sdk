@@ -36,7 +36,7 @@ export type AgentExecution<Output> = {
   /** Reducer output it produced or replaced, for removal. */
   readonly output: ReadonlyArray<Output>
   /** Its `AssistantMessage`, while its step may still be reconciled with the committed answer. */
-  readonly answer?: AssistantAgentMessage
+  readonly answer?: AssistantAgentMessage | undefined
 }
 
 /**

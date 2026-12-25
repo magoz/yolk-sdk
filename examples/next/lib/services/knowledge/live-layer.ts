@@ -33,7 +33,7 @@ type KnowledgeFileKind =
 
 export type CreateR2PresignedUploadInput = {
   readonly storageKey: string
-  readonly mediaType?: string
+  readonly mediaType?: string | undefined
   readonly expiresIn?: number
 }
 

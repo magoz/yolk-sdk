@@ -594,9 +594,9 @@ export class GmailUpdateLabelInput extends Schema.Class<GmailUpdateLabelInput>(
 }) {}
 
 const updateLabelRequiresField = Schema.makeFilter<{
-  readonly name?: string
-  readonly messageListVisibility?: string
-  readonly labelListVisibility?: string
+  readonly name?: string | undefined
+  readonly messageListVisibility?: string | undefined
+  readonly labelListVisibility?: string | undefined
 }>(input =>
   input.name === undefined &&
   input.messageListVisibility === undefined &&
@@ -3163,8 +3163,8 @@ class GmailModifyLabelsRequestBody extends Schema.Class<GmailModifyLabelsRequest
 
 const gmailBatchModifyLabelsActionInput = Schema.Struct(GmailBatchModifyLabelsInput.fields).check(
   Schema.makeFilter<{
-    readonly addLabelIds?: ReadonlyArray<string>
-    readonly removeLabelIds?: ReadonlyArray<string>
+    readonly addLabelIds?: ReadonlyArray<string> | undefined
+    readonly removeLabelIds?: ReadonlyArray<string> | undefined
   }>(input =>
     input.addLabelIds === undefined && input.removeLabelIds === undefined
       ? {

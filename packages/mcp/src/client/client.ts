@@ -112,9 +112,9 @@ export type McpClientOptions = {
 export type McpResolvedTool = {
   readonly serverName: string
   readonly mcpToolName: string
-  readonly title?: string
+  readonly title?: string | undefined
   readonly outputSchema?: unknown
-  readonly annotations?: McpToolAnnotations
+  readonly annotations?: McpToolAnnotations | undefined
   readonly def: ReturnType<typeof mcpToolToToolDef>
 }
 
@@ -1087,8 +1087,13 @@ const compileOutputValidator = (
 ): OutputValidator | undefined => {
   if (tool.outputSchema === undefined) return undefined
 
+  const { $schema, ...schema } = tool.outputSchema
+
   try {
-    return fromJsonSchema(tool.outputSchema, options?.sdk?.jsonSchemaValidator)['~standard']
+    return fromJsonSchema(
+      $schema === undefined ? schema : { ...schema, $schema },
+      options?.sdk?.jsonSchemaValidator
+    )['~standard']
   } catch (error) {
     throw new ProtocolError(
       ProtocolErrorCode.InvalidParams,

@@ -146,9 +146,9 @@ export type MakeInteractionToolOptions<
    */
   readonly response: ResponseSchema
   /** Stable app-owned renderer key. Defaults to 'custom'. */
-  readonly renderer?: string
-  readonly title?: string
-  readonly interactionDescription?: string
+  readonly renderer?: string | undefined
+  readonly title?: string | undefined
+  readonly interactionDescription?: string | undefined
   /** Server-defined named actions. At least one action is required. */
   readonly actions: Readonly<
     Record<
@@ -175,16 +175,16 @@ type InteractionActionDescriptorFields = {
 
 type InteractionDescriptorFields = {
   kind: string
-  title?: string
+  title?: string | undefined
   description?: string
   schema?: ToolJsonSchema
   actions: readonly [InteractionActionDescriptor, ...Array<InteractionActionDescriptor>]
 }
 
 const interactionDescriptorFor = (options: {
-  readonly renderer?: string
-  readonly title?: string
-  readonly interactionDescription?: string
+  readonly renderer?: string | undefined
+  readonly title?: string | undefined
+  readonly interactionDescription?: string | undefined
   readonly schema?: ToolJsonSchema
   readonly actions: readonly [InteractionActionDescriptor, ...Array<InteractionActionDescriptor>]
 }) => {

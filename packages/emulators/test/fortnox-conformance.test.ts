@@ -6,7 +6,7 @@
  * and the default emulator must answer every read case fixture request with the recorded answer,
  * byte for byte. Tests may import SDK packages; the emulator source never does.
  */
-import { Effect, Layer, Predicate } from 'effect'
+import { Effect, Layer, Predicate, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
@@ -417,7 +417,7 @@ describe('disagreement drill (quirk knobs)', () => {
 })
 
 /** A 200 answer for exactly one `GET` path: every emulator answers it with `body` instead. */
-const answer = (path: string, body: FortnoxFault['body']): FortnoxFault => ({
+const answer = (path: string, body: Schema.Json): FortnoxFault => ({
   kind: 'status',
   status: 200,
   body,

@@ -265,10 +265,12 @@ type AnthropicRequestBody = {
   readonly system: ReadonlyArray<AnthropicSystemBlock>
   readonly messages: ReadonlyArray<AnthropicMessage>
   readonly max_tokens: number
-  readonly output_config?: {
-    readonly effort: AnthropicEffort
-  }
-  readonly thinking?: AnthropicThinkingRequest
+  readonly output_config?:
+    | {
+        readonly effort: AnthropicEffort
+      }
+    | undefined
+  readonly thinking?: AnthropicThinkingRequest | undefined
   readonly stream?: true
   readonly tools?: ReadonlyArray<AnthropicTool>
   readonly tool_choice?: { readonly type: 'none' }

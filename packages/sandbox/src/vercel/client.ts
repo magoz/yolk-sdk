@@ -69,11 +69,11 @@ export type VercelSandboxCreateInput = {
   readonly timeoutMs: number
   readonly resources: SandboxResources
   readonly environment: VercelSandboxEnvironment
-  readonly env?: Readonly<Record<string, string>>
+  readonly env?: Readonly<Record<string, string>> | undefined
   readonly persistent: boolean
-  readonly snapshotExpirationMs?: number
-  readonly keepLastSnapshots?: SandboxSnapshotRetention
-  readonly networkPolicy?: VercelNetworkPolicy
+  readonly snapshotExpirationMs?: number | undefined
+  readonly keepLastSnapshots?: SandboxSnapshotRetention | undefined
+  readonly networkPolicy?: VercelNetworkPolicy | undefined
 }
 
 export type VercelSandboxGetInput = {
@@ -247,14 +247,7 @@ const toHandle = (sandbox: VercelSdkSandbox): VercelSandboxHandle => ({
   domain: port => sandbox.domain(port)
 })
 
-const envObject = (env?: Readonly<Record<string, string>>) =>
-  env === undefined ? undefined : Object.fromEntries(Object.entries(env))
-
-const retentionObject = (retention?: SandboxSnapshotRetention) => {
-  if (retention === undefined) {
-    return undefined
-  }
-
+const retentionObject = (retention: SandboxSnapshotRetention) => {
   const value: VercelSnapshotRetentionPayload = {
     count: retention.count
   }
@@ -282,17 +275,41 @@ type BasicAuthGitSource = AnonymousGitSource & {
   readonly password: string
 }
 
-const commonCreateOptions = (input: VercelSandboxCreateInput) => ({
-  name: input.name,
-  ports: [...input.ports],
-  timeout: input.timeoutMs,
-  resources: { vcpus: input.resources.vcpus },
-  env: envObject(input.env),
-  persistent: input.persistent,
-  networkPolicy: input.networkPolicy,
-  snapshotExpiration: input.snapshotExpirationMs,
-  keepLastSnapshots: retentionObject(input.keepLastSnapshots)
-})
+type CommonCreateOptions = {
+  readonly name: string
+  readonly ports: Array<number>
+  readonly timeout: number
+  readonly resources: { readonly vcpus: number }
+  readonly persistent: boolean
+  env?: Record<string, string>
+  networkPolicy?: NetworkPolicy
+  snapshotExpiration?: number
+  keepLastSnapshots?: VercelSnapshotRetentionPayload
+}
+
+const commonCreateOptions = (input: VercelSandboxCreateInput) => {
+  const options: CommonCreateOptions = {
+    name: input.name,
+    ports: [...input.ports],
+    timeout: input.timeoutMs,
+    resources: { vcpus: input.resources.vcpus },
+    persistent: input.persistent
+  }
+
+  if (input.env !== undefined) options.env = { ...input.env }
+
+  if (input.networkPolicy !== undefined) options.networkPolicy = input.networkPolicy
+
+  if (input.snapshotExpirationMs !== undefined) {
+    options.snapshotExpiration = input.snapshotExpirationMs
+  }
+
+  if (input.keepLastSnapshots !== undefined) {
+    options.keepLastSnapshots = retentionObject(input.keepLastSnapshots)
+  }
+
+  return options
+}
 
 const gitSource = (
   source: Extract<SandboxInitialSource, { readonly _tag: 'Git' }>

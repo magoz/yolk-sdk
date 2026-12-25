@@ -87,7 +87,7 @@ const emulator = async (options: GoogleEmulatorOptions = {}): Promise<GoogleEmul
 
 type CallOptions = {
   readonly authorization?: string | null
-  readonly headers?: Record<string, string>
+  readonly headers?: Record<string, string> | undefined
   readonly body?: unknown
   readonly rawBody?: string
 }
@@ -112,7 +112,7 @@ const call = (
     headers.set('content-type', 'application/json')
   }
 
-  return target.fetch(new Request(url, { method, headers, body }))
+  return target.fetch(new Request(url, { method, headers, body: body ?? null }))
 }
 
 const json = { 'content-type': 'application/json' }
@@ -308,7 +308,9 @@ const recordedRequest = (exchange: WireExchange, ids: ReadonlyMap<string, string
   return new Request(url, {
     method: exchange.request.method,
     headers,
-    body: body === undefined ? undefined : Predicate.isString(body) ? body : JSON.stringify(body)
+    body:
+      (body === undefined ? undefined : Predicate.isString(body) ? body : JSON.stringify(body)) ??
+      null
   })
 }
 
@@ -2952,7 +2954,7 @@ describe('control plane', () => {
       target.fetch(
         new Request(`${apisOrigin}/_emulate/${route}`, {
           method,
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
         })
       )
 

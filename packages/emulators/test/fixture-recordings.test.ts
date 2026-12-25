@@ -138,7 +138,7 @@ const replayRequest = (fixture: WireFixture, headers: Readonly<Record<string, st
   return new Request(request.url, {
     method: request.method,
     headers: { ...request.headers, ...headers },
-    body: request.body === undefined ? undefined : JSON.stringify(request.body)
+    body: (request.body === undefined ? undefined : JSON.stringify(request.body)) ?? null
   })
 }
 

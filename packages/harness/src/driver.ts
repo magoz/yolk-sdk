@@ -44,7 +44,7 @@ export type Drain = (
 
 export type DriverLayerOptions = {
   readonly drain?: Drain
-  readonly maxResumeAttempts?: number
+  readonly maxResumeAttempts?: number | undefined
 }
 
 export type StopDecision =

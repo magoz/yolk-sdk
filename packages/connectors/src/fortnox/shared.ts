@@ -44,13 +44,13 @@ export const paginationFromApi = (meta: typeof FortnoxMetaInformation.Type) =>
 export const listPath = (
   resource: string,
   input: {
-    readonly page?: number
-    readonly limit?: number
-    readonly lastModified?: string
-    readonly search?: { readonly field: string; readonly value: string }
-    readonly filter?: string
-    readonly fromDate?: string
-    readonly toDate?: string
+    readonly page?: number | undefined
+    readonly limit?: number | undefined
+    readonly lastModified?: string | undefined
+    readonly search?: { readonly field: string; readonly value: string } | undefined
+    readonly filter?: string | undefined
+    readonly fromDate?: string | undefined
+    readonly toDate?: string | undefined
   },
   // Resource-specific query parameters (already Fortnox-spelled keys); undefined values are
   // omitted.
@@ -85,7 +85,7 @@ export const listPath = (
 // predefined accounts, voucher file connections) while the archived docs examples carry it. Accept
 // an absent MetaInformation, but reject a response announcing more pages instead of truncating.
 export const singlePage = Schema.makeFilter<{
-  readonly MetaInformation?: typeof FortnoxMetaInformation.Type
+  readonly MetaInformation?: typeof FortnoxMetaInformation.Type | undefined
 }>(value =>
   value.MetaInformation !== undefined && value.MetaInformation['@TotalPages'] > 1
     ? {

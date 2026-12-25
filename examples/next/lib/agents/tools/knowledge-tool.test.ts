@@ -90,8 +90,8 @@ describe('knowledge tool', () => {
   it.effect('lists authenticated user knowledge documents', () => {
     const calls: Array<{
       readonly userId: string
-      readonly query?: string
-      readonly availability?: 'archived' | 'pinned' | 'searchable'
+      readonly query?: string | undefined
+      readonly availability?: 'archived' | 'pinned' | 'searchable' | undefined
       readonly limit: number
     }> = []
 
@@ -133,7 +133,7 @@ describe('knowledge tool', () => {
       readonly userId: string
       readonly query: string
       readonly limit: number
-      readonly minScore?: number
+      readonly minScore?: number | undefined
       readonly contextChunks: number
     }> = []
 
@@ -227,7 +227,7 @@ describe('knowledge tool', () => {
     const calls: Array<{
       readonly userId: string
       readonly documentId: string
-      readonly chunkId?: string
+      readonly chunkId?: string | undefined
       readonly before: number
       readonly after: number
       readonly maxChars: number
@@ -282,7 +282,7 @@ describe('knowledge tool', () => {
   it.effect('accepts null optional knowledge context params', () => {
     const calls: Array<{
       readonly documentId: string
-      readonly position?: number
+      readonly position?: number | undefined
       readonly before: number
       readonly after: number
       readonly maxChars: number

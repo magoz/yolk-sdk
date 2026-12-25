@@ -2061,7 +2061,7 @@ const postNote = (path: string, body?: string, contentType = 'application/json')
   new Request(`https://api.example.test${path}`, {
     method: 'POST',
     headers: body === undefined ? {} : { 'content-type': contentType },
-    body
+    body: body ?? null
   })
 
 /** Every text the emulator keeps or answers, for a leak check. */
@@ -2429,7 +2429,11 @@ describe('opt-in json-or-empty bodies, headerless ledgers, and error texts', () 
 
     if (contentType !== undefined) headers.set('content-type', contentType)
 
-    return new Request('https://api.example.test/optional/1', { method: 'POST', headers, body })
+    return new Request('https://api.example.test/optional/1', {
+      method: 'POST',
+      headers,
+      body: body ?? null
+    })
   }
 
   it('takes JSON of any media type or no body; anything else is not JSON', async () => {

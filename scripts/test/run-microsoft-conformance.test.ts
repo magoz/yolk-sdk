@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Data, Deferred, Effect, Layer, Result } from 'effect'
 import { HttpClient } from 'effect/http'
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import {
   isWireBase64BodyResponse,
   isWireStreamResponse,
@@ -976,6 +976,7 @@ describe('run-microsoft-conformance --record staging (offline)', () => {
   it('lists Teams chat topics and tenant GUIDs for review, but not the synthetic ones', () => {
     const tenant = '7d5c4b3a-2f1e-4d0c-9b8a-6f5e4d3c2b1a'
     const [list, get] = microsoftTeamsChatsListMembersFixture.exchanges
+    assert(get !== undefined)
     const joinLink = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=%7b%22Tid%22%3a%22${tenant.toUpperCase()}%22%7d`
 
     const leaky: WireFixture = {
@@ -1034,6 +1035,7 @@ describe('run-microsoft-conformance --record staging (offline)', () => {
     /** The review checklist of the chats fixture with its first answer replaced by `body`. */
     const checklistOf = (body: unknown): string => {
       const [list, get] = microsoftTeamsChatsListMembersFixture.exchanges
+      assert(get !== undefined)
 
       return recordingReviewChecklist([
         {

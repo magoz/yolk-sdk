@@ -76,7 +76,7 @@ const call = (
 
   if (body !== undefined && contentType !== null) headers.set('content-type', contentType)
 
-  return target.fetch(new Request(`${origin}${path}`, { method, headers, body }))
+  return target.fetch(new Request(`${origin}${path}`, { method, headers, body: body ?? null }))
 }
 
 const sendBody = {
@@ -922,7 +922,7 @@ describe('seeds and control plane', () => {
       target.fetch(
         new Request(`${origin}/_emulate/${path}`, {
           method,
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
         })
       )
 

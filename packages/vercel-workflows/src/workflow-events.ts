@@ -26,7 +26,7 @@ export type DurableAgentEventIdInput = {
   readonly step: number
   readonly eventSequence: number
   /** See `SequenceDurableAgentEventInput.executionId`. */
-  readonly executionId?: string
+  readonly executionId?: string | undefined
 }
 
 export type SequenceDurableAgentEventInput<Event extends object = object> = {
@@ -66,7 +66,7 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
    * message, the terminal event written after the commit). A receipt replay writes only that
    * terminal event, never the live events again.
    */
-  readonly executionId?: string
+  readonly executionId?: string | undefined
   /**
    * The encoded event (ADR 0026): the sequencer adds saved names to it. A decoded
    * `@yolk-sdk/agent` event, which can hold `executionStep`, does not type-check.

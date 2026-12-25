@@ -398,7 +398,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
   readonly awaitingRequests?: ReadonlyArray<unknown>
   readonly usage?: unknown
   readonly turn?: number
-  readonly eventSequence?: number
+  readonly eventSequence?: number | undefined
   readonly preflightOnly?: boolean
   readonly result?: unknown
   readonly eventNamespace?: string

@@ -89,12 +89,15 @@ const mutate = <S extends Input>(
             validPath(service, path)
           )
 
+          const [item] = items
+
           if (
+            item === undefined ||
             items.length !== 1 ||
-            items[0]?.path !== request.path ||
-            items[0].status !== 200 ||
-            items[0].displayName === undefined ||
-            items[0].failedProperties.length
+            item.path !== request.path ||
+            item.status !== 200 ||
+            item.displayName === undefined ||
+            item.failedProperties.length
           ) {
             return httpFailure(207)
           }

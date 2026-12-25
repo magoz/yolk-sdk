@@ -69,7 +69,7 @@ type CallOptions = {
   readonly body?: unknown
   readonly rawBody?: string
   readonly authorization?: string | null
-  readonly headers?: Record<string, string>
+  readonly headers?: Record<string, string> | undefined
   readonly origin?: string
 }
 
@@ -91,7 +91,9 @@ const call = (
 
   if (body !== undefined) headers.set('content-type', 'application/json')
 
-  return target.fetch(new Request(`${options.origin ?? origin}${path}`, { method, headers, body }))
+  return target.fetch(
+    new Request(`${options.origin ?? origin}${path}`, { method, headers, body: body ?? null })
+  )
 }
 
 const immutable = { prefer: 'IdType="ImmutableId"' }
@@ -926,7 +928,7 @@ describe('outlook', () => {
       const target = await emulator()
       const [first, second] = microsoftOutlookPagingNextLinkFixture.exchanges
 
-      const bodyOf = (exchange: typeof first): unknown =>
+      const bodyOf = (exchange: typeof second): unknown =>
         JSON.parse(
           exchange !== undefined && 'body' in exchange.response
             ? (exchange.response.body ?? '')
@@ -1820,7 +1822,8 @@ describe('fixture envelopes', () => {
             new Request(url, {
               method: exchange.request.method,
               headers,
-              body: body === undefined ? undefined : substituted(JSON.stringify(body), ids)
+              body:
+                (body === undefined ? undefined : substituted(JSON.stringify(body), ids)) ?? null
             })
           )
         }
@@ -2407,7 +2410,7 @@ describe('seeds and the control plane', () => {
         target.fetch(
           new Request(`${origin}/_emulate/${path}`, {
             method,
-            body: body === undefined ? undefined : JSON.stringify(body)
+            body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
           })
         )
 

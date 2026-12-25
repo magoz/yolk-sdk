@@ -28,8 +28,8 @@ const GoogleDriveHeaderValue = NonEmptyString.check(Schema.isPattern(/^[^\r\n]+$
 const GoogleDrivePageSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
 
 const parentResourceKeyRequiresParentId = Schema.makeFilter<{
-  readonly parentId?: string
-  readonly parentResourceKey?: string
+  readonly parentId?: string | undefined
+  readonly parentResourceKey?: string | undefined
 }>(input =>
   input.parentResourceKey === undefined || input.parentId !== undefined
     ? undefined
@@ -435,8 +435,8 @@ const escapeDriveQueryValue = (value: string) =>
   value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
 
 const driveQueryClauses = (input: {
-  readonly parentId?: string
-  readonly includeTrashed?: boolean
+  readonly parentId?: string | undefined
+  readonly includeTrashed?: boolean | undefined
 }) => [
   ...(input.parentId === undefined
     ? []
@@ -445,12 +445,12 @@ const driveQueryClauses = (input: {
 ]
 
 const driveFilesUrl = (input: {
-  readonly parentId?: string
-  readonly driveId?: string
-  readonly pageSize?: number
-  readonly pageToken?: string
-  readonly orderBy?: string
-  readonly includeTrashed?: boolean
+  readonly parentId?: string | undefined
+  readonly driveId?: string | undefined
+  readonly pageSize?: number | undefined
+  readonly pageToken?: string | undefined
+  readonly orderBy?: string | undefined
+  readonly includeTrashed?: boolean | undefined
   readonly searchQuery?: string
 }) => {
   const params = new URLSearchParams()
@@ -483,8 +483,8 @@ const googleDriveListAction = (input: {
   readonly url: string
   readonly code: string
   readonly message: string
-  readonly resourceKeyFileId?: string
-  readonly resourceKey?: string
+  readonly resourceKeyFileId?: string | undefined
+  readonly resourceKey?: string | undefined
 }) =>
   Effect.gen(function* () {
     const token = yield* resolveGoogleAccessToken(

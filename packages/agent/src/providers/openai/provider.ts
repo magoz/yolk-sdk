@@ -233,7 +233,7 @@ export type OpenAiProviderConfig = {
    * Selects the compatible endpoint's output-limit parameter. Defaults to `max_completion_tokens`.
    */
   readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens'
-  readonly extraHeaders?: Readonly<Record<string, string>>
+  readonly extraHeaders?: Readonly<Record<string, string>> | undefined
   /**
    * Admitted portable JSON-object extras. Runtime still snapshots and validates
    * untyped input. Canonical model/messages/limit/stream/tools keys are omitted
@@ -252,12 +252,12 @@ export type OpenAiProviderConfig = {
    */
   readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit'
   /** Preserve compatible models' reasoning_content output and assistant replay. */
-  readonly reasoningContent?: boolean
+  readonly reasoningContent?: boolean | undefined
   /**
    * Request incremental server-sent deltas instead of one JSON body. Hosts
    * must only enable this against endpoints that serve chat SSE.
    */
-  readonly streaming?: boolean
+  readonly streaming?: boolean | undefined
   /** Enables native PDF file parts for compatible Chat Completions endpoints. */
   readonly supportsPdfAttachments?: boolean
   /** Customizes safe error metadata for a branded OpenAI-compatible endpoint. */
@@ -345,9 +345,9 @@ type ResolvePdfUrl = (url: string) => Effect.Effect<string, LLMError>
 
 type OpenAiRequestBodyConfig = {
   readonly maxCompletionTokens: number
-  readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens'
+  readonly completionTokenField?: 'max_completion_tokens' | 'max_tokens' | undefined
   readonly extraBody?: unknown
-  readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit'
+  readonly reasoningEffortFormat?: 'reasoning-object' | 'reasoning-effort' | 'omit' | undefined
   readonly reasoningContent?: boolean
   readonly streaming?: boolean
   readonly supportsPdfAttachments?: boolean
@@ -1887,7 +1887,10 @@ const chatStreamResponseFormat = (
 ): ProviderStreamResponseFormat => {
   if (contentType === undefined) return 'unknown'
 
-  const mediaType = contentType.split(';', 1)[0].trim().toLowerCase()
+  const mediaType = contentType
+    .replace(/;[\s\S]*$/, '')
+    .trim()
+    .toLowerCase()
 
   if (mediaType === 'text/event-stream') return 'sse'
 

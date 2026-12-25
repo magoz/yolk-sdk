@@ -138,7 +138,7 @@ const runWithTimeout = (params: JustBashParams, timeoutMs: number) =>
         })
 
         const result = await bash.exec(params.script, {
-          stdin: params.stdin,
+          stdin: params.stdin ?? '',
           signal: controller.signal,
           rawScript: true
         })

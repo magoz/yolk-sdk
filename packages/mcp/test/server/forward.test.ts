@@ -47,7 +47,11 @@ const inProcess = (server: ToolServer) =>
           : undefined
 
         const response = yield* server.handleHttpRequest(
-          new Request(request.url, { method: request.method, headers: request.headers, body })
+          new Request(request.url, {
+            method: request.method,
+            headers: request.headers,
+            body: body ?? null
+          })
         )
 
         return HttpClientResponse.fromWeb(request, response)

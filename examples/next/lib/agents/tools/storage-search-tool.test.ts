@@ -48,7 +48,7 @@ describe('storage knowledge search tool', () => {
       readonly userId: string
       readonly query: string
       readonly limit: number
-      readonly minScore?: number
+      readonly minScore?: number | undefined
       readonly contextChunks: number
     }> = []
 

@@ -17,9 +17,9 @@ export class ConnectorIntegration extends Schema.Class<ConnectorIntegration>(
 }) {}
 
 export const makeIntegration = (input: {
-  readonly id?: string
+  readonly id?: string | undefined
   readonly connectorId: string
-  readonly config?: IntegrationConfig
+  readonly config?: IntegrationConfig | undefined
   readonly credentialBindings?: ReadonlyArray<CredentialBinding>
   readonly metadata?: PortableMetadata
 }) => {

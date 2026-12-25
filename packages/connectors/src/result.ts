@@ -12,7 +12,7 @@ export type ProviderFailureInput = {
   readonly code: string
   readonly message: string
   readonly status?: number
-  readonly retryAfterMs?: number
+  readonly retryAfterMs?: number | undefined
   readonly underlying?: unknown
 }
 

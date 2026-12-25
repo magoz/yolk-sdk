@@ -58,7 +58,7 @@ type CallOptions = {
   readonly authorization?: string | null
   readonly contentType?: string
   readonly accept?: string | null
-  readonly headers?: Readonly<Record<string, string>>
+  readonly headers?: Readonly<Record<string, string>> | undefined
 }
 
 const call = (
@@ -83,7 +83,7 @@ const call = (
 
   if (body !== undefined) headers.set('content-type', options.contentType ?? 'application/json')
 
-  return target.fetch(new Request(url, { method, headers, body }))
+  return target.fetch(new Request(url, { method, headers, body: body ?? null }))
 }
 
 const recordInfoUrl = (taskId: string) =>
@@ -268,7 +268,7 @@ const replay = async (target: KieEmulator, fixture: Fixture) => {
       new Request(exchange.request.url, {
         method: exchange.request.method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
+        body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
       })
     )
 

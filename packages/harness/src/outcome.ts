@@ -154,9 +154,9 @@ const classifyModelStepFailure = <E2, R2>(input: {
   readonly outputStarted: boolean
   readonly messages: ReadonlyArray<AgentMessage>
   readonly overflowCompactionAttempt: number
-  readonly compact?: (
-    messages: ReadonlyArray<AgentMessage>
-  ) => Effect.Effect<OverflowCompactionResult, E2, R2>
+  readonly compact?:
+    | ((messages: ReadonlyArray<AgentMessage>) => Effect.Effect<OverflowCompactionResult, E2, R2>)
+    | undefined
 }): Effect.Effect<ModelStepOutcome, AgentLoopError | E2, R2> => {
   if (isOverflow(input.error)) {
     if (input.compact === undefined) {

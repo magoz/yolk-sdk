@@ -127,14 +127,11 @@ export const parseIpv4Parts = (address: string) => {
 }
 
 export const isBlockedIpv4 = (address: string) => {
-  const parts = parseIpv4Parts(address)
+  const [first, second] = parseIpv4Parts(address)
 
-  if (parts.length !== 4) {
+  if (first === undefined || second === undefined) {
     return false
   }
-
-  const first = parts[0]
-  const second = parts[1]
 
   return (
     first === 0 ||

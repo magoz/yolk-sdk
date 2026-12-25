@@ -420,6 +420,10 @@ const main = async () => {
     })
 
     for (const [index, packageManifest] of packages.entries()) {
+      const tarballPath = tarballPaths[index]
+
+      if (tarballPath === undefined) throw new Error(`Missing tarball of ${packageManifest.name}`)
+
       const scopedPackageDir = join(
         fixtureDir,
         'node_modules',
@@ -430,7 +434,7 @@ const main = async () => {
       mkdirSync(scopedPackageDir, { recursive: true })
       execFileSync(
         'tar',
-        ['-xzf', tarballPaths[index], '--strip-components', '1', '-C', scopedPackageDir],
+        ['-xzf', tarballPath, '--strip-components', '1', '-C', scopedPackageDir],
         {
           cwd: fixtureDir,
           stdio: 'inherit'

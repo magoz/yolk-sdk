@@ -11,11 +11,11 @@ type HeaderMap = Readonly<Record<string, string>>
 
 type ProviderFailureInput = {
   readonly provider: string
-  readonly status?: number
+  readonly status?: number | undefined
   readonly headers?: HeaderMap
   readonly body?: string
   readonly message?: string
-  readonly providerCode?: string
+  readonly providerCode?: string | undefined
   /**
    * Further structured codes, in order, consulted when `providerCode` names no kind: Anthropic
    * reports the specific `details.error_code` as `providerCode` and classifies from `error.type`.
@@ -29,7 +29,7 @@ type ProviderFailureInput = {
    * the failure kind. Values shorter than three characters are ignored.
    */
   readonly echoedValues?: ReadonlyArray<string>
-  readonly fallbackKind?: ProviderFailureKind
+  readonly fallbackKind?: ProviderFailureKind | undefined
   /** Quota reset already parsed by the vendor adapter; see `ProviderErrorInfo.quotaResetsAtMs`. */
   readonly quotaResetsAtMs?: number
   /** Current time for HTTP-date `Retry-After` values; defaults to `Date.now()`. */
@@ -40,11 +40,11 @@ type ProviderErrorInfoInput = {
   readonly provider: string
   readonly kind: ProviderFailureKind
   readonly limit?: ProviderErrorInfo['limit']
-  readonly status?: number
-  readonly providerCode?: string
-  readonly retryAfterMs?: number
-  readonly quotaResetsAtMs?: number
-  readonly stream?: ProviderStreamDiagnostics
+  readonly status?: number | undefined
+  readonly providerCode?: string | undefined
+  readonly retryAfterMs?: number | undefined
+  readonly quotaResetsAtMs?: number | undefined
+  readonly stream?: ProviderStreamDiagnostics | undefined
 }
 
 export type ProviderLlmErrorCause = Extract<

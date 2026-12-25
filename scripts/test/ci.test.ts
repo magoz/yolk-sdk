@@ -183,7 +183,7 @@ describe('CI gates', () => {
     for (const [name, dependency] of [
       ['check', 'static'],
       ['test', 'suites']
-    ]) {
+    ] as const) {
       expect(workflow).toMatchObject({
         jobs: {
           [name]: {

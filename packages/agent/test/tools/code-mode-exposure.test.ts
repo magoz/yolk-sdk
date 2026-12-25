@@ -38,9 +38,9 @@ class LookupOutput extends Schema.Class<LookupOutput>('LookupOutput')({
 const echoTool = (
   name: string,
   options: {
-    readonly callableBy?: 'all' | 'model'
-    readonly approval?: ToolApprovalPolicy
-    readonly isEnabled?: (context: TestContext) => Effect.Effect<boolean>
+    readonly callableBy?: 'all' | 'model' | undefined
+    readonly approval?: ToolApprovalPolicy | undefined
+    readonly isEnabled?: ((context: TestContext) => Effect.Effect<boolean>) | undefined
     readonly seen?: Array<string>
   } = {}
 ) =>
@@ -49,7 +49,7 @@ const echoTool = (
     description: `${name} tool`,
     parameters: LookupParams,
     access: 'read',
-    callableBy: options.callableBy,
+    callableBy: options.callableBy ?? 'all',
     approval: options.approval,
     isEnabled: options.isEnabled,
     execute: ({ call, context, params, nested }) => {
@@ -87,7 +87,7 @@ const scriptOnlyTool = (name: string, discovery?: 'listed' | 'search', seen?: Ar
     }
   })
 
-type Captured = { nested?: NestedToolExecutor }
+type Captured = { nested?: NestedToolExecutor | undefined }
 
 const scriptHost = (captured: Captured) =>
   makeTool<TestContext, typeof EmptyToolParams>({
@@ -180,9 +180,9 @@ describe('resolveTools exposure rules', () => {
 
   const rawDef = (fields: {
     readonly name: string
-    readonly callableBy?: ToolDef['callableBy']
+    readonly callableBy?: ToolDef['callableBy'] | undefined
     readonly discovery?: ToolDef['discovery']
-    readonly approval?: ToolApprovalPolicy
+    readonly approval?: ToolApprovalPolicy | undefined
     readonly input?: InputDescriptor
   }) => ToolDef.make({ description: 'raw', parameters: { type: 'object' }, ...fields })
 

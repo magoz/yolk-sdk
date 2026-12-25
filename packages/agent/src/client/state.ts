@@ -40,14 +40,14 @@ export type AgentToolRun =
   | {
       readonly _tag: 'InputStreaming'
       readonly id: string
-      readonly name?: string
+      readonly name?: string | undefined
       readonly input: string
     }
   | { readonly _tag: 'InputReady'; readonly call: ToolCall }
   | {
       readonly _tag: 'ApprovalRequested'
       readonly call: ToolCall
-      readonly request?: ToolApprovalRequest
+      readonly request?: ToolApprovalRequest | undefined
     }
   | {
       readonly _tag: 'Denied'
@@ -191,7 +191,7 @@ export type AgentClientModelStepStart = {
    * A terminal event or user message followed the start: a later start of the same step number is
    * a new step (a turn that numbers its steps afresh), not a retry of this one.
    */
-  readonly closed?: true
+  readonly closed?: true | undefined
   readonly turn?: undefined
   /**
    * The starts of the earlier steps seen since `AgentStart` (oldest first; absent in states built
@@ -199,7 +199,7 @@ export type AgentClientModelStepStart = {
    * `firstRun` up to the next start's, so a reconciled earlier step (`AgentAwaitingInput`,
    * `AgentEnd`) only changes its own runs.
    */
-  readonly earlier?: ReadonlyArray<AgentClientEarlierStepStart>
+  readonly earlier?: ReadonlyArray<AgentClientEarlierStepStart> | undefined
 }
 
 /**

@@ -39,7 +39,7 @@ const makeToolError = (message: string, cause: ToolError['cause']) =>
 const providerFailureContent = (error: {
   readonly code: string
   readonly message: string
-  readonly status?: number
+  readonly status?: number | undefined
   readonly underlying?: unknown
 }) => {
   const status = error.status === undefined ? '' : ` (HTTP ${error.status})`

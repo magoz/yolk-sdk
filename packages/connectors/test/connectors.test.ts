@@ -354,7 +354,7 @@ type JsonRequestCase = {
   readonly slotId: string
   readonly credentialKind?: 'api_key' | 'oauth'
   readonly input: unknown
-  readonly config?: { readonly chatId: string }
+  readonly config?: { readonly chatId: string } | undefined
   readonly expected: {
     readonly method: string
     readonly url: string

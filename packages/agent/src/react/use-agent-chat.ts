@@ -67,7 +67,7 @@ export type UseAgentChatOptions = {
   readonly initialMessages?: ReadonlyArray<AgentMessage>
   readonly model?: string
   readonly reasoningEffort?: AgentReasoningEffort
-  readonly transport?: AgentChatTransport
+  readonly transport?: AgentChatTransport | undefined
   readonly onEvent?: (event: AgentEvent) => void
   readonly onError?: (message: string) => void
   readonly onAbort?: () => void

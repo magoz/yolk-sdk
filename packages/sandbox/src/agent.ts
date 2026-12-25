@@ -75,7 +75,7 @@ export type SandboxToolModuleOptions<Context> = {
   readonly workspaceDescription?: string
   readonly lifecycleDescription?: string
   readonly previewPorts?: ReadonlyArray<number>
-  readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
+  readonly isEnabled?: ((context: Context) => Effect.Effect<boolean, ToolRegistryError>) | undefined
 }
 
 const SandboxToolPreviewUrl = Schema.Struct({ port: Schema.Number, url: Schema.String })

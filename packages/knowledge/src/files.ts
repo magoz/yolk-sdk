@@ -4,7 +4,7 @@ import type { KnowledgeFileError } from './errors.ts'
 
 export type PutKnowledgeFileInput = {
   readonly storageKey: string
-  readonly mediaType?: string
+  readonly mediaType?: string | undefined
   readonly bytes: Uint8Array
 }
 

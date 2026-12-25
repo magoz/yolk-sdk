@@ -3,14 +3,14 @@ import type { KnowledgeMetadata } from './documents.ts'
 import type { KnowledgeSummarizationError } from './errors.ts'
 
 export type KnowledgeDocumentSummary = {
-  readonly title?: string
+  readonly title?: string | undefined
   readonly summary?: string
 }
 
 export type SummarizeKnowledgeDocumentInput = {
   readonly content: string
-  readonly sourceTitle?: string
-  readonly metadata?: KnowledgeMetadata
+  readonly sourceTitle?: string | undefined
+  readonly metadata?: KnowledgeMetadata | undefined
 }
 
 export type KnowledgeSummarizerApi = {

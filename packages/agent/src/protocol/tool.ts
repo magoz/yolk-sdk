@@ -292,12 +292,12 @@ export type ToolLoading = typeof ToolLoading.Type
 export type ToolExposure =
   | {
       readonly callableBy?: 'all' | 'model'
-      readonly discovery?: never
+      readonly discovery?: never | undefined
       readonly loading?: ToolLoading
     }
   | {
       readonly callableBy: 'codemode'
-      readonly discovery?: ToolDiscovery
+      readonly discovery?: ToolDiscovery | undefined
       readonly loading?: never
     }
 
@@ -496,8 +496,8 @@ export class QuestionAnswer extends Schema.Class<QuestionAnswer>('QuestionAnswer
 
 export type PlainQuestionAnswer = {
   readonly questionId: string
-  readonly optionIds?: ReadonlyArray<string>
-  readonly customAnswer?: string
+  readonly optionIds?: ReadonlyArray<string> | undefined
+  readonly customAnswer?: string | undefined
 }
 
 export const QuestionResponseOutcome = Schema.Literals(['answered', 'cancelled'])
@@ -578,32 +578,32 @@ export type PlainHitlResponse = Data.TaggedEnum<{
     readonly toolCallId: string
     readonly outcome: QuestionResponseOutcome
     readonly source: HitlResponseSource
-    readonly answers?: ReadonlyArray<PlainQuestionAnswer>
-    readonly reason?: string
+    readonly answers?: ReadonlyArray<PlainQuestionAnswer> | undefined
+    readonly reason?: string | undefined
   }
   ToolApprovalResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly decision: ToolApprovalDecision
     readonly source: HitlResponseSource
-    readonly reason?: string
+    readonly reason?: string | undefined
   }
   InputResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly outcome: InputResponseOutcome
     readonly source: HitlResponseSource
-    readonly data?: Schema.Json
-    readonly reason?: string
+    readonly data?: Schema.Json | undefined
+    readonly reason?: string | undefined
   }
   InteractionResponse: {
     readonly requestId: string
     readonly toolCallId: string
     readonly outcome: InteractionResponseOutcome
     readonly source: HitlResponseSource
-    readonly actionId?: string
-    readonly data?: Schema.Json
-    readonly reason?: string
+    readonly actionId?: string | undefined
+    readonly data?: Schema.Json | undefined
+    readonly reason?: string | undefined
   }
 }>
 
@@ -630,7 +630,7 @@ export type QuestionResponseStructuredContent = {
   readonly type: 'question_response'
   readonly outcome: QuestionResponseOutcome
   readonly answers: ReadonlyArray<PlainQuestionAnswer>
-  readonly reason?: string
+  readonly reason?: string | undefined
   readonly source: HitlResponseSource
 }
 
@@ -785,8 +785,8 @@ export type InputResponseStructuredContent = {
   readonly type: 'input_response'
   readonly name: string
   readonly outcome: InputResponseOutcome
-  readonly data?: Schema.Json
-  readonly reason?: string
+  readonly data?: Schema.Json | undefined
+  readonly reason?: string | undefined
   readonly source: HitlResponseSource
 }
 
@@ -1115,9 +1115,9 @@ const canonicalInteractionJson = (value: Schema.Json): string => {
   if (Array.isArray(value)) return `[${value.map(canonicalInteractionJson).join(',')}]`
 
   if (isInteractionJsonObject(value)) {
-    const encoded = Object.keys(value)
-      .sort()
-      .map(key => `${JSON.stringify(key)}:${canonicalInteractionJson(value[key])}`)
+    const encoded = Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalInteractionJson(item)}`)
 
     return `{${encoded.join(',')}}`
   }
@@ -1325,9 +1325,9 @@ export type InteractionResponseStructuredContent = {
   readonly type: 'interaction_response'
   readonly name: string
   readonly outcome: InteractionResponseOutcome
-  readonly actionId?: string
-  readonly data?: Schema.Json
-  readonly reason?: string
+  readonly actionId?: string | undefined
+  readonly data?: Schema.Json | undefined
+  readonly reason?: string | undefined
   readonly source: HitlResponseSource
 }
 

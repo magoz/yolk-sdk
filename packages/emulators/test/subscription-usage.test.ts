@@ -81,7 +81,7 @@ const control = (host: UsageHost, method: string, url: string, body?: unknown) =
     new Request(url, {
       method,
       headers: { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
     })
   )
 

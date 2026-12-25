@@ -363,7 +363,7 @@ export type ToolRegistration<Context> = {
   readonly validate?: (call: ToolCall) => Effect.Effect<void, ToolError>
   readonly def: ToolDef
   readonly access: ToolAccess
-  readonly approval?: ToolApprovalPolicy
+  readonly approval?: ToolApprovalPolicy | undefined
   readonly background?: boolean
   /**
    * The tool calls a model when it runs (a language model, a classifier, a child agent turn), so a
@@ -392,7 +392,7 @@ export type ToolRegistration<Context> = {
   readonly describe?: NestedToolDescriber
   /** With `nestedToolAccess: true`, a host instruction computed from the nested tools. */
   readonly instruct?: NestedToolInstructor
-  readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
+  readonly isEnabled?: ((context: Context) => Effect.Effect<boolean, ToolRegistryError>) | undefined
   readonly execute: (input: ToolExecutionInput<Context>) => Effect.Effect<ToolResult, ToolError>
   /** Checks the `structuredContent` of successful results against `def.outputSchema` (ADR 0013).
    * Required whenever `def.outputSchema` is set (`resolveTools` fails `output_validation_required`
@@ -533,7 +533,7 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly description: string
   readonly parameters: ParamsSchema
   readonly access: ToolAccess
-  readonly approval?: ToolApprovalPolicy
+  readonly approval?: ToolApprovalPolicy | undefined
   readonly background?: boolean
   /** Host-mark the tool stageable into reviewed plans (ADR 0005; sets `def.staging`). Requires
    * `approval`. Pass a selection `precheck`, or `true` for none.
@@ -565,7 +565,7 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
   readonly invokesModel?: boolean
   /** See `ToolRegistration.streamedArgument`: a string parameter of the tool. */
   readonly streamedArgument?: StringParameterName<ParamsSchema['Type']>
-  readonly isEnabled?: (context: Context) => Effect.Effect<boolean, ToolRegistryError>
+  readonly isEnabled?: ((context: Context) => Effect.Effect<boolean, ToolRegistryError>) | undefined
   readonly invalidParamsMessage?: (error: Schema.SchemaError) => string
   /**
    * The tool's JSON Schemas as texts a host generated at build (`precomputeToolJsonSchemas`):
@@ -577,7 +577,7 @@ type MakeToolBaseOptions<Context, ParamsSchema extends ToolParamsSchema> = {
    * keeps it so, since a stale one is advertised as given. A text that is not a tool JSON Schema,
    * or an `output` text for a tool without `output`, throws, as a `ToolFile` in `parameters` does.
    */
-  readonly precomputedJsonSchemas?: PrecomputedToolJsonSchemas
+  readonly precomputedJsonSchemas?: PrecomputedToolJsonSchemas | undefined
 } & ToolExposure
 
 /**
@@ -660,7 +660,7 @@ export type MakeContentToolOptions<
   Context,
   ParamsSchema extends ToolParamsSchema
 > = MakeToolBaseOptions<Context, ParamsSchema> & {
-  readonly output?: never
+  readonly output?: never | undefined
   readonly render?: never
   readonly execute: MakeToolExecute<Context, ParamsSchema, ToolContent>
 }
@@ -677,7 +677,7 @@ export type MakeToolResultToolOptions<
   ParamsSchema extends ToolParamsSchema
 > = MakeToolBaseOptions<Context, ParamsSchema> & {
   /** Schema of `ToolResult.structuredContent`, lowered into `ToolDef.outputSchema`. */
-  readonly output?: ToolOutputSchema
+  readonly output?: ToolOutputSchema | undefined
   readonly render?: never
   readonly execute: MakeToolExecute<Context, ParamsSchema, ToolResult>
 }
@@ -735,7 +735,7 @@ export type ResolvedToolSet = {
    * interaction binding admitted through the host receipt port.
    */
   readonly interactions: Readonly<Record<string, ResolvedInteractionTool>>
-  readonly interactionHost?: InteractionHost
+  readonly interactionHost?: InteractionHost | undefined
   /** Staged tool plans of this resolution (ADR 0005), when staging is available. */
   readonly plans?: ResolvedToolPlans
   /** Change previewers of approval-gated tools with a `changePreview` hook, by tool name
@@ -1600,7 +1600,7 @@ type ToolDefFields = {
   callableBy?: ToolDef['callableBy']
   discovery?: ToolDef['discovery']
   loading?: ToolDef['loading']
-  approval?: ToolDef['approval']
+  approval?: ToolDef['approval'] | undefined
   background?: ToolDef['background']
   execution?: ToolDef['execution']
   input?: ToolDef['input']

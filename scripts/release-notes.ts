@@ -32,12 +32,15 @@ export const isNote = (file: string) =>
 const readNote = (file: string, text = readFileSync(file, 'utf8')) => {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text)
 
-  if (!match || !match[2]?.trim()) throw new Error(`Missing front matter or release note: ${file}`)
+  const [, front, body] = match ?? []
+
+  if (front === undefined || !body?.trim())
+    throw new Error(`Missing front matter or release note: ${file}`)
 
   return {
-    body: match[2],
+    body,
     changes: Option.getOrThrowWith(
-      bumps(parse(match[1])),
+      bumps(parse(front)),
       () => new Error(`Invalid changeset: ${file}`)
     )
   }
@@ -60,6 +63,8 @@ export const unexpectedBreaks = (
     const { body, changes } = readNote(file, text)
 
     for (const [, diagnostic] of body.matchAll(/Breaking API:\s*`([^`]+)`/g)) {
+      if (diagnostic === undefined) continue
+
       const owner = diagnostic.match(/: (@yolk-sdk\/[^/:\s]+)/)?.[1]
       const bump = owner && changes[owner]
 

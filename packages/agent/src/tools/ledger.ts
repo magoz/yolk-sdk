@@ -288,7 +288,7 @@ export type ToolLedgerOptions = {
   /** Which calls are ledgered. Default `defaultToolLedgerPolicy` (every non-`read` tool and the
    * built-in `subagent` tool).
    */
-  readonly isLedgered?: (input: ToolLedgerPolicyInput) => boolean
+  readonly isLedgered?: ((input: ToolLedgerPolicyInput) => boolean) | undefined
   /**
    * Lease of a running call. Default 30000. Each heartbeat is cut at the shorter of
    * `toolLedgerCompleteTimeoutMs` and a sixth of the lease, so heartbeat (and claim) latency must
@@ -332,7 +332,7 @@ export type ToolLedgerOptions = {
    * never affects execution: a throw (or a rejected promise) is logged and ignored, and a returned
    * promise is not awaited.
    */
-  readonly onLedgerDecision?: (event: ToolLedgerDecisionEvent) => void
+  readonly onLedgerDecision?: ((event: ToolLedgerDecisionEvent) => void) | undefined
 }
 
 export const defaultToolLedgerLeaseMs = 30_000

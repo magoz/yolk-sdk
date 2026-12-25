@@ -12,7 +12,7 @@ export type ConnectorInvokeInput = {
 
 export type Connector<Env = never, Error = never> = {
   readonly id: string
-  readonly description?: string
+  readonly description?: string | undefined
   readonly actions: ReadonlyArray<ConnectorAction<Env, Error>>
   readonly invoke: (
     input: ConnectorInvokeInput

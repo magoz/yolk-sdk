@@ -86,10 +86,12 @@ type XAiGrokRequestBody = {
   readonly store: false
   readonly stream: true
   readonly max_output_tokens: number
-  readonly reasoning?: {
-    readonly effort: AgentReasoningEffort
-    readonly summary: XAiGrokReasoningSummary
-  }
+  readonly reasoning?:
+    | {
+        readonly effort: AgentReasoningEffort
+        readonly summary: XAiGrokReasoningSummary
+      }
+    | undefined
   readonly tools?: ReadonlyArray<XAiGrokTool>
   readonly parallel_tool_calls?: true
   readonly tool_choice?: 'none'

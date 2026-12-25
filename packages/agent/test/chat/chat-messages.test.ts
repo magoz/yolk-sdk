@@ -517,8 +517,7 @@ describe('agent chat messages', () => {
       EditChatUserMessageResult.Edited({
         messageId: 'message-2-user',
         messages: [
-          messages[0],
-          messages[1],
+          ...messages.slice(0, 2),
           {
             id: 'message-2-user',
             roundId: 'turn-2',

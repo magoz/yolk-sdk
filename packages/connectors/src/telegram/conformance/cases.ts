@@ -235,7 +235,8 @@ const outcomeOf = <A>(result: ActionResult<A>): string => {
 }
 
 /** The Bot API method of a request URL (`getChat`), never the token-bearing path before it. */
-const botMethodOf = (url: string): string => url.slice(url.lastIndexOf('/') + 1).split('?', 1)[0]
+const botMethodOf = (url: string): string =>
+  url.slice(url.lastIndexOf('/') + 1).replace(/\?[\s\S]*$/, '')
 
 // Bot API envelopes, reduced to the one field that says whether the call succeeded: `ok`. The
 // connector reads none of them; the cases check only that `ok` agrees with the HTTP status.

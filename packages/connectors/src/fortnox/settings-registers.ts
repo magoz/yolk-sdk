@@ -309,7 +309,7 @@ type RegisterActionText = {
  */
 const registerActions = <
   Item,
-  ListInput extends { readonly page?: number; readonly limit?: number },
+  ListInput extends { readonly page?: number | undefined; readonly limit?: number | undefined },
   ListWire,
   ListOutput,
   GetInput extends { readonly code: string },

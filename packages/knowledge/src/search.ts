@@ -8,7 +8,7 @@ export type KnowledgeSearchInput = {
   readonly scope: KnowledgeSearchScope
   readonly query: string
   readonly limit?: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
   readonly contextChunks?: number
   readonly mode?: KnowledgeSearchMode
   readonly vectorLimit?: number
@@ -18,8 +18,8 @@ export type KnowledgeSearchInput = {
 export type KnowledgeSearchMode = 'vector' | 'hybrid'
 
 export type KnowledgeSearchScores = {
-  readonly vector?: number
-  readonly text?: number
+  readonly vector?: number | undefined
+  readonly text?: number | undefined
   readonly fused?: number
 }
 
@@ -79,8 +79,8 @@ export const fuseKnowledgeSearchResults = (input: {
     string,
     {
       readonly result: KnowledgeSearchResult
-      readonly vector?: number
-      readonly text?: number
+      readonly vector?: number | undefined
+      readonly text?: number | undefined
       readonly fused: number
     }
   >()
@@ -182,7 +182,7 @@ const searchVectorChunks = (input: {
   readonly scope: KnowledgeSearchScope
   readonly query: string
   readonly limit: number
-  readonly minScore?: number
+  readonly minScore?: number | undefined
 }) =>
   Effect.gen(function* () {
     const store = yield* SearchIndexStore

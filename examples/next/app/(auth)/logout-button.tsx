@@ -6,7 +6,7 @@ import { authClient } from '@/lib/services/auth/auth-client'
 import { cn } from '@/lib/utils'
 import type { ComponentProps } from 'react'
 
-type LogoutButtonProps = ComponentProps<typeof Button> & {
+type LogoutButtonProps = Omit<ComponentProps<typeof Button>, 'tw'> & {
   asChild?: boolean
 }
 

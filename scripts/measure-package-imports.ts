@@ -173,7 +173,7 @@ const main = Effect.gen(function* () {
   const entries = yield* readEntries
 
   if (report) {
-    const packages = new Set(entries.map(entry => entry.specifier.split('/')[1]))
+    const packages = new Set(entries.flatMap(entry => entry.specifier.split('/').slice(1, 2)))
 
     if (
       packages.size !== samples.length ||
@@ -231,10 +231,14 @@ const main = Effect.gen(function* () {
 
   const measure = (entry: Entry) =>
     Effect.replicateEffect(sample(entry), runs).pipe(
-      Effect.map(samples => ({
-        ...samples[0],
-        milliseconds: median(samples.map(each => each.milliseconds))
-      }))
+      Effect.flatMap(([first, ...rest]) =>
+        first === undefined
+          ? Effect.fail('no sample')
+          : Effect.succeed({
+              ...first,
+              milliseconds: median([first, ...rest].map(each => each.milliseconds))
+            })
+      )
     )
 
   console.log('| Subpath | Import ms | Modules | KB | Heaviest dependencies (KB) |')

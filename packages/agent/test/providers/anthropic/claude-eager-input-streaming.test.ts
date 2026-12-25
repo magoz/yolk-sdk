@@ -112,7 +112,9 @@ const capturedTools = (captured: Captured) => {
   )
 }
 
-type LoweredTools = ReadonlyArray<{ readonly eager_input_streaming?: boolean }> | undefined
+type LoweredTools =
+  | ReadonlyArray<{ readonly eager_input_streaming?: boolean | undefined }>
+  | undefined
 
 const eagerFlags = (tools: LoweredTools) => (tools ?? []).map(tool => tool.eager_input_streaming)
 

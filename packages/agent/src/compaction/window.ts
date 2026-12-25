@@ -85,7 +85,7 @@ export const CompactionResult = Data.taggedEnum<CompactionResult>()
 export type ApplyCompactionPlanOptions = {
   readonly strategy: string
   readonly summaryMessage: AgentMessage
-  readonly estimateTokens?: TranscriptTokenEstimator
+  readonly estimateTokens?: TranscriptTokenEstimator | undefined
 }
 
 const estimator = (estimateTokens?: TranscriptTokenEstimator) =>

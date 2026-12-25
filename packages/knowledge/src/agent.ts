@@ -136,14 +136,14 @@ export type KnowledgeLookupHandlers<Context> = {
   readonly search: (input: {
     readonly context: Context
     readonly query: string
-    readonly limit?: number
-    readonly minScore?: number
-    readonly contextChunks?: number
+    readonly limit?: number | undefined
+    readonly minScore?: number | undefined
+    readonly contextChunks?: number | undefined
   }) => Effect.Effect<ReadonlyArray<KnowledgeLookupResult>, ToolError>
   readonly get: (input: {
     readonly context: Context
-    readonly id?: string
-    readonly target?: KnowledgeTarget
+    readonly id?: string | undefined
+    readonly target?: KnowledgeTarget | undefined
   }) => Effect.Effect<KnowledgeDocument, ToolError>
 }
 

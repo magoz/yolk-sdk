@@ -1,5 +1,5 @@
 import { Option } from 'effect'
-import { describe, expect, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import {
   AgentDone,
   AgentFailed,
@@ -207,8 +207,11 @@ describe('agent playground', () => {
     expect(matchingSlashCommands('/test now', commands)).toEqual([commands[2]])
     expect(normalizeSlashSelectionIndex(-1, 3)).toBe(2)
     expect(normalizeSlashSelectionIndex(3, 3)).toBe(0)
-    expect(slashCommandHint(commands[0])).toBe('<path>')
-    expect(slashCommandMeta(commands[0])).toBe('read · files')
+
+    const [review] = commands
+    assert(review !== undefined)
+    expect(slashCommandHint(review)).toBe('<path>')
+    expect(slashCommandMeta(review)).toBe('read · files')
   })
 
   it('models workflow resume busy state', () => {

@@ -57,7 +57,9 @@ const forwardControl = async (
   const body =
     request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.text()
 
-  return part.fetch(new Request(url, { method: request.method, headers: request.headers, body }))
+  return part.fetch(
+    new Request(url, { method: request.method, headers: request.headers, body: body ?? null })
+  )
 }
 
 export const isControlPlanePath = (path: string): boolean =>

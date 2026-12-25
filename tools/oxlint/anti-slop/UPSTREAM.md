@@ -9,7 +9,7 @@
   verbatim and describe the separately adapted Stylistic engine and its copyright notices.
 - Runtime: Node 24, exact `oxlint@1.78.0` and `@oxlint/plugins@1.78.0`.
 - Both entry points are registered in the root `.oxlintrc.json`. Vendor production and
-  test TypeScript stay at upstream defaults; root severity is a separate policy (see
+  test TypeScript stay at upstream defaults but for deviation 4; root severity is a separate policy (see
   Local deviations). Native `oxc/no-accumulating-spread` stays an error. Oxlint 1.78.0
   is the lint engine; Oxfmt 0.63.0 is the formatter. Default unrelated Oxlint categories
   stay off. ESLint is not a lint engine in this tree.
@@ -21,8 +21,7 @@
    pnpm 11's temporary-package dependency guard otherwise attempts installation and aborts
    without a TTY. All original rejection, exact fix, re-lint, and idempotence assertions remain.
 2. This provenance file and the separately copied upstream root license are additions.
-3. Root `.oxlintrc.json` policy only (vendored production/test TypeScript unchanged, no
-   pin bump): explicit `"off"` for four unsound generic heuristics that cannot determine
+3. Root `.oxlintrc.json` policy only (no pin bump): explicit `"off"` for four unsound generic heuristics that cannot determine
    ownership, validation, or lifetimes from type/name syntax:
    `anti-slop/no-unknown-parameters`, `anti-slop/no-unknown-returns`,
    `anti-slop/no-object-parameters`, `anti-slop-effect/no-service-constructor-imports`.
@@ -31,11 +30,10 @@
    `anti-slop/no-module-mocking` is an error in tests too, `"off"` for two documented
    test files, one pending #474 (`tools/oxlint/AGENTS.md`). All 23 upstream RuleTester
    suites still execute. This does not modify vendored production bytes.
+4. `shared/dictionary-types.ts`: `unsafeMembers[0] ?? null`, as o-o and 10x-factory have it, because
+   the root type check sets `noUncheckedIndexedAccess`. No other vendored production byte differs.
 
-Yolk does **not** take 10x's production `shared/dictionary-types.ts` `unsafeMembers[0] ?? null`
-adjustment. That existed only for 10x `noUncheckedIndexedAccess`; this tree does not enable
-that compiler flag, so vendored production TypeScript stays byte-identical to the immutable
-base. Vendored production and test TypeScript remain in the root typecheck.
+Vendored production and test TypeScript remain in the root typecheck.
 
 `../anti-slop.test.ts` runs each upstream file in a separate native Node 24 process because
 RuleTester assertions execute at import, not as Vitest suites. Only vendor discovery is excluded

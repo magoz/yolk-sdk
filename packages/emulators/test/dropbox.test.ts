@@ -58,7 +58,7 @@ const emulator = async (options: DropboxEmulatorOptions = {}): Promise<DropboxEm
 
 type CallOptions = {
   readonly authorization?: string | null
-  readonly headers?: Record<string, string>
+  readonly headers?: Record<string, string> | undefined
   readonly rawBody?: string
 }
 
@@ -391,7 +391,7 @@ describe('fail closed', () => {
           new Request(url, {
             method,
             headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: method === 'GET' ? undefined : '{}'
+            body: (method === 'GET' ? undefined : '{}') ?? null
           })
         )
 
@@ -1481,7 +1481,7 @@ describe('seeds and the control plane', () => {
         target.fetch(
           new Request(`${api}/_emulate/${path}`, {
             method,
-            body: body === undefined ? undefined : JSON.stringify(body)
+            body: (body === undefined ? undefined : JSON.stringify(body)) ?? null
           })
         )
 

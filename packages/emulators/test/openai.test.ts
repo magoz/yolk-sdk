@@ -23,9 +23,9 @@ type ChatBody = {
   readonly messages?: ReadonlyArray<{ readonly role: string; readonly content: string }>
   readonly stream?: boolean
   readonly stream_options?: { readonly include_usage: boolean } | undefined
-  readonly max_completion_tokens?: number
+  readonly max_completion_tokens?: number | undefined
   readonly max_tokens?: number | null
-  readonly reasoning_effort?: string | null
+  readonly reasoning_effort?: string | null | undefined
   readonly temperature?: number
   readonly top_p?: number
   readonly logprobs?: boolean

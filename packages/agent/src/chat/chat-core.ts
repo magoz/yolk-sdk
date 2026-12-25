@@ -319,8 +319,8 @@ const sameMessageIds = (
 
 type ExecutionProjection = {
   readonly chatMessages: ReadonlyArray<AgentChatMessage>
-  readonly executions?: AgentExecutions<AgentChatExecutionOutput>
-  readonly stepStart?: AgentChatStepStart
+  readonly executions?: AgentExecutions<AgentChatExecutionOutput> | undefined
+  readonly stepStart?: AgentChatStepStart | undefined
 }
 
 type ExecutionProjectionFields = {
