@@ -106,6 +106,8 @@ around that output: take it out, convert the rest, put it back.
 - **Say so where it cannot tell.** The second argument, `{ isSubagentContent }`, gets the content and its
   call's id: return `true` for a subagent's result it would miss (you changed the text, or the tool ledger shortened it, or you added a `type`), `false` for a tool's own output that looks like one, `undefined` for the rest. Afterwards,
   search what you converted for `subagent_run_id`: each hit is a tool's own, or one to name.
+  A transcript you rebuilt with `toAgentMessages` holds a provider's result as an ordinary tool's:
+  answer `false` for those that look like a subagent's.
 - **It cannot convert** your own columns and JSON paths (`event->>'runId'`, an index on `_tag`), or JSON
   you built yourself from Yolk's values.
 - `convertSavedChatProjection` refuses an object that also has a `status`, `subagents` or
