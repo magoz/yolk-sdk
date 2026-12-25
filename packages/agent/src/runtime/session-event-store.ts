@@ -1,6 +1,7 @@
 import { Context, Data, Effect, Layer, Match, Option, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import { AgentError, AgentMessage, HitlRequest, HitlResponse } from '@yolk-sdk/agent/protocol'
+import { savedTag } from '../protocol/saved-names.ts'
 import { SessionConflictError, SessionNotFoundError } from './error.ts'
 import type { SessionLoadError, SessionSaveError } from './error.ts'
 
@@ -17,38 +18,53 @@ export class HitlResponseAppended extends Schema.TaggedClass<HitlResponseAppende
   }
 ) {}
 
-export class RunStarted extends Schema.TaggedClass<RunStarted>()('RunStarted', {
-  runId: Schema.String
-}) {}
+export class TurnStarted extends Schema.Opaque<TurnStarted>()(
+  Schema.Struct({
+    _tag: savedTag('TurnStarted', 'RunStarted'),
+    turnId: Schema.String
+  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+) {}
 
-export class RunCompleted extends Schema.TaggedClass<RunCompleted>()('RunCompleted', {
-  runId: Schema.String,
-  messages: Schema.Array(AgentMessage)
-}) {}
+export class TurnCompleted extends Schema.Opaque<TurnCompleted>()(
+  Schema.Struct({
+    _tag: savedTag('TurnCompleted', 'RunCompleted'),
+    turnId: Schema.String,
+    messages: Schema.Array(AgentMessage)
+  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+) {}
 
-export class RunAwaitingInput extends Schema.TaggedClass<RunAwaitingInput>()('RunAwaitingInput', {
-  runId: Schema.String,
-  requests: Schema.NonEmptyArray(HitlRequest),
-  messages: Schema.Array(AgentMessage)
-}) {}
+export class TurnAwaitingInput extends Schema.Opaque<TurnAwaitingInput>()(
+  Schema.Struct({
+    _tag: savedTag('TurnAwaitingInput', 'RunAwaitingInput'),
+    turnId: Schema.String,
+    requests: Schema.NonEmptyArray(HitlRequest),
+    messages: Schema.Array(AgentMessage)
+  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+) {}
 
-export class RunFailed extends Schema.TaggedClass<RunFailed>()('RunFailed', {
-  runId: Schema.String,
-  error: AgentError
-}) {}
+export class TurnFailed extends Schema.Opaque<TurnFailed>()(
+  Schema.Struct({
+    _tag: savedTag('TurnFailed', 'RunFailed'),
+    turnId: Schema.String,
+    error: AgentError
+  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+) {}
 
-export class RunInterrupted extends Schema.TaggedClass<RunInterrupted>()('RunInterrupted', {
-  runId: Schema.String
-}) {}
+export class TurnInterrupted extends Schema.Opaque<TurnInterrupted>()(
+  Schema.Struct({
+    _tag: savedTag('TurnInterrupted', 'RunInterrupted'),
+    turnId: Schema.String
+  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+) {}
 
 export const RuntimeSessionEvent = Schema.Union([
   InputAppended,
   HitlResponseAppended,
-  RunStarted,
-  RunCompleted,
-  RunAwaitingInput,
-  RunFailed,
-  RunInterrupted
+  TurnStarted,
+  TurnCompleted,
+  TurnAwaitingInput,
+  TurnFailed,
+  TurnInterrupted
 ])
 
 export type RuntimeSessionEvent = typeof RuntimeSessionEvent.Type
@@ -66,8 +82,8 @@ export type RuntimeSessionEventLog = {
   readonly events: ReadonlyArray<StoredRuntimeSessionEvent>
 }
 
-export type IncompleteRuntimeRun = {
-  readonly runId: string
+export type IncompleteRuntimeTurn = {
+  readonly turnId: string
   readonly startedRevision: SessionRevision
 }
 
@@ -96,8 +112,8 @@ export const replayRuntimeSessionEvents = (
   events.flatMap(stored =>
     Match.value(stored.event).pipe(
       Match.tag('InputAppended', appended => [appended.message]),
-      Match.tag('RunCompleted', 'RunAwaitingInput', terminal => terminal.messages),
-      Match.tag('HitlResponseAppended', 'RunFailed', 'RunInterrupted', 'RunStarted', () => []),
+      Match.tag('TurnCompleted', 'TurnAwaitingInput', terminal => terminal.messages),
+      Match.tag('HitlResponseAppended', 'TurnFailed', 'TurnInterrupted', 'TurnStarted', () => []),
       Match.exhaustive
     )
   )
@@ -109,52 +125,52 @@ export const replayRuntimeHitlResponses = (
     Predicate.isTagged(stored.event, 'HitlResponseAppended') ? [stored.event.response] : []
   )
 
-type IncompleteRunSearch = Data.TaggedEnum<{
+type IncompleteTurnSearch = Data.TaggedEnum<{
   readonly Found: {
-    readonly run: IncompleteRuntimeRun
+    readonly turn: IncompleteRuntimeTurn
   }
   readonly Searching: {
-    readonly terminalRunIds: ReadonlySet<string>
+    readonly terminalTurnIds: ReadonlySet<string>
   }
 }>
 
-const IncompleteRunSearch = Data.taggedEnum<IncompleteRunSearch>()
+const IncompleteTurnSearch = Data.taggedEnum<IncompleteTurnSearch>()
 
-const terminalRunId = (event: RuntimeSessionEvent): Option.Option<string> =>
+const terminalTurnId = (event: RuntimeSessionEvent): Option.Option<string> =>
   Match.value(event).pipe(
-    Match.tag('RunCompleted', 'RunAwaitingInput', 'RunFailed', 'RunInterrupted', terminal =>
-      Option.some(terminal.runId)
+    Match.tag('TurnCompleted', 'TurnAwaitingInput', 'TurnFailed', 'TurnInterrupted', terminal =>
+      Option.some(terminal.turnId)
     ),
-    Match.tag('HitlResponseAppended', 'InputAppended', 'RunStarted', (): Option.Option<string> =>
+    Match.tag('HitlResponseAppended', 'InputAppended', 'TurnStarted', (): Option.Option<string> =>
       Option.none()
     ),
     Match.exhaustive
   )
 
-export const latestIncompleteRuntimeRun = (
+export const latestIncompleteRuntimeTurn = (
   events: ReadonlyArray<StoredRuntimeSessionEvent>
-): Option.Option<IncompleteRuntimeRun> => {
-  const search = events.reduceRight<IncompleteRunSearch>(
+): Option.Option<IncompleteRuntimeTurn> => {
+  const search = events.reduceRight<IncompleteTurnSearch>(
     (state, stored) => {
       if (Predicate.isTagged(state, 'Found')) {
         return state
       }
 
-      const terminal = terminalRunId(stored.event)
+      const terminal = terminalTurnId(stored.event)
 
       if (Option.isSome(terminal)) {
-        return IncompleteRunSearch.Searching({
-          terminalRunIds: new Set([...state.terminalRunIds, terminal.value])
+        return IncompleteTurnSearch.Searching({
+          terminalTurnIds: new Set([...state.terminalTurnIds, terminal.value])
         })
       }
 
       if (
-        Predicate.isTagged(stored.event, 'RunStarted') &&
-        !state.terminalRunIds.has(stored.event.runId)
+        Predicate.isTagged(stored.event, 'TurnStarted') &&
+        !state.terminalTurnIds.has(stored.event.turnId)
       ) {
-        return IncompleteRunSearch.Found({
-          run: {
-            runId: stored.event.runId,
+        return IncompleteTurnSearch.Found({
+          turn: {
+            turnId: stored.event.turnId,
             startedRevision: stored.revision
           }
         })
@@ -162,10 +178,10 @@ export const latestIncompleteRuntimeRun = (
 
       return state
     },
-    IncompleteRunSearch.Searching({ terminalRunIds: new Set() })
+    IncompleteTurnSearch.Searching({ terminalTurnIds: new Set() })
   )
 
-  return Predicate.isTagged(search, 'Found') ? Option.some(search.run) : Option.none()
+  return Predicate.isTagged(search, 'Found') ? Option.some(search.turn) : Option.none()
 }
 
 const emptyLog = (sessionId: string): RuntimeSessionEventLog => ({

@@ -46,8 +46,8 @@ const EventIdentity = {
    */
   executionStep: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   /**
-   * The durable stream (one run) the event belongs to. Clients group executions and their steps by
-   * it, and a terminal event closes its run, so step numbers of different runs never meet.
+   * The durable stream (one turn) the event belongs to. Clients group executions and their steps by
+   * it, and a terminal event closes its turn, so step numbers of different turns never meet.
    */
   streamId: Schema.optional(NonEmptyTrimmedString)
 }
@@ -85,7 +85,7 @@ export const AgentErrorCode = Schema.Literals([
 export type AgentErrorCode = typeof AgentErrorCode.Type
 
 /**
- * Why an `aborted` run stopped: `user` cancelled it, the `system` stopped it, or it hit
+ * Why an `aborted` turn stopped: `user` cancelled it, the `system` stopped it, or it hit
  * `max_steps`.
  */
 export const AgentAbortReason = Schema.Literals(['user', 'system', 'max_turns']).pipe(
@@ -461,9 +461,10 @@ export class UserMessageEvent extends Schema.Opaque<UserMessageEvent>()(
  * A note (ADR 0023) the host appended to the transcript: a subagent's result, another agent's
  * message, a schedule waking the agent. Never owner input: reducers append it as its own message
  * kind, never as a user message. Like `UserMessage`, a host event with a stable `eventId` the host
- * supplies; the client state keeps it in `liveMessages` until the run's terminal event, as it keeps
- * a `UserMessage`'s. Unlike `UserMessage`, it bounds no model step and keeps a streaming draft: a
- * note can arrive while the model streams or tools run (the chat shows it before that response).
+ * supplies; the client state keeps it in `liveMessages` until the turn's terminal event, as it
+ * keeps a `UserMessage`'s. Unlike `UserMessage`, it bounds no model step and keeps a streaming
+ * draft: a note can arrive while the model streams or tools run (the chat shows it before that
+ * response).
  */
 export class NoteMessageEvent extends Schema.Opaque<NoteMessageEvent>()(
   savedEvent('NoteMessage', {
@@ -514,29 +515,33 @@ export class ProviderToolResult extends Schema.Opaque<ProviderToolResult>()(
 ) {}
 
 export class SubagentStarted extends Schema.Opaque<SubagentStarted>()(
-  savedEvent('SubagentStarted', {
+  Schema.Struct({
+    _tag: Schema.tag('SubagentStarted'),
+    ...EventIdentity,
     parentToolCallId: NonEmptyTrimmedString,
-    subagentRunId: NonEmptyTrimmedString,
+    subagentTurnId: NonEmptyTrimmedString,
     subagentType: NonEmptyTrimmedString,
     description: Schema.String,
     model: Schema.String
-  })
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', subagentTurnId: 'subagentRunId' }))
 ) {}
 
 export class SubagentCompleted extends Schema.Opaque<SubagentCompleted>()(
-  savedEvent('SubagentCompleted', {
+  Schema.Struct({
+    _tag: Schema.tag('SubagentCompleted'),
+    ...EventIdentity,
     parentToolCallId: NonEmptyTrimmedString,
-    subagentRunId: NonEmptyTrimmedString,
+    subagentTurnId: NonEmptyTrimmedString,
     subagentType: NonEmptyTrimmedString,
     description: Schema.String,
     model: Schema.String,
     status: SubagentStatus,
     durationMs: Schema.Number,
     summary: Schema.optional(Schema.String)
-  })
+  }).pipe(Schema.encodeKeys({ executionStep: 'executionTurn', subagentTurnId: 'subagentRunId' }))
 ) {}
 
-export const makeSubagentRunId = (parentToolCallId: string) => `subagent:${parentToolCallId}`
+export const makeSubagentTurnId = (parentToolCallId: string) => `subagent:${parentToolCallId}`
 
 const ownStringField = (input: unknown, key: string): string | undefined => {
   if (!Predicate.isObjectOrArray(input)) {
@@ -550,7 +555,7 @@ const ownStringField = (input: unknown, key: string): string | undefined => {
 
 const isSubagentResultOfType = (callId: string, result: ToolResult, type: string) =>
   ownStringField(result.structuredContent, 'type') === type &&
-  ownStringField(result.structuredContent, 'subagent_run_id') === makeSubagentRunId(callId)
+  ownStringField(result.structuredContent, 'subagent_run_id') === makeSubagentTurnId(callId)
 
 /**
  * The `subagent` call's result acknowledges background work (`makeSubagentAcceptedToolResult`):

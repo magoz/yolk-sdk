@@ -98,7 +98,7 @@ const renderChatItem = (item: AgentChatItem) => {
 ## HITL controls
 
 When `chat.isWaiting` is true (`chat.status` is `Blocked`), render approval/question/input controls
-from tool run items. `chat.status.kind` says whether the run needs a `permission` or a `question`
+from tool run items. `chat.status.kind` says whether the turn needs a `permission` or a `question`
 (see [Agent status](../agent/status)). These are alternative fragments; use the method matching the
 pending request:
 

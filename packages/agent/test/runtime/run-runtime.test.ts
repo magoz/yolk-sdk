@@ -126,7 +126,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input,
-          runId: 'run_1',
+          turnId: 'run_1',
           expectedRevision: 1
         }),
         runtimeConfig
@@ -144,8 +144,8 @@ describe('runRuntime', () => {
       expect(log.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
         'InputAppended',
-        'RunStarted',
-        'RunCompleted'
+        'TurnStarted',
+        'TurnCompleted'
       ])
       expect(log.revision).toBe(4)
       expect(log.events.map(event => event.revision)).toEqual([1, 2, 3, 4])
@@ -183,7 +183,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input,
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         config
       ).pipe(Stream.runCollect)
@@ -195,8 +195,8 @@ describe('runRuntime', () => {
       expect(pausedEvents.map(event => event._tag)).toContain('AgentAwaitingInput')
       expect(pausedLog.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput'
+        'TurnStarted',
+        'TurnAwaitingInput'
       ])
 
       const response = ToolApprovalResponse.make({
@@ -210,7 +210,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_1',
           response,
-          runId: 'run_2',
+          turnId: 'run_2',
           expectedRevision: pausedLog.revision
         }),
         config
@@ -228,7 +228,7 @@ describe('runRuntime', () => {
       })
 
       const toolResult = resumedLog.events.flatMap(event =>
-        Predicate.isTagged(event.event, 'RunCompleted')
+        Predicate.isTagged(event.event, 'TurnCompleted')
           ? event.event.messages.filter(message => Predicate.isTagged(message, 'ToolResult'))
           : []
       )[0]
@@ -238,11 +238,11 @@ describe('runRuntime', () => {
       expect(resumedEvents.map(event => event._tag)).toContain('AgentEnd')
       expect(resumedLog.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput',
+        'TurnStarted',
+        'TurnAwaitingInput',
         'HitlResponseAppended',
-        'RunStarted',
-        'RunCompleted'
+        'TurnStarted',
+        'TurnCompleted'
       ])
       expect(replayRuntimeSessionEvents(resumedLog.events)).toEqual([
         input,
@@ -289,7 +289,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input,
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         config
       ).pipe(Stream.runCollect)
@@ -301,8 +301,8 @@ describe('runRuntime', () => {
 
       expect(pausedLog.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput'
+        'TurnStarted',
+        'TurnAwaitingInput'
       ])
       expect(pausedLog.revision).toBe(3)
 
@@ -317,7 +317,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_1',
           response: firstResponse,
-          runId: 'run_2',
+          turnId: 'run_2',
           expectedRevision: pausedLog.revision
         }),
         config
@@ -329,11 +329,11 @@ describe('runRuntime', () => {
 
       expect(repausedLog.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput',
+        'TurnStarted',
+        'TurnAwaitingInput',
         'HitlResponseAppended',
-        'RunStarted',
-        'RunAwaitingInput'
+        'TurnStarted',
+        'TurnAwaitingInput'
       ])
       expect(repausedLog.revision).toBe(6)
 
@@ -348,7 +348,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_1',
           response: secondResponse,
-          runId: 'run_3',
+          turnId: 'run_3',
           expectedRevision: repausedLog.revision
         }),
         config
@@ -360,20 +360,20 @@ describe('runRuntime', () => {
 
       expect(finalLog.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunAwaitingInput',
+        'TurnStarted',
+        'TurnAwaitingInput',
         'HitlResponseAppended',
-        'RunStarted',
-        'RunAwaitingInput',
+        'TurnStarted',
+        'TurnAwaitingInput',
         'HitlResponseAppended',
-        'RunStarted',
-        'RunCompleted'
+        'TurnStarted',
+        'TurnCompleted'
       ])
       expect(finalLog.revision).toBe(9)
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect('records run failure in append input mode without completed messages', () => {
+  it.effect('records turn failure in append input mode without completed messages', () => {
     const input = UserMessage.make({ content: 'new' })
     const layer = Layer.mergeAll(makeAgentLoopLayer([], []), makeInMemorySessionEventStoreLayer())
 
@@ -382,7 +382,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input,
-          runId: 'run_1'
+          turnId: 'run_1'
         }),
         runtimeConfig
       ).pipe(Stream.runCollect, Effect.exit)
@@ -393,7 +393,7 @@ describe('runRuntime', () => {
       expect(exit._tag).toBe('Failure')
 
       if (!Exit.isFailure(exit)) {
-        throw new Error('Expected the append run to fail')
+        throw new Error('Expected the append turn to fail')
       }
 
       const original = Option.getOrThrow(Exit.findErrorOption(exit))
@@ -403,13 +403,13 @@ describe('runRuntime', () => {
       }
 
       const storedErrors = log.events.flatMap(stored =>
-        Predicate.isTagged(stored.event, 'RunFailed') ? [stored.event.error] : []
+        Predicate.isTagged(stored.event, 'TurnFailed') ? [stored.event.error] : []
       )
 
       expect(log.events.map(event => event.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunFailed'
+        'TurnStarted',
+        'TurnFailed'
       ])
       expect(storedErrors).toEqual([agentLoopErrorToAgentError(original)])
       expect(replayRuntimeSessionEvents(log.events)).toEqual([input])
@@ -437,7 +437,7 @@ describe('runRuntime', () => {
         RuntimeRequest.AppendInput({
           sessionId: 'session_1',
           input: UserMessage.make({ content: 'new' }),
-          runId: 'run_1',
+          turnId: 'run_1',
           expectedRevision: 0
         }),
         runtimeConfig

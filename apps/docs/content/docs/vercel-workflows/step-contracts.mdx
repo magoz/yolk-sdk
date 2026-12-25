@@ -242,6 +242,9 @@ const result =
   })
 ```
 
+`write` gets the event as code has it, so `writeEvent` encodes it (`Schema.encodeEffect(AgentEvent)`),
+as `writeDurableAgentEvent` does with its `encode`.
+
 The helper never writes success terminal before `commit` succeeds, cannot infer finality from the
 event tag, and never closes the writer. It may guard a resumable `AgentAwaitingInput` persistence
 barrier; release the writer lock but leave the Workflow stream open in that case.

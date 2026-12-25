@@ -1,22 +1,22 @@
 ---
 title: Agent status
-description: One typed status for a run (idle, working, blocked on a person, done, failed), from live events or stored state.
+description: One typed status for a turn (idle, working, blocked on a person, done, failed), from live events or stored state.
 ---
 
-`AgentStatus` in `@yolk-sdk/agent/protocol` says what a run is doing. It uses the vocabulary of
+`AgentStatus` in `@yolk-sdk/agent/protocol` says what a turn is doing. It uses the vocabulary of
 the [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status):
 the SDK reports state, and your app decides how to show it (badges, inbox rows, notifications).
 
 | `_tag`    | Meaning                                                                                         |
 | --------- | ----------------------------------------------------------------------------------------------- |
-| `Idle`    | At rest, waiting for the next instruction. Also the status after a person stops a run.          |
+| `Idle`    | At rest, waiting for the next instruction. Also the status after a person stops a turn.         |
 | `Working` | Running. `activity` says what: `Busy`, `Generating`, `Tools`, `Compacting`, `Retrying`.         |
 | `Blocked` | Paused until a person settles every request. `kind` says what is needed, `requests` holds them. |
 | `Done`    | Finished. The result is in the transcript.                                                      |
 | `Failed`  | Failed and stopped. `message`, plus the `AgentError` when the stream sent one.                  |
 
 Every variant is an Effect Schema class, so a status encodes to JSON with
-`Schema.toCodecJson(AgentStatus)` and can be stored next to the run.
+`Schema.toCodecJson(AgentStatus)` and can be stored next to the turn.
 
 ## Blocked kinds
 
@@ -51,7 +51,7 @@ status = nextAgentStatus(status, event)
 | `AgentError` with code `aborted` and `abortReason` `user` (or none) | `Idle`                                    |
 | any other `AgentError`, including `system` and `max_steps` aborts   | `Failed`                                  |
 
-Other events leave the status unchanged. Work events mean the run is working whatever came
+Other events leave the status unchanged. Work events mean the turn is working whatever came
 before, so a resumed durable stream leaves `Blocked` even when it does not replay `AgentStart`.
 Dedupe replayed events by `eventId` before folding them. `agentStatusRetry(status)` returns the
 pending `AgentRetry` while retrying.
@@ -95,22 +95,22 @@ and then its `statusEvent`, leaving out `undefined`, and pass those instead of t
 
 ## From stored state
 
-Store the encoded status in the same commit as the rest of the run, and reconcile it when you read
+Store the encoded status in the same commit as the rest of the turn, and reconcile it when you read
 it back:
 
 ```ts
 import { reconcileAgentStatus } from '@yolk-sdk/agent/protocol'
 
-const status = reconcileAgentStatus(stored, { runActive: run.workflowRunId !== null })
+const status = reconcileAgentStatus(stored, { turnActive: run.workflowRunId !== null })
 ```
 
-`Working` and `Blocked` only hold while the run is alive, so they become `Idle` when you tell it
-the run is not active (lease cleared, platform run terminal). `Done` and `Failed` stay until you
-replace them. Base `runActive` on your authoritative run record, never on the last event seen.
+`Working` and `Blocked` only hold while the turn is alive, so they become `Idle` when you tell it
+the turn is not active (lease cleared, platform run terminal). `Done` and `Failed` stay until you
+replace them. Base `turnActive` on your authoritative turn record, never on the last event seen.
 
 ## Subagents
 
-`AgentStatusTree` is the run's `root` status plus one `SubagentStatusEntry` per subagent, in start
+`AgentStatusTree` is the turn's `root` status plus one `SubagentStatusEntry` per subagent, in start
 order. `nextAgentStatusTree` and `agentStatusTreeFromEvents` fold events into it:
 
 - `SubagentStarted` adds a `Working` entry; `SubagentCompleted` sets `Done` or `Failed`.
@@ -118,9 +118,9 @@ order. `nextAgentStatusTree` and `agentStatusTreeFromEvents` fold events into it
   `isSubagentAcceptedToolResult`, as one built by `makeSubagentAcceptedToolResult` does, or a
   `ToolExecutionAccepted` event) is marked `background: true`. Its status comes from you after
   that: write it with `withSubagentStatus`.
-- When the run stops (`AgentEnd`, `AgentError`, a local stop, or a transport failure), live inline
+- When the turn stops (`AgentEnd`, `AgentError`, a local stop, or a transport failure), live inline
   subagents become `Idle`.
-- `AgentStart` drops entries settled in earlier runs.
+- `AgentStart` drops entries settled in earlier turns.
 
 ## In client and React state
 
@@ -150,7 +150,7 @@ const label = Match.value(chat.status).pipe(
 
 ## Host-owned
 
-- Whether a person has seen a `Done` or `Failed` run (unread state).
+- Whether a person has seen a `Done` or `Failed` turn (unread state).
 - Labels, wording, and which statuses notify, plus rate limits for notifications.
-- Proof that a run is alive (`runActive`).
+- Proof that a turn is alive (`turnActive`).
 - Emitting OSC 7501 sequences, if you ship a terminal app.

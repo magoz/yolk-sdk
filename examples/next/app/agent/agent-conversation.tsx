@@ -824,8 +824,8 @@ function ToolRunCard({
                   {subagent.subagentType === undefined ? null : (
                     <span>type {subagent.subagentType}</span>
                   )}
-                  {subagent.subagentRunId === undefined ? null : (
-                    <span>run {subagent.subagentRunId}</span>
+                  {subagent.subagentTurnId === undefined ? null : (
+                    <span>turn {subagent.subagentTurnId}</span>
                   )}
                   {subagent.model === undefined ? null : <span>model {subagent.model}</span>}
                   {subagent.startedAtMs === undefined ? null : (
@@ -926,7 +926,7 @@ function MessageCard({
   role,
   messageId,
   actionsDisabled,
-  onDeleteTurn,
+  onDeleteRound,
   onEditUserMessage,
   onRegenerateFrom
 }: {
@@ -934,7 +934,7 @@ function MessageCard({
   readonly role: 'user' | 'assistant'
   readonly messageId: string
   readonly actionsDisabled: boolean
-  readonly onDeleteTurn: (messageId: string) => void
+  readonly onDeleteRound: (messageId: string) => void
   readonly onEditUserMessage: (messageId: string, content: string) => void
   readonly onRegenerateFrom: (messageId: string) => void
 }) {
@@ -958,8 +958,8 @@ function MessageCard({
   })
 
   const handleDelete = useCallback(() => {
-    onDeleteTurn(messageId)
-  }, [messageId, onDeleteTurn])
+    onDeleteRound(messageId)
+  }, [messageId, onDeleteRound])
 
   const handleEditStart = useCallback(() => {
     setEditedContent(currentText)
@@ -1149,7 +1149,7 @@ function MessageActions({
         size="icon-sm"
         className="min-h-11 min-w-11 text-muted-foreground hover:text-destructive"
         disabled={disabled}
-        aria-label="Delete turn"
+        aria-label="Delete round"
         onClick={onDelete}
       >
         <Trash2Icon className="size-3.5" aria-hidden />
@@ -1294,7 +1294,7 @@ function AgentChatItemView({
   showReasoning,
   actionsDisabled,
   hitlDisabled,
-  onDeleteTurn,
+  onDeleteRound,
   onEditUserMessage,
   onRegenerateFrom,
   onToolApprovalResponse,
@@ -1306,7 +1306,7 @@ function AgentChatItemView({
   readonly showReasoning: boolean
   readonly actionsDisabled: boolean
   readonly hitlDisabled: boolean
-  readonly onDeleteTurn: (messageId: string) => void
+  readonly onDeleteRound: (messageId: string) => void
   readonly onEditUserMessage: (messageId: string, content: string) => void
   readonly onRegenerateFrom: (messageId: string) => void
   readonly onToolApprovalResponse: (response: ToolApprovalResponse) => void
@@ -1322,7 +1322,7 @@ function AgentChatItemView({
           role="user"
           messageId={current.messageId}
           actionsDisabled={actionsDisabled}
-          onDeleteTurn={onDeleteTurn}
+          onDeleteRound={onDeleteRound}
           onEditUserMessage={onEditUserMessage}
           onRegenerateFrom={onRegenerateFrom}
         />
@@ -1333,7 +1333,7 @@ function AgentChatItemView({
           role="assistant"
           messageId={current.messageId}
           actionsDisabled={actionsDisabled}
-          onDeleteTurn={onDeleteTurn}
+          onDeleteRound={onDeleteRound}
           onEditUserMessage={onEditUserMessage}
           onRegenerateFrom={onRegenerateFrom}
         />
@@ -1383,7 +1383,7 @@ type AgentConversationProps = {
   readonly showReasoning: boolean
   readonly actionsDisabled: boolean
   readonly hitlDisabled: boolean
-  readonly onDeleteTurn: (messageId: string) => void
+  readonly onDeleteRound: (messageId: string) => void
   readonly onEditUserMessage: (messageId: string, content: string) => void
   readonly onRegenerateFrom: (messageId: string) => void
   readonly onToolApprovalResponse: (response: ToolApprovalResponse) => void
@@ -1397,7 +1397,7 @@ export function AgentConversation({
   showReasoning,
   actionsDisabled,
   hitlDisabled,
-  onDeleteTurn,
+  onDeleteRound,
   onEditUserMessage,
   onRegenerateFrom,
   onToolApprovalResponse,
@@ -1459,7 +1459,7 @@ export function AgentConversation({
             showReasoning={showReasoning}
             actionsDisabled={actionsDisabled}
             hitlDisabled={hitlDisabled}
-            onDeleteTurn={onDeleteTurn}
+            onDeleteRound={onDeleteRound}
             onEditUserMessage={onEditUserMessage}
             onRegenerateFrom={onRegenerateFrom}
             onToolApprovalResponse={onToolApprovalResponse}

@@ -218,15 +218,15 @@ export const toolResultMessageFromResult = (
 
 /**
  * A subagent this agent launched, reporting back: `toolCallId` is the call that launched it in the
- * run `parentRunId` (providers reuse call ids, so the pair names it), `title` the subagent's
+ * turn `parentTurnId` (providers reuse call ids, so the pair names it), `title` the subagent's
  * (model-written) title, `status` the host's word for how it ended (`completed`, `failed`, …).
  */
 export const NoteFromSubagent = Schema.TaggedStruct('Subagent', {
   toolCallId: Schema.NonEmptyString,
-  parentRunId: Schema.NonEmptyString,
+  parentTurnId: Schema.NonEmptyString,
   title: Schema.String,
   status: Schema.optional(Schema.NonEmptyString)
-})
+}).pipe(Schema.encodeKeys({ parentTurnId: 'parentRunId' }))
 
 export type NoteFromSubagent = typeof NoteFromSubagent.Type
 
@@ -270,11 +270,11 @@ export const NoteFrom = Schema.Union([
 
 export type NoteFrom = typeof NoteFrom.Type
 
-/** The tool call (in the run `parentRunId`) a note answers. Display and lowering only. */
+/** The tool call (in the turn `parentTurnId`) a note answers. Display and lowering only. */
 export const NoteReplyTo = Schema.Struct({
   toolCallId: Schema.NonEmptyString,
-  parentRunId: Schema.NonEmptyString
-})
+  parentTurnId: Schema.NonEmptyString
+}).pipe(Schema.encodeKeys({ parentTurnId: 'parentRunId' }))
 
 export type NoteReplyTo = typeof NoteReplyTo.Type
 

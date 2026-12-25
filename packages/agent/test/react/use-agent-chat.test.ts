@@ -19,13 +19,13 @@ import {
   type AgentEvent
 } from '@yolk-sdk/agent/protocol'
 import {
-  AgentChatDeleteTurnResult,
+  AgentChatDeleteRoundResult,
   AgentChatEditUserMessageResult,
   AgentChatHitlResponseResult,
   AgentChatRegenerateResult,
   AgentChatSubmitResult
 } from '../../src/chat/chat-actions.ts'
-import { TurnDeleted, UserMessageEdited } from '../../src/chat/chat-session-events.ts'
+import { RoundDeleted, UserMessageEdited } from '../../src/chat/chat-session-events.ts'
 import {
   useAgentChat,
   type AgentChatTransport,
@@ -104,7 +104,7 @@ const agentEnd = (content: string) =>
 
 /**
  * A pause `run:4` holding two sibling approvals; answering the first brings `run:9`, holding the
- * second; answering that ends the run.
+ * second; answering that ends the turn.
  */
 const siblingPauses = () => {
   const requests: Array<AgentChatTransportRequest> = []
@@ -245,7 +245,7 @@ describe('useAgentChat', () => {
     hook.unmount()
   })
 
-  it('marks runs aborted when stopped', async () => {
+  it('marks turns aborted when stopped', async () => {
     const transport: AgentChatTransport = async function* (request) {
       yield AgentStart.make({})
       await new Promise<void>(resolve => {
@@ -263,7 +263,7 @@ describe('useAgentChat', () => {
       await tick()
     })
     expect(hook.value.status._tag).toBe('Working')
-    expect(hook.value.deleteTurn('message-0-user')).toEqual(AgentChatDeleteTurnResult.Ignored())
+    expect(hook.value.deleteRound('message-0-user')).toEqual(AgentChatDeleteRoundResult.Ignored())
 
     await act(async () => {
       hook.value.stop()
@@ -536,7 +536,7 @@ describe('useAgentChat', () => {
       transport
     })
 
-    // A reconnect replays the run: the second copy of the pause is deduped by its eventId.
+    // A reconnect replays the turn: the second copy of the pause is deduped by its eventId.
     act(() => {
       hook.value.applyEvent(AgentStart.make({ eventId: 'run:0' }))
       hook.value.applyEvent(paused('run:4'))
@@ -586,7 +586,7 @@ describe('useAgentChat', () => {
     hook.unmount()
   })
 
-  it('deletes a persisted turn without sending transport requests', () => {
+  it('deletes a persisted round without sending transport requests', () => {
     const requests: Array<AgentChatTransportRequest> = []
 
     const transport: AgentChatTransport = async function* (request) {
@@ -606,10 +606,10 @@ describe('useAgentChat', () => {
     expect(hook.value.state.sessionEvents).toEqual([])
 
     act(() => {
-      expect(hook.value.deleteTurn('missing')).toEqual(AgentChatDeleteTurnResult.Ignored())
-      expect(hook.value.deleteTurn('message-1-assistant')).toEqual(
-        AgentChatDeleteTurnResult.Deleted({
-          turnStartMessageId: 'message-0-user',
+      expect(hook.value.deleteRound('missing')).toEqual(AgentChatDeleteRoundResult.Ignored())
+      expect(hook.value.deleteRound('message-1-assistant')).toEqual(
+        AgentChatDeleteRoundResult.Deleted({
+          roundStartMessageId: 'message-0-user',
           deletedMessageIds: ['message-0-user', 'message-1-assistant']
         })
       )
@@ -618,8 +618,8 @@ describe('useAgentChat', () => {
     expect(requests).toEqual([])
     expect(hook.value.messages).toEqual([UserMessage.make({ content: 'two' })])
     expect(hook.value.state.sessionEvents.at(-1)).toEqual(
-      TurnDeleted.make({
-        turnStartMessageId: 'message-0-user',
+      RoundDeleted.make({
+        roundStartMessageId: 'message-0-user',
         deletedMessageIds: ['message-0-user', 'message-1-assistant']
       })
     )

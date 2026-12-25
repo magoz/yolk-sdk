@@ -27,7 +27,7 @@ import {
   ToolExecutionStarted,
   SubagentStarted,
   SubagentCompleted,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   AgentEvent,
   zeroAgentUsage
 } from '@yolk-sdk/agent/protocol'
@@ -822,7 +822,7 @@ export async function startWorkflowChildToolStep(input: {
         events.push(
           SubagentStarted.make({
             parentToolCallId: call.id,
-            subagentRunId: makeSubagentRunId(call.id),
+            subagentTurnId: makeSubagentTurnId(call.id),
             subagentType: params.subagent_type,
             description: params.description,
             model: input.childModel,

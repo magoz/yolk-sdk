@@ -31,7 +31,7 @@ import {
 import {
   initialAgentChatState,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   reduceAgentChatState,
   stepAgentChatProjection,
   stepAgentChatProjectionAll
@@ -63,7 +63,7 @@ const history = (exchanges: number): ReadonlyArray<AgentMessage> =>
   }).flat()
 
 const projectionOf = (messages: ReadonlyArray<AgentMessage>) =>
-  markChatRunStart(
+  markChatTurnStart(
     makeAgentChatEventProjectionState(
       buildAgentChatMessages({
         messages,
@@ -85,17 +85,17 @@ const reduceEvents = (state: AgentChatState, events: ReadonlyArray<AgentEvent>) 
     state
   )
 
-const taggedEvent = (step: number, index: number, attempt = 1, run = 'run') => ({
-  eventId: `${run}:${step}:${attempt}:${index}`,
-  streamId: run,
-  executionId: `${run}:step:${step}:${attempt}`,
+const taggedEvent = (step: number, index: number, attempt = 1, turn = 'run') => ({
+  eventId: `${turn}:${step}:${attempt}:${index}`,
+  streamId: turn,
+  executionId: `${turn}:step:${step}:${attempt}`,
   executionStep: step
 })
 
 /** One tagged model step streaming text and a call, then its untagged tool batch. */
-const stepEvents = (step: number, attempt = 1, run = 'run'): ReadonlyArray<AgentEvent> => {
+const stepEvents = (step: number, attempt = 1, turn = 'run'): ReadonlyArray<AgentEvent> => {
   const call = ToolCall.make({ id: `live-${step}`, name: 'search', params: { step } })
-  const tagged = (index: number) => taggedEvent(step, index, attempt, run)
+  const tagged = (index: number) => taggedEvent(step, index, attempt, turn)
 
   return [
     LLMStreamStart.make({ ...tagged(0), step }),
@@ -111,10 +111,10 @@ const stepEvents = (step: number, attempt = 1, run = 'run'): ReadonlyArray<Agent
       })
     }),
     LLMStreamEnd.make({ ...tagged(7), step }),
-    ToolExecutionStarted.make({ eventId: `${run}:${step}:${attempt}:8`, streamId: run, call }),
+    ToolExecutionStarted.make({ eventId: `${turn}:${step}:${attempt}:8`, streamId: turn, call }),
     ToolExecutionCompleted.make({
-      eventId: `${run}:${step}:${attempt}:9`,
-      streamId: run,
+      eventId: `${turn}:${step}:${attempt}:9`,
+      streamId: turn,
       call,
       result: ToolResult.make({ toolCallId: call.id, content: 'done' })
     })
@@ -168,7 +168,7 @@ describe('chat projection identity', () => {
     expect(shown.chatMessages).toHaveLength(start.chatMessages.length + 1)
   })
 
-  it('keeps the messages a regenerate, edit or delete leaves, through the next run', () => {
+  it('keeps the messages a regenerate, edit or delete leaves, through the next turn', () => {
     const chat = reduceEvents(
       { ...initialAgentChatState, chatMessages: projectionOf(history(10)).chatMessages },
       stepEvents(1)
@@ -193,7 +193,7 @@ describe('chat projection identity', () => {
 
     const deleted = reduceAgentChatState(
       chat,
-      AgentChatAction.DeleteTurn({ messageId: target?.id ?? '' })
+      AgentChatAction.DeleteRound({ messageId: target?.id ?? '' })
     )
 
     expect(regenerated.chatMessages).toEqual(chat.chatMessages.slice(0, 17))
@@ -204,7 +204,7 @@ describe('chat projection identity', () => {
     expect(sameReferences(edited.chatMessages.slice(0, 15), chat.chatMessages)).toBe(true)
     expect(edited.chatMessages[15]).not.toBe(user)
 
-    // Every message outside the deleted turn keeps its reference, in order.
+    // Every message outside the deleted round keeps its reference, in order.
     expect(deleted.chatMessages.length).toBeLessThan(chat.chatMessages.length)
 
     expect(
@@ -219,7 +219,7 @@ describe('chat projection identity', () => {
     }
   })
 
-  it('keeps the history at the run end and a run start', () => {
+  it('keeps the history at the turn end and a turn start', () => {
     const start = projectionOf(history(5))
     const end = AgentEnd.make({ eventId: 'run:end', messages: [], steps: 1, usage: zeroAgentUsage })
 

@@ -53,7 +53,7 @@ import {
 // A request event (approval, question, input, interaction) for a call already past its request
 // (answered, cancelled, denied or finished) is a replay: the loop asks for a call only until it
 // settles, and a later step reusing the id asks on its own run. A running call is not past it: a
-// run that stopped while the call ran asks it again when it resumes.
+// turn that stopped while the call ran asks it again when it resumes.
 
 const deploy = ToolCall.make({ id: 'call_0', name: 'deploy', params: { env: 'prod' } })
 
@@ -171,7 +171,7 @@ const asks: Record<
   }
 }
 
-/** How a call settles after its request: the events and the run state it leaves. */
+/** How a call settles after its request: the events and the turn state it leaves. */
 type Settle = {
   readonly title: string
   readonly kind: Kind
@@ -400,15 +400,15 @@ describe('a running call asked again', () => {
       ran(deploy).started
     ])
 
-  it('applies an approval a resumed run asks again for a call it was running', () => {
-    // The run stopped while the call ran (no terminal event reached the client); its resumed step
+  it('applies an approval a resumed turn asks again for a call it was running', () => {
+    // The turn stopped while the call ran (no terminal event reached the client); its resumed step
     // asks the same call again.
     const asking = reduceAgentEvents([asks.approval.request(eventId())], running())
 
     expect(asking.toolRuns).toMatchObject([{ _tag: 'ApprovalRequested', request: approval }])
   })
 
-  it('applies an approval asked again after the person stopped the run and a new run started', () => {
+  it('applies an approval asked again after the person stopped the turn and a new turn started', () => {
     const restarted = reduceAgentEvents(
       [AgentStart.make({ eventId: eventId() }), asks.approval.request(eventId())],
       markAgentAborted(running())
@@ -417,7 +417,7 @@ describe('a running call asked again', () => {
     expect(tags(restarted)).toEqual(['ApprovalRequested'])
   })
 
-  it('applies an interaction asked again after an aborted run kept its running call', () => {
+  it('applies an interaction asked again after an aborted turn kept its running call', () => {
     // An accepted interaction runs (`Executing` with `interaction`); stopping keeps that run.
     const interacting = reduceAgentEvents([
       ...asked('interaction'),
@@ -462,7 +462,7 @@ describe('a stale answer', () => {
   })
 })
 
-describe('the run status for a replay', () => {
+describe('the turn status for a replay', () => {
   it('stays when a kept request names a call past its request (requests never move it)', () => {
     const settled = reduceAgentEvents([
       ...asked('question'),

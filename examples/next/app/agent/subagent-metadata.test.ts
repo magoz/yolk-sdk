@@ -26,7 +26,7 @@ describe('subagent display metadata', () => {
     ).toEqual({
       description: 'Result label',
       subagentType: 'explore',
-      subagentRunId: 'run-1',
+      subagentTurnId: 'run-1',
       startedAtMs: 0,
       endedAtMs: 25,
       durationMs: undefined,
@@ -93,7 +93,7 @@ describe('subagent display metadata', () => {
     expect(subagentMetadata(call(null), 7)).toEqual({
       description: undefined,
       subagentType: undefined,
-      subagentRunId: undefined,
+      subagentTurnId: undefined,
       startedAtMs: undefined,
       endedAtMs: undefined,
       durationMs: undefined,

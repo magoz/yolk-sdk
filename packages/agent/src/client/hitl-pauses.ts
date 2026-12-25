@@ -17,7 +17,7 @@ export const emptyHitlPauses: HitlPauses = new Map()
 
 /**
  * Records the pause an `AgentAwaitingInput` names for each request it holds; every other event
- * returns `pauses` unchanged. Feed it every event of every stream that reads the run (start, HITL
+ * returns `pauses` unchanged. Feed it every event of every stream that reads the turn (start, HITL
  * resume, replay), in stream order: the latest pause wins per request. Feed pauses you already saw
  * too (never skip them by `eventId`): a replay from an earlier index re-applies the later pauses
  * after the earlier ones, so it ends at the latest. Stream order decides: a replay that stops

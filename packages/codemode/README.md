@@ -200,7 +200,7 @@ each staged call with the tool's `changePreview` from `@yolk-sdk/agent/tools`. S
 `makeCodeModeTool({ executor, catalog: 'instructions' })` keeps the `codemode` description invariant
 and delivers the catalog (every namespace with its tool count, listed tools within `inlineBudget`,
 `pinned` tools always) as a host instruction: pass `toolSet.instructions` to
-`RunConfig.instructions`, or, for durable hosts driving `runModelStep`, append and persist
+`TurnConfig.instructions`, or, for durable hosts driving `runModelStep`, append and persist
 `instructionMessages(transcript, toolSet.instructions)` from `@yolk-sdk/agent/loop` before each
 model step. A changed catalog is appended to the conversation, whole, instead of rewriting the
 cached request prefix. Hosts with their own compaction keep `latestInstructionMessages(...)` from

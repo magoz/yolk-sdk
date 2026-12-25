@@ -5,13 +5,13 @@ import {
   type AgentChatState,
   initialAgentChatState,
   makeAgentChatEventProjectionState,
-  markChatRunStart
+  markChatTurnStart
 } from '../../../src/chat/index.ts'
 
 const projection: AgentChatEventProjectionState = makeAgentChatEventProjectionState()
 
 const chat: AgentChatState = initialAgentChatState
 
-export const markedProjection = markChatRunStart(projection)
+export const markedProjection = markChatTurnStart(projection)
 
-export const markedChat = markChatRunStart(chat)
+export const markedChat = markChatTurnStart(chat)

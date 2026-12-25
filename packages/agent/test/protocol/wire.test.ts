@@ -315,7 +315,7 @@ describe('protocol wire schemas', () => {
         ProviderToolResult.make({ call, result }),
         SubagentStarted.make({
           parentToolCallId: call.id,
-          subagentRunId: 'subagent:call_1',
+          subagentTurnId: 'subagent:call_1',
           subagentType: 'general',
           description: 'inspect bug',
           model: 'gpt-test',
@@ -323,7 +323,7 @@ describe('protocol wire schemas', () => {
         }),
         SubagentCompleted.make({
           parentToolCallId: call.id,
-          subagentRunId: 'subagent:call_1',
+          subagentTurnId: 'subagent:call_1',
           subagentType: 'general',
           description: 'inspect bug',
           model: 'gpt-test',
@@ -585,16 +585,20 @@ describe('protocol wire schemas', () => {
         result: { toolCallId: '   ', content: 'ok' }
       }).pipe(Effect.result)
 
-      const invalidSubagentStatus = yield* decodeAgentEvent({
-        _tag: 'SubagentCompleted',
-        parentToolCallId: 'call_1',
-        subagentRunId: 'subagent_1',
-        subagentType: 'general',
-        description: 'inspect',
-        model: 'gpt-test',
-        status: 'cancelled',
-        durationMs: 10
-      }).pipe(Effect.result)
+      const subagentCompleted = (status: string) =>
+        decodeAgentEvent({
+          _tag: 'SubagentCompleted',
+          parentToolCallId: 'call_1',
+          subagentRunId: 'subagent_1',
+          subagentType: 'general',
+          description: 'inspect',
+          model: 'gpt-test',
+          status,
+          durationMs: 10
+        }).pipe(Effect.result)
+
+      const validSubagentStatus = yield* subagentCompleted('completed')
+      const invalidSubagentStatus = yield* subagentCompleted('cancelled')
 
       expect(invalidEvent._tag).toBe('Failure')
       expect(emptyToolName._tag).toBe('Failure')
@@ -604,6 +608,7 @@ describe('protocol wire schemas', () => {
       expect(invalidClientEnvelope._tag).toBe('Failure')
       expect(invalidServerEnvelope._tag).toBe('Failure')
       expect(invalidNestedToolResult._tag).toBe('Failure')
+      expect(validSubagentStatus._tag).toBe('Success')
       expect(invalidSubagentStatus._tag).toBe('Failure')
     })
   )

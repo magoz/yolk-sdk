@@ -180,7 +180,7 @@ The SDK records access metadata. Your host enforces approval policy.
 ### Mark tools that call a model
 
 Access says what a call changes, not what it costs. A tool that calls a model when it runs (a
-language model, a classifier, a child agent run) sets `invokesModel: true`, on `makeTool` options
+language model, a classifier, a child agent turn) sets `invokesModel: true`, on `makeTool` options
 or a raw `ToolRegistration`:
 
 ```ts
@@ -208,7 +208,7 @@ runs again after a crash and sometimes concurrently with a first execution that 
 Pass a durable ledger when you resolve tools and every ledgered call runs at most once per key. By
 default that is every non-`read` call, including the nested calls of a
 [code mode](../integrations/code-mode#survive-step-re-execution) script, plus the built-in
-`subagent` tool (a `read` tool whose child run could otherwise repeat its writes). Input and
+`subagent` tool (a `read` tool whose child turn could otherwise repeat its writes). Input and
 interaction tools are never ledgered: their at-most-once guarantee is your `InteractionHost`
 receipts.
 
@@ -228,32 +228,32 @@ makeTool({
 })
 ```
 
-Fragment: `db`, `modules`, `requestContext`, `runId`, and `stepDeadlineMs` are host-owned.
+Fragment: `db`, `modules`, `requestContext`, `turnId`, and `stepDeadlineMs` are host-owned.
 
 ```ts
 import { Effect } from 'effect'
 import { classifyToolLedgerEntry, resolveTools, type ToolLedgerStore } from '@yolk-sdk/agent/tools'
 
-// Your storage, scoped to one run. `db` is host code (for example Drizzle over Postgres) returning
+// Your storage, scoped to one turn. `db` is host code (for example Drizzle over Postgres) returning
 // interruptible Effects (`Effect.tryPromise` passing the AbortSignal to the driver), and leases
 // use the database clock: `now() + leaseMs`, classified against `now()`.
-const makeRunToolLedger = (runId: string): ToolLedgerStore => ({
-  scope: runId,
+const makeTurnToolLedger = (turnId: string): ToolLedgerStore => ({
+  scope: turnId,
   // Atomic: insert a claimed entry if the key is absent, else classify the stored entry.
   claim: request =>
-    db.claimToolCall(runId, request, (entry, dbNowMs) => classifyToolLedgerEntry(entry, dbNowMs)),
+    db.claimToolCall(turnId, request, (entry, dbNowMs) => classifyToolLedgerEntry(entry, dbNowMs)),
   // Extend the lease to now() + leaseMs only while the entry has no outcome.
-  heartbeat: ({ key, leaseMs }) => db.extendLeaseIfClaimed(runId, key, leaseMs),
+  heartbeat: ({ key, leaseMs }) => db.extendLeaseIfClaimed(turnId, key, leaseMs),
   // Record the outcome once; ignore later completions.
   complete: ({ key, outcome, completedAtMs }) =>
-    db.completeOnce(runId, key, outcome, completedAtMs),
+    db.completeOnce(turnId, key, outcome, completedAtMs),
   // Entries whose parentKey is the given key (a script's nested calls).
-  list: parentKey => db.listChildren(runId, parentKey)
+  list: parentKey => db.listChildren(turnId, parentKey)
 })
 
 const resolveStepTools = Effect.gen(function* () {
   return yield* resolveTools(modules, requestContext, {
-    ledger: { store: makeRunToolLedger(runId), deadline: () => stepDeadlineMs }
+    ledger: { store: makeTurnToolLedger(turnId), deadline: () => stepDeadlineMs }
   })
 })
 ```
@@ -267,7 +267,7 @@ const resolveStepTools = Effect.gen(function* () {
 
 - Keys are `call.id`, and `<parentCallId>/<seq>` for nested calls. Call ids must be unique within
   a ledger scope: a reused id with the same arguments replays the earlier result. Scope the store
-  to one run (add the model step if your provider can reuse call ids across steps).
+  to one turn (add the model step if your provider can reuse call ids across steps).
 - Persist `ToolLedgerEntry` with `Schema.toCodecJson(ToolLedgerEntry)`, or store every claim field:
   `args` is an 8 KiB audit preview (`argsTruncated` says it was cut) and `argsDigest` is the SHA-256
   of the full arguments' canonical JSON. A different tool name or `argsDigest` under the same key is
@@ -699,7 +699,7 @@ const resolveHostTools = (context: HostContext) =>
     plans: {
       store: planStore, // host-owned ToolPlanStore, scoped to the conversation
       // Provider call ids can repeat across steps: make plan ids unique and stable.
-      planId: ({ call }) => `${context.runId}:${context.step}:${call.id}` // host-owned values
+      planId: ({ call }) => `${context.turnId}:${context.step}:${call.id}` // host-owned values
     }
   })
 ```

@@ -49,7 +49,7 @@ import {
 import {
   buildAgentChatMessages,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   stepAgentChatProjection,
   type AgentChatEventProjectionState
 } from '../packages/agent/src/chat/index.ts'
@@ -242,7 +242,7 @@ const measure = (start: AgentChatEventProjectionState) => {
 }
 
 const historyTable = historyLengths.map(rows => {
-  const start = markChatRunStart(
+  const start = markChatTurnStart(
     makeAgentChatEventProjectionState(
       buildAgentChatMessages({
         messages: history(rows),

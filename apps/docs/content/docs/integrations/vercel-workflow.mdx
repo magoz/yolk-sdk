@@ -1,9 +1,9 @@
 ---
 title: Deploy with Vercel Workflows
-description: Orchestrate a durable agent run with host-owned model and tool steps.
+description: Orchestrate a durable agent turn with host-owned model and tool steps.
 ---
 
-Use `@yolk-sdk/vercel-workflows` when a run can outlive one request or pause for human input.
+Use `@yolk-sdk/vercel-workflows` when a turn can outlive one request or pause for human input.
 
 ## Workflow wrapper
 
@@ -54,7 +54,7 @@ still running, even with the default `noWorkflowStepRetry`. Supply a durable too
 to the Workflow run, where your step resolves tools:
 
 ```ts
-// Fragment from your tool-batch step module. `modules`, `context`, `makeRunToolLedger`,
+// Fragment from your tool-batch step module. `modules`, `context`, `makeTurnToolLedger`,
 // `workflowRunId`, and `stepDeadlineMs` are host-owned.
 import { Effect } from 'effect'
 import { resolveTools } from '@yolk-sdk/agent/tools'
@@ -62,12 +62,12 @@ import { resolveTools } from '@yolk-sdk/agent/tools'
 // Inside the 'use step' function:
 const toolSet = await Effect.runPromise(
   resolveTools(modules, context, {
-    ledger: { store: makeRunToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
+    ledger: { store: makeTurnToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
   })
 )
 ```
 
-`makeRunToolLedger` is your `ToolLedgerStore` (for example Postgres); see
+`makeTurnToolLedger` is your `ToolLedgerStore` (for example Postgres); see
 [Ledger writes](../agent/tools-hitl#ledger-writes-for-re-executed-steps). Ledgered calls (by
 default every non-`read` tool plus the built-in `subagent` tool, code mode scripts included) then
 return their stored result, wait for the running execution, or report that an abandoned call may

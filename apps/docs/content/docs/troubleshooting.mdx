@@ -400,7 +400,7 @@ Kernel `responseIssue: 'missing_done'` is an incomplete stream, not automatic pr
 Providers whose wire requires a terminal event set it too when the stream ends before any `Done`:
 Claude and native Messages without `message_stop`, Grok and OpenCode Go `responses` without
 `response.completed` (still `providerCode: 'incomplete_stream'`). Harness hosts then get `Continue`
-(output started) or `RecoverFull` (none) instead of a failed run. Codex completes a stream cut
+(output started) or `RecoverFull` (none) instead of a failed turn. Codex completes a stream cut
 before `response.completed` (EOF compatibility) and recovers a final response with missing
 `output`; see [OpenAI Codex](./integrations/model-providers#openai-codex).
 
@@ -745,7 +745,7 @@ streams are served from the run's own region.
 The Workflow queue is at-least-once: a tool-batch step runs again after a crash, and sometimes
 while its first execution is still running, even with `noWorkflowStepRetry`. Without a ledger,
 every tool call in that step runs again. Pass a durable store with
-`resolveTools(modules, context, { ledger: { store } })` inside the step, scoped to the run (plus the
+`resolveTools(modules, context, { ledger: { store } })` inside the step, scoped to the turn (plus the
 model step if call ids can repeat). Input and interaction tools are never ledgered; they rely on
 your `InteractionHost` receipts. See
 [Ledger writes for re-executed steps](./agent/tools-hitl#ledger-writes-for-re-executed-steps).

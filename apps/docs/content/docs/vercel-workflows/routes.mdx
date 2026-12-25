@@ -59,7 +59,7 @@ export const tailProgram = (request: Request, runId: string) =>
   })
 ```
 
-Clients can use `streamAgentRunEventStreamUntilTerminal` with this route.
+Clients can use `streamAgentTurnEventStreamUntilTerminal` with this route.
 
 At `AgentAwaitingInput`, clients reach a logical terminal boundary and should drain/release the HTTP
 body without cancellation. The underlying Workflow writable remains open. After resume, tail from
@@ -189,13 +189,13 @@ export const resumeProgram = (request: Request, runId: string) =>
 
 The helper-compatible request body is `{ hitlResponses }`; the client names the pause as the
 `pause` query parameter of the POST (`?pause=<eventId>`, what
-`streamAgentRunHitlResponseEventStreamUntilTerminal` sends for its `pause` option; tail reads carry
+`streamAgentTurnHitlResponseEventStreamUntilTerminal` sends for its `pause` option; tail reads carry
 none). The resume side must verify the authenticated user owns the run,
 match the response against the requests of the pause it names (never by request id alone), and
 record it before resuming. The full record-then-resume code and its rules are in
 [HITL resume](./hitl-resume#resume-from-a-route).
 
-If your resume route returns `202` with no body, do not use `streamAgentRunHitlResponseEventStreamUntilTerminal`. POST the resume yourself, then call `streamAgentRunEventStreamUntilTerminal` on the tail route.
+If your resume route returns `202` with no body, do not use `streamAgentTurnHitlResponseEventStreamUntilTerminal`. POST the resume yourself, then call `streamAgentTurnEventStreamUntilTerminal` on the tail route.
 
 ## Cancel a run
 
@@ -219,21 +219,21 @@ Cancellation is host/Vercel-owned. The package does not define a cancellation pr
 
 Import these from `@yolk-sdk/agent/client`.
 
-| Client API                                           | Route shape                                   |
-| ---------------------------------------------------- | --------------------------------------------- |
-| `streamAgentEventStreamUntilTerminal`                | starts run and follows continuation headers   |
-| `streamAgentRunEventStreamUntilTerminal`             | reads an existing run tail                    |
-| `streamAgentRunHitlResponseEventStreamUntilTerminal` | resumes HITL and follows returned/tail chunks |
-| `cancelAgentRun`                                     | calls your cancel route                       |
+| Client API                                            | Route shape                                   |
+| ----------------------------------------------------- | --------------------------------------------- |
+| `streamAgentEventStreamUntilTerminal`                 | starts run and follows continuation headers   |
+| `streamAgentTurnEventStreamUntilTerminal`             | reads an existing run tail                    |
+| `streamAgentTurnHitlResponseEventStreamUntilTerminal` | resumes HITL and follows returned/tail chunks |
+| `cancelAgentTurn`                                     | calls your cancel route                       |
 
 ## Headers
 
 Use the SDK header helpers from `@yolk-sdk/agent/client` on the client:
 
-- `agentRunIdFromHeaders`
-- `agentRunStreamTailIndexFromHeaders`
-- `agentRunStreamStartIndexFromHeaders`
-- `agentRunEndpointWithStartIndex`
+- `agentTurnIdFromHeaders`
+- `agentTurnStreamTailIndexFromHeaders`
+- `agentTurnStreamStartIndexFromHeaders`
+- `agentTurnEndpointWithStartIndex`
 
 Header meanings:
 

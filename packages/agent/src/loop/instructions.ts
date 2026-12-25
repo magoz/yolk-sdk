@@ -14,7 +14,7 @@ import {
  * so a changing instruction never rewrites the cached request prefix, and a redelivered step
  * decides the same from the same transcript.
  */
-export type RunInstruction = {
+export type TurnInstruction = {
   readonly key: string
   /** The current state; `undefined` when the instruction no longer applies. */
   readonly state: Schema.Json | undefined
@@ -33,7 +33,7 @@ export type RunInstruction = {
  */
 export const instructionMessages = (
   messages: ReadonlyArray<AgentMessage>,
-  instructions: ReadonlyArray<RunInstruction>
+  instructions: ReadonlyArray<TurnInstruction>
 ): ReadonlyArray<UserMessage> =>
   instructions.flatMap(instruction => {
     const previous = latestInstructionState(messages, instruction.key)
@@ -60,12 +60,12 @@ export const instructionMessages = (
   })
 
 /**
- * The instruction messages a request needs, appended. They join the run's created messages (so
- * hosts persist them with the run's) but emit no `UserMessage` event: they are not user input.
+ * The instruction messages a request needs, appended. They join the turn's created messages (so
+ * hosts persist them with the turn's) but emit no `UserMessage` event: they are not user input.
  */
 export const withInstructionMessages = (
   messages: ReadonlyArray<AgentMessage>,
-  instructions: ReadonlyArray<RunInstruction> | undefined
+  instructions: ReadonlyArray<TurnInstruction> | undefined
 ) => {
   const appended =
     instructions === undefined || instructions.length === 0

@@ -26,13 +26,22 @@ neither proof of success nor proof that retrying is safe. _Avoid_: Failed action
 **Step**: One model call and the tool calls it makes. In Workflow code a step is also the platform's
 unit of durable work; say model step where both appear. _Avoid_: Turn, model turn
 
-**Agent status**: What a run is doing: idle, working, blocked on a person, done, or failed. Working
-and blocked only hold while the run is alive; whether a person has seen a finished run is host
+**Turn**: An agent's whole response, made of steps, until it ends, fails or is stopped. It can pause
+for a person and go on. A subagent's response is a turn of its own. _Avoid_: Run, agent run
+
+**Round**: A person's message with the turns that answer it. Deleting a round removes all of it.
+_Avoid_: Turn, exchange
+
+**Tool run**: What a client knows about one tool call, from its input to its result
+(`AgentToolRun`). _Avoid_: Run alone where a turn could be meant
+
+**Agent status**: What a turn is doing: idle, working, blocked on a person, done, or failed. Working
+and blocked only hold while the turn is alive; whether a person has seen a finished turn is host
 state. _Avoid_: Running flag, waiting flag
 
-**Blocked kind**: What a blocked run needs from a person: `permission` (an approval or action-backed
-interaction), `question` (an answer or typed input), or `auth` (a credential). _Avoid_: Attention,
-notification
+**Blocked kind**: What a blocked turn needs from a person: `permission` (an approval or
+action-backed interaction), `question` (an answer or typed input), or `auth` (a credential).
+_Avoid_: Attention, notification
 
 **Owner input**: What the person who owns the conversation said. Always a `User` message, the only
 kind that carries the owner's words or authority; host instructions, compaction checkpoints and
@@ -59,6 +68,8 @@ events, with liveness proven by the host.
 Notes follow [Note messages](docs/adr/0023-note-messages.md): user-role turns holding one tag per
 sender kind, never in an assistant turn.
 
-Provider and voice words stay as they are. In a provider's transcript, a user or assistant turn is a
-stretch of messages with one role (`end_turn`, "user-role turn"); the emulators, which imitate
-providers, script such turns. In voice, a turn is one utterance or the answer to it.
+Words of others stay as they are. Workflow's run is the platform's: one holds one turn. The
+harness's run is what it claims and wakes, often a whole session. MCP's rounds are its own. In a
+provider's transcript, a user or assistant turn is a stretch of messages with one role (`end_turn`,
+"user-role turn"); the emulators, which imitate providers, script such turns. In voice, a turn is
+one utterance or the answer to it.

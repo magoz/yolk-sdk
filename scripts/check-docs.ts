@@ -603,7 +603,7 @@ export const docsAllowances: ReadonlyArray<DocsAllowance> = [
   { doc: 'packages/vercel-workflows/README.md', token: 'getConflict', reason: allowed.workflow },
   {
     doc: 'packages/vercel-workflows/README.md',
-    token: 'makeRunToolLedger',
+    token: 'makeTurnToolLedger',
     reason: allowed.placeholder
   },
   {

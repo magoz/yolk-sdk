@@ -21,7 +21,7 @@ storage, transport wiring, and UI.
 
 - Tool approval policy lives on `ToolDef.approval` and can be sourced from
   `ToolRegistration.approval`.
-- Manual approval emits `ToolApprovalRequested`, ends the run with `AgentAwaitingInput`, and never
+- Manual approval emits `ToolApprovalRequested`, ends the turn with `AgentAwaitingInput`, and never
   dispatches the tool until approved.
 - Denied approval becomes a model-visible `ToolResultMessage` with `isError = true`.
 - Approval binds the call on resume, not the tool's current policy (hosts re-read policy at
@@ -37,7 +37,7 @@ storage, transport wiring, and UI.
   request. Requests naming calls outside the batch are ignored. A fresh batch (a new model step)
   never settles an approval from recorded answers: the current policy decides and a gated call asks
   again, because providers may reuse call ids. Answers consumed by a resumed batch never reach a
-  later model step of the same run (question and input answers reach only a run's first step, the
+  later model step of the same turn (question and input answers reach only a turn's first step, the
   fresh-replay contract). A call is settled only by a result in its result window (the consecutive
   `ToolResult` messages right after its assistant message), so a provider-reused call id stays
   pending. The loop sees only what the host passes. Append-backed `runRuntime` forwards the pause
@@ -114,14 +114,14 @@ storage, transport wiring, and UI.
 | Runtime         | Resume contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stateless Next  | Client sends full transcript plus `hitlResponses` to `/api/agent`; route passes `toolSet.inputs` through so input tools can resume                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Cloudflare DO   | WebSocket accepts typed HITL response input; append log persists `RunAwaitingInput` and `HitlResponseAppended`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Cloudflare DO   | WebSocket accepts typed HITL response input; append log persists `TurnAwaitingInput` (saved as `RunAwaitingInput`) and `HitlResponseAppended`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Vercel Workflow | Tool step writes `AgentAwaitingInput`, waits on `createHook`, route resumes with `resumeHook`; each resumed tool step gets the pause's `awaitingRequests` and forwards them to `prepareToolBatch`/`runToolBatch`; hosts use one hook token per pause and record the answer durably before resuming, because `resumeHook` success does not mean the answer was used; the client names the pause it answers (the `eventId` of its `AgentAwaitingInput`, computed with `durableAgentEventId` and stored as the pause id before the event is written), because a request id alone is ambiguous (re-pends, reused call ids), and the route matches strictly by it, keeping a bounded history of delivered pauses ([HITL resume](../apps/docs/content/docs/vercel-workflows/hitl-resume.mdx)) |
 | Voice session   | Server tool endpoint returns `ApprovalRequired`; controller emits voice `AwaitingInput` and resumes by re-posting the call with the approval response; session death keeps the approval pending host-side                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## UI rules
 
 - Disable normal submit/edit/regenerate/delete while the status is `Blocked` (`isWaiting`); its
-  `kind` (`permission` or `question`) says what the run needs (ADR 0010).
+  `kind` (`permission` or `question`) says what the turn needs (ADR 0010).
 - Render approve/deny, question, and typed input controls from headless tool states; keep UI
   app-owned.
 - Render typed inputs by `InputRequest.input.kind` through an app-owned renderer registry; unknown
@@ -135,11 +135,11 @@ storage, transport wiring, and UI.
   a replayed `AgentAwaitingInput` names only such calls (one naming some blocks only on its pending
   requests): the loop asks only until a call has a result or used an answer. An invalid input
   re-pends a part that is still pending (the chat never applies input or interaction answers
-  locally), and a running call an abort stopped is asked again when the next run resumes it.
+  locally), and a running call an abort stopped is asked again when the next turn resumes it.
 - Hosts must not re-ask a call whose question answer or approval denial the client already applied
   locally (`useAgentChat` applies both on submit): the chat keeps that call answered and ignores the
   new request. When a host cannot use such a response, it rejects it (the submission fails) and
-  re-opens its own pending state instead of resuming the run without it.
+  re-opens its own pending state instead of resuming the turn without it.
 - Show denial/cancel reason when available.
 - Use accessible controls: labels, keyboard operation, and polite status updates.
 
@@ -155,7 +155,7 @@ storage, transport wiring, and UI.
   host over a ledgered executor with generated steps, answers, policy flips, resumes, redeliveries
   and stops, and checks that a denied call never executes, no fresh batch is settled from recorded
   answers, a call runs at most once per ledger scope, every call has exactly one result in its
-  window, and a run pauses if and only if something is pending.
+  window, and a turn pauses if and only if something is pending.
 - Runtime: append pending state, replay responses, durable resume.
 - React: waiting status, submit helpers, projection/replay.
 - App adapters: route/WS/Workflow resume and toolset inclusion.

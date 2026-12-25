@@ -23,21 +23,21 @@ export {
   HitlResponseAppended,
   InputAppended,
   makeInMemorySessionEventStoreLayer,
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   replayRuntimeHitlResponses,
   replayRuntimeSessionEvents,
-  RunAwaitingInput,
-  RunCompleted,
-  RunFailed,
-  RunInterrupted,
-  RunStarted,
+  TurnAwaitingInput,
+  TurnCompleted,
+  TurnFailed,
+  TurnInterrupted,
+  TurnStarted,
   RuntimeSessionEvent,
   SessionEventStore
 } from './session-event-store.ts'
 
 export type {
   AppendRuntimeSessionEventsInput,
-  IncompleteRuntimeRun,
+  IncompleteRuntimeTurn,
   RuntimeSessionEventLog,
   SessionEventStoreApi,
   SessionRevision,

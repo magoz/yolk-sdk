@@ -17,15 +17,15 @@ import {
   appendRuntimeSessionEventsToLog,
   HitlResponseAppended,
   InputAppended,
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   replayRuntimeSessionEvents,
   runRuntime,
   RuntimeRequest,
-  RunAwaitingInput,
-  RunCompleted,
-  RunFailed,
-  RunInterrupted,
-  RunStarted,
+  TurnAwaitingInput,
+  TurnCompleted,
+  TurnFailed,
+  TurnInterrupted,
+  TurnStarted,
   SessionConflictError,
   SessionEventStore,
   type RuntimeConfig,
@@ -47,7 +47,7 @@ import {
 } from '@yolk-sdk/agent/protocol'
 import {
   emptyRuntimeEventLog,
-  interruptLatestIncompleteRun,
+  interruptLatestIncompleteTurn,
   loadRuntimeEventLogOrEmpty,
   makeRuntimeEventLogStorage,
   runtimeEventsStorageKey,
@@ -97,7 +97,7 @@ const runtimeConfig = {
 
 const storageEventCommand = Schema.Struct({
   kind: Schema.Literals(['input', 'hitl', 'start', 'complete', 'await', 'fail', 'interrupt']),
-  runId: Schema.Literals(['run_1', 'run_2', 'run_3'])
+  turnId: Schema.Literals(['run_1', 'run_2', 'run_3'])
 })
 
 const storageCommand = Schema.Struct({
@@ -155,33 +155,33 @@ const runtimeEventForCommand = (
     case 'hitl':
       return HitlResponseAppended.make({ response: approvalResponse })
     case 'start':
-      return RunStarted.make({ runId: command.runId })
+      return TurnStarted.make({ turnId: command.turnId })
     case 'complete':
-      return RunCompleted.make({ runId: command.runId, messages: [assistantMessage(index)] })
+      return TurnCompleted.make({ turnId: command.turnId, messages: [assistantMessage(index)] })
     case 'await':
-      return RunAwaitingInput.make({
-        runId: command.runId,
+      return TurnAwaitingInput.make({
+        turnId: command.turnId,
         requests: [approvalRequest],
         messages: [assistantMessage(index)]
       })
     case 'fail':
-      return RunFailed.make({
-        runId: command.runId,
+      return TurnFailed.make({
+        turnId: command.turnId,
         error: AgentError.make({ code: 'provider_error', message: 'failed', retryable: true })
       })
     case 'interrupt':
-      return RunInterrupted.make({ runId: command.runId })
+      return TurnInterrupted.make({ turnId: command.turnId })
   }
 }
 
 const interruptModelLog = (sessionId: string, log: RuntimeSessionEventLog) =>
-  Option.match(latestIncompleteRuntimeRun(log.events), {
+  Option.match(latestIncompleteRuntimeTurn(log.events), {
     onNone: () => log,
-    onSome: activeRun =>
+    onSome: activeTurn =>
       appendRuntimeSessionEventsToLog(log, {
         sessionId,
         expectedRevision: log.revision,
-        events: [RunInterrupted.make({ runId: activeRun.runId })]
+        events: [TurnInterrupted.make({ turnId: activeTurn.turnId })]
       })
   })
 
@@ -220,13 +220,13 @@ const makeWsLayer = (storage: RuntimeEventLogStorage, requests: Array<LLMRequest
 const latestApprovalRequest = (log: RuntimeSessionEventLog) => {
   for (const stored of [...log.events].reverse()) {
     const step = Match.value(stored.event).pipe(
-      Match.tag('RunAwaitingInput', current => ({
+      Match.tag('TurnAwaitingInput', current => ({
         done: true as const,
         request: current.requests.find(request =>
           Predicate.isTagged(request, 'ToolApprovalRequest')
         )
       })),
-      Match.tag('RunCompleted', 'RunFailed', 'RunInterrupted', () => ({
+      Match.tag('TurnCompleted', 'TurnFailed', 'TurnInterrupted', () => ({
         done: true as const,
         request: undefined
       })),
@@ -285,9 +285,9 @@ const runWsUserInput = (input: {
 }) =>
   Effect.gen(function* () {
     const before = yield* loadRuntimeEventLogOrEmpty('session_1', input.storage)
-    const activeRun = latestIncompleteRuntimeRun(before.events)
+    const activeTurn = latestIncompleteRuntimeTurn(before.events)
 
-    if (Option.isSome(activeRun)) {
+    if (Option.isSome(activeTurn)) {
       return yield* Effect.succeed({ mutated: false })
     }
 
@@ -297,7 +297,7 @@ const runWsUserInput = (input: {
       RuntimeRequest.AppendInput({
         sessionId: 'session_1',
         input: UserMessage.make({ content: `ws_user_${input.index}` }),
-        runId: `ws_user_run_${input.index}`,
+        turnId: `ws_user_run_${input.index}`,
         expectedRevision: revision
       }),
       wsRuntimeConfig
@@ -314,9 +314,9 @@ const runWsHitlResponse = (input: {
 }) =>
   Effect.gen(function* () {
     const before = yield* loadRuntimeEventLogOrEmpty('session_1', input.storage)
-    const activeRun = latestIncompleteRuntimeRun(before.events)
+    const activeTurn = latestIncompleteRuntimeTurn(before.events)
 
-    if (Option.isSome(activeRun)) {
+    if (Option.isSome(activeTurn)) {
       return yield* Effect.succeed({ mutated: false })
     }
 
@@ -326,7 +326,7 @@ const runWsHitlResponse = (input: {
       RuntimeRequest.AppendHitlResponse({
         sessionId: 'session_1',
         response: input.response,
-        runId: `ws_hitl_run_${input.index}`,
+        turnId: `ws_hitl_run_${input.index}`,
         expectedRevision: revision
       }),
       wsRuntimeConfig
@@ -372,8 +372,8 @@ describe('Cloudflare session event storage', () => {
       const log = appendRuntimeSessionEventsToLog(emptyRuntimeEventLog('session_1'), {
         sessionId: 'session_1',
         events: [
-          RunStarted.make({ runId: 'run_1' }),
-          RunCompleted.make({ runId: 'run_1', messages: [assistantMessage(1)] })
+          TurnStarted.make({ turnId: 'run_1' }),
+          TurnCompleted.make({ turnId: 'run_1', messages: [assistantMessage(1)] })
         ]
       })
 
@@ -428,11 +428,11 @@ describe('Cloudflare session event storage', () => {
 
       yield* Effect.gen(function* () {
         yield* runRuntime(
-          RuntimeRequest.AppendInput({ sessionId, input: firstInput, runId: 'run_1' }),
+          RuntimeRequest.AppendInput({ sessionId, input: firstInput, turnId: 'run_1' }),
           runtimeConfig
         ).pipe(Stream.runCollect)
         yield* runRuntime(
-          RuntimeRequest.AppendInput({ sessionId, input: secondInput, runId: 'run_2' }),
+          RuntimeRequest.AppendInput({ sessionId, input: secondInput, turnId: 'run_2' }),
           runtimeConfig
         ).pipe(Stream.runCollect)
       }).pipe(Effect.provide(layer))
@@ -444,11 +444,11 @@ describe('Cloudflare session event storage', () => {
       expect(log.revision).toBe(6)
       expect(log.events.map(stored => stored.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunCompleted',
+        'TurnStarted',
+        'TurnCompleted',
         'InputAppended',
-        'RunStarted',
-        'RunCompleted'
+        'TurnStarted',
+        'TurnCompleted'
       ])
       expect(replayRuntimeSessionEvents(log.events)).toEqual([
         firstInput,
@@ -459,27 +459,27 @@ describe('Cloudflare session event storage', () => {
     })
   )
 
-  it.effect('marks latest incomplete run interrupted on reconnect without changing replay', () =>
+  it.effect('marks latest incomplete turn interrupted on reconnect without changing replay', () =>
     Effect.gen(function* () {
       const sessionId = 'session_1'
       const input = UserMessage.make({ content: 'interrupted' })
 
       const initialLog = appendRuntimeSessionEventsToLog(emptyRuntimeEventLog(sessionId), {
         sessionId,
-        events: [InputAppended.make({ message: input }), RunStarted.make({ runId: 'run_1' })]
+        events: [InputAppended.make({ message: input }), TurnStarted.make({ turnId: 'run_1' })]
       })
 
       const storage = yield* makeStorage(initialLog)
 
-      yield* interruptLatestIncompleteRun(sessionId, storage)
+      yield* interruptLatestIncompleteTurn(sessionId, storage)
 
       const log = yield* loadRuntimeEventLogOrEmpty(sessionId, storage)
 
       expect(log.revision).toBe(3)
       expect(log.events.map(stored => stored.event._tag)).toEqual([
         'InputAppended',
-        'RunStarted',
-        'RunInterrupted'
+        'TurnStarted',
+        'TurnInterrupted'
       ])
       expect(replayRuntimeSessionEvents(log.events)).toEqual([input])
     })
@@ -493,8 +493,8 @@ describe('Cloudflare session event storage', () => {
         sessionId,
         events: [
           InputAppended.make({ message: UserMessage.make({ content: 'approve weather' }) }),
-          RunAwaitingInput.make({
-            runId: 'run_1',
+          TurnAwaitingInput.make({
+            turnId: 'run_1',
             requests: [approvalRequest],
             messages: [assistantMessage(1)]
           })
@@ -508,7 +508,7 @@ describe('Cloudflare session event storage', () => {
         RuntimeRequest.AppendHitlResponse({
           sessionId,
           response: approvalResponse,
-          runId: 'run_2',
+          turnId: 'run_2',
           expectedRevision: before.revision + 1
         }),
         wsRuntimeConfig
@@ -541,7 +541,7 @@ describe('Cloudflare session event storage', () => {
 
         for (const [index, command] of commands.entries()) {
           if (command.kind === 'interrupt') {
-            yield* interruptLatestIncompleteRun(sessionId, storage)
+            yield* interruptLatestIncompleteTurn(sessionId, storage)
             expectedLog = interruptModelLog(sessionId, expectedLog)
           } else {
             const expectedRevision = Match.value(command.kind).pipe(
@@ -604,7 +604,7 @@ describe('Cloudflare session event storage', () => {
 
             switch (command.kind) {
               case 'connect': {
-                yield* interruptLatestIncompleteRun('session_1', storage)
+                yield* interruptLatestIncompleteTurn('session_1', storage)
                 const snapshotLog = yield* loadRuntimeEventLogOrEmpty('session_1', storage)
                 const expectedLog = interruptModelLog('session_1', before)
 
@@ -617,13 +617,13 @@ describe('Cloudflare session event storage', () => {
 
               case 'startActive': {
                 const store = yield* SessionEventStore
-                const activeRun = latestIncompleteRuntimeRun(before.events)
+                const activeTurn = latestIncompleteRuntimeTurn(before.events)
 
-                if (Option.isNone(activeRun)) {
+                if (Option.isNone(activeTurn)) {
                   yield* store.append({
                     sessionId: 'session_1',
                     expectedRevision: before.revision,
-                    events: [RunStarted.make({ runId: `ws_active_run_${index}` })]
+                    events: [TurnStarted.make({ turnId: `ws_active_run_${index}` })]
                   })
                 }
 
@@ -673,10 +673,10 @@ describe('Cloudflare session event storage', () => {
             const actual = yield* loadRuntimeEventLogOrEmpty('session_1', storage)
             expect(actual.revision).toBe(actual.events.length)
 
-            const incomplete = latestIncompleteRuntimeRun(actual.events)
+            const incomplete = latestIncompleteRuntimeTurn(actual.events)
 
             if (Option.isSome(incomplete)) {
-              expect(Predicate.isTagged(actual.events.at(-1)?.event, 'RunStarted')).toBe(true)
+              expect(Predicate.isTagged(actual.events.at(-1)?.event, 'TurnStarted')).toBe(true)
             }
           }
         }).pipe(Effect.provide(makeWsLayer(storage, requests)))

@@ -207,13 +207,13 @@ you resolve tools inside the step:
 // Inside the host's tool-batch 'use step' function.
 const resolveStepTools = Effect.gen(function* () {
   return yield* resolveTools(modules, context, {
-    ledger: { store: makeRunToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
+    ledger: { store: makeTurnToolLedger(workflowRunId), deadline: () => stepDeadlineMs }
   })
 })
 ```
 
 `resolveTools` and `ToolLedgerStore` come from `@yolk-sdk/agent/tools` (install
-`@yolk-sdk/agent@canary` in the host; this package does not depend on it); `makeRunToolLedger` is
+`@yolk-sdk/agent@canary` in the host; this package does not depend on it); `makeTurnToolLedger` is
 your durable store (for example Postgres) scoped to the Workflow run. Ledgered calls (by default
 every non-`read` tool plus the built-in `subagent` tool, including code mode scripts and their
 nested writes) then return their recorded result, wait for the running execution, or report that an
@@ -296,10 +296,10 @@ and request ids shape them:
   record and its answer. Without durable event ids the client has nothing to name: sequence the
   event with `writeDurableAgentEvent`, or give the pause another stored id it sees on the event. The
   client sends the `eventId` of the latest `AgentAwaitingInput` holding the request it answers (the
-  `pause` option of `streamAgentRunHitlResponseEventStreamUntilTerminal`, sent as `?pause=<eventId>`
-  on the POST only; `useAgentChat` hands it to your transport as `request.pause`, and
-  `rememberHitlPause` / `hitlPauseFor` track it without React), and the route matches strictly by
-  it. Keep a bounded history of delivered pauses: an identical retry of a delivered pause is
+  `pause` option of `streamAgentTurnHitlResponseEventStreamUntilTerminal`, sent as
+  `?pause=<eventId>` on the POST only; `useAgentChat` hands it to your transport as `request.pause`,
+  and `rememberHitlPause` / `hitlPauseFor` track it without React), and the route matches strictly
+  by it. Keep a bounded history of delivered pauses: an identical retry of a delivered pause is
   reported as delivered, without resuming. An answer naming no pause, an unknown pause, or an
   evicted one is refused and never recorded for the current pause.
 - **Mark a pause delivered when the workflow takes its answer.** In `awaitInput`, once the hook
@@ -492,18 +492,18 @@ Open cases:
   new `eventId` between two executions of a step; hosts that replay a promoted steer under a
   deterministic `eventId` (de-duplicated by the client) are not affected. A client that connects
   mid-step never saw the executions' starts: each starts its step from its first event
-  (`executionTurn`), the one seen first counting as the older execution. The committed answer is
+  (`executionStep`), the one seen first counting as the older execution. The committed answer is
   matched by value among the run's messages, not per step: an uncommitted answer equal to another
   committed message of the run (same text, same call ids) counts as committed. Providers can reuse
   call ids across steps: the chat projections match a step's tool events only after the latest step
   start they saw (a replayed or late request or tool-batch event for a call that step lacks, or
   holds as another call reusing the id, acts on the earlier part holding the same call, an answer on
   the part holding its request), and `reduceAgentEvents` scopes its tool runs the same way (one run
-  per step for a reused id). `AgentStart` and a local submit record a run start, so a resumed run's
-  tool batch before its next model step stays on the paused call (#352); a host that rebuilds its
-  state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
-  `markChatRunStart` / `markAgentRunStart` (#355). A client that joined mid-step, or rebuilt from a
-  snapshot taken mid-step, starts that step from its first tagged event (`executionTurn`), and its
+  per step for a reused id). `AgentStart` and a local submit record a turn start, so a resumed
+  turn's tool batch before its next model step stays on the paused call (#352); a host that rebuilds
+  its state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
+  `markChatTurnStart` / `markAgentTurnStart` (#355). A client that joined mid-step, or rebuilt from
+  a snapshot taken mid-step, starts that step from its first tagged event (`executionStep`), and its
   host events find calls in the snapshot as the same call. The limit left: model events without
   `executionId` before the next start still apply as replays, where a reused id can update an
   earlier step's call or run. A client that never saw a later step's start has no bound on where a

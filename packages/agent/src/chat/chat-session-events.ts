@@ -1,5 +1,6 @@
 import * as Schema from 'effect/Schema'
 import { AgentMessage, Content, UserMessage } from '@yolk-sdk/agent/protocol'
+import { savedTag } from '../protocol/saved-names.ts'
 
 export class ProtocolMessageAppended extends Schema.TaggedClass<ProtocolMessageAppended>()(
   'ProtocolMessageAppended',
@@ -15,10 +16,13 @@ export class UserMessageSubmitted extends Schema.TaggedClass<UserMessageSubmitte
   }
 ) {}
 
-export class TurnDeleted extends Schema.TaggedClass<TurnDeleted>()('TurnDeleted', {
-  turnStartMessageId: Schema.String,
-  deletedMessageIds: Schema.Array(Schema.String)
-}) {}
+export class RoundDeleted extends Schema.Opaque<RoundDeleted>()(
+  Schema.Struct({
+    _tag: savedTag('RoundDeleted', 'TurnDeleted'),
+    roundStartMessageId: Schema.String,
+    deletedMessageIds: Schema.Array(Schema.String)
+  }).pipe(Schema.encodeKeys({ roundStartMessageId: 'turnStartMessageId' }))
+) {}
 
 export class MessagesRegenerated extends Schema.TaggedClass<MessagesRegenerated>()(
   'MessagesRegenerated',
@@ -40,7 +44,7 @@ export class UserMessageEdited extends Schema.TaggedClass<UserMessageEdited>()(
 export const AgentChatSessionEvent = Schema.Union([
   ProtocolMessageAppended,
   UserMessageSubmitted,
-  TurnDeleted,
+  RoundDeleted,
   MessagesRegenerated,
   UserMessageEdited
 ])

@@ -21,7 +21,7 @@ import { FauxProvider, Reply, TestToolExecutor } from '../../src/loop/testing'
 
 const BaseLayer = Layer.mergeAll(ContextTransformer.identity, LoopConfig.defaultLayer)
 
-const from = NoteFromSubagent.make({ toolCallId: 'toolu_1', parentRunId: 'run_1', title: 'Sub' })
+const from = NoteFromSubagent.make({ toolCallId: 'toolu_1', parentTurnId: 'run_1', title: 'Sub' })
 
 const call = ToolCall.make({ id: 'call_1', name: 'weather', params: { city: 'Paris' } })
 

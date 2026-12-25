@@ -109,8 +109,8 @@ chart shows and a diff hides. How: the package README, "State charts".
   ids, results, pause, resume, end, stop, a stop in the middle of a model step, replay, delete,
   edit, regenerate), with a coverage gate and the counterexamples it found on the code before #448
   replayed first. The generator and pinned regressions cover a terminal right after an unanswered
-  promoted steer (#455), a terminal-only run after a stopped one (#457), and a stop in the middle of
-  a model step (#449).
+  promoted steer (#455), a terminal-only turn after a stopped one (#457), and a stop in the middle
+  of a model step (#449).
 - `packages/agent/test/property/ledger-lease.property.test.ts`: a model-based test of the tool
   ledger's lease on `TestClock`, against the timing the tools README states (fast, slow, hung and
   failing heartbeats; a duplicate claiming at any moment), with a property that a running call

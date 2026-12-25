@@ -37,7 +37,7 @@ import {
 import {
   initialAgentClientState,
   markAgentAborted,
-  markAgentRunStart,
+  markAgentTurnStart,
   reduceAgentEvents,
   submitAgentUserMessage,
   type AgentClientModelStepStart,
@@ -52,7 +52,7 @@ import {
   applyAgentEventToChatProjection,
   initialAgentChatState,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   reduceAgentChatState,
   stepAgentChatProjection
 } from '../../src/chat/chat-core.ts'
@@ -359,12 +359,12 @@ describe('a loop resume after a pause', () => {
 })
 
 describe('a loop resume of a call the client never saw', () => {
-  // A host that streams without `AgentStart` relies on the local submit's run start.
+  // A host that streams without `AgentStart` relies on the local submit's turn start.
   it.effect.each(['with AgentStart', 'without AgentStart'] as const)(
     "adds the resumed call, leaving an earlier step's call with its id (%s)",
     start =>
       Effect.gen(function* () {
-        // The person stopped the run while step 2 streamed; the host committed step 2 (`call_0`
+        // The person stopped the turn while step 2 streamed; the host committed step 2 (`call_0`
         // reused for Bergen) without the client seeing it. "Go on" resumes the call.
         const stopped = applyEvents(initial, [
           ...modelStep(1, stepOne, oslo),
@@ -415,15 +415,15 @@ describe('a loop resume of a call the client never saw', () => {
 
 describe('a host that rebuilds its state from a snapshot (#355)', () => {
   // A snapshot host (o-o) rebuilds chat and client state from stored messages and runs, then
-  // streams the run from the snapshot's cursor: a resumed run's `AgentStart` may lie before it.
-  // `markChatRunStart` and `markAgentRunStart` give the rebuilt state the run start `AgentStart`
+  // streams the turn from the snapshot's cursor: a resumed turn's `AgentStart` may lie before it.
+  // `markChatTurnStart` and `markAgentTurnStart` give the rebuilt state the turn start `AgentStart`
   // would have set.
   type Snapshot = {
     readonly messages: ReadonlyArray<AgentMessage>
     readonly toolRuns: ReadonlyArray<AgentToolRun>
   }
 
-  const fromSnapshot = (snapshot: Snapshot, runStart: boolean): Reducers => {
+  const fromSnapshot = (snapshot: Snapshot, turnStart: boolean): Reducers => {
     const chatMessages = buildAgentChatMessages({
       messages: snapshot.messages,
       userDraft: '',
@@ -443,11 +443,11 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       chat: { ...initialAgentChatState, chatMessages }
     }
 
-    return runStart
+    return turnStart
       ? {
-          client: markAgentRunStart(rebuilt.client),
-          projection: markChatRunStart(rebuilt.projection),
-          chat: markChatRunStart(rebuilt.chat)
+          client: markAgentTurnStart(rebuilt.client),
+          projection: markChatTurnStart(rebuilt.projection),
+          chat: markChatTurnStart(rebuilt.chat)
         }
       : rebuilt
   }
@@ -464,7 +464,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
 
   const ended = ['weather {"city":"Oslo"}:Completed', 'weather {"city":"Bergen"}:Completed']
 
-  /** The resumed run's events from the snapshot's cursor: its `AgentStart` lies before it. */
+  /** The resumed turn's events from the snapshot's cursor: its `AgentStart` lies before it. */
   const afterCursor = (events: ReadonlyArray<AgentEvent>) =>
     events.filter(event => !Predicate.isTagged(event, 'AgentStart'))
 
@@ -507,7 +507,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
         all(ended)
       )
 
-      // Even without the run start, different arguments preserve the completed run (#461).
+      // Even without the turn start, different arguments preserve the completed run (#461).
       expect(
         calls(applyEvents(fromSnapshot(snapshot, false), afterCursor(resumed))).client
       ).toEqual(['weather {"city":"Oslo"}:Completed', 'weather {"city":"Bergen"}:Completed'])
@@ -518,7 +518,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
     "adds a resumed call the snapshot's messages lack, leaving an earlier step's call",
     () =>
       Effect.gen(function* () {
-        // The host stored the run's messages before step 2 (`call_0` reused for Bergen) committed;
+        // The host stored the turn's messages before step 2 (`call_0` reused for Bergen) committed;
         // the stopped batch resumes it.
         const snapshot: Snapshot = { messages: [user, stepOne, osloResult], toolRuns: [osloRun] }
 
@@ -539,31 +539,31 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       })
   )
 
-  it('types the marked state with its run start, not a narrower start the input had', () => {
-    const modelStart: AgentChatStepStart & { readonly run?: undefined } = {
+  it('types the marked state with its turn start, not a narrower start the input had', () => {
+    const modelStart: AgentChatStepStart & { readonly turn?: undefined } = {
       streamId: 'run-1',
       step: 2,
       after: Option.none()
     }
 
-    const marked = markChatRunStart({
+    const marked = markChatTurnStart({
       ...makeAgentChatEventProjectionState(),
       stepStart: modelStart
     })
 
     expectTypeOf(marked.stepStart).toEqualTypeOf<AgentChatStepStart>()
-    expect(marked.stepStart).toEqual({ streamId: '', step: 0, after: Option.none(), run: true })
+    expect(marked.stepStart).toEqual({ streamId: '', step: 0, after: Option.none(), turn: true })
 
     const clientStart: AgentClientModelStepStart = { streamId: 'run-1', step: 2, firstRun: 0 }
-    const client = markAgentRunStart({ ...initialAgentClientState, stepStart: clientStart })
+    const client = markAgentTurnStart({ ...initialAgentClientState, stepStart: clientStart })
 
     expectTypeOf(client.stepStart).toEqualTypeOf<AgentClientStepStart | undefined>()
-    expect(client.stepStart).toEqual({ streamId: '', step: 0, firstRun: 0, run: true })
+    expect(client.stepStart).toEqual({ streamId: '', step: 0, firstRun: 0, turn: true })
   })
 
   describe('taken mid-step, while the step runs its tool batch', () => {
     // The step's own later host events name calls in the snapshot's last message: they find them
-    // as the same call, after the run start.
+    // as the same call, after the turn start.
     const snapshot: Snapshot = {
       messages: [user, stepOne, osloResult, stepTwo],
       toolRuns: [osloRun, AgentToolRun.InputReady({ call: bergen })]
@@ -698,14 +698,14 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       })
 
       const rebuilt: Reducers = {
-        client: markAgentRunStart({
+        client: markAgentTurnStart({
           ...initialAgentClientState,
           messages: snapshot.messages,
           toolRuns: snapshot.toolRuns,
           text: 'Now Ber'
         }),
-        projection: markChatRunStart(makeAgentChatEventProjectionState(chatMessages)),
-        chat: markChatRunStart({ ...initialAgentChatState, chatMessages })
+        projection: markChatTurnStart(makeAgentChatEventProjectionState(chatMessages)),
+        chat: markChatTurnStart({ ...initialAgentChatState, chatMessages })
       }
 
       const resumed = applyEvents(rebuilt, [
@@ -781,7 +781,7 @@ describe('a host that rebuilds its state from a snapshot (#355)', () => {
       expect(calls(applyEvents(fromSnapshot(snapshot, true), events))).toEqual(all(ended))
     })
 
-    it('drops an unseen execution of a step the run moved past', () => {
+    it('drops an unseen execution of a step the turn moved past', () => {
       const stockholm = weather('Stockholm')
 
       const events = [

@@ -245,7 +245,7 @@ const appendWeatherInput = () =>
     RuntimeRequest.AppendInput({
       sessionId: 'session_1',
       input: UserMessage.make({ content: 'weather?' }),
-      runId: 'run_1'
+      turnId: 'run_1'
     }),
     runtimeConfig
   ).pipe(Stream.runCollect)
@@ -255,7 +255,7 @@ const appendQuestionInput = () =>
     RuntimeRequest.AppendInput({
       sessionId: 'session_1',
       input: UserMessage.make({ content: 'ask me' }),
-      runId: 'run_1'
+      turnId: 'run_1'
     }),
     questionRuntimeConfig
   ).pipe(Stream.runCollect)
@@ -265,7 +265,7 @@ const appendMixedInput = () =>
     RuntimeRequest.AppendInput({
       sessionId: 'session_1',
       input: UserMessage.make({ content: 'weather and ask' }),
-      runId: 'run_1'
+      turnId: 'run_1'
     }),
     mixedRuntimeConfig
   ).pipe(Stream.runCollect)
@@ -384,9 +384,9 @@ const secondMixedResponse = (input: typeof mixedFirstResponse.Type) =>
 const latestPendingRequests = (log: RuntimeSessionEventLog) => {
   for (const stored of [...log.events].reverse()) {
     const requests = Match.value(stored.event).pipe(
-      Match.tag('RunAwaitingInput', current => Option.some(current.requests)),
-      Match.tag('RunCompleted', 'RunFailed', 'RunInterrupted', () => Option.some([])),
-      Match.tag('HitlResponseAppended', 'InputAppended', 'RunStarted', () => Option.none()),
+      Match.tag('TurnAwaitingInput', current => Option.some(current.requests)),
+      Match.tag('TurnCompleted', 'TurnFailed', 'TurnInterrupted', () => Option.some([])),
+      Match.tag('HitlResponseAppended', 'InputAppended', 'TurnStarted', () => Option.none()),
       Match.exhaustive
     )
 
@@ -555,7 +555,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response: mismatchedResponse(input),
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: before.revision
           }),
           runtimeConfig
@@ -586,7 +586,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response: mismatchedQuestionResponse(input),
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: before.revision
           }),
           questionRuntimeConfig
@@ -618,7 +618,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response,
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: beforeResponse.revision
           }),
           runtimeConfig
@@ -630,7 +630,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response,
-            runId: 'run_3',
+            turnId: 'run_3',
             expectedRevision: completed.revision
           }),
           runtimeConfig
@@ -661,7 +661,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response,
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: beforeResponse.revision
           }),
           questionRuntimeConfig
@@ -673,7 +673,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response,
-            runId: 'run_3',
+            turnId: 'run_3',
             expectedRevision: completed.revision
           }),
           questionRuntimeConfig
@@ -698,7 +698,7 @@ describe('runtime HITL property tests', () => {
 
         const store = yield* SessionEventStore
         let pending = true
-        let runIndex = 2
+        let turnIndex = 2
 
         for (const command of commands) {
           const before = yield* store.load('session_1')
@@ -707,7 +707,7 @@ describe('runtime HITL property tests', () => {
             RuntimeRequest.AppendHitlResponse({
               sessionId: 'session_1',
               response: commandResponse(command),
-              runId: `run_${runIndex}`,
+              turnId: `run_${turnIndex}`,
               expectedRevision: before.revision
             }),
             runtimeConfig
@@ -719,13 +719,13 @@ describe('runtime HITL property tests', () => {
           if (shouldAccept) {
             expect(result._tag).toBe('Success')
             expect(after.revision).toBeGreaterThan(before.revision)
-            expect(after.events.map(event => event.event._tag)).toContain('RunCompleted')
+            expect(after.events.map(event => event.event._tag)).toContain('TurnCompleted')
             pending = false
           } else {
             expectConflictNoMutation({ result, before, after })
           }
 
-          runIndex += 1
+          turnIndex += 1
         }
       }).pipe(Effect.provide(makeLayer(requests)))
     },
@@ -743,7 +743,7 @@ describe('runtime HITL property tests', () => {
 
         const store = yield* SessionEventStore
         let pending = true
-        let runIndex = 2
+        let turnIndex = 2
 
         for (const command of commands) {
           const before = yield* store.load('session_1')
@@ -752,7 +752,7 @@ describe('runtime HITL property tests', () => {
             RuntimeRequest.AppendHitlResponse({
               sessionId: 'session_1',
               response: questionCommandResponse(command),
-              runId: `run_${runIndex}`,
+              turnId: `run_${turnIndex}`,
               expectedRevision: before.revision
             }),
             questionRuntimeConfig
@@ -764,13 +764,13 @@ describe('runtime HITL property tests', () => {
           if (shouldAccept) {
             expect(result._tag).toBe('Success')
             expect(after.revision).toBeGreaterThan(before.revision)
-            expect(after.events.map(event => event.event._tag)).toContain('RunCompleted')
+            expect(after.events.map(event => event.event._tag)).toContain('TurnCompleted')
             pending = false
           } else {
             expectConflictNoMutation({ result, before, after })
           }
 
-          runIndex += 1
+          turnIndex += 1
         }
       }).pipe(Effect.provide(makeQuestionLayer(requests)))
     },
@@ -790,8 +790,8 @@ describe('runtime HITL property tests', () => {
         const initial = yield* store.load('session_1')
         const initialLast = initial.events.at(-1)?.event
 
-        if (initialLast?._tag !== 'RunAwaitingInput') {
-          throw new Error('Expected mixed run to await input')
+        if (initialLast?._tag !== 'TurnAwaitingInput') {
+          throw new Error('Expected mixed turn to await input')
         }
 
         expect(initialLast.requests).toHaveLength(2)
@@ -800,7 +800,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response: firstMixedResponse(input),
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: initial.revision
           }),
           mixedRuntimeConfig
@@ -809,7 +809,7 @@ describe('runtime HITL property tests', () => {
         const afterFirst = yield* store.load('session_1')
         const afterFirstLast = afterFirst.events.at(-1)?.event
 
-        if (afterFirstLast?._tag !== 'RunAwaitingInput') {
+        if (afterFirstLast?._tag !== 'TurnAwaitingInput') {
           throw new Error('Expected sibling request to remain pending')
         }
 
@@ -819,7 +819,7 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response: firstMixedResponse(input),
-            runId: 'run_3',
+            turnId: 'run_3',
             expectedRevision: afterFirst.revision
           }),
           mixedRuntimeConfig
@@ -836,14 +836,14 @@ describe('runtime HITL property tests', () => {
           RuntimeRequest.AppendHitlResponse({
             sessionId: 'session_1',
             response: secondMixedResponse(input),
-            runId: 'run_4',
+            turnId: 'run_4',
             expectedRevision: afterFirst.revision
           }),
           mixedRuntimeConfig
         ).pipe(Stream.runCollect)
 
         const completed = yield* store.load('session_1')
-        expect(completed.events.map(event => event.event._tag)).toContain('RunCompleted')
+        expect(completed.events.map(event => event.event._tag)).toContain('TurnCompleted')
       }).pipe(Effect.provide(makeMixedLayer(requests)))
     },
     propertyOptions
@@ -858,7 +858,7 @@ describe('runtime HITL property tests', () => {
 
       return Effect.gen(function* () {
         const store = yield* SessionEventStore
-        let runIndex = 1
+        let turnIndex = 1
         let lastAccepted: HitlResponse | undefined
 
         for (const command of commands) {
@@ -876,8 +876,8 @@ describe('runtime HITL property tests', () => {
             const result = yield* runRuntime(
               RuntimeRequest.AppendInput({
                 sessionId: 'session_1',
-                input: UserMessage.make({ content: `input_${runIndex}` }),
-                runId: `run_${runIndex}`,
+                input: UserMessage.make({ content: `input_${turnIndex}` }),
+                turnId: `run_${turnIndex}`,
                 expectedRevision: before.revision
               }),
               mixedRuntimeConfig
@@ -888,7 +888,7 @@ describe('runtime HITL property tests', () => {
             expect(result._tag).toBe('Success')
             expect(after.revision).toBeGreaterThan(before.revision)
             expect(after.revision).toBe(after.events.length)
-            runIndex += 1
+            turnIndex += 1
           } else {
             const pending = latestPendingRequests(before)
 
@@ -904,7 +904,7 @@ describe('runtime HITL property tests', () => {
               RuntimeRequest.AppendHitlResponse({
                 sessionId: 'session_1',
                 response,
-                runId: `run_${runIndex}`,
+                turnId: `run_${turnIndex}`,
                 expectedRevision: before.revision
               }),
               mixedRuntimeConfig
@@ -919,7 +919,7 @@ describe('runtime HITL property tests', () => {
               expect(after.revision).toBeGreaterThan(before.revision)
               expect(after.revision).toBe(after.events.length)
               lastAccepted = response
-              runIndex += 1
+              turnIndex += 1
             } else {
               expectConflictNoMutation({ result, before, after })
             }

@@ -15,7 +15,7 @@ Domain-free agent protocol types and helpers.
 ## Use it when
 
 - Building providers, loops, clients, or transports that need the shared Yolk agent wire model.
-- Converting app state into protocol messages before an agent run.
+- Converting app state into protocol messages before an agent turn.
 - Rendering or storing provider-produced agent events.
 
 ## Boundaries

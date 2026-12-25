@@ -26,9 +26,9 @@ App-local conversation UI over headless `@yolk-sdk/agent/react` chat state.
   asked for it (`state.hitlPauses`), from every `AgentAwaitingInput` it receives, seen or not
   (start, HITL resume, and the replay through `applyEvent`, which so ends at the latest pause), and
   puts it on the transport request (`request.pause`), which the playground passes as `pause` to
-  `streamAgentRunHitlResponseEventStreamUntilTerminal` (POST only, never the tail reads).
+  `streamAgentTurnHitlResponseEventStreamUntilTerminal` (POST only, never the tail reads).
 - Workflow stop is optimistic in the UI: it aborts the browser stream and calls
-  `cancelAgentRun({ endpoint })` (`DELETE /api/agent/workflow/:runId`), but Vercel may not preempt
+  `cancelAgentTurn({ endpoint })` (`DELETE /api/agent/workflow/:runId`), but Vercel may not preempt
   an already-running model step immediately.
 - Cloudflare session ids must be URL-safe before building `/connect/:sessionId`; avoid raw `:` in
   browser WS paths.
@@ -95,20 +95,20 @@ App-local conversation UI over headless `@yolk-sdk/agent/react` chat state.
 
 ## UX Rules
 
-- Textarea stays focused and enabled; submit is disabled while text run or voice mode is active.
+- Textarea stays focused and enabled; submit is disabled while text turn or voice mode is active.
 - Attachment input supports picker, drag/drop, and clipboard paste; max 4 images and 4 PDFs;
   downscale/compress images before protocol conversion.
 - Gate attachment input from `agentTextCapabilities.input.image` / `.document`; console exposes
   text/image/audio + tools support.
 - Enter submits; Shift+Enter inserts newline; ignore Enter while IME composing.
 - Auto-scroll only when user is near bottom.
-- Message actions are turn-level: delete removes a user+assistant turn; regenerate starts from an
-  assistant message.
-- Editing is user-message-only in app UI; save replaces text content and reruns from that turn.
+- Message actions are round-level: delete removes a round (a user message and its answer);
+  regenerate starts from an assistant message.
+- Editing is user-message-only in app UI; save replaces text content and reruns from that round.
 - Edit textarea shortcuts: Enter saves, Shift+Enter newline, Escape cancels; keep Save disabled for
   blank/unchanged edits.
 - Text-only edits are app policy; multimodal `Content` support remains headless package capability.
-- App-created transient messages must include `turnId` and `sequence`; keep IDs compatible but do
+- App-created transient messages must include `roundId` and `sequence`; keep IDs compatible but do
   not parse them for behavior.
 - Show provider reasoning only (`LLMReasoningDelta` / assistant reasoning parts); never invent
   reasoning.

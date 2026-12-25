@@ -25,7 +25,7 @@ import {
   agentStatusTreeFromEvents,
   idleAgentStatus,
   isAgentStatusLive,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   nextAgentStatus,
   zeroAgentUsage,
   type AgentEvent,
@@ -84,7 +84,7 @@ const approval = ToolApprovalRequest.make({
 
 const subagentFields = (slot: string) => ({
   parentToolCallId: `call_${slot}`,
-  subagentRunId: makeSubagentRunId(`call_${slot}`),
+  subagentTurnId: makeSubagentTurnId(`call_${slot}`),
   subagentType: 'research',
   description: 'Look it up',
   model: 'model'
@@ -236,7 +236,7 @@ describe('agent status property tests', () => {
   )
 
   it.prop(
-    'inline subagents never stay live after the run stops',
+    'inline subagents never stay live after the turn stops',
     [eventsArbitrary],
     ([cases]) => {
       const tree = agentStatusTreeFromEvents(cases.map(toEvent))
@@ -246,7 +246,7 @@ describe('agent status property tests', () => {
         expect(tree.subagents.filter(entry => isAgentStatusLive(entry.status))).toEqual([])
       }
 
-      expect(new Set(tree.subagents.map(entry => entry.subagentRunId)).size).toBe(
+      expect(new Set(tree.subagents.map(entry => entry.subagentTurnId)).size).toBe(
         tree.subagents.length
       )
     },

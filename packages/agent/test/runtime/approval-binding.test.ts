@@ -78,7 +78,7 @@ const runtimeLayer = (...replies: ReadonlyArray<{ readonly events: ReadonlyArray
     makeInMemorySessionEventStoreLayer()
   )
 
-const appendResponse = (response: ToolApprovalResponse, runId: string, runtime: RuntimeConfig) =>
+const appendResponse = (response: ToolApprovalResponse, turnId: string, runtime: RuntimeConfig) =>
   Effect.gen(function* () {
     const store = yield* SessionEventStore
     const log = yield* store.load('session_1')
@@ -88,7 +88,7 @@ const appendResponse = (response: ToolApprovalResponse, runId: string, runtime: 
         RuntimeRequest.AppendHitlResponse({
           sessionId: 'session_1',
           response,
-          runId,
+          turnId,
           expectedRevision: log.revision
         }),
         runtime
@@ -96,12 +96,12 @@ const appendResponse = (response: ToolApprovalResponse, runId: string, runtime: 
     )
   })
 
-const appendInput = (content: string, runId: string, runtime: RuntimeConfig) =>
+const appendInput = (content: string, turnId: string, runtime: RuntimeConfig) =>
   runRuntime(
     RuntimeRequest.AppendInput({
       sessionId: 'session_1',
       input: UserMessage.make({ content }),
-      runId
+      turnId
     }),
     runtime
   ).pipe(
@@ -129,7 +129,7 @@ describe('runtime approval binding', () => {
           RuntimeRequest.AppendInput({
             sessionId: 'session_1',
             input: UserMessage.make({ content: 'delete both' }),
-            runId: 'run_1'
+            turnId: 'run_1'
           }),
           config(true)
         ).pipe(Stream.runCollect)
@@ -150,7 +150,7 @@ describe('runtime approval binding', () => {
               decision: 'approved',
               source: 'user'
             }),
-            runId: 'run_2',
+            turnId: 'run_2',
             expectedRevision: pausedLog.revision
           }),
           // The host re-read policy: the tool no longer requires approval.
@@ -213,12 +213,12 @@ describe('runtime approval binding', () => {
         model: 'faux'
       }
 
-      // First batch: call_1 (gated) is denied; the run completes.
+      // First batch: call_1 (gated) is denied; the turn completes.
       yield* appendInput('delete a', 'run_1', tools)
-      const deniedRun = yield* appendResponse(approval('call_1', 'denied'), 'run_2', tools)
+      const deniedTurn = yield* appendResponse(approval('call_1', 'denied'), 'run_2', tools)
 
-      expect(started(deniedRun)).toEqual([])
-      expect(deniedRun.map(event => event._tag)).toContain('AgentEnd')
+      expect(started(deniedTurn)).toEqual([])
+      expect(deniedTurn.map(event => event._tag)).toContain('AgentEnd')
 
       // Second batch: the provider reuses call_1 for an automatic tool, beside a gated call_2.
       expect(started(yield* appendInput('read a, delete b', 'run_3', tools))).toEqual([])
@@ -242,7 +242,7 @@ describe('runtime approval binding', () => {
     )
   )
 
-  it.effect('a gated reused id in a later batch of the same run asks again', () =>
+  it.effect('a gated reused id in a later batch of the same turn asks again', () =>
     Effect.gen(function* () {
       expect(started(yield* appendInput('delete a', 'run_1', config(true)))).toEqual([])
 
@@ -273,7 +273,7 @@ describe('runtime approval binding', () => {
     )
   )
 
-  it.effect('an old denial in the same run does not deny an automatic reused-id sibling', () =>
+  it.effect('an old denial in the same turn does not deny an automatic reused-id sibling', () =>
     Effect.gen(function* () {
       const tools: RuntimeConfig = {
         systemPrompt: 'Use tools.',
@@ -286,7 +286,7 @@ describe('runtime approval binding', () => {
 
       yield* appendInput('delete a', 'run_1', tools)
 
-      // run_2 settles batch 1 (call_1 denied), then pauses on batch 2 in the same run.
+      // run_2 settles batch 1 (call_1 denied), then pauses on batch 2 in the same turn.
       const second = yield* appendResponse(approval('call_1', 'denied'), 'run_2', tools)
 
       expect(second.map(event => event._tag)).not.toContain('AgentEnd')

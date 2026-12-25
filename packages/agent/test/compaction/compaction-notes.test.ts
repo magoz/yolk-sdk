@@ -26,7 +26,7 @@ import {
 const note = NoteMessage.make({
   from: NoteFromSubagent.make({
     toolCallId: 'toolu_1',
-    parentRunId: 'run_1',
+    parentTurnId: 'run_1',
     title: 'Write like me',
     status: 'completed'
   }),

@@ -7,7 +7,7 @@ import {
   ToolApprovalResponse,
   ToolResult,
   UserMessage,
-  makeSubagentRunId
+  makeSubagentTurnId
 } from '@yolk-sdk/agent/protocol'
 import {
   AgentChatEventProjectionStateSchema,
@@ -34,8 +34,8 @@ import { isLoopName, readSavedNames, SavedNames } from './read-saved-names.ts'
 //
 // - `agent-events.ndjson`: every event twice, with its required fields only (what older versions
 //   wrote: events have only ever gained optional fields) and with every field.
-// - `run-paused.ndjson`, `run-resumed.ndjson`: one faux run paused by an approval, then resumed, as
-//   `writeDurableAgentEvent` wrote it. `chat-*.json`: the chat state after each, then after a
+// - `run-paused.ndjson`, `run-resumed.ndjson`: one faux turn paused by an approval, then resumed,
+//   as `writeDurableAgentEvent` wrote it. `chat-*.json`: the chat state after each, then after a
 //   regenerate, an edit and a delete.
 // - `chat-projection-paused.json`: the projection a host keeps without the chat reducer.
 // - `chat-paused-before-executions.json`: `chat-paused.json` as written before chat states held
@@ -120,7 +120,7 @@ describe('saved names', () => {
 
   // The sequencer adds its ids after the event's own fields, so only the key order differs.
   it.effect.each(['run-paused.ndjson', 'run-resumed.ndjson'])(
-    'reads and writes back the recorded run %s',
+    'reads and writes back the recorded turn %s',
     file =>
       Effect.gen(function* () {
         const written = yield* Effect.forEach(lines(file), readBack(AgentEventJson))
@@ -158,7 +158,7 @@ describe('saved names', () => {
     })
   )
 
-  it.effect('folds the recorded run into the recorded chat projection', () =>
+  it.effect('folds the recorded turn into the recorded chat projection', () =>
     Effect.gen(function* () {
       const { chatMessages } = reduceAgentChatState(
         initialAgentChatState,
@@ -180,7 +180,7 @@ describe('saved names', () => {
     })
   )
 
-  it.effect('folds the recorded run into the recorded chat states', () =>
+  it.effect('folds the recorded turn into the recorded chat states', () =>
     Effect.gen(function* () {
       const paused = yield* applyRecorded(
         reduceAgentChatState(initialAgentChatState, AgentChatAction.Submit({ message: user })),
@@ -211,7 +211,7 @@ describe('saved names', () => {
 
       const deleted = reduceAgentChatState(
         edited,
-        AgentChatAction.DeleteTurn({ messageId: firstMessageId(edited) })
+        AgentChatAction.DeleteRound({ messageId: firstMessageId(edited) })
       )
 
       yield* expectSavedAs(deleted, 'chat-edited.json')
@@ -252,7 +252,7 @@ describe('saved names', () => {
         makeSubagentToolResult({
           ...finished,
           callId: 'call_1',
-          subagentRunId: makeSubagentRunId('call_1'),
+          subagentTurnId: makeSubagentTurnId('call_1'),
           subagentType: 'research',
           description: 'Weather',
           output: finished.text,
@@ -263,7 +263,7 @@ describe('saved names', () => {
         makeSubagentAcceptedToolResult({
           callId: 'call_1',
           workflowRunId: 'workflow-run-1',
-          parentRunId: 'run:1'
+          parentTurnId: 'run:1'
         })
       ]
 

@@ -1,7 +1,7 @@
 /**
  * Recorded answers are bound to the batch they answer. A fresh model step never settles a gated
  * call from an earlier approval (a provider may reuse call ids); answers consumed by a resumed
- * batch never reach a later model step of the same run; `run({ resume })` overrides the implicit
+ * batch never reach a later model step of the same turn; `run({ resume })` overrides the implicit
  * transcript-resume detection; a call is settled only by a result in its own result window.
  */
 import { Effect, Layer, Predicate, Stream } from 'effect'
@@ -137,7 +137,7 @@ describe('answers bind the batch they answer', () => {
     })
   )
 
-  it.effect('answers consumed by the resumed batch never reach a later step of the run', () =>
+  it.effect('answers consumed by the resumed batch never reach a later step of the turn', () =>
     Effect.gen(function* () {
       // The resumed batch executes call_1; the next step reuses call_1 for a new gated call.
       const approvals = yield* runWith(

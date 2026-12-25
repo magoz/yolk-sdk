@@ -31,7 +31,7 @@ Cloudflare app for the Yolk durable agent runtime.
   `interrupt({ reason: 'user', awaitSettlement: true })` under the lifecycle gate, then finalizes
   the incomplete log. Coordinator `settled` callbacks must not take that gate. Live user/HITL
   overlap stays conflict/409. Close cancels only the admission token whose `socketId` owns the live
-  run. Current reconstruction, orphan-claim, HITL, and missing-Done limitations are in `README.md`
+  turn. Current reconstruction, orphan-claim, HITL, and missing-Done limitations are in `README.md`
   (Reconstruction contract). LiveOwner settlement receipts succeed a Deferred with `Exit` as a value
   and flatten at waiters so interruption can fan out on Effect 4.0.0-beta.80; this does not globally
   fix native `Deferred.done`. Do not install automatic resume without reconstructing authoritative

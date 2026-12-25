@@ -3,7 +3,7 @@ title: Implement a session store
 description: Back append-mode runtime with a database or append log.
 ---
 
-Use `SessionEventStore` when the server owns transcript state and clients resume by session/run id.
+Use `SessionEventStore` when the server owns transcript state and clients resume by session or turn id.
 
 ## Store contract
 
@@ -56,6 +56,20 @@ const makeSessionStoreLayer = (db: HostSessionDb) =>
 
 `HostSessionDb` is app-owned. It should persist `RuntimeSessionEventLog` rows or an equivalent append-only representation.
 
+Encode each event when you save it and decode it when you load it. This release keeps the stored names (`RunStarted`, `runId`) while code uses others (`TurnStarted`, `turnId`), so an event saved as it is in code can become unreadable:
+
+```ts
+import * as Schema from 'effect/Schema'
+import { RuntimeSessionEvent } from '@yolk-sdk/agent/runtime'
+
+const EventJson = Schema.fromJsonString(RuntimeSessionEvent)
+
+const encodeEvent = Schema.encodeEffect(EventJson) // in saveSessionLog
+const decodeEvent = Schema.decodeEffect(EventJson) // in loadSessionLog
+```
+
+In a JSON column, use `RuntimeSessionEvent` itself in place of `EventJson`.
+
 ## Use append mode
 
 ```ts
@@ -65,7 +79,7 @@ const events = runRuntime(
   {
     _tag: 'AppendInput',
     sessionId,
-    runId,
+    turnId,
     input: userMessage,
     expectedRevision
   },
@@ -73,7 +87,7 @@ const events = runRuntime(
 )
 ```
 
-The runtime loads the log, appends input/run events, streams the agent, then appends completed, awaiting-input, or failed run events.
+The runtime loads the log, appends input and turn events, streams the agent, then appends completed, awaiting-input, or failed turn events.
 
 ## Resume HITL
 
@@ -82,7 +96,7 @@ const events = runRuntime(
   {
     _tag: 'AppendHitlResponse',
     sessionId,
-    runId,
+    turnId,
     response,
     expectedRevision
   },
@@ -94,12 +108,12 @@ Your route must verify the response matches a pending request for the authentica
 
 ## Recovery path
 
-On process restart, call `latestIncompleteRuntimeRun(log.events)`. If it returns a run, mark it interrupted or resume from your durable workflow/run system.
+On process restart, call `latestIncompleteRuntimeTurn(log.events)`. If it returns a turn, mark it interrupted or resume from your durable workflow/run system.
 
 ## Production notes
 
 - Use `expectedRevision` to reject stale writes.
 - Store event ids/revisions monotonically.
-- Persist terminal states before telling clients the run is settled.
+- Persist terminal states before telling clients the turn is settled.
 - Never trust client-provided tool definitions or pending HITL ids.
 - Keep app auth and session ownership outside the SDK store.

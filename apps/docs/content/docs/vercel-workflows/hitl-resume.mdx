@@ -163,7 +163,7 @@ it answers, and the route matches by that name only:
   answer. `useAgentChat` does this for you: it hands your transport the pause as `request.pause`.
   Without React, fold events with `rememberHitlPause` and read the pause with `hitlPauseFor` (both
   from `@yolk-sdk/agent/client`). Pass it as `pause` to
-  `streamAgentRunHitlResponseEventStreamUntilTerminal`, which posts `{ hitlResponses }` to
+  `streamAgentTurnHitlResponseEventStreamUntilTerminal`, which posts `{ hitlResponses }` to
   `endpoint?pause=<eventId>`; the tail reads that follow use `endpoint` without it.
 - Record per named pause. Keep a bounded history of delivered pauses (pause id and recorded
   answer): an identical retry of a delivered pause is reported as delivered, without resuming. A
@@ -175,7 +175,7 @@ it answers, and the route matches by that name only:
   record it for the current pause. A refusal is final for that answer to that pause; the person can
   answer the request again for its later pause once that `AgentAwaitingInput` arrives.
 
-Client fragment (`runId` is the run your start stream reported, `onRunId`):
+Client fragment (`runId` is the run your start stream reported, `onTurnId`):
 
 ```ts
 const transport: AgentChatTransport = request => {
@@ -183,7 +183,7 @@ const transport: AgentChatTransport = request => {
 
   if (hitlResponse !== undefined && runId !== null) {
     return Stream.toAsyncIterable(
-      streamAgentRunHitlResponseEventStreamUntilTerminal({
+      streamAgentTurnHitlResponseEventStreamUntilTerminal({
         endpoint: `/api/agent/workflow/${encodeURIComponent(runId)}`,
         hitlResponses: [hitlResponse],
         // The pause it answers; absent when no pause with an `eventId` asked for this request.

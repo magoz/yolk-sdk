@@ -458,14 +458,14 @@ describe('a replayed request after its call settled', () => {
 
     expect(replayed.projection.chatMessages).toEqual(settled.projection.chatMessages)
     expect(replayed.chat.chatMessages).toEqual(settled.chat.chatMessages)
-    // A replayed pause naming only such calls does not block the run again.
+    // A replayed pause naming only such calls does not block the turn again.
     expect(replayed.chat.status).toEqual(settled.chat.status)
   })
 })
 
 describe('a replayed start of a finished call', () => {
   // The same fence as `reduceAgentEvents`: a completed, accepted or errored call keeps its state
-  // and the run status when the tool batch's start of the same call replays.
+  // and the turn status when the tool batch's start of the same call replays.
   const kind = approval()
 
   const cases = kind.settles
@@ -481,7 +481,7 @@ describe('a replayed start of a finished call', () => {
       )
     )
 
-  it.each(cases)('keeps the call and the run status ($title)', ({ settle, position, ids }) => {
+  it.each(cases)('keeps the call and the turn status ($title)', ({ settle, position, ids }) => {
     const settled = settledChats(kind, settle, position)
 
     expect(stateTags(settled)).toEqual(both([settle.state]))
@@ -559,7 +559,7 @@ describe('a request for a call still pending', () => {
 
   it('blocks only on the pending requests of a pause that also names a settled call', () => {
     // A pause replayed after one of its two calls was answered: the denied approval stays denied,
-    // and the run waits on the question alone.
+    // and the turn waits on the question alone.
     const deploy = approval()
 
     const unit = ToolCall.make({ id: 'call_1', name: 'question', params: { topic: 'unit' } })
@@ -979,8 +979,8 @@ describe('an invalid input answer', () => {
   )
 })
 
-describe('a call the run stopped while it ran', () => {
-  // A running call has no result: after an abort, the next run resumes it and asks again.
+describe('a call the turn stopped while it ran', () => {
+  // A running call has no result: after an abort, the next turn resumes it and asks again.
   const kind = approval()
 
   const gated = ToolDef.make({

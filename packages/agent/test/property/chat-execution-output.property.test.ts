@@ -38,7 +38,7 @@ import { agentEventToolCallIds } from '../../src/client/executions.ts'
 import { AgentChatAction } from '../../src/chat/chat-actions.ts'
 import {
   initialAgentChatState,
-  markChatRunStart,
+  markChatTurnStart,
   reduceAgentChatState,
   stepAgentChatProjectionWith,
   type ChatExecutionOutputRecorder
@@ -54,15 +54,15 @@ import { propertyOptions } from './property-options'
 
 // Step-scoped execution output (`chatExecutionOutput` in `chat-core.ts`) compares only the
 // messages after the model step's start. This folds generated sessions (a long history prefix,
-// runs whose steps are superseded, reuse call ids, miss their start, pause and resume, with
-// regenerate, edit and delete between runs) twice: through the reducer, and with a reference
+// turns whose steps are superseded, reuse call ids, miss their start, pause and resume, with
+// regenerate, edit and delete between turns) twice: through the reducer, and with a reference
 // recorder that compares the whole chat from index 0, as the projection did before. The ledgers
 // (`executions`: `Message`, `ReplacedMessage`, `ToolPart`, `After`, `Until`) must stay equal.
 //
 // Every step also checks `chatInvariants`, its one-card-per-call check per model step
 // (`modelSteps`: each message an event of a model step created, as the plan knows it), so answers
 // that poll the same call each keep their card. Generated steps follow the loop's contract
-// (`loopStep`: only a run's last step ends without its tool batch), and include call-only answers
+// (`loopStep`: only a turn's last step ends without its tool batch), and include call-only answers
 // (`text: false`) and polls (`poll`). One known limit (`knownLimits`), where no event tells the
 // projection where a step starts, exempts only the model steps it reaches from the one-card check:
 // an untagged retry of a step whose first execution came before any `LLMStreamStart` (nothing names
@@ -186,16 +186,16 @@ const StepPlan = Schema.Struct({
 
 type StepPlan = typeof StepPlan.Type
 
-const RunPlan = Schema.TaggedStruct('Run', {
-  /** A new `streamId`, or the previous run's (its steps continue). */
+const TurnPlan = Schema.TaggedStruct('Turn', {
+  /** A new `streamId`, or the previous turn's (its steps continue). */
   stream: Schema.Literals(['new', 'same']),
-  /** How the run opens; `resume` answers the pending question, then `AgentStart`. */
+  /** How the turn opens; `resume` answers the pending question, then `AgentStart`. */
   opening: Schema.Literals(['user', 'agentStart', 'resume', 'none']),
   steps: Schema.Array(StepPlan).check(Schema.isMaxLength(3)),
   closing: Schema.Literals(['end', 'pause', 'error', 'none']),
   /** The answer each step's terminal `messages` commit: the first execution's or the last's. */
   committed: Schema.Literals(['first', 'last']),
-  /** The run's events are delivered again after it (seen: skipped by `eventId`). */
+  /** The turn's events are delivered again after it (seen: skipped by `eventId`). */
   replay: Schema.Boolean
 })
 
@@ -208,19 +208,19 @@ const EditPlan = Schema.TaggedStruct('Edit', {
 const Script = Schema.Struct({
   /** History exchanges before the session (a question, a call with its result, an answer). */
   prefix: between(0, 40),
-  stages: Schema.Array(Schema.Union([RunPlan, EditPlan])).check(Schema.isMaxLength(6))
+  stages: Schema.Array(Schema.Union([TurnPlan, EditPlan])).check(Schema.isMaxLength(6))
 })
 
 type Script = typeof Script.Type
 
 /**
- * A step as delivered (`loopStep`), with whether its run paused on it (its last step).
+ * A step as delivered (`loopStep`), with whether its turn paused on it (its last step).
  */
 type DeliveredStep = {
   readonly plan: StepPlan
   readonly paused: boolean
   /**
-   * Its run continues a stream whose last run ended, with no `AgentStart` (`opening`
+   * Its turn continues a stream whose last turn ended, with no `AgentStart` (`opening`
    * `none`/`user`).
    */
   readonly unstartedAfterEnd: boolean
@@ -230,12 +230,12 @@ type DeliveredStep = {
 
 const deliveredSteps = (script: Script): ReadonlyArray<DeliveredStep> => {
   const steps: Array<DeliveredStep> = []
-  // Whether the stream's last run ended (`AgentEnd`, `AgentError`).
+  // Whether the stream's last turn ended (`AgentEnd`, `AgentError`).
   let ended = false
   let stream = 0
 
   for (const stage of script.stages) {
-    if (!Predicate.isTagged(stage, 'Run')) continue
+    if (!Predicate.isTagged(stage, 'Turn')) continue
 
     if (stage.stream === 'new') {
       ended = false
@@ -256,8 +256,8 @@ const deliveredSteps = (script: Script): ReadonlyArray<DeliveredStep> => {
       })
     }
 
-    // A run that ends ends the stream's last run; one that starts (`AgentStart`) begins another;
-    // one whose start the chat missed stays the ended run's. A pause with no call ends too.
+    // A turn that ends ends the stream's last turn; one that starts (`AgentStart`) begins another;
+    // one whose start the chat missed stays the ended turn's. A pause with no call ends too.
     const lastCall = stage.steps.at(-1)?.call
 
     const closes =
@@ -341,7 +341,7 @@ const isEarlyRepeatPoll = (steps: ReadonlyArray<DeliveredStep>, index: number) =
   )
 }
 
-/** A step whose call never ran: no tool batch, or its run paused on it. */
+/** A step whose call never ran: no tool batch, or its turn paused on it. */
 const isUnfinishedStep = ({ plan, paused }: DeliveredStep) =>
   plan.call !== 'none' && (plan.batch === 'none' || paused)
 
@@ -353,7 +353,7 @@ const isUnfinishedStep = ({ plan, paused }: DeliveredStep) =>
 const lostCardLimits = [
   {
     // Known limit: the tool batch of a step the chat does not know started (its start missed, or
-    // dropped in a run already ended), delivered ahead of its answer, goes to the only step the
+    // dropped in a turn already ended), delivered ahead of its answer, goes to the only step the
     // chat knows, the one before, whose card is still open: it takes over that card, so that
     // step's call shows nowhere. The card is open when its call never ran, when an early repeat
     // poll's start was missed (that batch reads as a replay of the earlier poll's), or when
@@ -421,11 +421,11 @@ const lostCardLimits = [
       )
   },
   {
-    // Known limit: a run on a stream whose last run ended, whose `AgentStart` the chat missed, is
-    // the ended run's to the projection: its model events are dropped as stale, and its host
-    // events (batch, requests) act on the ended run's steps, taking over a card open or holding
+    // Known limit: a turn on a stream whose last turn ended, whose `AgentStart` the chat missed, is
+    // the ended turn's to the projection: its model events are dropped as stale, and its host
+    // events (batch, requests) act on the ended turn's steps, taking over a card open or holding
     // its call id. Exempt from its first event on: those earlier steps.
-    name: 'a run whose start the chat missed after an ended run on its stream',
+    name: 'a turn whose start the chat missed after an ended turn on its stream',
     exempt: (steps: ReadonlyArray<DeliveredStep>) =>
       steps.flatMap((current, index) =>
         current.unstartedAfterEnd && current.plan.call !== 'none'
@@ -445,8 +445,8 @@ const lostCardLimits = [
 
 /**
  * A planned step, with `ordinal`: the index (in `deliveredSteps`) of the last step started when it
- * comes (`-1`: none yet), and `replay` on a run's events delivered again. A model step's events and
- * its tool batch's also name their model step (`modelStep`, `<streamId>:<step>`); other events
+ * comes (`-1`: none yet), and `replay` on a turn's events delivered again. A model step's events
+ * and its tool batch's also name their model step (`modelStep`, `<streamId>:<step>`); other events
  * none.
  */
 type Planned = { readonly ordinal: number; readonly replay?: true } & (
@@ -474,7 +474,7 @@ const history = (exchanges: number): ReadonlyArray<AgentMessage> =>
   }).flat()
 
 const startState = (exchanges: number): AgentChatState =>
-  markChatRunStart({
+  markChatTurnStart({
     ...initialAgentChatState,
     chatMessages: buildAgentChatMessages({
       messages: history(exchanges),
@@ -516,7 +516,7 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
       continue
     }
 
-    const runStart = planned.length
+    const turnStart = planned.length
 
     if (stage.stream === 'new') {
       streams += 1
@@ -589,8 +589,8 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
       lastCall = result.call
     }
 
-    // A run's committed messages: each step's answer, then its tool result (as the loop's
-    // `createdMessages` are), so appended run messages pair results with their calls.
+    // A turn's committed messages: each step's answer, then its tool result (as the loop's
+    // `createdMessages` are), so appended turn messages pair results with their calls.
     const committed = answers.flatMap(answer => [
       stage.committed === 'first' ? answer.first : answer.last,
       ...(answer.result === undefined ? [] : [answer.result])
@@ -639,11 +639,11 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
       Match.exhaustive
     )
 
-    // A replay comes after the run's steps: its steps count from the last of them.
+    // A replay comes after the turn's steps: its steps count from the last of them.
     if (stage.replay) {
       planned.push(
         ...planned
-          .slice(runStart)
+          .slice(turnStart)
           .map(replayed => ({ ...replayed, ordinal, replay: true as const }))
       )
     }
@@ -654,7 +654,7 @@ const plan = (script: Script): ReadonlyArray<Planned> => {
 
 /**
  * A step as the loop runs it: a step whose answer makes a call runs its tool batch or pauses the
- * run before the next step starts (`makeAfterLlmStream` in `loop/run.ts`), so only a run's last
+ * turn before the next step starts (`makeAfterLlmStream` in `loop/run.ts`), so only a turn's last
  * step can end without one (a pause, an error, or a stream cut short).
  */
 const loopStep = (stepPlan: StepPlan, last: boolean): StepPlan =>
@@ -793,7 +793,7 @@ const editAction = (
     Match.when('edit', () =>
       AgentChatAction.EditUserMessage({ messageId: target.id, content: `edited ${pick}` })
     ),
-    Match.when('delete', () => AgentChatAction.DeleteTurn({ messageId: target.id })),
+    Match.when('delete', () => AgentChatAction.DeleteRound({ messageId: target.id })),
     Match.exhaustive
   )
 }
@@ -812,8 +812,8 @@ type Folded = {
 }
 
 const outputTags = (state: AgentChatState) =>
-  (state.executions ?? []).flatMap(run =>
-    run.executions.flatMap(execution => execution.output.map(output => output._tag))
+  (state.executions ?? []).flatMap(turn =>
+    turn.executions.flatMap(execution => execution.output.map(output => output._tag))
   )
 
 /** Folds a script both ways, checking the ledgers agree after every step. */
@@ -822,7 +822,7 @@ const foldBoth = (script: Script): Folded => {
   const planned = plan(script)
   const start = startState(script.prefix)
 
-  // The model step of each delivered step (`deliveredSteps` index), from the run's own events
+  // The model step of each delivered step (`deliveredSteps` index), from the turn's own events
   // (a replay's steps carry the last step's ordinal).
   const stepKeys = new Map(
     planned.flatMap(stage =>
@@ -853,12 +853,12 @@ const foldBoth = (script: Script): Folded => {
   const isLostExempt = (key: string, ordinal: number) =>
     lostExempt.some(exempt => exempt.key === key && ordinal >= exempt.from)
 
-  // The calls each live model step's answer placed, and the user turn it answers.
+  // The calls each live model step's answer placed, and the round it answers.
   const placed = new Map<string, ReadonlyArray<ToolCall>>()
   // Keep the call identities of exempt polls too, so another poll completing the same call
   // cannot make a stuck-card assertion about an exempt step.
   const observed = new Map<string, ReadonlyArray<ToolCall>>()
-  const userTurns = new Map<string, string>()
+  const userRounds = new Map<string, string>()
   const executions = new Set<string>()
 
   // The calls each live model step's tool batch completed, for the settle check below, and the
@@ -919,7 +919,7 @@ const foldBoth = (script: Script): Folded => {
       if (fresh || Predicate.isTagged(stage.event, 'LLMStreamStart')) placed.delete(stage.modelStep)
     }
 
-    // Only answers that changed a message count. Stale runs are deliberately dropped; this
+    // Only answers that changed a message count. Stale turns are deliberately dropped; this
     // check cannot distinguish them from a live answer silently dropped before placement.
     if (
       Predicate.isTagged(stage, 'Event') &&
@@ -943,7 +943,7 @@ const foldBoth = (script: Script): Folded => {
 
       const answering = production.chatMessages.find(message => modelSteps.get(message.id) === step)
 
-      userTurns.set(step, answering?.turnId ?? production.chatMessages.at(-1)?.turnId ?? '')
+      userRounds.set(step, answering?.roundId ?? production.chatMessages.at(-1)?.roundId ?? '')
     }
 
     if (
@@ -959,13 +959,13 @@ const foldBoth = (script: Script): Folded => {
         prior,
         production.chatMessages,
         modelSteps,
-        userTurns,
+        userRounds,
         placed
       )) {
         placed.delete(step)
         observed.delete(step)
         completed.delete(step)
-        userTurns.delete(step)
+        userRounds.delete(step)
       }
     }
 
@@ -973,10 +973,10 @@ const foldBoth = (script: Script): Folded => {
     expect(production.chatMessages).toEqual(reference.chatMessages)
     expect(production.stepStart).toEqual(reference.stepStart)
 
-    // Released runs (ended or retired) hold no output and no calls: per-event work skips them.
-    for (const run of production.executions ?? []) {
-      if (run.ended || run.retired) {
-        for (const execution of run.executions) {
+    // Released turns (ended or retired) hold no output and no calls: per-event work skips them.
+    for (const turn of production.executions ?? []) {
+      if (turn.ended || turn.retired) {
+        for (const execution of turn.executions) {
           expect(execution.output).toEqual([])
           expect(execution.calls).toEqual([])
           expect(execution.status).not.toBe('Live')
@@ -1048,10 +1048,10 @@ const step = (overrides: Partial<StepPlan> = {}): StepPlan => ({
   ...overrides
 })
 
-const run = (
-  overrides: Partial<Omit<typeof RunPlan.Type, '_tag'>> = {}
+const turn = (
+  overrides: Partial<Omit<typeof TurnPlan.Type, '_tag'>> = {}
 ): Script['stages'][number] => ({
-  _tag: 'Run',
+  _tag: 'Turn',
   stream: 'new',
   opening: 'user',
   steps: [],
@@ -1168,7 +1168,7 @@ describe('step-scoped execution output', () => {
       prefix: 0,
       stages: [
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'new',
           opening: 'agentStart',
           steps: [step({ attempts: 2, cut: 3, missedStart: true, untagged: true, batch: 'first' })],
@@ -1180,12 +1180,12 @@ describe('step-scoped execution output', () => {
     })
   })
 
-  it("keeps an earlier run's finished call a resumed run's first model events reuse (#449)", () => {
+  it("keeps an earlier turn's finished call a resumed turn's first model events reuse (#449)", () => {
     foldBoth({
       prefix: 1,
       stages: [
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'resume',
           steps: [step({ attempts: 2, cut: 3, missedStart: true, untagged: true, batch: 'none' })],
@@ -1202,7 +1202,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({ steps: [step({ attempts: 2, cut: 4, batch: 'midStream' })], closing: 'error' })
+        turn({ steps: [step({ attempts: 2, cut: 4, batch: 'midStream' })], closing: 'error' })
       ]
     })
 
@@ -1213,7 +1213,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({
+        turn({
           steps: [step({ attempts: 2, late: true, untagged: true, batch: 'none' })],
           closing: 'none'
         })
@@ -1227,7 +1227,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({
+        turn({
           opening: 'agentStart',
           steps: [
             step({ call: 'call_1', attempts: 3, cut: 7, batch: 'midStream' }),
@@ -1244,7 +1244,7 @@ describe('step-scoped execution output', () => {
   it('starts a missed-start step before the tool batch delivered ahead of its answer (#456)', () => {
     const { production } = foldBoth({
       prefix: 0,
-      stages: [run({ steps: [step({ missedStart: true, stream: false, batch: 'first' })] })]
+      stages: [turn({ steps: [step({ missedStart: true, stream: false, batch: 'first' })] })]
     })
 
     expect(cards(production)).toEqual(['call_0 Completed step 1'])
@@ -1254,7 +1254,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({
+        turn({
           steps: [
             step({ call: 'call_1', stream: false, batch: 'first' }),
             step({ call: 'call_1', missedStart: true, stream: false, batch: 'first' })
@@ -1271,7 +1271,7 @@ describe('step-scoped execution output', () => {
       prefix: 1,
       stages: [
         { _tag: 'Edit', edit: 'edit', pick: 0 },
-        run({
+        turn({
           stream: 'new',
           opening: 'none',
           steps: [
@@ -1281,7 +1281,7 @@ describe('step-scoped execution output', () => {
           closing: 'none'
         }),
         { _tag: 'Edit', edit: 'delete', pick: 0 },
-        run({
+        turn({
           steps: [
             step({ call: 'call_1', attempts: 3, cut: 5, late: true, untagged: true }),
             step({ call: 'call_1', cut: 7, missedStart: true, stream: false, batch: 'first' })
@@ -1301,7 +1301,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({
+        turn({
           stream: 'same',
           opening: 'none',
           steps: [
@@ -1318,25 +1318,25 @@ describe('step-scoped execution output', () => {
   })
 
   it("never puts a later step's early tool batch into an answer already placed (#456)", () => {
-    // Step 2 polls step 1's call and ends with it open; a new run's untagged step, whose start the
+    // Step 2 polls step 1's call and ends with it open; a new turn's untagged step, whose start the
     // chat missed, gets its tool batch first. The batch is that step's own, so it gets a message of
     // its own, which the step's answer takes over: step 2's answer keeps its text and call.
     const { production } = foldBoth({
       prefix: 2,
       stages: [
-        run({
+        turn({
           stream: 'same',
           opening: 'none',
           steps: [step({ stream: false, text: false, poll: true, batch: 'before' })],
           closing: 'error'
         }),
-        run({
+        turn({
           stream: 'same',
           opening: 'resume',
           steps: [step({ missedStart: true, untagged: true, poll: true, batch: 'before' })],
           closing: 'none'
         }),
-        run({
+        turn({
           opening: 'none',
           steps: [
             step({
@@ -1353,7 +1353,7 @@ describe('step-scoped execution output', () => {
       ]
     })
 
-    // The history's two calls, step 1's poll, step 2's (still open), the new run's call.
+    // The history's two calls, step 1's poll, step 2's (still open), the new turn's call.
     expect(cards(production)).toEqual([
       'call_0 Completed step ?',
       'call_1 Completed step ?',
@@ -1370,7 +1370,7 @@ describe('step-scoped execution output', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({
+        turn({
           stream: 'same',
           opening: 'resume',
           steps: [
@@ -1388,7 +1388,7 @@ describe('step-scoped execution output', () => {
     const script: Script = {
       prefix: 0,
       stages: [
-        run({
+        turn({
           steps: [
             step({ stream: false, text: false, poll: true, batch: 'after' }),
             step({ stream: false, text: false, poll: true, batch: 'before' })
@@ -1411,27 +1411,27 @@ describe('step-scoped execution output', () => {
     expect(cards(production)).toEqual(['call_0 Completed step ?', 'call_0 Completed step ?'])
   })
 
-  it('keeps checking earlier answers of the same user turn after regeneration (#477)', () => {
-    const { production } = foldBoth({ prefix: 0, stages: [run({ steps: [step(), step()] })] })
+  it('keeps checking earlier answers of the same round after regeneration (#477)', () => {
+    const { production } = foldBoth({ prefix: 0, stages: [turn({ steps: [step(), step()] })] })
     const before = production.chatMessages
     const modelSteps = new Map(before.slice(1).map((message, index) => [message.id, String(index)]))
 
-    const userTurns = new Map(
-      before.slice(1).map((message, index) => [String(index), message.turnId])
+    const userRounds = new Map(
+      before.slice(1).map((message, index) => [String(index), message.roundId])
     )
 
-    expect(editedModelSteps(before, before.slice(0, -1), modelSteps, userTurns, new Map())).toEqual(
-      new Set(['1'])
-    )
+    expect(
+      editedModelSteps(before, before.slice(0, -1), modelSteps, userRounds, new Map())
+    ).toEqual(new Set(['1']))
   })
 
   it('keeps an early batch on a new stream off a stopped stream’s unfinished call', () => {
     const { production } = foldBoth({
       prefix: 0,
       stages: [
-        run({ steps: [step({ batch: 'none' })], closing: 'error' }),
-        run({ stream: 'same', steps: [step({ call: 'none' })] }),
-        run({
+        turn({ steps: [step({ batch: 'none' })], closing: 'error' }),
+        turn({ stream: 'same', steps: [step({ call: 'none' })] }),
+        turn({
           opening: 'none',
           steps: [step({ missedStart: true, stream: false, poll: true, batch: 'before' })]
         })
@@ -1445,7 +1445,7 @@ describe('step-scoped execution output', () => {
     const script: Script = {
       prefix: 0,
       stages: [
-        run({
+        turn({
           steps: [
             step({ poll: true }),
             step({ poll: true, batch: 'first' }),
@@ -1468,8 +1468,8 @@ describe('step-scoped execution output', () => {
       const script: Script = {
         prefix: 0,
         stages: [
-          run({ steps: [step({ batch: 'none' })], closing: 'none' }),
-          run({ stream: 'same', opening: 'none', steps: [step({ missedStart: true, batch })] })
+          turn({ steps: [step({ batch: 'none' })], closing: 'none' }),
+          turn({ stream: 'same', opening: 'none', steps: [step({ missedStart: true, batch })] })
         ]
       }
 
@@ -1485,8 +1485,8 @@ describe('step-scoped execution output', () => {
     const script: Script = {
       prefix: 0,
       stages: [
-        run({ steps: [step({ stream: false, batch: 'none' })], closing: 'none' }),
-        run({
+        turn({ steps: [step({ stream: false, batch: 'none' })], closing: 'none' }),
+        turn({
           stream: 'same',
           opening: 'none',
           steps: [step({ missedStart: true, stream: false, batch: 'first' })]
@@ -1509,7 +1509,7 @@ describe('step-scoped execution output', () => {
     const script: Script = {
       prefix: 0,
       stages: [
-        run({
+        turn({
           opening: 'agentStart',
           steps: [
             step({
@@ -1536,12 +1536,12 @@ describe('step-scoped execution output', () => {
   })
 
   // Shrunk counterexample the property found (#447): the chat held repeated message ids.
-  it('agrees when a delete edit removes the turn a later run streams into', () => {
+  it('agrees when a delete edit removes the turn a later turn streams into', () => {
     foldBoth({
       prefix: 0,
       stages: [
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'user',
           steps: [],
@@ -1550,7 +1550,7 @@ describe('step-scoped execution output', () => {
           replay: false
         },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'resume',
           steps: [
@@ -1563,7 +1563,7 @@ describe('step-scoped execution output', () => {
           replay: false
         },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'user',
           steps: [],
@@ -1572,7 +1572,7 @@ describe('step-scoped execution output', () => {
           replay: true
         },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'none',
           steps: [
@@ -1586,7 +1586,7 @@ describe('step-scoped execution output', () => {
         },
         { _tag: 'Edit', edit: 'delete', pick: 316 },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'resume',
           steps: [
@@ -1628,7 +1628,7 @@ describe('step-scoped execution output', () => {
       prefix: 30,
       stages: [
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'new',
           opening: 'user',
           steps: [
@@ -1640,7 +1640,7 @@ describe('step-scoped execution output', () => {
           replay: false
         },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'resume',
           steps: [step({ missedStart: true, attempts: 2, cut: 4 }), step({ call: 'none' })],
@@ -1650,7 +1650,7 @@ describe('step-scoped execution output', () => {
         },
         { _tag: 'Edit', edit: 'delete', pick: 7 },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'new',
           opening: 'user',
           steps: [
@@ -1664,7 +1664,7 @@ describe('step-scoped execution output', () => {
         },
         { _tag: 'Edit', edit: 'regenerate', pick: 11 },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'same',
           opening: 'agentStart',
           steps: [step({ missedStart: true, batch: 'before' })],
@@ -1674,7 +1674,7 @@ describe('step-scoped execution output', () => {
         },
         { _tag: 'Edit', edit: 'edit', pick: 3 },
         {
-          _tag: 'Run',
+          _tag: 'Turn',
           stream: 'new',
           opening: 'user',
           steps: [step({ attempts: 2, cut: 5, late: true, batch: 'before' })],

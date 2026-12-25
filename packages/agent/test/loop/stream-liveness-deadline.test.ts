@@ -291,7 +291,7 @@ describe('withStreamLivenessDeadline in the loop', () => {
       )
     )
 
-  it.effect('a silence after output ends the run; its AgentError says connection_idle', () =>
+  it.effect('a silence after output ends the turn; its AgentError says connection_idle', () =>
     Effect.gen(function* () {
       const fiber = yield* run({ ...request }).pipe(
         Stream.runCollect,

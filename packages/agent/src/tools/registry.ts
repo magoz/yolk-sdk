@@ -15,7 +15,7 @@ import * as SchemaAST from 'effect/SchemaAST'
 import {
   ToolError,
   ToolExecutor,
-  type RunInstruction,
+  type TurnInstruction,
   type ToolExecutionOptions
 } from '@yolk-sdk/agent/loop'
 import {
@@ -316,12 +316,12 @@ export type NestedToolDescriber = (input: {
  * Computes a nested-access registration's host instruction (ADR 0007) from the tools its scripts
  * can call, for example the code mode catalog delivered as an instruction message instead of in
  * the description. Honored only with `nestedToolAccess: true`; collected in
- * `ResolvedToolSet.instructions`, which hosts pass to `RunConfig.instructions`.
+ * `ResolvedToolSet.instructions`, which hosts pass to `TurnConfig.instructions`.
  */
 export type NestedToolInstructor = (input: {
   readonly tools: ReadonlyArray<NestedTool>
   readonly staging?: NestedToolStagingDescription
-}) => RunInstruction | undefined
+}) => TurnInstruction | undefined
 
 export type ToolExecutionInput<Context> = {
   readonly call: ToolCall
@@ -366,7 +366,7 @@ export type ToolRegistration<Context> = {
   readonly approval?: ToolApprovalPolicy
   readonly background?: boolean
   /**
-   * The tool calls a model when it runs (a language model, a classifier, a child agent run), so a
+   * The tool calls a model when it runs (a language model, a classifier, a child agent turn), so a
    * call costs model usage whatever its `access`. A trait for host policy, never model-visible:
    * `resolveTools` copies it to `ToolMetadata.invokesModel` and `NestedTool.invokesModel`, and
    * gates such as code mode's `readOnlyNestedCallGate` refuse these calls unless the host admits
@@ -743,9 +743,9 @@ export type ResolvedToolSet = {
    */
   readonly approvalPreviews: Readonly<Record<string, ToolApprovalPreviewer>>
   /** Host instructions of nested-access registrations (ADR 0007), in resolution order. Hosts pass
-   * these to `RunConfig.instructions` for model steps.
+   * these to `TurnConfig.instructions` for model steps.
    */
-  readonly instructions: ReadonlyArray<RunInstruction>
+  readonly instructions: ReadonlyArray<TurnInstruction>
   /**
    * Nested tool access outside any tool call, for scripts a host runs itself (for example
    * `runCodeModeScript` from `@yolk-sdk/codemode` on a schedule): the same tools, dispatch path,

@@ -138,7 +138,9 @@ const unitRequest = QuestionRequest.make({
   questions: [QuestionPrompt.make({ id: 'unit', prompt: 'Celsius or Fahrenheit?' })]
 })
 
-/** Step 1 asks to deploy; the run pauses, the person approves, the call completes, the run ends. */
+/**
+ * Step 1 asks to deploy; the turn pauses, the person approves, the call completes, the turn ends.
+ */
 const deployed: ReadonlyArray<AgentEvent> = [
   LLMStreamStart.make({ eventId: 'start-1', step: 1 }),
   AssistantMessageEvent.make({ eventId: 'message-1', message: ask(deploy) }),
@@ -179,7 +181,7 @@ describe('stepAgentChatProjection', () => {
     expect(replayed.last).toBeUndefined()
     expect(replayed.projected.chatMessages).toEqual(settled.projected.chatMessages)
     expect(agentStatusFromEvents(replayed.statusEvents)).toMatchObject({ _tag: 'Done' })
-    // Folding every event, the replay included, blocks the run with no card to answer.
+    // Folding every event, the replay included, blocks the turn with no card to answer.
     expect(agentStatusFromEvents(replayed.events)).toMatchObject({ _tag: 'Blocked' })
   })
 

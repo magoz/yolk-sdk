@@ -35,7 +35,7 @@ import {
   buildAgentChatMessages,
   initialAgentChatState,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   reduceAgentChatState,
   stepAgentChatProjectionAll,
   type AgentChatEventProjectionState,
@@ -113,7 +113,7 @@ const pause = AgentAwaitingInput.make({
 })
 
 const snapshot = () =>
-  markChatRunStart(
+  markChatTurnStart(
     makeAgentChatEventProjectionState(
       buildAgentChatMessages({
         messages: history,
@@ -126,8 +126,8 @@ const snapshot = () =>
     )
   )
 
-/** Mid-run: step 1 ran twice (the first execution superseded, the second live). */
-const midRun = (): AgentChatEventProjectionState =>
+/** Mid-turn: step 1 ran twice (the first execution superseded, the second live). */
+const midTurn = (): AgentChatEventProjectionState =>
   stepAgentChatProjectionAll(snapshot(), [...execution('step:1:a'), ...execution('step:1:b')])
     .projection
 
@@ -145,9 +145,9 @@ const rest: ReadonlyArray<AgentEvent> = [
 describe('chat projection Schemas', () => {
   it.effect('round-trips a live projection through JSON, and the fold continues the same', () =>
     Effect.gen(function* () {
-      const state = midRun()
+      const state = midTurn()
 
-      expect(state.executions?.flatMap(run => run.executions.map(e => e.status))).toEqual([
+      expect(state.executions?.flatMap(turn => turn.executions.map(e => e.status))).toEqual([
         'Superseded',
         'Live'
       ])
@@ -185,7 +185,7 @@ describe('chat projection Schemas', () => {
 
       const message: AgentChatMessage = {
         id: 'message-1-assistant',
-        turnId: 'turn-1',
+        roundId: 'turn-1',
         sequence: 1,
         role: 'assistant',
         createdAtMs: 3,

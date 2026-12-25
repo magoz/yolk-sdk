@@ -18,7 +18,7 @@ description: Core transcript and event terms used across Yolk packages.
 | `ToolCall`              | model request to execute a host tool; `id` and `name` are non-empty trimmed strings                          |
 | `ToolResult`            | host result returned to the model                                                                            |
 | `AgentAwaitingInput`    | logical terminal pause state for approvals/questions                                                         |
-| `AgentStatus`           | one run status: `Idle`, `Working`, `Blocked`, `Done`, or `Failed` (OSC 7501 terms)                           |
+| `AgentStatus`           | one turn status: `Idle`, `Working`, `Blocked`, `Done`, or `Failed` (OSC 7501 terms)                          |
 | `FilePart`              | file bytes a tool yields for other tools to move; the model only sees its label                              |
 | `fileId`                | `file_…` handle of a captured file (`ToolResult.files` lists them)                                           |
 | `ToolFile`              | a typed tool's `output` file field: `FileBytes` or `FileStored` in, `FileRef` or `FileUnavailable` out       |

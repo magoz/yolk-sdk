@@ -17,15 +17,15 @@ import {
   appendRuntimeSessionEventsToLog,
   HitlResponseAppended,
   InputAppended,
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   makeInMemorySessionEventStoreLayer,
   replayRuntimeHitlResponses,
   replayRuntimeSessionEvents,
-  RunAwaitingInput,
-  RunCompleted,
-  RunFailed,
-  RunInterrupted,
-  RunStarted,
+  TurnAwaitingInput,
+  TurnCompleted,
+  TurnFailed,
+  TurnInterrupted,
+  TurnStarted,
   SessionEventStore,
   type RuntimeSessionEvent,
   type RuntimeSessionEventLog
@@ -34,11 +34,11 @@ import { buildAgentChatMessages } from '../../src/chat/chat-messages.ts'
 import { chatInvariants } from '../chat-invariants.ts'
 import { propertyOptions } from './property-options'
 
-const runId = Schema.Literals(['run_1', 'run_2', 'run_3'])
+const turnId = Schema.Literals(['run_1', 'run_2', 'run_3'])
 
 const sessionCommand = Schema.Struct({
   kind: Schema.Literals(['input', 'hitl', 'start', 'complete', 'await', 'fail', 'interrupt']),
-  runId
+  turnId
 })
 
 const sessionCommandsArbitrary = Arbitrary.schema(Schema.Array(sessionCommand))
@@ -66,10 +66,10 @@ const emptyLog = (): RuntimeSessionEventLog => ({
 const userMessage = (index: number) => UserMessage.make({ content: `user_${index}` })
 
 /**
- * What a finished or paused run stores: an answer with a tool call and the call's result, as the
- * loop's terminal messages carry them. Call ids alternate, so later runs reuse earlier runs' ids.
+ * What a finished or paused turn stores: an answer with a tool call and the call's result, as the
+ * loop's terminal messages carry them. Call ids alternate, so later turns reuse earlier turns' ids.
  */
-const runMessages = (index: number): ReadonlyArray<AgentMessage> => {
+const turnMessages = (index: number): ReadonlyArray<AgentMessage> => {
   const call = ToolCall.make({ id: `call_${index % 2}`, name: 'search', params: { index } })
 
   return [
@@ -109,22 +109,22 @@ const eventForCommand = (
     case 'hitl':
       return HitlResponseAppended.make({ response: approvalResponse })
     case 'start':
-      return RunStarted.make({ runId: command.runId })
+      return TurnStarted.make({ turnId: command.turnId })
     case 'complete':
-      return RunCompleted.make({ runId: command.runId, messages: runMessages(index) })
+      return TurnCompleted.make({ turnId: command.turnId, messages: turnMessages(index) })
     case 'await':
-      return RunAwaitingInput.make({
-        runId: command.runId,
+      return TurnAwaitingInput.make({
+        turnId: command.turnId,
         requests: [approvalRequest],
-        messages: runMessages(index)
+        messages: turnMessages(index)
       })
     case 'fail':
-      return RunFailed.make({
-        runId: command.runId,
+      return TurnFailed.make({
+        turnId: command.turnId,
         error: AgentError.make({ code: 'provider_error', message: 'failed', retryable: true })
       })
     case 'interrupt':
-      return RunInterrupted.make({ runId: command.runId })
+      return TurnInterrupted.make({ turnId: command.turnId })
   }
 }
 
@@ -140,7 +140,7 @@ const expectedReplayMessages = (
         return [...messages, userMessage(index)]
       case 'complete':
       case 'await':
-        return [...messages, ...runMessages(index)]
+        return [...messages, ...turnMessages(index)]
       case 'hitl':
       case 'start':
       case 'fail':
@@ -154,16 +154,16 @@ const expectedHitlResponses = (commands: ReadonlyArray<typeof sessionCommand.Typ
 
 const terminalKinds = new Set(['complete', 'await', 'fail', 'interrupt'])
 
-const expectedLatestIncompleteRun = (commands: ReadonlyArray<typeof sessionCommand.Type>) => {
+const expectedLatestIncompleteTurn = (commands: ReadonlyArray<typeof sessionCommand.Type>) => {
   const active = new Map<string, number>()
 
   for (const [index, command] of commands.entries()) {
     const revision = index + 1
 
     if (command.kind === 'start') {
-      active.set(command.runId, revision)
+      active.set(command.turnId, revision)
     } else if (terminalKinds.has(command.kind)) {
-      active.delete(command.runId)
+      active.delete(command.turnId)
     }
   }
 
@@ -171,7 +171,7 @@ const expectedLatestIncompleteRun = (commands: ReadonlyArray<typeof sessionComma
 
   return latest === undefined
     ? Option.none()
-    : Option.some({ runId: latest[0], startedRevision: latest[1] })
+    : Option.some({ turnId: latest[0], startedRevision: latest[1] })
 }
 
 describe('session event property tests', () => {
@@ -192,10 +192,12 @@ describe('session event property tests', () => {
       expect(log.events.every(event => event.sessionId === 'session_1')).toBe(true)
       expect(replayRuntimeSessionEvents(log.events)).toEqual(expectedReplayMessages(commands))
       expect(replayRuntimeHitlResponses(log.events)).toEqual(expectedHitlResponses(commands))
-      expect(latestIncompleteRuntimeRun(log.events)).toEqual(expectedLatestIncompleteRun(commands))
+      expect(latestIncompleteRuntimeTurn(log.events)).toEqual(
+        expectedLatestIncompleteTurn(commands)
+      )
 
       // A host hydrating its chat from the log after any event: every stored call shows its own
-      // result (ids reused across runs), no result is left on its own, and nothing streams.
+      // result (ids reused across turns), no result is left on its own, and nothing streams.
       for (const end of log.events.keys()) {
         const messages = replayRuntimeSessionEvents(log.events.slice(0, end + 1))
 

@@ -9,7 +9,7 @@ export {
   isActiveChatToolPart,
   isCompletedChatToolPart,
   makeAgentChatEventProjectionState,
-  markChatRunStart,
+  markChatTurnStart,
   reduceAgentChatState,
   stepAgentChatProjection,
   stepAgentChatProjectionAll
@@ -50,11 +50,11 @@ export type {
 // The client's Schemas the chat state is made of, so a host keeps the chat with one import.
 export { AgentExecutionsSchema, HitlPauses } from '@yolk-sdk/agent/client'
 
-export type { AgentExecution, AgentExecutionRun, AgentExecutions } from '@yolk-sdk/agent/client'
+export type { AgentExecution, AgentExecutionTurn, AgentExecutions } from '@yolk-sdk/agent/client'
 
 export {
   AgentChatAction,
-  AgentChatDeleteTurnResult,
+  AgentChatDeleteRoundResult,
   AgentChatEditUserMessageResult,
   AgentChatHitlResponseResult,
   AgentChatRegenerateResult,
@@ -65,7 +65,7 @@ export {
   AgentChatSessionEvent,
   MessagesRegenerated,
   ProtocolMessageAppended,
-  TurnDeleted,
+  RoundDeleted,
   UserMessageEdited,
   UserMessageSubmitted
 } from './chat-session-events.ts'
@@ -90,8 +90,8 @@ export {
   appendProtocolMessage,
   applyAgentEventToChatMessages,
   buildAgentChatMessages,
-  deleteChatTurn,
-  DeleteChatTurnResult,
+  deleteChatRound,
+  DeleteChatRoundResult,
   editChatUserMessage,
   EditChatUserMessageResult,
   markChatError,

@@ -136,7 +136,7 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
         callId: 'call_1',
         subagentType: 'general',
         description: 'Inspect code',
-        subagentRunId: 'subagent:call_1',
+        subagentTurnId: 'subagent:call_1',
         startedAtMs: 100,
         model: 'test-model',
         reasoningEffort: 'high' as const
@@ -207,7 +207,7 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
       callId: 'call_2',
       subagentType: 'general',
       description: 'Inspect code',
-      subagentRunId: 'subagent:call_2',
+      subagentTurnId: 'subagent:call_2',
       startedAtMs: 100,
       endedAtMs: 250,
       model: 'test-model',

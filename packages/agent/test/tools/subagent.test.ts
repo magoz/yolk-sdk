@@ -7,7 +7,7 @@ import {
   AgentUsage,
   AssistantAgentMessage,
   AssistantTextPart,
-  makeSubagentRunId,
+  makeSubagentTurnId,
   ProviderErrorInfo,
   ToolApprovalRequest,
   ToolCall,
@@ -26,7 +26,7 @@ import {
   subagentResultText,
   subagentToolName,
   subagentUsageFromToolResult,
-  subagentToolRunId,
+  subagentToolTurnId,
   type SubagentReasoningEffortDefinition,
   type SubagentDefinition
 } from '../../src/tools'
@@ -549,7 +549,7 @@ describe('subagent tool', () => {
       output: 'Found docs.',
       subagentType: 'explore',
       description: 'Find docs',
-      subagentRunId: subagentToolRunId('call_1'),
+      subagentTurnId: subagentToolTurnId('call_1'),
       startedAtMs: 100,
       endedAtMs: 250,
       model: 'test-model',
@@ -589,7 +589,7 @@ describe('subagent tool', () => {
         })
       )
     ).toBeUndefined()
-    expect(subagentToolRunId('call_1')).toBe(makeSubagentRunId('call_1'))
+    expect(subagentToolTurnId('call_1')).toBe(makeSubagentTurnId('call_1'))
   })
 
   it('extracts final subagent assistant text', () => {
@@ -662,7 +662,7 @@ describe('subagent tool', () => {
       output: summary.text,
       subagentType: 'general',
       description: 'Ask for approval',
-      subagentRunId: subagentToolRunId('call_awaiting'),
+      subagentTurnId: subagentToolTurnId('call_awaiting'),
       startedAtMs: 100,
       endedAtMs: 200,
       model: 'test-model',
@@ -705,7 +705,7 @@ describe('subagent tool', () => {
       output: summary.text,
       subagentType: 'general',
       description: 'Inspect context',
-      subagentRunId: subagentToolRunId('call_2'),
+      subagentTurnId: subagentToolTurnId('call_2'),
       startedAtMs: 100,
       endedAtMs: 200,
       model: 'test-model',

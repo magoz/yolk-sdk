@@ -75,7 +75,7 @@ const project = (messages: ReadonlyArray<AgentMessage>, events: ReadonlyArray<Ag
   )
 
 // Cover both initial model-produced calls and pre-existing calls resumed from a
-// browser transcript. Full run must publish canonical results, not only terminal
+// browser transcript. Full turn must publish canonical results, not only terminal
 // transcript snapshots or response markers that lose server formatting.
 for (const mode of ['fresh', 'resume']) {
   describe(`input replay from ${mode} full run`, () => {

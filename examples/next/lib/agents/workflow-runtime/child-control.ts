@@ -17,7 +17,7 @@ import {
   makeSubagentAcceptedToolResult,
   makeSubagentToolResult,
   subagentResultFromEvents,
-  subagentToolRunId,
+  subagentToolTurnId,
   type SubagentToolParams,
   type ToolModule
 } from '@yolk-sdk/agent/tools'
@@ -210,7 +210,7 @@ const controlFailureResult = (
     isError: true,
     structuredContent: {
       type: 'subagent_observation',
-      subagent_run_id: subagentToolRunId(callId),
+      subagent_run_id: subagentToolTurnId(callId),
       parent_run_id: parentRunId,
       tool_call_id: childCallId,
       done: false,
@@ -501,7 +501,7 @@ export const persistChildTerminal = (
 
     const result = makeSubagentToolResult({
       callId: child.callId,
-      subagentRunId: subagentToolRunId(child.callId),
+      subagentTurnId: subagentToolTurnId(child.callId),
       subagentType: child.subagentType,
       description: child.description,
       startedAtMs: child.startedAtMs,
@@ -598,7 +598,7 @@ export async function childToolResultStep(input: {
         const acceptedInput =
           input.parentRunId === undefined
             ? accepted
-            : { ...accepted, parentRunId: input.parentRunId }
+            : { ...accepted, parentTurnId: input.parentRunId }
 
         return yield* Schema.encodeEffect(ToolResult)(makeSubagentAcceptedToolResult(acceptedInput))
       }
@@ -624,7 +624,7 @@ export async function childToolResultStep(input: {
           isError: terminal?.isError,
           structuredContent: {
             type: 'subagent_observation',
-            subagent_run_id: subagentToolRunId(input.callId),
+            subagent_run_id: subagentToolTurnId(input.callId),
             parent_run_id: input.parentRunId ?? null,
             tool_call_id: input.childCallId ?? input.callId,
             done: outcomeKnown,

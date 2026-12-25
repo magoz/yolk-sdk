@@ -9,13 +9,13 @@ import {
 import {
   appendRuntimeSessionEventsToLog,
   InputAppended,
-  latestIncompleteRuntimeRun,
+  latestIncompleteRuntimeTurn,
   makeInMemorySessionEventStoreLayer,
   replayRuntimeSessionEvents,
-  RunCompleted,
-  RunFailed,
-  RunInterrupted,
-  RunStarted,
+  TurnCompleted,
+  TurnFailed,
+  TurnInterrupted,
+  TurnStarted,
   SessionEventStore
 } from '../../src/runtime'
 
@@ -32,13 +32,13 @@ describe('SessionEventStore', () => {
       const first = yield* store.append({
         sessionId: 'session_1',
         expectedRevision: 0,
-        events: [InputAppended.make({ message: input }), RunStarted.make({ runId: 'run_1' })]
+        events: [InputAppended.make({ message: input }), TurnStarted.make({ turnId: 'run_1' })]
       })
 
       const second = yield* store.append({
         sessionId: 'session_1',
         expectedRevision: first.revision,
-        events: [RunCompleted.make({ runId: 'run_1', messages: [assistant] })]
+        events: [TurnCompleted.make({ turnId: 'run_1', messages: [assistant] })]
       })
 
       expect(first.revision).toBe(2)
@@ -64,7 +64,7 @@ describe('SessionEventStore', () => {
         .append({
           sessionId: 'session_1',
           expectedRevision: 0,
-          events: [RunStarted.make({ runId: 'run_1' })]
+          events: [TurnStarted.make({ turnId: 'run_1' })]
         })
         .pipe(Effect.result)
 
@@ -80,7 +80,7 @@ describe('SessionEventStore', () => {
     }).pipe(Effect.provide(makeInMemorySessionEventStoreLayer()))
   )
 
-  it.effect('keeps failed and interrupted runs out of replayed transcript', () =>
+  it.effect('keeps failed and interrupted turns out of replayed transcript', () =>
     Effect.gen(function* () {
       const store = yield* SessionEventStore
       const input = UserMessage.make({ content: 'hello' })
@@ -89,12 +89,12 @@ describe('SessionEventStore', () => {
         sessionId: 'session_1',
         events: [
           InputAppended.make({ message: input }),
-          RunStarted.make({ runId: 'run_1' }),
-          RunFailed.make({
-            runId: 'run_1',
+          TurnStarted.make({ turnId: 'run_1' }),
+          TurnFailed.make({
+            turnId: 'run_1',
             error: AgentError.make({ code: 'provider_error', message: 'failed', retryable: true })
           }),
-          RunInterrupted.make({ runId: 'run_2' })
+          TurnInterrupted.make({ turnId: 'run_2' })
         ]
       })
 
@@ -102,7 +102,7 @@ describe('SessionEventStore', () => {
     }).pipe(Effect.provide(makeInMemorySessionEventStoreLayer()))
   )
 
-  it('finds the latest started run without a terminal event', () => {
+  it('finds the latest started turn without a terminal event', () => {
     const log = appendRuntimeSessionEventsToLog(
       {
         sessionId: 'session_1',
@@ -112,21 +112,21 @@ describe('SessionEventStore', () => {
       {
         sessionId: 'session_1',
         events: [
-          RunStarted.make({ runId: 'run_1' }),
-          RunCompleted.make({ runId: 'run_1', messages: [] }),
-          RunStarted.make({ runId: 'run_2' }),
-          RunStarted.make({ runId: 'run_3' }),
-          RunInterrupted.make({ runId: 'run_3' })
+          TurnStarted.make({ turnId: 'run_1' }),
+          TurnCompleted.make({ turnId: 'run_1', messages: [] }),
+          TurnStarted.make({ turnId: 'run_2' }),
+          TurnStarted.make({ turnId: 'run_3' }),
+          TurnInterrupted.make({ turnId: 'run_3' })
         ]
       }
     )
 
-    const activeRun = latestIncompleteRuntimeRun(log.events)
+    const activeTurn = latestIncompleteRuntimeTurn(log.events)
 
-    expect(activeRun).toEqual(Option.some({ runId: 'run_2', startedRevision: 3 }))
+    expect(activeTurn).toEqual(Option.some({ turnId: 'run_2', startedRevision: 3 }))
   })
 
-  it('returns none when every started run has a terminal event', () => {
+  it('returns none when every started turn has a terminal event', () => {
     const log = appendRuntimeSessionEventsToLog(
       {
         sessionId: 'session_1',
@@ -136,17 +136,17 @@ describe('SessionEventStore', () => {
       {
         sessionId: 'session_1',
         events: [
-          RunStarted.make({ runId: 'run_1' }),
-          RunFailed.make({
-            runId: 'run_1',
+          TurnStarted.make({ turnId: 'run_1' }),
+          TurnFailed.make({
+            turnId: 'run_1',
             error: AgentError.make({ code: 'provider_error', message: 'failed', retryable: true })
           }),
-          RunCompleted.make({ runId: 'run_orphan', messages: [] })
+          TurnCompleted.make({ turnId: 'run_orphan', messages: [] })
         ]
       }
     )
 
-    expect(latestIncompleteRuntimeRun(log.events)).toEqual(Option.none())
+    expect(latestIncompleteRuntimeTurn(log.events)).toEqual(Option.none())
   })
 
   it('ignores orphan terminals and terminals recorded after a later start', () => {
@@ -159,19 +159,19 @@ describe('SessionEventStore', () => {
       {
         sessionId: 'session_1',
         events: [
-          RunCompleted.make({ runId: 'run_orphan', messages: [] }),
-          RunStarted.make({ runId: 'run_1' }),
-          RunStarted.make({ runId: 'run_2' }),
-          RunFailed.make({
-            runId: 'run_1',
+          TurnCompleted.make({ turnId: 'run_orphan', messages: [] }),
+          TurnStarted.make({ turnId: 'run_1' }),
+          TurnStarted.make({ turnId: 'run_2' }),
+          TurnFailed.make({
+            turnId: 'run_1',
             error: AgentError.make({ code: 'provider_error', message: 'failed', retryable: true })
           })
         ]
       }
     )
 
-    expect(latestIncompleteRuntimeRun(log.events)).toEqual(
-      Option.some({ runId: 'run_2', startedRevision: 3 })
+    expect(latestIncompleteRuntimeTurn(log.events)).toEqual(
+      Option.some({ turnId: 'run_2', startedRevision: 3 })
     )
   })
 })

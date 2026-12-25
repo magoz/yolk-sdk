@@ -12,7 +12,7 @@ describe('addWorkflowToolResultUsage', () => {
         output: 'Done.',
         subagentType: 'general',
         description: 'Do work',
-        subagentRunId: 'subagent:call_1',
+        subagentTurnId: 'subagent:call_1',
         startedAtMs: 100,
         endedAtMs: 200,
         model: 'test-model',

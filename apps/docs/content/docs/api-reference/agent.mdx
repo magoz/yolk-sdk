@@ -41,7 +41,7 @@ provider compatibility and tool execution validation are separate. Params/result
 | `QuestionRequest`, `QuestionResponse`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | question HITL                                                                                                                                                                                                                  |
 | `plainHitlResponse`, `hitlResponseEvent`, `questionResponseStructuredContent`                                                                                                                                                                                                                                                                                                                                                                                                                                       | durable/client HITL helpers                                                                                                                                                                                                    |
 | `isTerminalAgentEvent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | terminal event guard                                                                                                                                                                                                           |
-| `AgentStatus` and its variants, `AgentActivity`, `AgentBlockedKind`, `AgentStatusTree`, `SubagentStatusEntry`, `nextAgentStatus`, `agentStatusFromEvents`, `nextAgentStatusTree`, `agentStatusTreeFromEvents`, `reconcileAgentStatus`, `withSubagentStatus`, `startAgentStatusTree`, `settleAgentStatusTree`, `hitlRequestBlockedKind`, `agentBlockedKind`, `agentStatusRetry`, `isAgentStatusLive`, `idleAgentStatus`, `initialAgentStatusTree`, `isSubagentAcceptedToolResult`, `isSubagentObservationToolResult` | run status in OSC 7501 vocabulary ([agent status](../agent/status))                                                                                                                                                            |
+| `AgentStatus` and its variants, `AgentActivity`, `AgentBlockedKind`, `AgentStatusTree`, `SubagentStatusEntry`, `nextAgentStatus`, `agentStatusFromEvents`, `nextAgentStatusTree`, `agentStatusTreeFromEvents`, `reconcileAgentStatus`, `withSubagentStatus`, `startAgentStatusTree`, `settleAgentStatusTree`, `hitlRequestBlockedKind`, `agentBlockedKind`, `agentStatusRetry`, `isAgentStatusLive`, `idleAgentStatus`, `initialAgentStatusTree`, `isSubagentAcceptedToolResult`, `isSubagentObservationToolResult` | turn status in OSC 7501 vocabulary ([agent status](../agent/status))                                                                                                                                                           |
 | `assistantContent`, `contentText`, `contentParts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | content helpers                                                                                                                                                                                                                |
 | `ImagePart`, `DocumentPart`, `AudioPart`, `FilePart`, `TextPart`                                                                                                                                                                                                                                                                                                                                                                                                                                                    | multimodal content parts                                                                                                                                                                                                       |
 | `urlAttachmentSource`, `inlineBase64AttachmentSource`, `refAttachmentSource`, `attachmentSourceText`, `AttachmentTextDecodeError`                                                                                                                                                                                                                                                                                                                                                                                   | attachment source helpers; `attachmentSourceText` decodes inline base64 to UTF-8 (`Option.none()` for URL/ref) and fails with `AttachmentTextDecodeError`                                                                      |
@@ -119,7 +119,7 @@ immutable receipt storage and host-owned rendering. `InteractionSubmitted` is no
 | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run`                                                                               | stateless agent loop, returns `Stream<AgentEvent>`                                                                                                          |
 | `runModelStep`, `runToolBatch`                                                      | lower-level model step and tool batch primitives                                                                                                            |
-| `RunInstruction`, `instructionMessages`                                             | host instructions (`RunConfig.instructions`); durable `runModelStep` hosts append `instructionMessages` themselves                                          |
+| `TurnInstruction`, `instructionMessages`                                            | host instructions (`TurnConfig.instructions`); durable `runModelStep` hosts append `instructionMessages` themselves                                         |
 | `makeAgentLoopLayer`                                                                | merge provider plus optional tools/transformer/config layers                                                                                                |
 | `decorateLLMProvider`                                                               | wrap an existing `LLMProvider` service                                                                                                                      |
 | `collectModelStep`                                                                  | success-only fold of a model-step stream to `ModelStepResult`                                                                                               |
@@ -200,10 +200,10 @@ Testing: `@yolk-sdk/agent/loop/testing`
 | `RuntimeConfig`, `RuntimeRequest`, `TranscriptRuntimeRequest`, `AppendInputRuntimeRequest`, `AppendHitlResponseRuntimeRequest` | typed runtime inputs/config                 |
 | `SessionEventStore`                                                                                                            | append-log service contract                 |
 | `makeInMemorySessionEventStoreLayer`                                                                                           | test/local store layer                      |
-| `InputAppended`, `HitlResponseAppended`, `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted`       | runtime log events                          |
+| `InputAppended`, `HitlResponseAppended`, `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted`  | runtime log events                          |
 | `appendRuntimeSessionEventsToLog`                                                                                              | append helper for adapters                  |
 | `replayRuntimeSessionEvents`, `replayRuntimeHitlResponses`                                                                     | rebuild transcript/responses from log       |
-| `latestIncompleteRuntimeRun`                                                                                                   | detect interrupted active run               |
+| `latestIncompleteRuntimeTurn`                                                                                                  | detect interrupted active turn              |
 | `runtimeErrorToAgentError`                                                                                                     | map runtime errors to protocol `AgentError` |
 | `SessionConflictError`, `SessionLoadError`, `SessionNotFoundError`, `SessionSaveError`                                         | runtime/session error types                 |
 
@@ -291,7 +291,7 @@ every executed result (direct, nested, staged and interaction calls) before the 
 captured" labels ([move files between tools](../integrations/files)).
 `ToolResult.nestedCalls`, `ToolResult.usage` and `ToolResult.usageIncomplete` (the usage
 under-counts a nested model call that completed without its usage report) never reach the model:
-`toolResultMessageFromResult` drops them and the loop does not add `ToolResult.usage` to run usage.
+`toolResultMessageFromResult` drops them and the loop does not add `ToolResult.usage` to turn usage.
 `ToolRegistryError` causes include `codemode_unsupported_tool`, `invalid_tool_exposure`, `deferred_unsupported_tool`,
 `duplicate_instruction`, `staging_unsupported_policy`,
 `staging_validation_required`, `plan_review_duplicate`, and `change_preview_unsupported_policy`. See
@@ -387,22 +387,22 @@ type SubagentToolOptions<Context> = SubagentRuntimeSelectionOptions & {
   readonly execute: (input: SubagentExecutionInput<Context>) => Effect.Effect<ToolResult, ToolError>
 }
 
-type SubagentRunError = {
+type SubagentTurnError = {
   readonly code: AgentErrorCode
   readonly message: string
   readonly retryable: boolean
   readonly provider?: ProviderErrorInfo
 }
 
-type SubagentRunStatus = 'completed' | 'awaiting_input' | 'error'
+type SubagentTurnStatus = 'completed' | 'awaiting_input' | 'error'
 
-type SubagentRunResult = {
-  readonly status: SubagentRunStatus
+type SubagentTurnResult = {
+  readonly status: SubagentTurnStatus
   readonly text: string
   readonly usage?: AgentUsage
   readonly steps?: number
   readonly requests?: ReadonlyArray<HitlRequest>
-  readonly error?: SubagentRunError
+  readonly error?: SubagentTurnError
 }
 
 type SubagentToolResultInput = {
@@ -410,16 +410,16 @@ type SubagentToolResultInput = {
   readonly output: string
   readonly subagentType: string
   readonly description: string
-  readonly subagentRunId: string
+  readonly subagentTurnId: string
   readonly startedAtMs: number
   readonly endedAtMs: number
   readonly model: string
   readonly reasoningEffort?: AgentReasoningEffort
   readonly usage?: AgentUsage
   readonly steps?: number
-  readonly status?: SubagentRunStatus
+  readonly status?: SubagentTurnStatus
   readonly requests?: ReadonlyArray<HitlRequest>
-  readonly error?: SubagentRunError
+  readonly error?: SubagentTurnError
   readonly isError?: boolean
 }
 ```
@@ -437,12 +437,12 @@ Subagent helper signatures:
 | `makeSubagentToolModule`             | `<Context>(options: SubagentToolOptions<Context>) => ToolModule<Context>`                                        |
 | `makeNonRecursiveSubagentToolModule` | `<Context extends SubagentContext>(options: SubagentToolOptions<Context>) => ToolModule<Context>`                |
 | `makeSubagentToolResult`             | `(input: SubagentToolResultInput) => ToolResult`                                                                 |
-| `makeSubagentAcceptedToolResult`     | `({ callId, workflowRunId, parentRunId? }) => ToolResult`                                                        |
+| `makeSubagentAcceptedToolResult`     | `({ callId, workflowRunId, parentTurnId? }) => ToolResult`                                                       |
 | `formatSubagentResult`               | `(output: string) => string`                                                                                     |
-| `subagentResultFromEvents`           | `(events: ReadonlyArray<AgentEvent>) => SubagentRunResult`                                                       |
+| `subagentResultFromEvents`           | `(events: ReadonlyArray<AgentEvent>) => SubagentTurnResult`                                                      |
 | `subagentResultText`                 | `(events: ReadonlyArray<AgentEvent>) => string`                                                                  |
 | `subagentUsageFromToolResult`        | `(result: ToolResult) => AgentUsage \| undefined`                                                                |
-| `subagentToolRunId`                  | `(parentToolCallId: string) => string`                                                                           |
+| `subagentToolTurnId`                 | `(parentToolCallId: string) => string`                                                                           |
 | `subagentToolName`                   | `"subagent"`                                                                                                     |
 
 Selections outside the configured enums, empty required strings, and unknown subagent types return
@@ -456,7 +456,7 @@ accounting.
 
 ### Background acceptance
 
-`makeSubagentAcceptedToolResult({ callId, workflowRunId, parentRunId? })` returns a `ToolResult`;
+`makeSubagentAcceptedToolResult({ callId, workflowRunId, parentTurnId? })` returns a `ToolResult`;
 all input fields are strings. Enable `background: true` in registration options to advertise the
 optional model parameter. The host handles `params.background` and starts the actual child.
 
@@ -476,25 +476,25 @@ See [Background subagents](../agent/tools-hitl#background-subagents).
 
 `@yolk-sdk/agent/client`
 
-| Export                                                                                                                                 | Purpose                                        |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `streamAgentEventStreamUntilTerminal`                                                                                                  | start/consume HTTP stream until terminal event |
-| `streamAgentRunEventStreamUntilTerminal`                                                                                               | consume durable run tail                       |
-| `streamAgentRunHitlResponseEventStreamUntilTerminal`                                                                                   | resume HITL and consume stream                 |
-| `streamAgentEventStream`                                                                                                               | one-shot NDJSON stream helper                  |
-| `streamAgentRunEventStream`                                                                                                            | durable tail stream helper                     |
-| `streamAgentRunHitlResponseEventStream`                                                                                                | durable HITL stream helper                     |
-| `streamCloudflareAgentEventStream`                                                                                                     | Cloudflare WebSocket stream helper             |
-| `collectAgentEvents`                                                                                                                   | collect a stream into an array                 |
-| `streamToolApprovalResponseEventStream`, `streamQuestionResponseEventStream`                                                           | client resume stream helpers                   |
-| `cancelAgentRun`                                                                                                                       | call host cancel endpoint                      |
-| `agentRunIdFromHeaders`, `agentRunStreamTailIndexFromHeaders`, `agentRunStreamStartIndexFromHeaders`, `agentRunEndpointWithStartIndex` | durable route header helpers                   |
-| `initialAgentClientState`, `applyAgentEvent`, `reduceAgentEvents`                                                                      | client reducer helpers                         |
-| `toolRunsFromHitlRequests`                                                                                                             | paused UI hydration                            |
-| `markAgentRunStart`                                                                                                                    | run start after a snapshot rebuild             |
-| `documentPartFromTextFile`, `textFromBlob`                                                                                             | browser file/blob helpers returning `Effect`   |
-| `BlobTextReadError`                                                                                                                    | file/blob read failure                         |
-| `AgentTransportError`                                                                                                                  | transport and decoding failure                 |
+| Export                                                                                                                                     | Purpose                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `streamAgentEventStreamUntilTerminal`                                                                                                      | start/consume HTTP stream until terminal event |
+| `streamAgentTurnEventStreamUntilTerminal`                                                                                                  | consume durable turn tail                      |
+| `streamAgentTurnHitlResponseEventStreamUntilTerminal`                                                                                      | resume HITL and consume stream                 |
+| `streamAgentEventStream`                                                                                                                   | one-shot NDJSON stream helper                  |
+| `streamAgentTurnEventStream`                                                                                                               | durable tail stream helper                     |
+| `streamAgentTurnHitlResponseEventStream`                                                                                                   | durable HITL stream helper                     |
+| `streamCloudflareAgentEventStream`                                                                                                         | Cloudflare WebSocket stream helper             |
+| `collectAgentEvents`                                                                                                                       | collect a stream into an array                 |
+| `streamToolApprovalResponseEventStream`, `streamQuestionResponseEventStream`                                                               | client resume stream helpers                   |
+| `cancelAgentTurn`                                                                                                                          | call host cancel endpoint                      |
+| `agentTurnIdFromHeaders`, `agentTurnStreamTailIndexFromHeaders`, `agentTurnStreamStartIndexFromHeaders`, `agentTurnEndpointWithStartIndex` | durable route header helpers                   |
+| `initialAgentClientState`, `applyAgentEvent`, `reduceAgentEvents`                                                                          | client reducer helpers                         |
+| `toolRunsFromHitlRequests`                                                                                                                 | paused UI hydration                            |
+| `markAgentTurnStart`                                                                                                                       | turn start after a snapshot rebuild            |
+| `documentPartFromTextFile`, `textFromBlob`                                                                                                 | browser file/blob helpers returning `Effect`   |
+| `BlobTextReadError`                                                                                                                        | file/blob read failure                         |
+| `AgentTransportError`                                                                                                                      | transport and decoding failure                 |
 
 `streamInputResponseEventStream` submits a `SubmitInputResponseRequest` over HTTP. Clients build
 it via `SubmitInputResponseRequest` from `@yolk-sdk/agent/client`. `InputResponseInput` also travels
@@ -511,24 +511,24 @@ helpers. Hosts own auth, pending-request matching, and server validation.
 projection without React.
 
 Treat generated message and part ids as opaque. When saving a projection, keep `stepStart` intact.
-Its `AgentChatStepStart` value can include `closed` (the step ended) and `hasRunOutput` (the run
+Its `AgentChatStepStart` value can include `closed` (the step ended) and `hasTurnOutput` (the turn
 already showed an answer or result). Both flags are optional.
 
-| Export                                                                                                                                | Purpose                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `useAgentChat`                                                                                                                        | headless chat hook                                              |
-| `buildAgentChatItems`                                                                                                                 | render-friendly item model                                      |
-| `applyAgentEventToChatProjection`                                                                                                     | replay-safe durable projection                                  |
-| `stepAgentChatProjection`, `AgentChatProjectionStep`                                                                                  | projection plus the event status follows                        |
-| `stepAgentChatProjectionAll`, `AgentChatProjectionBatch`                                                                              | a batch: projection, status events, whether message ids changed |
-| `AgentChatEventProjectionStateSchema`, `AgentChatStateSchema`, the other `…Schema` exports, `HitlPauses`                              | chat state Schemas (JSON via `Schema.toCodecJson`)              |
-| `makeAgentChatEventProjectionState`                                                                                                   | projection initial state                                        |
-| `markChatRunStart`                                                                                                                    | run start after a snapshot rebuild                              |
-| `applyAgentEventToChatMessages`                                                                                                       | ephemeral stream reducer                                        |
-| `buildAgentChatMessages`, `toAgentMessages`                                                                                           | convert chat UI messages to protocol messages                   |
-| `getActiveChatToolParts`, `getCompletedChatToolParts`, `getAgentChatLiveActivityCount`                                                | chat projection selectors                                       |
-| `deleteChatTurn`, `editChatUserMessage`, `regenerateChatMessagesFrom`                                                                 | chat editing helpers                                            |
-| `AgentChatSessionEvent`, `UserMessageSubmitted`, `ProtocolMessageAppended`, `MessagesRegenerated`, `TurnDeleted`, `UserMessageEdited` | chat session event helpers                                      |
+| Export                                                                                                                                 | Purpose                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `useAgentChat`                                                                                                                         | headless chat hook                                              |
+| `buildAgentChatItems`                                                                                                                  | render-friendly item model                                      |
+| `applyAgentEventToChatProjection`                                                                                                      | replay-safe durable projection                                  |
+| `stepAgentChatProjection`, `AgentChatProjectionStep`                                                                                   | projection plus the event status follows                        |
+| `stepAgentChatProjectionAll`, `AgentChatProjectionBatch`                                                                               | a batch: projection, status events, whether message ids changed |
+| `AgentChatEventProjectionStateSchema`, `AgentChatStateSchema`, the other `…Schema` exports, `HitlPauses`                               | chat state Schemas (JSON via `Schema.toCodecJson`)              |
+| `makeAgentChatEventProjectionState`                                                                                                    | projection initial state                                        |
+| `markChatTurnStart`                                                                                                                    | turn start after a snapshot rebuild                             |
+| `applyAgentEventToChatMessages`                                                                                                        | ephemeral stream reducer                                        |
+| `buildAgentChatMessages`, `toAgentMessages`                                                                                            | convert chat UI messages to protocol messages                   |
+| `getActiveChatToolParts`, `getCompletedChatToolParts`, `getAgentChatLiveActivityCount`                                                 | chat projection selectors                                       |
+| `deleteChatRound`, `editChatUserMessage`, `regenerateChatMessagesFrom`                                                                 | chat editing helpers                                            |
+| `AgentChatSessionEvent`, `UserMessageSubmitted`, `ProtocolMessageAppended`, `MessagesRegenerated`, `RoundDeleted`, `UserMessageEdited` | chat session event helpers                                      |
 
 `useAgentChat().submitInputResponse(response)` submits typed input. `ChatToolState` and
 `ToolRunState` include `InputRequested`, `InputSubmitted`, and `InputCancelled`; render pending requests using host-owned forms keyed by
@@ -543,14 +543,14 @@ not accept or complete the action; server acceptance stays active until a real r
 
 Tagged model constructors are also exported from `@yolk-sdk/agent/react`:
 
-| Model family         | Constructor values                                                                                                                                 |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages and tools   | `AgentChatPart`, `ChatToolState`                                                                                                                   |
-| Rendered items       | `AgentChatItem`, `AgentChatItemEnvelope`, `ToolRunState`                                                                                           |
-| Reducer actions      | `AgentChatAction`                                                                                                                                  |
-| Message edit results | `DeleteChatTurnResult`, `EditChatUserMessageResult`, `RegenerateChatMessagesResult`                                                                |
-| Hook results         | `AgentChatSubmitResult`, `AgentChatDeleteTurnResult`, `AgentChatRegenerateResult`, `AgentChatEditUserMessageResult`, `AgentChatHitlResponseResult` |
-| Duration descriptors | `ToolDurationKnown`, `ToolDurationUnknown`                                                                                                         |
+| Model family         | Constructor values                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages and tools   | `AgentChatPart`, `ChatToolState`                                                                                                                    |
+| Rendered items       | `AgentChatItem`, `AgentChatItemEnvelope`, `ToolRunState`                                                                                            |
+| Reducer actions      | `AgentChatAction`                                                                                                                                   |
+| Message edit results | `DeleteChatRoundResult`, `EditChatUserMessageResult`, `RegenerateChatMessagesResult`                                                                |
+| Hook results         | `AgentChatSubmitResult`, `AgentChatDeleteRoundResult`, `AgentChatRegenerateResult`, `AgentChatEditUserMessageResult`, `AgentChatHitlResponseResult` |
+| Duration descriptors | `ToolDurationKnown`, `ToolDurationUnknown`                                                                                                          |
 
 Duration descriptors use `Schema.TaggedStruct.make` (validated plains). The other companions are
 `Data.taggedEnum` values: plain objects with `_tag` last, not Equal/Hash classes. Omit absent
@@ -751,7 +751,7 @@ Provider output limits are host-owned where supported:
   requires integer `AI_GATEWAY_MAX_COMPLETION_TOKENS`.
 
 Provider prompt caching is always on. `LLMRequest.cacheKey` (set it once as `cacheKey` on
-`RunConfig` or `RuntimeConfig`) routes a conversation to its cached prefix, `LLMRequest.stepContext`
+`TurnConfig` or `RuntimeConfig`) routes a conversation to its cached prefix, `LLMRequest.stepContext`
 carries per-request text after the conversation, and `LLMRequest.toolChoice: 'none'` forbids tool
 calls while keeping the definitions. `AnthropicClaudeProviderConfig.promptCacheTtl` (`'5m'` default
 or `'1h'`) sets the Claude cache lifetime; `OpenAiProviderConfig.cacheKeyHeaders` opts a generic

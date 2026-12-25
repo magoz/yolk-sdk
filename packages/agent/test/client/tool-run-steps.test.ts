@@ -327,7 +327,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
     ])
   })
 
-  it('starts a new step when a later run numbers its steps afresh without AgentStart', () => {
+  it('starts a new step when a later turn numbers its steps afresh without AgentStart', () => {
     const plainStep = (step: number, message: AssistantAgentMessage, call: ToolCall) => [
       LLMStreamStart.make({ step }),
       ToolInputEnd.make({ call }),
@@ -348,9 +348,10 @@ describe('tool runs of calls that reuse an id across steps', () => {
     ])
   })
 
-  it("runs a later run's call whose id the transcript acknowledged for a background call", () => {
-    // Run 1 hands `call_0` to a background owner; its transcript acknowledges it. Run 2 reuses it.
-    const firstRun = [
+  it("runs a later turn's call whose id the transcript acknowledged for a background call", () => {
+    // Turn 1 hands `call_0` to a background owner; its transcript acknowledges it. Turn 2 reuses
+    // it.
+    const firstTurn = [
       AgentStart.make(host('run-1')),
       ...modelStep('tagged', 'model-1:1', 1, startedExport, exporting, 'run-1'),
       ...background('run-1'),
@@ -358,7 +359,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
       end([startedExport, acknowledged, working], 'run-1')
     ]
 
-    const secondRun = [
+    const secondTurn = [
       AgentStart.make(host('run-2')),
       UserMessageEvent.make({
         ...host('run-2'),
@@ -368,7 +369,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
       ...batch(bergen, result('9C'), 'run-2')
     ]
 
-    expect(runs(reduce([...firstRun, ...secondRun]))).toEqual([
+    expect(runs(reduce([...firstTurn, ...secondTurn]))).toEqual([
       'call_0 {"format":"csv"}:Accepted',
       'call_0 {"city":"Bergen"}:Completed'
     ])
@@ -894,9 +895,9 @@ describe('tool runs of calls that reuse an id across steps', () => {
     })
   })
 
-  describe('a run start (#354)', () => {
-    it("starts a new step at the run's first start, also when it numbers it 0", () => {
-      // A run start (`AgentStart`, a local submit) never counts as a retried step: a host that
+  describe('a turn start (#354)', () => {
+    it("starts a new step at the turn's first start, also when it numbers it 0", () => {
+      // A turn start (`AgentStart`, a local submit) never counts as a retried step: a host that
       // numbers its first model step 0 still starts it, so the model's call reusing `call_0` gets a
       // run of its own.
       const state: AgentClientState = {
@@ -909,7 +910,7 @@ describe('tool runs of calls that reuse an id across steps', () => {
             endedAtMs: 0
           })
         ],
-        stepStart: { streamId: '', step: 0, firstRun: 1, run: true }
+        stepStart: { streamId: '', step: 0, firstRun: 1, turn: true }
       }
 
       const streamed = reduce(
@@ -930,8 +931,8 @@ describe('tool runs of calls that reuse an id across steps', () => {
       })
     })
 
-    it("reconciles a resumed run's step within its own runs, after the resumed batch's", () => {
-      // Run 1 completes `call_0` (Oslo). Run 2 resumes a batch reusing the id (Bergen), then its
+    it("reconciles a resumed turn's step within its own runs, after the resumed batch's", () => {
+      // Turn 1 completes `call_0` (Oslo). Turn 2 resumes a batch reusing the id (Bergen), then its
       // step 1 runs twice: the older execution committed, the newer one (shown) reused `call_0`
       // for Lyon. Step 2 starts, then the pause commits step 1's older answer.
       const committed = answer('Bergen is 9C')

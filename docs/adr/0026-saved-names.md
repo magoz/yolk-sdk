@@ -8,9 +8,9 @@ Yolk's events, chat state and session events are saved by hosts and sent to open
 names in code were also their names in JSON, so some code wrote them with a plain `JSON.stringify`
 and some stored the objects as they were. That works only while both names are the same.
 
-The loop's words are about to change in code: a model call becomes a step, a run becomes a turn, and
-a user's message with its answer becomes a round. Changing what is saved as well would need every
-host to migrate stored sessions, and a rollback would no longer read what the new version wrote.
+The loop's words change in code (ADR 0027): a model call becomes a step, a run becomes a turn, and a
+user's message with its answer becomes a round. Changing what is saved as well would need every host
+to migrate stored sessions, and a rollback would no longer read what the new version wrote.
 
 ## Decision
 
@@ -25,9 +25,9 @@ host to migrate stored sessions, and a rollback would no longer read what the ne
   - the names inside a tool result's `structuredContent` (`subagent_run_id`, `workflow_run_id`,
     `parent_run_id`, `turns`) and the attributes of a note's tag (`in_reply_to_run`);
   - the harness's `DurableRunStoreSnapshot`, storage keys such as `harness-run-store`, and the
-    formats of event ids, chat message ids and ledger keys.
-- Error texts that name a saved value, such as `Agent run aborted: max_turns`, keep it: they are
-  saved and models read them.
+    formats of event ids, chat message and round ids (`turn-0`) and ledger keys.
+- Error texts keep their words, such as `Agent run aborted: max_turns` and
+  `Agent run request failed`: they are saved, and models and hosts read them.
 - `AgentClientState` (`@yolk-sdk/agent/client`) is not a saved format. It is what a client holds in
   memory, has no Schema, and its names can change in any release. Hosts that keep a projection keep
   the chat's, which has one.

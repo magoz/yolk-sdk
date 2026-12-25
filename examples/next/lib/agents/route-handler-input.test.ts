@@ -159,7 +159,7 @@ describe('text HTTP host input path', () => {
         messages: [UserMessage.make({ content: 'help me draft a note' })]
       })
 
-      // Seed the transcript the way the pend run left it: assistant tool call first.
+      // Seed the transcript the way the pend turn left it: assistant tool call first.
       const pendLayer = Layer.mergeAll(
         ContextTransformer.identity,
         LoopConfig.defaultLayer,

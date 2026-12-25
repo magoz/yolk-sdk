@@ -41,16 +41,16 @@ import {
   type ChatPartState
 } from './chat-schemas.ts'
 
-export type DeleteChatTurnResult =
+export type DeleteChatRoundResult =
   | { readonly _tag: 'NotFound' }
   | {
       readonly _tag: 'Deleted'
-      readonly turnStartMessageId: string
+      readonly roundStartMessageId: string
       readonly deletedMessageIds: ReadonlyArray<string>
       readonly messages: ReadonlyArray<AgentChatMessage>
     }
 
-export const DeleteChatTurnResult = Data.taggedEnum<DeleteChatTurnResult>()
+export const DeleteChatRoundResult = Data.taggedEnum<DeleteChatRoundResult>()
 
 export type EditChatUserMessageResult =
   | { readonly _tag: 'NotFound' }
@@ -79,9 +79,10 @@ export type ApplyAgentEventToChatMessagesOptions = {
 const messageId = (sequence: number, role: AgentChatMessage['role']) =>
   `message-${sequence}-${role}`
 
-const turnId = (sequence: number) => `turn-${sequence}`
+// The id is saved, so it keeps its `turn-` prefix (ADR 0026).
+const roundId = (sequence: number) => `turn-${sequence}`
 
-const lastTurnId = (messages: ReadonlyArray<AgentChatMessage>) => messages.at(-1)?.turnId
+const lastRoundId = (messages: ReadonlyArray<AgentChatMessage>) => messages.at(-1)?.roundId
 
 /**
  * Continue the highest sequence (committed answers can be inserted earlier). Reserve the
@@ -235,14 +236,14 @@ const chatNote = (message: NoteMessage): AgentChatNote => {
   return note
 }
 
-/** A note's chat message (ADR 0023): its own role, never a user message, in the turn `turnId`. */
+/** A note's chat message (ADR 0023): its own role, never a user message, in the round `roundId`. */
 const noteChatMessage = (
   message: NoteMessage,
   sequence: number,
-  currentTurnId: string
+  currentRoundId: string
 ): AgentChatMessage => ({
   id: messageId(sequence, 'note'),
-  turnId: currentTurnId,
+  roundId: currentRoundId,
   sequence,
   role: 'note',
   ...noteEnvelope(message),
@@ -258,7 +259,7 @@ const noteChatMessage = (
 
 const userChatMessage = (message: UserMessage, sequence: number): AgentChatMessage => ({
   id: messageId(sequence, 'user'),
-  turnId: turnId(sequence),
+  roundId: roundId(sequence),
   sequence,
   role: 'user',
   ...chatMessageEnvelope(message),
@@ -890,7 +891,7 @@ const assistantPartsFromMessage = ({
 const assistantChatMessage = (
   message: AssistantAgentMessage,
   sequence: number,
-  currentTurnId: string,
+  currentRoundId: string,
   parts: ReadonlyArray<AgentChatPart> = assistantPartsFromMessage({
     message,
     sequence,
@@ -900,7 +901,7 @@ const assistantChatMessage = (
   withAssistantInterruption(
     {
       id: messageId(sequence, 'assistant'),
-      turnId: currentTurnId,
+      roundId: currentRoundId,
       sequence,
       role: 'assistant',
       ...chatMessageEnvelope(message),
@@ -1298,29 +1299,29 @@ export const isLatestStepAnchor = (
 const findMessageIndex = (messages: ReadonlyArray<AgentChatMessage>, messageId: string) =>
   messages.findIndex(message => message.id === messageId)
 
-export const deleteChatTurn = (
+export const deleteChatRound = (
   messages: ReadonlyArray<AgentChatMessage>,
   messageId: string
-): DeleteChatTurnResult => {
+): DeleteChatRoundResult => {
   const targetIndex = findMessageIndex(messages, messageId)
 
   if (targetIndex === -1) {
-    return DeleteChatTurnResult.NotFound()
+    return DeleteChatRoundResult.NotFound()
   }
 
   const target = messages[targetIndex]
 
   if (target === undefined) {
-    return DeleteChatTurnResult.NotFound()
+    return DeleteChatRoundResult.NotFound()
   }
 
-  const deletedMessages = messages.filter(message => message.turnId === target.turnId)
-  const turnStartMessage = deletedMessages[0]
+  const deletedMessages = messages.filter(message => message.roundId === target.roundId)
+  const roundStartMessage = deletedMessages[0]
 
-  return DeleteChatTurnResult.Deleted({
-    turnStartMessageId: turnStartMessage?.id ?? target.id,
+  return DeleteChatRoundResult.Deleted({
+    roundStartMessageId: roundStartMessage?.id ?? target.id,
     deletedMessageIds: deletedMessages.map(message => message.id),
-    messages: messages.filter(message => message.turnId !== target.turnId)
+    messages: messages.filter(message => message.roundId !== target.roundId)
   })
 }
 
@@ -1414,7 +1415,7 @@ const appendAssistantDraft = (
   ...messages,
   {
     id: messageId(sequence, 'assistant'),
-    turnId: lastTurnId(messages) ?? turnId(sequence),
+    roundId: lastRoundId(messages) ?? roundId(sequence),
     sequence,
     role: 'assistant',
     parts: [part]
@@ -1610,11 +1611,11 @@ const appendToolCallPart = (
   return Option.match(index, {
     onNone: () => {
       const sequence = nextMessageSequence(messages)
-      const currentTurnId = lastTurnId(messages) ?? turnId(sequence)
+      const currentRoundId = lastRoundId(messages) ?? roundId(sequence)
 
       const message: AgentChatMessage = {
         id: messageId(sequence, 'assistant'),
-        turnId: currentTurnId,
+        roundId: currentRoundId,
         sequence,
         role: 'assistant',
         parts: [
@@ -1650,7 +1651,7 @@ const isRequestToolState = (state: ChatToolState) =>
  * Whether a call is past its human request: the request answered or cancelled, the approval
  * denied, or the call finished (completed, accepted, errored, provider result). Before it: the
  * model's stream, pending requests, and a running call, which has no result yet, so the loop asks
- * again when a run stopped while it ran (an abort) and the next one resumes it.
+ * again when a turn stopped while it ran (an abort) and the next one resumes it.
  */
 const isPastRequestToolState = (state: ChatToolState): boolean =>
   Match.value(state).pipe(
@@ -1868,7 +1869,7 @@ const withoutToolInput = (
 /**
  * `ToolInputEnd`: the model placed `call`, its final params known. A part in `scope` already
  * holding the same call (`isPlacedTwin`) is that call arriving again, as after its tool batch (out
- * of order): its input part goes and the placed part stays, as the stored run builds it. Hosts
+ * of order): its input part goes and the placed part stays, as the stored turn builds it. Hosts
  * send calls exactly as the model emitted them (`keepsToolState`), so a provider reusing an id with
  * the same params is a replay too. Other params are a new call reusing the id:
  * `upsertToolCallPart`.
@@ -2099,7 +2100,7 @@ const appendOrReplaceAssistantMessage = (
         assistantChatMessage(
           AssistantAgentMessage.make({ ...message, parts }),
           sequence,
-          lastTurnId(gathered.messages) ?? turnId(sequence)
+          lastRoundId(gathered.messages) ?? roundId(sequence)
         )
       ]
     },
@@ -2131,7 +2132,7 @@ type GatheredTwins = {
  * The calls an answer places that its step already shows (#449): a part in `scope` holding the same
  * call (`isPlacedTwin`: its tool batch ran first, or an untagged retry placed it) outside the
  * answer's message moves into it with its state, so the answer shows the call (with its result) as
- * `buildAgentChatMessages` builds the stored run, and a message the part alone held goes. With no
+ * `buildAgentChatMessages` builds the stored turn, and a message the part alone held goes. With no
  * message for the answer, the answer goes to the part's message. A message that already holds the
  * call keeps its own part. A part a host event set stays when the answer's execution is rolled
  * back (`discardChatExecutionOutput`).
@@ -2218,13 +2219,13 @@ const appendOrphanToolResult = (
   result: ToolResult
 ): ReadonlyArray<AgentChatMessage> => {
   const sequence = nextMessageSequence(messages)
-  const currentTurnId = lastTurnId(messages) ?? turnId(sequence)
+  const currentRoundId = lastRoundId(messages) ?? roundId(sequence)
 
   return [
     ...messages,
     {
       id: `message-${sequence}-tool-result-message`,
-      turnId: currentTurnId,
+      roundId: currentRoundId,
       sequence,
       role: 'system',
       parts: [
@@ -2561,7 +2562,7 @@ export const replaceWithCommittedAnswer = (
       : nextMessageSequence(messages)
 
   const neighbour = taken[insert - 1] ?? taken[insert]
-  const shown = assistantChatMessage(answer, sequence, neighbour?.turnId ?? turnId(sequence))
+  const shown = assistantChatMessage(answer, sequence, neighbour?.roundId ?? roundId(sequence))
 
   const committed = {
     ...shown,
@@ -2576,7 +2577,7 @@ export const replaceWithCommittedAnswer = (
 }
 
 /**
- * Ends every assistant message's streaming text and reasoning (a settled or other run's draft, or
+ * Ends every assistant message's streaming text and reasoning (a settled or other turn's draft, or
  * one a user message followed), so a new stream starts its own message and never appends to it.
  */
 const finalizeUnfinishedStream = (
@@ -2591,7 +2592,7 @@ const finalizeUnfinishedStream = (
     : messages
 
 /**
- * A run's terminal (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) settles its stream (#449):
+ * A turn's terminal (`AgentEnd`, `AgentAwaitingInput`, `AgentError`) settles its stream (#449):
  * streaming text and reasoning end (`finalizeUnfinishedStream`), and tool input that never ended
  * is dropped (the model never placed that call), with a message nothing else remains in.
  */
@@ -2631,17 +2632,17 @@ const noteOfChatMessage = (message: NoteChatMessage): NoteMessage => {
 type NoteCardQueue = { readonly note: NoteMessage; readonly indices: Array<number>; next: number }
 
 /**
- * For each note of `runMessages` (by index) the chat already shows after its last user message (a
+ * For each note of `turnMessages` (by index) the chat already shows after its last user message (a
  * `NoteMessage` event brought it before a host put it in the terminal's messages too): the index
  * of its card, each card matched once and in the order shown (`Equal.equals`, `Hash.hash` buckets).
  */
 const shownNoteCards = (
   messages: ReadonlyArray<AgentChatMessage>,
-  runMessages: ReadonlyArray<AgentMessage>
+  turnMessages: ReadonlyArray<AgentMessage>
 ): ReadonlyMap<number, number> => {
   const matched = new Map<number, number>()
 
-  if (!runMessages.some(message => Predicate.isTagged(message, 'Note'))) return matched
+  if (!turnMessages.some(message => Predicate.isTagged(message, 'Note'))) return matched
 
   const buckets = new Map<number, Array<NoteCardQueue>>()
 
@@ -2668,7 +2669,7 @@ const shownNoteCards = (
     else bucket.push(created)
   }
 
-  runMessages.forEach((message, runIndex) => {
+  turnMessages.forEach((message, turnIndex) => {
     if (!Predicate.isTagged(message, 'Note')) return
 
     const queue = queueOf(message)
@@ -2677,7 +2678,7 @@ const shownNoteCards = (
     if (queue === undefined || index === undefined) return
 
     queue.next += 1
-    matched.set(runIndex, index)
+    matched.set(turnIndex, index)
   })
 
   return matched
@@ -2724,7 +2725,7 @@ const makeOccurrences = <A>(values: ReadonlyArray<A>) => {
 }
 
 /**
- * A terminal's note built in place of the card that showed it: the build's turn and instructions
+ * A terminal's note built in place of the card that showed it: the build's round and instructions
  * and the card's ids (message and parts) and sequence, as a snapshot build of the chat's transcript
  * would have them. The terminal decides every instruction it holds (where it is and its state, the
  * latest of a key winning); the card keeps, before the build's, only the instructions the
@@ -2754,26 +2755,26 @@ const reusedNoteCard = (
   return instructions.length === 0 ? reused : { ...reused, instructionsAfter: instructions }
 }
 
-const appendRunMessagesIfEmpty = (
+const appendTurnMessagesIfEmpty = (
   messages: ReadonlyArray<AgentChatMessage>,
-  runMessages: ReadonlyArray<AgentMessage>,
-  hasRunOutput: boolean
+  turnMessages: ReadonlyArray<AgentMessage>,
+  hasTurnOutput: boolean
 ) => {
-  // A promoted steer can be the last question even though this run's output is already visible.
-  if (hasRunOutput) return messages
+  // A promoted steer can be the last question even though this turn's output is already visible.
+  if (hasTurnOutput) return messages
 
-  const turnFrom = lastUserIndex(messages) + 1
+  const roundFrom = lastUserIndex(messages) + 1
 
   const hasAssistantAfterLastUser =
-    findLastMessageIndex(messages, message => message.role === 'assistant', turnFrom) !== -1
+    findLastMessageIndex(messages, message => message.role === 'assistant', roundFrom) !== -1
 
-  if (runMessages.length === 0 || hasAssistantAfterLastUser) {
+  if (turnMessages.length === 0 || hasAssistantAfterLastUser) {
     return messages
   }
 
   // Notes the chat already shows are built again in the terminal's order, in their cards (ids
   // kept), so a note never shows twice and the chat reads as a snapshot build does.
-  const shown = shownNoteCards(messages, runMessages)
+  const shown = shownNoteCards(messages, turnMessages)
   const shownIndices = new Set(shown.values())
 
   // A shown message the terminal does not hold stays right after the shown note it followed
@@ -2782,7 +2783,7 @@ const appendRunMessagesIfEmpty = (
   const moved = new Set<number>()
   let anchor: number | undefined
 
-  for (let index = turnFrom; index < messages.length; index += 1) {
+  for (let index = roundFrom; index < messages.length; index += 1) {
     const message = messages[index]
 
     if (shownIndices.has(index)) {
@@ -2805,12 +2806,12 @@ const appendRunMessagesIfEmpty = (
       ? messages
       : messages.filter((_, index) => !shownIndices.has(index) && !moved.has(index))
 
-  // After the chat's messages, in the last question's turn (never a trailing error message's):
-  // ids built from 0 would repeat earlier ones, and a repeated id or turn id makes delete,
+  // After the chat's messages, in the last question's round (never a trailing error message's):
+  // ids built from 0 would repeat earlier ones, and a repeated id or round id makes delete,
   // regenerate and edit act on the wrong message. Results pair with calls by input index.
   const built = buildChatMessagesAt(
     {
-      messages: runMessages,
+      messages: turnMessages,
       userDraft: '',
       assistantDraft: '',
       reasoningDraft: '',
@@ -2820,26 +2821,26 @@ const appendRunMessagesIfEmpty = (
     {
       chat: kept,
       sequence: nextMessageSequence(messages),
-      turnId: messages[lastUserIndex(messages)]?.turnId ?? lastTurnId(messages)
+      roundId: messages[lastUserIndex(messages)]?.roundId ?? lastRoundId(messages)
     }
   )
 
   if (shown.size === 0) return built
 
   // Each terminal note builds exactly one note chat message, in order.
-  const noteRunIndices = runMessages.flatMap((message, index) =>
+  const noteTurnIndices = turnMessages.flatMap((message, index) =>
     Predicate.isTagged(message, 'Note') ? [index] : []
   )
 
   let note = 0
-  const held = makeOccurrences<UserMessage>(runMessages.filter(isInstructionMessage))
+  const held = makeOccurrences<UserMessage>(turnMessages.filter(isInstructionMessage))
 
   return [
     ...built.slice(0, kept.length),
     ...built.slice(kept.length).flatMap(message => {
       if (message.role !== 'note') return [message]
 
-      const cardIndex = shown.get(noteRunIndices[note] ?? -1)
+      const cardIndex = shown.get(noteTurnIndices[note] ?? -1)
       note += 1
 
       const card = cardIndex === undefined ? undefined : messages[cardIndex]
@@ -2848,12 +2849,12 @@ const appendRunMessagesIfEmpty = (
 
       const reused = reusedNoteCard(message, card, held)
 
-      // Followers show in the reused card's turn, so deleting a turn takes what it shows.
+      // Followers show in the reused card's round, so deleting a round takes what it shows.
       return [
         reused,
         ...(followers.get(cardIndex) ?? []).map(follower => ({
           ...follower,
-          turnId: reused.turnId
+          roundId: reused.roundId
         }))
       ]
     })
@@ -2875,9 +2876,9 @@ export const appendProtocolMessage = (
     ),
     Match.tag('Assistant', current => [
       ...messages,
-      assistantChatMessage(current, sequence, lastTurnId(messages) ?? turnId(sequence))
+      assistantChatMessage(current, sequence, lastRoundId(messages) ?? roundId(sequence))
     ]),
-    // A note never starts a turn. It goes before the chat's live tail, which the tail rules
+    // A note never starts a round. It goes before the chat's live tail, which the tail rules
     // (retry discard, missed starts, early tool batches) must keep finding last.
     Match.tag('Note', current => {
       const at = liveTailStart(messages)
@@ -2888,7 +2889,7 @@ export const appendProtocolMessage = (
         noteChatMessage(
           current,
           sequence,
-          lastTurnId(before) ?? messages[at]?.turnId ?? turnId(sequence)
+          lastRoundId(before) ?? messages[at]?.roundId ?? roundId(sequence)
         ),
         ...messages.slice(at)
       ]
@@ -2938,7 +2939,7 @@ export const markChatError = (
   ),
   {
     id: 'error-message',
-    turnId: 'error-turn',
+    roundId: 'error-turn',
     sequence: nextMessageSequence(messages),
     role: 'system',
     parts: [AgentChatPart.Error({ id: 'error', message })]
@@ -2963,30 +2964,30 @@ export const applyAgentEventToChatMessages = (
     foreign: noForeignMessages,
     step: undefined,
     modelStep: undefined,
-    hasRunOutput: false,
+    hasTurnOutput: false,
     freshBatch: false,
-    runOutput: undefined
+    turnOutput: undefined
   })
 
 /**
  * What an event may change: the model's stream never a message in `foreign` (another model-step
  * execution's output, an earlier step's answer kept for reconciling), and a tool call only in the
  * event's step: host events after `step`, the model's after `modelStep` (providers reuse call ids
- * across steps). Before a run's first model step (`AgentChatStepStart.run`), `runOutput` holds the
- * run's messages: a model tool event then replays an earlier run's and acts on a call before them
- * when one holds its id, else as usual (a host that streams without `LLMStreamStart`).
+ * across steps). Before a turn's first model step (`AgentChatStepStart.turn`), `turnOutput` holds
+ * the turn's messages: a model tool event then replays an earlier turn's and acts on a call before
+ * them when one holds its id, else as usual (a host that streams without `LLMStreamStart`).
  */
 type ChatEventScope = {
   readonly freshBatch: boolean
-  readonly hasRunOutput: boolean
+  readonly hasTurnOutput: boolean
   readonly foreign: ForeignMessages
   readonly step: ChatStepAnchor
   readonly modelStep: ChatStepAnchor
-  readonly runOutput: ForeignMessages | undefined
+  readonly turnOutput: ForeignMessages | undefined
 }
 
 /**
- * The chat messages after a run's start (`anchor`; none: every message); none when the anchor
+ * The chat messages after a turn's start (`anchor`; none: every message); none when the anchor
  * message is gone.
  */
 export const messagesAfterAnchor = (
@@ -3040,16 +3041,16 @@ export const applyExecutionEventToChatMessages = (
     replays: true
   })
 
-  // Before a run's first model step, a model tool event replays an earlier run's: a call before the
-  // run's messages comes first, never the resumed batch's call reusing its id.
+  // Before a turn's first model step, a model tool event replays an earlier turn's: a call before
+  // the turn's messages comes first, never the resumed batch's call reusing its id.
   const replayScope = (
     callId: string
   ): { readonly scope: ToolPartScope; readonly index: number } | undefined => {
-    if (scope.runOutput === undefined) return undefined
+    if (scope.turnOutput === undefined) return undefined
 
     const replayed: ToolPartScope = {
       from: 0,
-      foreign: new Set([...foreign, ...scope.runOutput]),
+      foreign: new Set([...foreign, ...scope.turnOutput]),
       replays: false,
       twinsFrom: twinsStart(messages)
     }
@@ -3068,7 +3069,7 @@ export const applyExecutionEventToChatMessages = (
     if (replayed !== undefined && isModelInputState(state)) {
       const part = lastToolCallPart(messages[replayed.index], call.id)
 
-      // A replay of an earlier run's call it finished changes nothing (#449). A new call reusing
+      // A replay of an earlier turn's call it finished changes nothing (#449). A new call reusing
       // the id shows in the model's step once its input ends with other params; its input before
       // then is not shown, as `ToolInputStart` names no params to tell it from a replay.
       if (part !== undefined && isFinishedToolState(part.state)) {
@@ -3277,10 +3278,10 @@ export const applyExecutionEventToChatMessages = (
         markChatError(settleUnfinishedStream(messages), current.message)
       ),
       Match.tag('AgentEnd', current =>
-        appendRunMessagesIfEmpty(
+        appendTurnMessagesIfEmpty(
           clearTransientParts(settleUnfinishedStream(messages)),
           current.messages,
-          scope.hasRunOutput
+          scope.hasTurnOutput
         )
       ),
       // Requests first, so a call whose input still streams shows its request where it streamed;
@@ -3308,17 +3309,17 @@ export const applyExecutionEventToChatMessages = (
                   ),
                   hostScope()
                 ),
-              appendRunMessagesIfEmpty(
+              appendTurnMessagesIfEmpty(
                 finalizeUnfinishedStream(messages),
                 current.messages,
-                scope.hasRunOutput
+                scope.hasTurnOutput
               )
             )
           )
         )
       ),
       // A tagged start's predecessor output is handled by execution routing (chat-core); a draft
-      // still streaming then belongs to another run or a settled execution, so it is kept as done.
+      // still streaming then belongs to another turn or a settled execution, so it is kept as done.
       // A retry's attempt is superseded: only a call's streamed input can precede a retry (text or
       // reasoning ends retries), and the retry streams its own.
       Match.tag('LLMStreamStart', 'AgentRetry', current =>
@@ -3345,7 +3346,7 @@ const chatMessagesFromProtocolMessage = ({
   message,
   sequence,
   inputIndex,
-  currentTurnId,
+  currentRoundId,
   toolNames,
   pairedResults,
   sources
@@ -3355,7 +3356,7 @@ const chatMessagesFromProtocolMessage = ({
   readonly sequence: number
   /** The message's index in the input the tool slots and result pairs were collected from. */
   readonly inputIndex: number
-  readonly currentTurnId: string
+  readonly currentRoundId: string
   readonly toolNames: ReadonlyMap<string, string>
   /** The input indices of the result messages a tool call part shows; others show on their own. */
   readonly pairedResults: ReadonlySet<number>
@@ -3370,18 +3371,18 @@ const chatMessagesFromProtocolMessage = ({
       assistantChatMessage(
         current,
         sequence,
-        currentTurnId,
+        currentRoundId,
         assistantPartsFromMessage({ message: current, sequence, pairing: { inputIndex, sources } })
       )
     ]),
-    Match.tag('Note', current => [noteChatMessage(current, sequence, currentTurnId)]),
+    Match.tag('Note', current => [noteChatMessage(current, sequence, currentRoundId)]),
     Match.tag('ToolResult', current =>
       pairedResults.has(inputIndex)
         ? []
         : [
             {
               id: `message-${sequence}-tool-result-message`,
-              turnId: currentTurnId,
+              roundId: currentRoundId,
               sequence,
               role: 'system',
               parts: [
@@ -3402,7 +3403,7 @@ const draftUserMessage = (userDraft: string): ReadonlyArray<AgentChatMessage> =>
     ? [
         {
           id: 'draft-user',
-          turnId: 'draft-user-turn',
+          roundId: 'draft-user-turn',
           sequence: -1,
           role: 'user',
           parts: [
@@ -3462,7 +3463,7 @@ const draftAssistantMessage = ({
     ? [
         {
           id: 'draft-assistant',
-          turnId: 'draft-assistant-turn',
+          roundId: 'draft-assistant-turn',
           sequence: -1,
           role: 'assistant',
           parts
@@ -3477,7 +3478,7 @@ const errorChatMessage = (message: string | null): ReadonlyArray<AgentChatMessag
     : [
         {
           id: 'error-message',
-          turnId: 'error-turn',
+          roundId: 'error-turn',
           sequence: -1,
           role: 'system',
           parts: [AgentChatPart.Error({ id: 'error', message })]
@@ -3487,18 +3488,18 @@ const errorChatMessage = (message: string | null): ReadonlyArray<AgentChatMessag
 export const buildAgentChatMessages = (
   input: BuildAgentChatMessagesInput
 ): ReadonlyArray<AgentChatMessage> =>
-  buildChatMessagesAt(input, { chat: [], sequence: 0, turnId: undefined })
+  buildChatMessagesAt(input, { chat: [], sequence: 0, roundId: undefined })
 
 /**
  * Where built messages go in a chat: after `chat` (instruction messages before the first built one
  * attach to its last message without an error part, `withLeadingInstructions`), from `sequence`
- * (ids and turn ids follow it, so they never repeat one the chat holds), a leading non-user message
- * in turn `turnId`.
+ * (ids and round ids follow it, so they never repeat one the chat holds), a leading non-user
+ * message in round `roundId`.
  */
 type ChatMessagesStart = {
   readonly chat: ReadonlyArray<AgentChatMessage>
   readonly sequence: number
-  readonly turnId: string | undefined
+  readonly roundId: string | undefined
 }
 
 const buildChatMessagesAt = (
@@ -3542,9 +3543,9 @@ const buildChatMessagesAt = (
 
       const sequence = nextSequence++
 
-      const currentTurnId = Predicate.isTagged(message, 'User')
-        ? turnId(sequence)
-        : (lastTurnId(current.messages) ?? start.turnId ?? turnId(sequence))
+      const currentRoundId = Predicate.isTagged(message, 'User')
+        ? roundId(sequence)
+        : (lastRoundId(current.messages) ?? start.roundId ?? roundId(sequence))
 
       return {
         ...current,
@@ -3554,7 +3555,7 @@ const buildChatMessagesAt = (
             message,
             sequence,
             inputIndex: index,
-            currentTurnId,
+            currentRoundId,
             toolNames,
             pairedResults,
             sources

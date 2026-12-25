@@ -42,7 +42,7 @@ export type {
 
 export { decorateLLMProvider, makeAgentLoopLayer } from './layer.ts'
 
-export { instructionMessages, type RunInstruction } from './instructions.ts'
+export { instructionMessages, type TurnInstruction } from './instructions.ts'
 
 export {
   run,
@@ -53,9 +53,9 @@ export {
 } from './run.ts'
 
 export type {
-  AgentLoopRunId,
+  AgentLoopTurnId,
   ModelStepConfig,
-  RunConfig,
+  TurnConfig,
   ToolBatchConfig,
   PreparedToolBatch
 } from './run.ts'
