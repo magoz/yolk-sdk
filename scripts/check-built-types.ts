@@ -28,7 +28,7 @@ const Manifest = Schema.fromJsonString(
   })
 )
 
-const decodeManifest = Schema.decodeUnknownSync(Manifest)
+const decodeManifest = Schema.decodeUnknownOption(Manifest)
 
 const decodeTypes = Schema.decodeUnknownOption(Schema.Struct({ types: Schema.String }))
 
@@ -46,7 +46,10 @@ const builtSubpaths = readdirSync(packagesRoot).flatMap(directory => {
 
   if (!existsSync(manifestPath)) return []
 
-  const manifest = decodeManifest(readFileSync(manifestPath, 'utf8'))
+  const manifest = Option.getOrThrowWith(
+    decodeManifest(readFileSync(manifestPath, 'utf8')),
+    () => new Error(`Invalid manifest: ${manifestPath}`)
+  )
 
   if (manifest.private === true) return []
 
