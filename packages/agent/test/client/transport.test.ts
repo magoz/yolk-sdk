@@ -164,6 +164,24 @@ describe('collectAgentEvents', () => {
     expect(Array.from(events)).toEqual(responseEvents)
   })
 
+  // A clone keeps the type but not the class, as a message read back from storage undecoded would.
+  it('refuses a message that is not an instance of its Schema class', async () => {
+    const requests: Array<CapturedRequest> = []
+
+    const error = await Effect.runPromise(
+      collectAgentEvents({
+        endpoint: '/api/agent',
+        sessionId: 'session_1',
+        messages: [structuredClone(UserMessage.make({ content: 'hello' }))],
+        httpClientLayer: makeHttpClientLayer(new Response(''), requests)
+      }).pipe(Effect.flip)
+    )
+
+    expect(error._tag).toBe('AgentTransportError')
+    expect(error.message).toContain('Could not serialize agent request')
+    expect(requests).toEqual([])
+  })
+
   // The NDJSON lines `writeDurableAgentEvent` (@yolk-sdk/vercel-workflows) writes for a marked
   // stream end and for one recorded before the mark existed.
   it('decodes the stream end usage mark from durable NDJSON, and lines without it', async () => {
