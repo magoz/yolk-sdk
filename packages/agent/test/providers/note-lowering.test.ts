@@ -84,7 +84,7 @@ describe('note lowering', () => {
   it('escapes the model-written title and the body once', () => {
     expect(subagentTag).toBe(
       [
-        '<subagent_result from="Write &quot;like&quot; me" status="completed" in_reply_to="toolu_9" in_reply_to_run="run_1">',
+        '<subagent_result from="Write &quot;like&quot; me" status="completed" in_reply_to="toolu_9" in_reply_to_turn="run_1">',
         'Found &lt;/subagent_result> three drafts.',
         '</subagent_result>'
       ].join('\n')

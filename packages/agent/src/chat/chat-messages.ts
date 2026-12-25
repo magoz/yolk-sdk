@@ -79,8 +79,7 @@ export type ApplyAgentEventToChatMessagesOptions = {
 const messageId = (sequence: number, role: AgentChatMessage['role']) =>
   `message-${sequence}-${role}`
 
-// The id is saved, so it keeps its `turn-` prefix (ADR 0026).
-const roundId = (sequence: number) => `turn-${sequence}`
+const roundId = (sequence: number) => `round-${sequence}`
 
 const lastRoundId = (messages: ReadonlyArray<AgentChatMessage>) => messages.at(-1)?.roundId
 
@@ -2945,7 +2944,7 @@ export const markChatError = (
   ),
   {
     id: 'error-message',
-    roundId: 'error-turn',
+    roundId: 'error-round',
     sequence: nextMessageSequence(messages),
     role: 'system',
     parts: [AgentChatPart.Error({ id: 'error', message })]
@@ -3409,7 +3408,7 @@ const draftUserMessage = (userDraft: string): ReadonlyArray<AgentChatMessage> =>
     ? [
         {
           id: 'draft-user',
-          roundId: 'draft-user-turn',
+          roundId: 'draft-user-round',
           sequence: -1,
           role: 'user',
           parts: [
@@ -3469,7 +3468,7 @@ const draftAssistantMessage = ({
     ? [
         {
           id: 'draft-assistant',
-          roundId: 'draft-assistant-turn',
+          roundId: 'draft-assistant-round',
           sequence: -1,
           role: 'assistant',
           parts
@@ -3484,7 +3483,7 @@ const errorChatMessage = (message: string | null): ReadonlyArray<AgentChatMessag
     : [
         {
           id: 'error-message',
-          roundId: 'error-turn',
+          roundId: 'error-round',
           sequence: -1,
           role: 'system',
           parts: [AgentChatPart.Error({ id: 'error', message })]

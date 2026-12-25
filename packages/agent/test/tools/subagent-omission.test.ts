@@ -163,7 +163,7 @@ describe('subagent omission contract', () => {
     expect(result.content).toBe('<subagent_result>\nFound docs.\n</subagent_result>')
     expect(Object.hasOwn(result, 'isError') ? result.isError : undefined).toBeUndefined()
     expect(content).toEqual({
-      subagent_run_id: 'subagent:call_1',
+      subagent_turn_id: 'subagent:call_1',
       subagent_type: 'explore',
       description: 'Find docs',
       started_at_ms: 100,
@@ -173,7 +173,7 @@ describe('subagent omission contract', () => {
       model: 'test-model'
     })
     expect(Object.keys(content)).toEqual([
-      'subagent_run_id',
+      'subagent_turn_id',
       'subagent_type',
       'description',
       'started_at_ms',
@@ -184,11 +184,11 @@ describe('subagent omission contract', () => {
     ])
     expect(Object.hasOwn(content, 'reasoning_effort')).toBe(false)
     expect(Object.hasOwn(content, 'usage')).toBe(false)
-    expect(Object.hasOwn(content, 'turns')).toBe(false)
+    expect(Object.hasOwn(content, 'steps')).toBe(false)
     expect(Object.hasOwn(content, 'hitl_requests')).toBe(false)
     expect(Object.hasOwn(content, 'error')).toBe(false)
     expect(JSON.stringify(content)).toBe(
-      '{"subagent_run_id":"subagent:call_1","subagent_type":"explore","description":"Find docs","started_at_ms":100,"ended_at_ms":250,"duration_ms":150,"status":"completed","model":"test-model"}'
+      '{"subagent_turn_id":"subagent:call_1","subagent_type":"explore","description":"Find docs","started_at_ms":100,"ended_at_ms":250,"duration_ms":150,"status":"completed","model":"test-model"}'
     )
     expect(subagentUsageFromToolResult(result)).toBeUndefined()
   })
@@ -247,7 +247,7 @@ describe('subagent omission contract', () => {
 
     expect(result.isError).toBe(true)
     expect(Object.keys(content)).toEqual([
-      'subagent_run_id',
+      'subagent_turn_id',
       'subagent_type',
       'description',
       'started_at_ms',
@@ -257,12 +257,12 @@ describe('subagent omission contract', () => {
       'model',
       'reasoning_effort',
       'usage',
-      'turns',
+      'steps',
       'hitl_requests',
       'error'
     ])
     expect(content).toEqual({
-      subagent_run_id: 'subagent:call_2',
+      subagent_turn_id: 'subagent:call_2',
       subagent_type: 'general',
       description: 'Inspect context',
       started_at_ms: 100,
@@ -275,7 +275,7 @@ describe('subagent omission contract', () => {
         input: { total: 120, uncached: 10, cache_read: 20, cache_write: 30 },
         output: { total: 40, text: 25, reasoning: 15 }
       },
-      turns: 2,
+      steps: 2,
       hitl_requests: requests,
       error: {
         code: 'context_overflow',
@@ -454,7 +454,7 @@ describe('subagent omission contract', () => {
     const content = structuredContentObject(result)
 
     expect(Object.keys(content)).toEqual([
-      'subagent_run_id',
+      'subagent_turn_id',
       'subagent_type',
       'description',
       'started_at_ms',
@@ -464,7 +464,7 @@ describe('subagent omission contract', () => {
       'model',
       'reasoning_effort',
       'usage',
-      'turns',
+      'steps',
       'hitl_requests',
       'error'
     ])
@@ -698,7 +698,7 @@ describe('subagent omission contract', () => {
           toolCallId: 'call_other',
           content: 'Other tool.',
           structuredContent: {
-            subagent_run_id: 'unrelated-run',
+            subagent_turn_id: 'unrelated-run',
             subagent_type: 'general',
             usage: { input: { total: 500 }, output: { total: 100 } }
           }
@@ -889,7 +889,7 @@ describe('subagent omission contract', () => {
     expect(reads).toEqual(['requests'])
   })
 
-  it('omits parent_run_id from accepted results until the getter supplies a value', () => {
+  it('omits parent_turn_id from accepted results until the getter supplies a value', () => {
     const omittedInput = Object.freeze({
       callId: 'call_accept',
       workflowRunId: 'workflow_1'
@@ -904,12 +904,12 @@ describe('subagent omission contract', () => {
     expect(Object.keys(omittedContent)).toEqual([
       'type',
       'status',
-      'subagent_run_id',
+      'subagent_turn_id',
       'workflow_run_id'
     ])
-    expect(Object.hasOwn(omittedContent, 'parent_run_id')).toBe(false)
+    expect(Object.hasOwn(omittedContent, 'parent_turn_id')).toBe(false)
     expect(JSON.stringify(omittedContent)).toBe(
-      '{"type":"subagent_accepted","status":"accepted","subagent_run_id":"subagent:call_accept","workflow_run_id":"workflow_1"}'
+      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept","workflow_run_id":"workflow_1"}'
     )
     expect(subagentUsageFromToolResult(omitted)).toBeUndefined()
 
@@ -928,17 +928,17 @@ describe('subagent omission contract', () => {
     const presentContent = structuredContentObject(present)
 
     expect(present.content).toBe(
-      'Subagent accepted, not completed. Reference: tool_call_id=call_accept_parent and parent_run_id=parent_1. Completion delivery and observation follow the host instructions.'
+      'Subagent accepted, not completed. Reference: tool_call_id=call_accept_parent and parent_turn_id=parent_1. Completion delivery and observation follow the host instructions.'
     )
     expect(Object.keys(presentContent)).toEqual([
       'type',
       'status',
-      'subagent_run_id',
+      'subagent_turn_id',
       'workflow_run_id',
-      'parent_run_id'
+      'parent_turn_id'
     ])
     expect(JSON.stringify(presentContent)).toBe(
-      '{"type":"subagent_accepted","status":"accepted","subagent_run_id":"subagent:call_accept_parent","workflow_run_id":"workflow_2","parent_run_id":"parent_1"}'
+      '{"type":"subagent_accepted","status":"accepted","subagent_turn_id":"subagent:call_accept_parent","workflow_run_id":"workflow_2","parent_turn_id":"parent_1"}'
     )
     expect(reads).toEqual(['parentTurnId', 'parentTurnId', 'parentTurnId', 'parentTurnId'])
   })

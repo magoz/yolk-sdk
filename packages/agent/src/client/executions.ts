@@ -77,9 +77,9 @@ export const AgentExecutionsSchema = <Output extends Schema.Constraint>(output: 
           calls: Schema.Array(Schema.String),
           output: Schema.Array(output),
           answer: Schema.optional(AssistantAgentMessage)
-        }).pipe(Schema.encodeKeys({ step: 'turn' }))
+        })
       )
-    }).pipe(Schema.encodeKeys({ closedThroughStep: 'closedThroughTurn' }))
+    })
   )
 
 export type AgentExecutionRoute<Output> = Data.TaggedEnum<{

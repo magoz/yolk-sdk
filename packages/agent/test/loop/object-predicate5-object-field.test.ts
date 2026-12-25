@@ -14,7 +14,7 @@ type SubagentParams = {
 type SubagentAcceptedContent = {
   type: string
   status: string
-  subagent_run_id: string
+  subagent_turn_id: string
 }
 
 const installParamAccessor = (
@@ -71,7 +71,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
             const structuredContent: SubagentAcceptedContent = {
               type: 'subagent_accepted',
               status: 'accepted',
-              subagent_run_id: makeSubagentTurnId(executed.id)
+              subagent_turn_id: makeSubagentTurnId(executed.id)
             }
 
             const result = ToolResult.make({
@@ -82,7 +82,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
 
             installAcceptedAccessor(structuredContent, 'type', getterHits)
             installAcceptedAccessor(structuredContent, 'status', getterHits)
-            installAcceptedAccessor(structuredContent, 'subagent_run_id', getterHits)
+            installAcceptedAccessor(structuredContent, 'subagent_turn_id', getterHits)
 
             return Effect.succeed(result)
           }
@@ -195,7 +195,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
                 structuredContent: {
                   type: 1,
                   status: true,
-                  subagent_run_id: { id: makeSubagentTurnId(executed.id) }
+                  subagent_turn_id: { id: makeSubagentTurnId(executed.id) }
                 }
               })
             )
@@ -239,7 +239,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
             Object.setPrototypeOf(structuredContent, {
               type: 'subagent_accepted',
               status: 'accepted',
-              subagent_run_id: makeSubagentTurnId(executed.id)
+              subagent_turn_id: makeSubagentTurnId(executed.id)
             })
 
             return Effect.succeed(result)
@@ -280,7 +280,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
                 structuredContent: {
                   type: 'subagent_accepted',
                   status: 'accepted',
-                  subagent_run_id: makeSubagentTurnId(executed.id)
+                  subagent_turn_id: makeSubagentTurnId(executed.id)
                 }
               })
             )
@@ -318,7 +318,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
                 content: 'done',
                 structuredContent: {
                   type: 'subagent_observation',
-                  subagent_run_id: makeSubagentTurnId(executed.id)
+                  subagent_turn_id: makeSubagentTurnId(executed.id)
                 }
               })
             )
@@ -467,7 +467,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
                 structuredContent: {
                   type: ' subagent_accepted',
                   status: ' accepted',
-                  subagent_run_id: ` ${makeSubagentTurnId(executed.id)}`
+                  subagent_turn_id: ` ${makeSubagentTurnId(executed.id)}`
                 }
               })
             )
@@ -518,7 +518,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
               enumerable: true,
               value: 'accepted'
             })
-            Object.defineProperty(structuredContent, 'subagent_run_id', {
+            Object.defineProperty(structuredContent, 'subagent_turn_id', {
               configurable: true,
               enumerable: true,
               value: makeSubagentTurnId(executed.id)
@@ -566,7 +566,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
               enumerable: true,
               value: 'subagent_observation'
             })
-            Object.defineProperty(structuredContent, 'subagent_run_id', {
+            Object.defineProperty(structuredContent, 'subagent_turn_id', {
               configurable: true,
               enumerable: true,
               value: makeSubagentTurnId(executed.id)
@@ -610,7 +610,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
             const structuredContent = {
               type: 1,
               status: true,
-              subagent_run_id: { id: makeSubagentTurnId(executed.id) }
+              subagent_turn_id: { id: makeSubagentTurnId(executed.id) }
             }
 
             const result = ToolResult.make({
@@ -621,7 +621,7 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
 
             const typeValue = structuredContent.type
             const statusValue = structuredContent.status
-            const runIdValue = structuredContent.subagent_run_id
+            const runIdValue = structuredContent.subagent_turn_id
 
             Object.defineProperty(structuredContent, 'type', {
               configurable: true,
@@ -641,11 +641,11 @@ describe('run objectField getOwnPropertyDescriptor path', () => {
                 return statusValue
               }
             })
-            Object.defineProperty(structuredContent, 'subagent_run_id', {
+            Object.defineProperty(structuredContent, 'subagent_turn_id', {
               configurable: true,
               enumerable: true,
               get() {
-                getterHits.push('subagent_run_id')
+                getterHits.push('subagent_turn_id')
 
                 return runIdValue
               }

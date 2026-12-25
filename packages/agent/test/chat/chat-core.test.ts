@@ -188,7 +188,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-assistant',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'assistant',
         parts: [
@@ -290,7 +290,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-user',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'user',
         createdAtMs: 1781260200000,
@@ -377,7 +377,7 @@ describe('agent chat core', () => {
     expect(state.chatMessages).toEqual([
       {
         id: 'message-0-assistant',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'assistant',
         parts: [

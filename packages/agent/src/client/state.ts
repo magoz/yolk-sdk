@@ -136,7 +136,7 @@ type StartedAgentToolRun = Extract<
 
 /**
  * What a client holds in memory. Not a saved format: it has no Schema and its names can change in
- * any release (ADR 0026). Hosts that store a projection store the chat's.
+ * any release (ADR 0028). Hosts that store a projection store the chat's.
  */
 export type AgentClientState = {
   /** Turn status; failures and pending retries live here (`Failed`, `Working(Retrying)`). */

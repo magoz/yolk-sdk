@@ -192,7 +192,7 @@ type SubagentTurnResultFields = {
 }
 
 type SubagentToolResultStructuredContentFields = {
-  readonly subagent_run_id: string
+  readonly subagent_turn_id: string
   readonly subagent_type: string
   readonly description: string
   readonly started_at_ms: number
@@ -202,7 +202,7 @@ type SubagentToolResultStructuredContentFields = {
   readonly model: string
   reasoning_effort?: AgentReasoningEffort
   usage?: SubagentUsageMetadataFields
-  turns?: number
+  steps?: number
   hitl_requests?: ReadonlyArray<HitlRequest>
   error?: SubagentErrorMetadataFields
 }
@@ -210,9 +210,9 @@ type SubagentToolResultStructuredContentFields = {
 type SubagentAcceptedStructuredContentFields = {
   readonly type: 'subagent_accepted'
   readonly status: 'accepted'
-  readonly subagent_run_id: string
+  readonly subagent_turn_id: string
   readonly workflow_run_id: string
-  parent_run_id?: string
+  parent_turn_id?: string
 }
 
 type SubagentAgentInputUsageFields = {
@@ -571,7 +571,7 @@ const SubagentUsageMetadata = Schema.Struct({
 })
 
 const SubagentStructuredUsage = Schema.Struct({
-  subagent_run_id: Schema.String,
+  subagent_turn_id: Schema.String,
   subagent_type: Schema.String,
   usage: SubagentUsageMetadata
 })
@@ -619,7 +619,7 @@ const subagentAgentOutputUsageFromMetadata = (
 export const subagentUsageFromToolResult = (result: ToolResult): AgentUsage | undefined => {
   if (
     !Schema.is(SubagentStructuredUsage)(result.structuredContent) ||
-    result.structuredContent.subagent_run_id !== subagentToolTurnId(result.toolCallId)
+    result.structuredContent.subagent_turn_id !== subagentToolTurnId(result.toolCallId)
   ) {
     return undefined
   }
@@ -729,7 +729,7 @@ const subagentToolResultStructuredContent = (
   status: SubagentTurnStatus
 ): SubagentToolResultStructuredContentFields => {
   const structuredContent: SubagentToolResultStructuredContentFields = {
-    subagent_run_id: input.subagentTurnId,
+    subagent_turn_id: input.subagentTurnId,
     subagent_type: input.subagentType,
     description: input.description,
     started_at_ms: input.startedAtMs,
@@ -748,7 +748,7 @@ const subagentToolResultStructuredContent = (
   }
 
   if (input.steps !== undefined) {
-    structuredContent.turns = input.steps
+    structuredContent.steps = input.steps
   }
 
   if (input.requests !== undefined) {
@@ -782,12 +782,12 @@ const subagentAcceptedStructuredContent = (input: {
   const structuredContent: SubagentAcceptedStructuredContentFields = {
     type: 'subagent_accepted',
     status: 'accepted',
-    subagent_run_id: makeSubagentTurnId(input.callId),
+    subagent_turn_id: makeSubagentTurnId(input.callId),
     workflow_run_id: input.workflowRunId
   }
 
   if (input.parentTurnId !== undefined) {
-    structuredContent.parent_run_id = input.parentTurnId
+    structuredContent.parent_turn_id = input.parentTurnId
   }
 
   return structuredContent
@@ -803,6 +803,6 @@ export const makeSubagentAcceptedToolResult = (input: {
 }) =>
   ToolResult.make({
     toolCallId: input.callId,
-    content: `Subagent accepted, not completed. Reference: tool_call_id=${input.callId}${input.parentTurnId === undefined ? '' : ` and parent_run_id=${input.parentTurnId}`}. Completion delivery and observation follow the host instructions.`,
+    content: `Subagent accepted, not completed. Reference: tool_call_id=${input.callId}${input.parentTurnId === undefined ? '' : ` and parent_turn_id=${input.parentTurnId}`}. Completion delivery and observation follow the host instructions.`,
     structuredContent: subagentAcceptedStructuredContent(input)
   })

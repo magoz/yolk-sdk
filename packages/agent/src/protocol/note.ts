@@ -69,7 +69,7 @@ const replyAttributes = (
   reply: { readonly toolCallId: string; readonly parentTurnId: string } | undefined
 ): ReadonlyArray<NoteAttribute> => [
   ['in_reply_to', reply?.toolCallId],
-  ['in_reply_to_run', reply?.parentTurnId]
+  ['in_reply_to_turn', reply?.parentTurnId]
 ]
 
 const kindAttributes = (note: NoteMessage): ReadonlyArray<NoteAttribute> =>

@@ -79,7 +79,7 @@ describe('background subagent contract', () => {
         'ToolExecutionCompleted'
       ])
       expect(result.structuredContent).toMatchObject({
-        subagent_run_id: 'subagent:child-call',
+        subagent_turn_id: 'subagent:child-call',
         workflow_run_id: 'physical-child'
       })
       expect(subagentUsageFromToolResult(result)).toBeUndefined()
@@ -101,7 +101,7 @@ describe('background subagent contract', () => {
             isError: true,
             structuredContent: {
               type: 'subagent_observation',
-              subagent_run_id: turnId,
+              subagent_turn_id: turnId,
               done: false,
               result: { usage: { input: { total: 12 }, output: { total: 4 } } }
             }

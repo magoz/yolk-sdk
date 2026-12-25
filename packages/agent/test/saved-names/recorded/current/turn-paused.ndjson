@@ -1,0 +1,9 @@
+{"_tag":"AgentStart","eventId":"run:1:1:0","createdAtMs":1781260200000,"streamId":"run:1"}
+{"_tag":"StepStart","step":1,"eventId":"run:1:1:1","createdAtMs":1781260200001,"streamId":"run:1"}
+{"_tag":"LLMStreamStart","step":1,"eventId":"run:1:1:2:step:1:a","createdAtMs":1781260200002,"executionId":"step:1:a","executionStep":1,"streamId":"run:1"}
+{"_tag":"ToolInputEnd","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"eventId":"run:1:1:3:step:1:a","createdAtMs":1781260200003,"executionId":"step:1:a","executionStep":1,"streamId":"run:1"}
+{"_tag":"LLMStreamEnd","step":1,"eventId":"run:1:1:4:step:1:a","createdAtMs":1781260200004,"executionId":"step:1:a","executionStep":1,"streamId":"run:1"}
+{"_tag":"AssistantMessage","message":{"_tag":"Assistant","parts":[{"_tag":"HostToolCall","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}}}]},"eventId":"run:1:1:5:step:1:a","createdAtMs":1781260200005,"executionId":"step:1:a","executionStep":1,"streamId":"run:1"}
+{"_tag":"ToolApprovalRequested","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"request":{"_tag":"ToolApprovalRequest","requestId":"approval:call_1","toolCallId":"call_1","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"policy":{"mode":"manual"}},"eventId":"run:1:1:6","createdAtMs":1781260200006,"streamId":"run:1"}
+{"_tag":"StepEnd","step":1,"reason":"tool_use","eventId":"run:1:1:7","createdAtMs":1781260200007,"streamId":"run:1"}
+{"_tag":"AgentAwaitingInput","requests":[{"_tag":"ToolApprovalRequest","requestId":"approval:call_1","toolCallId":"call_1","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}},"policy":{"mode":"manual"}}],"messages":[{"_tag":"Assistant","parts":[{"_tag":"HostToolCall","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}}}]}],"steps":1,"usage":{"input":{"total":0},"output":{"total":0}},"eventId":"run:1:1:8","createdAtMs":1781260200008,"streamId":"run:1"}

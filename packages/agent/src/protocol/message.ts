@@ -226,7 +226,7 @@ export const NoteFromSubagent = Schema.TaggedStruct('Subagent', {
   parentTurnId: Schema.NonEmptyString,
   title: Schema.String,
   status: Schema.optional(Schema.NonEmptyString)
-}).pipe(Schema.encodeKeys({ parentTurnId: 'parentRunId' }))
+})
 
 export type NoteFromSubagent = typeof NoteFromSubagent.Type
 
@@ -274,7 +274,7 @@ export type NoteFrom = typeof NoteFrom.Type
 export const NoteReplyTo = Schema.Struct({
   toolCallId: Schema.NonEmptyString,
   parentTurnId: Schema.NonEmptyString
-}).pipe(Schema.encodeKeys({ parentTurnId: 'parentRunId' }))
+})
 
 export type NoteReplyTo = typeof NoteReplyTo.Type
 

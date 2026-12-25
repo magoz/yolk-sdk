@@ -28,23 +28,26 @@ import {
 import { AgentChatAction } from '../../src/chat/chat-actions.ts'
 import { isLoopName, readSavedNames, SavedNames } from './read-saved-names.ts'
 
-// `recorded/` is what canary.196 saved and sent (ADR 0026). Never regenerate or edit a line: a
-// failure here means stored sessions, open tabs or running workflows would stop being readable.
-// Append when a new event or saved name is added.
+// `recorded/current/` is what this code saves and sends (ADR 0028). A failure here means stored
+// sessions, open tabs or running workflows would stop being readable: change a line only in a
+// release that says so and converts what hosts stored. Append when a new event or saved name is
+// added.
 //
 // - `agent-events.ndjson`: every event twice, with its required fields only (what older versions
 //   wrote: events have only ever gained optional fields) and with every field.
-// - `run-paused.ndjson`, `run-resumed.ndjson`: one faux turn paused by an approval, then resumed,
+// - `turn-paused.ndjson`, `turn-resumed.ndjson`: one faux turn paused by an approval, then resumed,
 //   as `writeDurableAgentEvent` wrote it. `chat-*.json`: the chat state after each, then after a
 //   regenerate, an edit and a delete.
 // - `chat-projection-paused.json`: the projection a host keeps without the chat reducer.
-// - `chat-paused-before-executions.json`: `chat-paused.json` as written before chat states held
-//   `executions`, `turnStart` and `hitlPauses`.
 // - `subagent-results.ndjson`: a finished and an accepted subagent's tool result, whose
 //   `structuredContent` has no Schema.
 // - `names.json`: every saved object and value using the loop's words (turn, run, step, round).
+//
+// `recorded/canary-196/` is what canary.196 and canary.197 saved, and `recorded/converted/` what
+// the conversion makes of it where new code writes something else (convert-saved-names.test.ts).
 
-const read = (file: string) => readFileSync(new URL(`recorded/${file}`, import.meta.url), 'utf8')
+const read = (file: string) =>
+  readFileSync(new URL(`recorded/current/${file}`, import.meta.url), 'utf8')
 
 const lines = (file: string) => read(file).trimEnd().split('\n')
 
@@ -121,7 +124,7 @@ describe('saved names', () => {
   )
 
   // The sequencer adds its ids after the event's own fields, so only the key order differs.
-  it.effect.each(['run-paused.ndjson', 'run-resumed.ndjson'])(
+  it.effect.each(['turn-paused.ndjson', 'turn-resumed.ndjson'])(
     'reads and writes back the recorded turn %s',
     file =>
       Effect.gen(function* () {
@@ -169,7 +172,7 @@ describe('saved names', () => {
 
       const { projection } = stepAgentChatProjectionAll(
         makeAgentChatEventProjectionState(chatMessages),
-        yield* recordedEvents('run-paused.ndjson')
+        yield* recordedEvents('turn-paused.ndjson')
       )
 
       const json = yield* Schema.encodeEffect(ProjectionJson)(projection)
@@ -186,14 +189,14 @@ describe('saved names', () => {
     Effect.gen(function* () {
       const paused = yield* applyRecorded(
         reduceAgentChatState(initialAgentChatState, AgentChatAction.Submit({ message: user })),
-        'run-paused.ndjson'
+        'turn-paused.ndjson'
       )
 
       yield* expectSavedAs(paused, 'chat-paused.json')
 
       const resumed = yield* applyRecorded(
         reduceAgentChatState(paused, AgentChatAction.SubmitHitlResponse({ response: approval })),
-        'run-resumed.ndjson'
+        'turn-resumed.ndjson'
       )
 
       yield* expectSavedAs(resumed, 'chat-resumed.json')
@@ -220,35 +223,30 @@ describe('saved names', () => {
     })
   )
 
-  it.effect.each([
-    'chat-paused.json',
-    'chat-paused-before-executions.json',
-    'chat-resumed.json',
-    'chat-edited.json'
-  ])('reads and writes back the recorded chat state %s', file =>
-    Effect.gen(function* () {
-      yield* expectSavedAs(yield* Schema.decodeEffect(ChatStateJson)(read(file)), file)
-    })
-  )
-
-  it.effect.each(['chat-paused.json', 'chat-paused-before-executions.json'])(
-    'continues the chat state %s saved mid-run',
+  it.effect.each(['chat-paused.json', 'chat-resumed.json', 'chat-edited.json'])(
+    'reads and writes back the recorded chat state %s',
     file =>
       Effect.gen(function* () {
-        const saved = yield* Schema.decodeEffect(ChatStateJson)(read(file))
-
-        const resumed = yield* applyRecorded(
-          reduceAgentChatState(saved, AgentChatAction.SubmitHitlResponse({ response: approval })),
-          'run-resumed.ndjson'
-        )
-
-        yield* expectSavedAs(resumed, 'chat-resumed.json')
+        yield* expectSavedAs(yield* Schema.decodeEffect(ChatStateJson)(read(file)), file)
       })
+  )
+
+  it.effect('continues the chat state saved mid-turn', () =>
+    Effect.gen(function* () {
+      const saved = yield* Schema.decodeEffect(ChatStateJson)(read('chat-paused.json'))
+
+      const resumed = yield* applyRecorded(
+        reduceAgentChatState(saved, AgentChatAction.SubmitHitlResponse({ response: approval })),
+        'turn-resumed.ndjson'
+      )
+
+      yield* expectSavedAs(resumed, 'chat-resumed.json')
+    })
   )
 
   it.effect('writes the recorded subagent results', () =>
     Effect.gen(function* () {
-      const finished = subagentResultFromEvents(yield* recordedEvents('run-resumed.ndjson'))
+      const finished = subagentResultFromEvents(yield* recordedEvents('turn-resumed.ndjson'))
 
       const results = [
         makeSubagentToolResult({

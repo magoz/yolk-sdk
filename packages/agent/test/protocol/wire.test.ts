@@ -353,16 +353,16 @@ describe('protocol wire schemas', () => {
       const marked = LLMStreamEnd.make({ step: 2, usageUnavailable: true })
 
       expect(yield* encodeEvent(marked)).toBe(
-        '{"_tag":"LLMStreamEnd","turn":2,"usageUnavailable":true}'
+        '{"_tag":"LLMStreamEnd","step":2,"usageUnavailable":true}'
       )
       expect(yield* roundTripEvent(marked)).toEqual(marked)
 
       const recordedBefore = yield* decodeAgentEvent(
-        yield* decodeJson('{"_tag":"LLMStreamEnd","turn":2}')
+        yield* decodeJson('{"_tag":"LLMStreamEnd","step":2}')
       )
 
       expect(recordedBefore).toEqual(LLMStreamEnd.make({ step: 2 }))
-      expect(yield* encodeEvent(recordedBefore)).toBe('{"_tag":"LLMStreamEnd","turn":2}')
+      expect(yield* encodeEvent(recordedBefore)).toBe('{"_tag":"LLMStreamEnd","step":2}')
     })
   )
 
@@ -589,7 +589,7 @@ describe('protocol wire schemas', () => {
         decodeAgentEvent({
           _tag: 'SubagentCompleted',
           parentToolCallId: 'call_1',
-          subagentRunId: 'subagent_1',
+          subagentTurnId: 'subagent_1',
           subagentType: 'general',
           description: 'inspect',
           model: 'gpt-test',

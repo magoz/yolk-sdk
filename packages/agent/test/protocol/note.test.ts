@@ -146,7 +146,7 @@ describe('noteContent', () => {
   it('builds one closed tag per kind from the typed fields', () => {
     expect(noteContent(subagentNote)).toBe(
       [
-        '<subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">',
+        '<subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_turn="run_1">',
         'Found three drafts.',
         '</subagent_result>'
       ].join('\n')
@@ -165,7 +165,7 @@ describe('noteContent', () => {
       )
     ).toBe(
       [
-        '<agent_message from="Home" session="s1" in_reply_to="call_9" in_reply_to_run="run_9" sent_at="2026-06-12T10:30:00.000Z">',
+        '<agent_message from="Home" session="s1" in_reply_to="call_9" in_reply_to_turn="run_9" sent_at="2026-06-12T10:30:00.000Z">',
         'Done.',
         '</agent_message>'
       ].join('\n')
@@ -269,7 +269,7 @@ describe('noteContent', () => {
         })
       )
     ).toBe(
-      '<wake schedule="Daily" schedule_id="sch_1" in_reply_to="call_7" in_reply_to_run="run_7">\nx\n</wake>'
+      '<wake schedule="Daily" schedule_id="sch_1" in_reply_to="call_7" in_reply_to_turn="run_7">\nx\n</wake>'
     )
   })
 
