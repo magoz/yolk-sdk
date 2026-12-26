@@ -313,6 +313,38 @@ const cases: ReadonlyArray<Case> = [
     all: { to: [alice], cc: [bob] }
   },
   {
+    name: 'a list inside the brackets of a domain',
+    original: {
+      From: alice,
+      'Reply-To': '<x@[a,class@example.org,b]>',
+      To: `me@example.com, ${bob}`
+    },
+    sender: [alice],
+    all: { to: [alice], cc: [bob] }
+  },
+  {
+    name: 'a bracket nothing closes',
+    original: { From: alice, 'Reply-To': '<class@example.org', To: 'me@example.com' },
+    sender: [alice],
+    all: { to: [alice], cc: [] }
+  },
+  {
+    name: 'a comment before the at sign',
+    original: {
+      From: 'me@example.com',
+      'Reply-To': 'parent (Mom)@example.org',
+      To: 'class@example.org'
+    },
+    sender: ['parent@example.org'],
+    all: { to: ['parent@example.org'], cc: ['class@example.org'] }
+  },
+  {
+    name: 'a list separated by semicolons',
+    original: { From: alice, To: `me@example.com; ${bob}; ${carol}` },
+    sender: [alice],
+    all: { to: [alice], cc: [bob, carol] }
+  },
+  {
     name: 'an encoded name with a mark in it',
     original: { From: '=?utf-8?Q?info@x.org?= <info@example.org>', To: 'me@example.com' },
     sender: ['=?utf-8?Q?info@x.org?= <info@example.org>'],
@@ -564,7 +596,8 @@ describe('Gmail draft addresses', () => {
       const { envelope } = yield* written([
         `Åsa <asa@example.org> (via <list@example.org>), "Kim, Office" <kim@example.org>`,
         `5" pipes <pipes@example.org>`,
-        `Team: ${bob}, ${carol};`
+        `Team: ${bob}, ${carol};`,
+        'Smith; Anna <anna@example.org>; dan@example.org'
       ])
 
       expect(envelope[0]).toBe(
@@ -573,7 +606,9 @@ describe('Gmail draft addresses', () => {
           '"Kim, Office" <kim@example.org>',
           String.raw`"5\" pipes" <pipes@example.org>`,
           bob,
-          carol
+          carol,
+          '"Smith; Anna" <anna@example.org>',
+          'dan@example.org'
         ].join(', ')
       )
     })

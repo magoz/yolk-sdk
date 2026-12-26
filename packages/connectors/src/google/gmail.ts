@@ -1542,8 +1542,8 @@ const detectReplyFromAddress = (
 
 const headerAddresses = (message: GmailMessageOutput, name: string) =>
   splitAddresses(headerValue(message, name))
-    .map(writtenAddress)
     .filter(address => isEmailAddress(extractEmailAddress(address)))
+    .map(writtenAddress)
 
 const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
   const seen = new Set<string>()

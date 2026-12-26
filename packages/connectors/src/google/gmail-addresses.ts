@@ -76,7 +76,8 @@ const lastMark = (pieces: ReadonlyArray<HeaderPiece>, mark: string) =>
 
 /**
  * A header's addresses, each with its name, as they are written. A group
- * (`Team: a@x.org, b@x.org;`) gives its members, without the group's name.
+ * (`Team: a@x.org, b@x.org;`) gives its members, without the group's name. A `;` after an address
+ * ends it too, as people write lists.
  */
 export const splitAddresses = (value: string | undefined) => {
   const pieces = headerPieces(value ?? '')
@@ -106,7 +107,7 @@ export const splitAddresses = (value: string | undefined) => {
     else if (isMark(piece, ':') && index < lastGroupEnd && !hasAt) {
       current = ''
       inGroup = true
-    } else if (isMark(piece, ';') && inGroup) {
+    } else if (isMark(piece, ';') && (inGroup || hasAt)) {
       finish()
       inGroup = false
     } else current += piece.text
@@ -122,6 +123,13 @@ const textOf = (pieces: ReadonlyArray<HeaderPiece>) =>
     .join('')
     .trim()
 
+/** `parent (Mom)@x.org` without its comment: the space that stood around it is no part of it. */
+const withoutSpaceAtSign = (email: string) => {
+  const at = email.lastIndexOf('@')
+
+  return at === -1 ? email : `${email.slice(0, at).trimEnd()}@${email.slice(at + 1).trimStart()}`
+}
+
 /** An encoded word (`=?utf-8?Q?…?=`), which may not be quoted: a reader would show its code. */
 const encodedWord = /=\?[^?\s]+\?[bq]\?[^?\s]*\?=/giu
 
@@ -131,7 +139,7 @@ const nameMark = /[<>@,;:"()]/u
 const dotAtom = String.raw`[^\s"(),:;<>@[\\\]]+`
 
 const oneAddress = new RegExp(
-  String.raw`^(?:"(?:[^"\\]|\\.)*"|${dotAtom})@(?:\[[^\s[\]]*\]|${dotAtom})$`,
+  String.raw`^(?:"(?:[^"\\]|\\.)*"|${dotAtom})@(?:\[[\w.:-]+\]|${dotAtom})$`,
   'u'
 )
 
@@ -156,9 +164,11 @@ export const mailboxOf = (value: string) => {
 
   return {
     name: isUnsafe ? `"${name.replace(/["\\]/gu, String.raw`\$&`)}"` : name,
-    email: textOf(
-      (isBracketed ? pieces.slice(open + 1, close) : pieces).filter(
-        piece => piece.kind !== 'comment'
+    email: withoutSpaceAtSign(
+      textOf(
+        (isBracketed ? pieces.slice(open + 1, close) : pieces).filter(
+          piece => piece.kind !== 'comment'
+        )
       )
     )
   }
