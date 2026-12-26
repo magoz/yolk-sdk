@@ -4,7 +4,13 @@ export type DurableAgentEventSequencerState = {
   readonly eventSequence: number
 }
 
-export type DurableAgentEvent<Event extends object = object> = Event & {
+/** Set or removed by the sequencer on every event, whatever the event had there. */
+type SequencerField = 'eventId' | 'executionId' | 'executionStep' | 'streamId'
+
+/** Distributes over a union, so each event keeps its own fields. */
+type WithoutSequencerFields<Event> = Event extends unknown ? Omit<Event, SequencerField> : never
+
+export type DurableAgentEvent<Event extends object = object> = WithoutSequencerFields<Event> & {
   readonly eventId: string
   readonly createdAtMs?: number
   /** Set from `SequenceDurableAgentEventInput.executionId`; clients route live events by it. */
@@ -13,10 +19,10 @@ export type DurableAgentEvent<Event extends object = object> = Event & {
    * The model step's number, set with `executionId` (removed without it): clients that missed the
    * execution's `LLMStreamStart` start its step from it.
    */
-  readonly executionTurn?: number
+  readonly executionStep?: number
   /**
    * The `streamId`, set on every event (omitted when blank or padded, which clients reject) so
-   * clients group executions per run and a terminal event closes its run.
+   * clients group executions per turn and a terminal event closes its turn.
    */
   readonly streamId?: string
 }
@@ -41,7 +47,7 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
   readonly streamId: string
   /**
    * The model step's number: it must equal the one its model call streams (`LLMStreamStart.step`,
-   * `runModelStep`'s `step`), because tagged events also carry it, saved as `executionTurn`, which
+   * `runModelStep`'s `step`), because tagged events also carry it, as `executionStep`, which
    * clients that missed the execution's `LLMStreamStart` start its step from (a lower step drops
    * the execution's events as stale). With `executionId` it must be a non-negative safe integer
    * (sequencing throws a `TypeError` otherwise).
@@ -49,8 +55,8 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
   readonly step: number
   /**
    * Identifies one execution of a model step. It is appended to the id and set as the event's
-   * `executionId` field, with `step` as its `executionTurn` (both removed without it), which
-   * `@yolk-sdk/agent` clients route by, per run (the event's `streamId` field, set on every event)
+   * `executionId` field, with `step` as its `executionStep` (both removed without it), which
+   * `@yolk-sdk/agent` clients route by, per turn (the event's `streamId` field, set on every event)
    * and step. It and `streamId` must be non-empty without surrounding whitespace (clients reject
    * anything else); otherwise sequencing throws a `TypeError` (a defect in
    * `writeDurableAgentEvent`).
@@ -67,11 +73,8 @@ export type SequenceDurableAgentEventInput<Event extends object = object> = {
    * terminal event, never the live events again.
    */
   readonly executionId?: string | undefined
-  /**
-   * The encoded event (ADR 0026): the sequencer adds saved names to it. A decoded
-   * `@yolk-sdk/agent` event, which can hold `executionStep`, does not type-check.
-   */
-  readonly event: Event & { readonly executionStep?: never }
+  /** The event as it is saved: its encoded form (ADR 0028). */
+  readonly event: Event
   readonly createdAtMs?: number
 }
 
@@ -94,12 +97,10 @@ export type WriteDurableAgentEventInput<
   /**
    * Turns the event into the JSON object to save, before its ids are added: for `@yolk-sdk/agent`
    * events `Schema.encodeEffect(AgentEvent)`, for an event that already is its JSON object
-   * `Effect.succeed`. Saved names can differ from the names in code (ADR 0026), so an event is
-   * never written as it is.
+   * `Effect.succeed`. What is saved goes through its Schema (ADR 0028), so an event is never
+   * written unchecked.
    */
-  readonly encode: (
-    event: Event
-  ) => Effect.Effect<Saved & { readonly executionStep?: never }, EncodeError, EncodeServices>
+  readonly encode: (event: Event) => Effect.Effect<Saved, EncodeError, EncodeServices>
 }
 
 export type CommitThenWriteTerminalEventInput<
@@ -156,17 +157,21 @@ export const durableAgentEventId = (input: DurableAgentEventIdInput) =>
 
 const isNonBlankTrimmed = (value: string) => value.length > 0 && value.trim() === value
 
-export const sequenceDurableAgentEvent = <Event extends object>(
+// The body works on any object; the first signature says what it returns for the caller's event.
+export function sequenceDurableAgentEvent<Event extends object>(
   input: SequenceDurableAgentEventInput<Event>
-): SequencedDurableAgentEvent<Event> => {
+): SequencedDurableAgentEvent<Event>
+export function sequenceDurableAgentEvent(
+  input: SequenceDurableAgentEventInput
+): SequencedDurableAgentEvent {
   const eventSequence = input.state.eventSequence
   const nextEventSequence = eventSequence + 1
 
-  type SequencedDurableAgentEventFields = Event & {
+  type SequencedDurableAgentEventFields = {
     eventId: string
     createdAtMs?: number
     executionId?: string
-    executionTurn?: number
+    executionStep?: number
     streamId?: string
   }
 
@@ -198,13 +203,13 @@ export const sequenceDurableAgentEvent = <Event extends object>(
   }
 
   // The fields always agree with the id: set from the input, or removed when it has none. Every
-  // event carries its `streamId` (when clients can decode it), so a terminal event closes its run.
+  // event carries its `streamId` (when clients can decode it), so a terminal event closes its turn.
   if (input.executionId === undefined) {
     delete event.executionId
-    delete event.executionTurn
+    delete event.executionStep
   } else {
     event.executionId = input.executionId
-    event.executionTurn = input.step
+    event.executionStep = input.step
   }
 
   if (isNonBlankTrimmed(input.streamId)) {

@@ -23,7 +23,7 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
   speculative body of a `maxRetries > 0` step under the same attempt; this step sets
   `maxRetries = 0` today), appended to the id
   (`workflow:<runId>:<step>:<sequence>:<stepId>:<attempt>:<uuid>`) and set on the event with the
-  step's number as `executionTurn` (it must be `runModelStep`'s `step`), so a retried or redelivered
+  step's number as `executionStep` (it must be `runModelStep`'s `step`), so a retried or redelivered
   model step never reuses an earlier execution's ids. `AgentEnd` and tool-batch events stay plain.
   Tests that run steps inline (no platform step context) fake `getStepMetadata` in their `workflow`
   module mock (`workflow-host.test.ts`, the one example suite still allowed `vi.mock`, by a reasoned
@@ -90,11 +90,17 @@ App-owned Vercel Workflow wrappers over `@yolk-sdk/vercel-workflows`.
   after durable reservation/attachment. Parent continues without waiting for child completion.
   Inline `/agent/next` execution remains unchanged.
 - `subagent_status` and `subagent_wait` accept the original `tool_call_id` plus optional
-  `parent_run_id` from the accepted handle, allowing later conversation runs to retrieve a prior
-  child. All reads enforce the authenticated owner. Wait uses Workflow sleep plus short reads;
-  lookup results nest the original result and do not emit a second launch ToolResult or usage delta.
-  Background launches always return acceptance, even when the child finishes before the
-  acknowledgement.
+  `parent_turn_id` from the accepted handle, allowing later turns to retrieve a prior child. All
+  reads enforce the authenticated owner. Wait uses Workflow sleep plus short reads; lookup results
+  nest the original result and do not emit a second launch ToolResult or usage delta. Background
+  launches always return acceptance, even when the child finishes before the acknowledgement.
+- The registry row keeps each finished child's encoded `ToolResult` (`children[].result`). Rows from
+  canary.197 or before have the old names (ADR 0028), and the example ships no migration: with every
+  run ended, delete the rows, or run `convertSavedToolResult` once over each `result` that is not
+  null. Left alone, an old row still reads, and lookups hand on its result with the old names
+  inside.
+- Lookups refuse a parameter they do not have and name the ones they do (`decodeLookupParams`): they
+  bypass `makeTool`, and dropping an old `parent_run_id` would look under the current parent.
 - After parent termination, `GET /api/agent/workflow/:runId/children/:toolCallId` remains an owned
   durable status/result lookup. Each child has its own durable stream, but no owned child-stream
   endpoint is exposed: the parent run stream route does not accept physical child run ids. No forced

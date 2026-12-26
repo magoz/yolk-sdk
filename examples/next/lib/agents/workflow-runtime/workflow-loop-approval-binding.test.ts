@@ -138,7 +138,7 @@ describe('approval binding through the workflow loop (stand-in tool step)', () =
                     requests,
                     messages: [],
                     usage: {},
-                    turns: 1
+                    steps: 1
                   }
                 }
           })
@@ -149,12 +149,12 @@ describe('approval binding through the workflow loop (stand-in tool step)', () =
           input: { request: 'request-1', context: 'ctx-1' },
           runModelStep: modelInput =>
             Promise.resolve({
-              done: modelInput.state.turn > 1,
+              done: modelInput.state.step > 1,
               messages: [],
               createdMessages: [],
-              toolCalls: modelInput.state.turn > 1 ? [] : calls,
+              toolCalls: modelInput.state.step > 1 ? [] : calls,
               usage: {},
-              turn: modelInput.state.turn
+              step: modelInput.state.step
             }),
           runToolBatchStep,
           // The first answer approves call_1 only; the second denies call_2.

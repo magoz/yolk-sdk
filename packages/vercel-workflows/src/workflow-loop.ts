@@ -6,15 +6,15 @@ export type VercelAgentWorkflowInput = {
 }
 
 /**
- * What the platform saves between steps. No Schema maps it, so `turn` and `turns` here and in the
- * types below keep their saved names (ADR 0026): the model step's number, and the steps run.
+ * What the platform saves between steps, as it is: a renamed field here or in the types below
+ * fails the runs in flight (ADR 0028). `step` is the model step's number, `steps` how many ran.
  */
 export type SerializableWorkflowState = {
   readonly request: unknown
   readonly messages?: ReadonlyArray<unknown>
   readonly createdMessages: ReadonlyArray<unknown>
   readonly usage?: unknown
-  readonly turn: number
+  readonly step: number
   readonly eventSequence?: number | undefined
 }
 
@@ -29,7 +29,7 @@ export type VercelAgentWorkflowModelStepResult = {
   readonly createdMessages: ReadonlyArray<unknown>
   readonly toolCalls: ReadonlyArray<unknown>
   readonly usage: unknown
-  readonly turn: number
+  readonly step: number
   readonly eventSequence?: number
 }
 
@@ -47,7 +47,7 @@ export type VercelAgentWorkflowToolBatchStepInput = {
    */
   readonly awaitingRequests?: ReadonlyArray<unknown>
   readonly usage?: unknown
-  readonly turn?: number
+  readonly step?: number
   readonly eventSequence?: number | undefined
 }
 
@@ -63,7 +63,7 @@ export type VercelAgentWorkflowAwaitingInput = {
   readonly requests: ReadonlyArray<unknown>
   readonly messages: ReadonlyArray<unknown>
   readonly usage: unknown
-  readonly turns: number
+  readonly steps: number
   readonly eventSequence?: number
 }
 
@@ -102,32 +102,32 @@ export type VercelAgentWorkflowStepRetryPolicy = {
 
 export type VercelAgentWorkflowRunResult = Data.TaggedEnum<{
   Completed: {
-    readonly turns: number
+    readonly steps: number
     readonly state: SerializableWorkflowState
   }
   ModelStepFailed: {
-    readonly turn: number
+    readonly step: number
     readonly error: unknown
     readonly state: SerializableWorkflowState
   }
   ToolBatchStepFailed: {
-    readonly turn: number
+    readonly step: number
     readonly error: unknown
     readonly state: SerializableWorkflowState
   }
   AwaitInputFailed: {
-    readonly turn: number
+    readonly step: number
     readonly error: unknown
     readonly awaitingInput: VercelAgentWorkflowAwaitingInput
     readonly state: SerializableWorkflowState
   }
   CloseStreamFailed: {
-    readonly turns: number
+    readonly steps: number
     readonly error: unknown
     readonly state: SerializableWorkflowState
   }
-  MaxTurnsExceeded: {
-    readonly maxTurns: number
+  MaxStepsExceeded: {
+    readonly maxSteps: number
     readonly error: Error
     readonly state: SerializableWorkflowState
   }
@@ -182,7 +182,74 @@ export const settleWorkflowStep = <A>(promise: Promise<A>): Promise<WorkflowStep
   )
 
 const workflowMaxStepsError = (maxSteps: number) =>
-  new Error(`Vercel agent workflow exceeded max turns: ${maxSteps}`)
+  new Error(`Vercel agent workflow exceeded max steps: ${maxSteps}`)
+
+type FieldCheck = readonly [field: string, isValid: boolean]
+
+const isCount = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0
+
+const isOptionalCount = (value: unknown) => value === undefined || isCount(value)
+
+/** Every field the loop counts, branches on, spreads or returns. `usage` is the host's own. */
+const modelStepChecks = (result: VercelAgentWorkflowModelStepResult): ReadonlyArray<FieldCheck> => [
+  ['done', Predicate.isBoolean(result.done)],
+  ['messages', Array.isArray(result.messages)],
+  ['createdMessages', Array.isArray(result.createdMessages)],
+  ['toolCalls', Array.isArray(result.toolCalls)],
+  ['step', isCount(result.step)],
+  ['eventSequence', isOptionalCount(result.eventSequence)]
+]
+
+const awaitingInputChecks = (
+  awaitingInput: VercelAgentWorkflowAwaitingInput | undefined
+): ReadonlyArray<FieldCheck> => {
+  if (awaitingInput === undefined) return []
+
+  if (!Predicate.isObject(awaitingInput)) return [['awaitingInput', false]]
+
+  return [
+    ['awaitingInput.hookToken', Predicate.isString(awaitingInput.hookToken)],
+    ['awaitingInput.requests', Array.isArray(awaitingInput.requests)],
+    ['awaitingInput.messages', Array.isArray(awaitingInput.messages)],
+    ['awaitingInput.steps', isCount(awaitingInput.steps)],
+    ['awaitingInput.eventSequence', isOptionalCount(awaitingInput.eventSequence)]
+  ]
+}
+
+const toolBatchChecks = (
+  result: VercelAgentWorkflowToolBatchStepResult
+): ReadonlyArray<FieldCheck> => [
+  ['messages', Array.isArray(result.messages)],
+  ['createdMessages', Array.isArray(result.createdMessages)],
+  ['eventSequence', isOptionalCount(result.eventSequence)],
+  ...awaitingInputChecks(result.awaitingInput)
+]
+
+/**
+ * A step result comes back from the platform as an earlier deployment may have saved it, so its
+ * type is a claim. One of another shape fails its step here (ADR 0028); without this the loop would
+ * count from `NaN` and complete. It is checked after the retries: a retry would run the step's work
+ * again for a result that is already saved.
+ */
+const refuseInvalidResult = <A>(
+  result: WorkflowStepResult<A>,
+  what: string,
+  checks: (value: A) => ReadonlyArray<FieldCheck>
+): WorkflowStepResult<A> => {
+  if (Predicate.isTagged(result, 'Failure')) return result
+
+  const invalid = Predicate.isObject(result.value)
+    ? checks(result.value).find(([, isValid]) => !isValid)?.[0]
+    : 'value'
+
+  return invalid === undefined
+    ? result
+    : WorkflowStepResult.Failure<A>({
+        error: new Error(
+          `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${invalid}\`. An older version may have saved it. Start the run again.`
+        )
+      })
+}
 
 const writeErrorSafely = (writeError: (error: unknown) => Promise<void>, error: unknown) =>
   writeError(error).catch(() => undefined)
@@ -247,22 +314,26 @@ export async function runVercelAgentWorkflow(
   let state: SerializableWorkflowState = {
     request: input.request,
     createdMessages: [],
-    turn: 1,
+    step: 1,
     eventSequence: 0
   }
 
   const maxSteps = maxWorkflowSteps(configuredMaxSteps)
 
-  for (let step = 0; step < maxSteps; step++) {
-    const modelResult = await settleWorkflowStep(
-      retryWorkflowStep(() => runModelStep({ context: input.context, state }), modelStepRetry)
+  for (let count = 0; count < maxSteps; count++) {
+    const modelResult = refuseInvalidResult(
+      await settleWorkflowStep(
+        retryWorkflowStep(() => runModelStep({ context: input.context, state }), modelStepRetry)
+      ),
+      'model step',
+      modelStepChecks
     )
 
     if (Predicate.isTagged(modelResult, 'Failure')) {
       await writeErrorSafely(writeError, modelResult.error)
 
       return VercelAgentWorkflowRunResult.ModelStepFailed({
-        turn: state.turn,
+        step: state.step,
         error: modelResult.error,
         state
       })
@@ -274,7 +345,7 @@ export async function runVercelAgentWorkflow(
         messages: modelResult.value.messages,
         createdMessages: modelResult.value.createdMessages,
         usage: modelResult.value.usage,
-        turn: modelResult.value.turn,
+        step: modelResult.value.step,
         eventSequence: modelResult.value.eventSequence ?? state.eventSequence
       }
 
@@ -286,14 +357,14 @@ export async function runVercelAgentWorkflow(
         await writeErrorSafely(writeError, closeResult.error)
 
         return VercelAgentWorkflowRunResult.CloseStreamFailed({
-          turns: modelResult.value.turn,
+          steps: modelResult.value.step,
           error: closeResult.error,
           state: terminalState
         })
       }
 
       return VercelAgentWorkflowRunResult.Completed({
-        turns: modelResult.value.turn,
+        steps: modelResult.value.step,
         state: terminalState
       })
     }
@@ -304,7 +375,7 @@ export async function runVercelAgentWorkflow(
         messages: modelResult.value.messages,
         createdMessages: modelResult.value.createdMessages,
         usage: modelResult.value.usage,
-        turn: modelResult.value.turn + 1,
+        step: modelResult.value.step + 1,
         eventSequence: modelResult.value.eventSequence ?? state.eventSequence
       }
       continue
@@ -316,7 +387,7 @@ export async function runVercelAgentWorkflow(
     let cumulativeUsage = modelResult.value.usage
     let toolEventSequence = modelResult.value.eventSequence ?? state.eventSequence
 
-    const currentTurnState = (
+    const currentStepState = (
       toolResult?: VercelAgentWorkflowToolBatchStepResult
     ): SerializableWorkflowState => ({
       request: input.request,
@@ -326,7 +397,7 @@ export async function runVercelAgentWorkflow(
           : [...modelResult.value.messages, ...toolResult.messages],
       createdMessages: toolResult?.createdMessages ?? modelResult.value.createdMessages,
       usage: cumulativeUsage,
-      turn: modelResult.value.turn,
+      step: modelResult.value.step,
       eventSequence: toolEventSequence
     })
 
@@ -339,23 +410,27 @@ export async function runVercelAgentWorkflow(
           createdMessages: modelResult.value.createdMessages,
           hitlResponses: toolHitlResponses.slice(),
           usage: cumulativeUsage,
-          turn: modelResult.value.turn,
+          step: modelResult.value.step,
           eventSequence: toolEventSequence
         },
         toolAwaitingRequests
       )
 
-      const toolsResult = await settleWorkflowStep(
-        retryWorkflowStep(() => runToolBatchStep(stepInput), toolBatchStepRetry)
+      const toolsResult = refuseInvalidResult(
+        await settleWorkflowStep(
+          retryWorkflowStep(() => runToolBatchStep(stepInput), toolBatchStepRetry)
+        ),
+        'tool batch',
+        toolBatchChecks
       )
 
       if (Predicate.isTagged(toolsResult, 'Failure')) {
         await writeErrorSafely(writeError, toolsResult.error)
 
         return VercelAgentWorkflowRunResult.ToolBatchStepFailed({
-          turn: modelResult.value.turn,
+          step: modelResult.value.step,
           error: toolsResult.error,
-          state: currentTurnState()
+          state: currentStepState()
         })
       }
 
@@ -366,9 +441,9 @@ export async function runVercelAgentWorkflow(
         await writeErrorSafely(writeError, toolsResult.value.failure)
 
         return VercelAgentWorkflowRunResult.ToolBatchStepFailed({
-          turn: modelResult.value.turn,
+          step: modelResult.value.step,
           error: toolsResult.value.failure,
-          state: currentTurnState(toolsResult.value)
+          state: currentStepState(toolsResult.value)
         })
       }
 
@@ -396,10 +471,10 @@ export async function runVercelAgentWorkflow(
         await writeErrorSafely(writeError, hitlResponse.error)
 
         return VercelAgentWorkflowRunResult.AwaitInputFailed({
-          turn: modelResult.value.turn,
+          step: modelResult.value.step,
           error: hitlResponse.error,
           awaitingInput,
-          state: currentTurnState(toolsResult.value)
+          state: currentStepState(toolsResult.value)
         })
       }
 
@@ -411,7 +486,7 @@ export async function runVercelAgentWorkflow(
       await writeErrorSafely(writeError, error)
 
       return VercelAgentWorkflowRunResult.ToolBatchStepFailed({
-        turn: modelResult.value.turn,
+        step: modelResult.value.step,
         error,
         state
       })
@@ -422,7 +497,7 @@ export async function runVercelAgentWorkflow(
       messages: [...modelResult.value.messages, ...completedToolsResult.messages],
       createdMessages: completedToolsResult.createdMessages,
       usage: completedToolsResult.usage ?? cumulativeUsage,
-      turn: modelResult.value.turn + 1,
+      step: modelResult.value.step + 1,
       eventSequence: completedToolsResult.eventSequence ?? toolEventSequence
     }
   }
@@ -430,8 +505,8 @@ export async function runVercelAgentWorkflow(
   const error = workflowMaxStepsError(maxSteps)
   await writeErrorSafely(writeError, error)
 
-  return VercelAgentWorkflowRunResult.MaxTurnsExceeded({
-    maxTurns: maxSteps,
+  return VercelAgentWorkflowRunResult.MaxStepsExceeded({
+    maxSteps,
     error,
     state
   })

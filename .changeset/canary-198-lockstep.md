@@ -1,5 +1,4 @@
 ---
-'@yolk-sdk/agent': patch
 '@yolk-sdk/codemode': patch
 '@yolk-sdk/conformance': patch
 '@yolk-sdk/emulators': patch
@@ -10,7 +9,6 @@
 '@yolk-sdk/mcp': patch
 '@yolk-sdk/pool': patch
 '@yolk-sdk/sandbox': patch
-'@yolk-sdk/vercel-workflows': patch
 ---
 
-Advance in lockstep with `@yolk-sdk/connectors`: Gmail reply drafts answer the sender. No code changes in this package.
+Advance in lockstep with `@yolk-sdk/agent` and `@yolk-sdk/vercel-workflows`, whose saved names are now the names in code, and with `@yolk-sdk/connectors`, whose Gmail reply drafts answer the sender. No code changes in this package.

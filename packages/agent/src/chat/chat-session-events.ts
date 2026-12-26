@@ -1,6 +1,5 @@
 import * as Schema from 'effect/Schema'
 import { AgentMessage, Content, UserMessage } from '@yolk-sdk/agent/protocol'
-import { savedTag } from '../protocol/saved-names.ts'
 
 export class ProtocolMessageAppended extends Schema.TaggedClass<ProtocolMessageAppended>()(
   'ProtocolMessageAppended',
@@ -18,10 +17,10 @@ export class UserMessageSubmitted extends Schema.TaggedClass<UserMessageSubmitte
 
 export class RoundDeleted extends Schema.Opaque<RoundDeleted>()(
   Schema.Struct({
-    _tag: savedTag('RoundDeleted', 'TurnDeleted'),
+    _tag: Schema.tag('RoundDeleted'),
     roundStartMessageId: Schema.String,
     deletedMessageIds: Schema.Array(Schema.String)
-  }).pipe(Schema.encodeKeys({ roundStartMessageId: 'turnStartMessageId' }))
+  })
 ) {}
 
 export class MessagesRegenerated extends Schema.TaggedClass<MessagesRegenerated>()(

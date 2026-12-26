@@ -270,14 +270,14 @@ describe('agent status', () => {
     const aborted = (abortReason: 'user' | 'system' | 'max_steps') =>
       AgentError.make({
         code: 'aborted',
-        message: 'Agent run aborted',
+        message: 'Agent turn aborted',
         retryable: abortReason === 'system',
         abortReason
       })
 
     const legacyAborted = AgentError.make({
       code: 'aborted',
-      message: 'Agent run aborted',
+      message: 'Agent turn aborted',
       retryable: false
     })
 
@@ -288,7 +288,7 @@ describe('agent status', () => {
       const error = aborted(reason)
 
       expect(agentStatusFromEvents([AgentStart.make({}), error])).toEqual(
-        AgentFailed.make({ message: 'Agent run aborted', error })
+        AgentFailed.make({ message: 'Agent turn aborted', error })
       )
     }
   })

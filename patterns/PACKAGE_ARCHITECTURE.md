@@ -16,6 +16,7 @@ metadata.
   - `@yolk-sdk/agent/client`
   - `@yolk-sdk/agent/chat`
   - `@yolk-sdk/agent/compaction`
+  - `@yolk-sdk/agent/convert-saved-names`
   - `@yolk-sdk/agent/classification`
   - `@yolk-sdk/agent/tools`
   - `@yolk-sdk/agent/react`
@@ -227,6 +228,7 @@ examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpath
 @yolk-sdk/agent/chat -> @yolk-sdk/agent/client + @yolk-sdk/agent/protocol + Effect; never React
 @yolk-sdk/agent/react -> @yolk-sdk/agent/chat + @yolk-sdk/agent/client + @yolk-sdk/agent/protocol + Effect + React peer
 @yolk-sdk/agent/compaction -> @yolk-sdk/agent/{loop,protocol} + Effect
+@yolk-sdk/agent/convert-saved-names -> @yolk-sdk/agent/{chat,protocol,runtime} + Effect; never imported by any package or app (hosts' migrations only, ADR 0028)
 @yolk-sdk/agent/classification -> @yolk-sdk/agent/protocol + Effect; never provider code
 @yolk-sdk/agent/providers/* -> @yolk-sdk/agent/oauth + @yolk-sdk/agent/{loop,protocol} + Effect; openai/realtime + openai/speech may also use @yolk-sdk/agent/voice contracts; vercel/ai-gateway-classifier and vercel/conformance/classifier-cases may use @yolk-sdk/agent/classification
 @yolk-sdk/agent/voice -> @yolk-sdk/agent/{loop,protocol}

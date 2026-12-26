@@ -18,6 +18,7 @@ import {
   makeSubagentToolResult,
   subagentResultFromEvents,
   subagentToolTurnId,
+  withToolArgumentsErrorHint,
   type SubagentToolParams,
   type ToolModule
 } from '@yolk-sdk/agent/tools'
@@ -52,14 +53,25 @@ export class WorkflowChildPreparationError extends Data.TaggedClass(
 
 const LookupParams = Schema.Struct({
   tool_call_id: Schema.String,
-  parent_run_id: Schema.optionalKey(
+  parent_turn_id: Schema.optionalKey(
     Schema.String.pipe(
       Schema.annotate({
         description:
-          'Original parent run from the accepted handle. Required when reading a child launched in an earlier conversation run.'
+          'Original parent turn from the accepted handle. Required when reading a child launched in an earlier turn.'
       })
     )
   )
+})
+
+/**
+ * These calls never reach `makeTool`, which would check their arguments: the orchestration answers
+ * them. So the same rule stands here (`patterns/AI_TOOL_SCHEMAS.md`): a key the schema does not
+ * have is an error, never dropped, or a parent under another name would silently be the current
+ * one.
+ */
+const decodeLookupParams = Schema.decodeUnknownEffect(Schema.toCodecJson(LookupParams), {
+  onExcessProperty: 'error',
+  errors: 'all'
 })
 
 /** Top-level Workflow runtime modules for reading children launched earlier. */
@@ -196,7 +208,7 @@ const failureResult = (callId: string, message: string) =>
   ToolResult.make({ toolCallId: callId, content: message, isError: true })
 
 const withChildHandle = (message: string, callId: string, parentRunId?: string) =>
-  `${message}\nUse subagent_status or subagent_wait with tool_call_id=${callId}${parentRunId === undefined ? '' : ` parent_run_id=${parentRunId}`}.`
+  `${message}\nUse subagent_status or subagent_wait with tool_call_id=${callId}${parentRunId === undefined ? '' : ` parent_turn_id=${parentRunId}`}.`
 
 const controlFailureResult = (
   callId: string,
@@ -210,11 +222,11 @@ const controlFailureResult = (
     isError: true,
     structuredContent: {
       type: 'subagent_observation',
-      subagent_run_id: subagentToolTurnId(callId),
-      parent_run_id: parentRunId,
+      subagent_turn_id: subagentToolTurnId(callId),
+      parent_turn_id: parentRunId,
       tool_call_id: childCallId,
       done: false,
-      workflow_run_id: null,
+      host_run_id: null,
       result: null
     }
   })
@@ -231,22 +243,26 @@ export const planWorkflowCall = (input: {
     const call = yield* Schema.decodeUnknownEffect(ToolCall)(input.call)
 
     if (call.name === 'subagent_status' || call.name === 'subagent_wait') {
-      const params = yield* Schema.decodeUnknownEffect(LookupParams)(call.params).pipe(
-        Effect.result
-      )
+      const params = yield* decodeLookupParams(call.params).pipe(Effect.result)
 
       if (Predicate.isTagged(params, 'Failure'))
         return {
           type: 'result',
           result: yield* Schema.encodeEffect(ToolResult)(
-            failureResult(call.id, 'Invalid child handle')
+            failureResult(
+              call.id,
+              withToolArgumentsErrorHint(
+                `Invalid child handle: ${params.failure.message}`,
+                params.failure
+              )
+            )
           )
         } as const
 
       return {
         type: 'lookup',
         child: {
-          parentRunId: params.success.parent_run_id ?? parentRunId,
+          parentRunId: params.success.parent_turn_id ?? parentRunId,
           userId: context.userId,
           callId: params.success.tool_call_id
         },
@@ -496,7 +512,7 @@ export const persistChildTerminal = (
         : yield* Schema.decodeUnknownEffect(AgentUsage)(terminal.state.usage)
 
     const summary = subagentResultFromEvents([
-      AgentEnd.make({ messages, usage, steps: terminal.state.turn })
+      AgentEnd.make({ messages, usage, steps: terminal.state.step })
     ])
 
     const result = makeSubagentToolResult({
@@ -511,7 +527,7 @@ export const persistChildTerminal = (
       status: terminal.status,
       output: terminal.status === 'completed' ? summary.text : 'Child workflow failed',
       usage,
-      steps: terminal.state.turn
+      steps: terminal.state.step
     })
 
     const encoded = yield* Schema.encodeEffect(ToolResult)(result)
@@ -592,7 +608,7 @@ export async function childToolResultStep(input: {
       if (!input.lookup && input.background === true && input.child.workflowRunId !== null) {
         const accepted = {
           callId: input.callId,
-          workflowRunId: input.child.workflowRunId
+          hostRunId: input.child.workflowRunId
         }
 
         const acceptedInput =
@@ -624,11 +640,11 @@ export async function childToolResultStep(input: {
           isError: terminal?.isError,
           structuredContent: {
             type: 'subagent_observation',
-            subagent_run_id: subagentToolTurnId(input.callId),
-            parent_run_id: input.parentRunId ?? null,
+            subagent_turn_id: subagentToolTurnId(input.callId),
+            parent_turn_id: input.parentRunId ?? null,
             tool_call_id: input.childCallId ?? input.callId,
             done: outcomeKnown,
-            workflow_run_id: input.child.workflowRunId,
+            host_run_id: input.child.workflowRunId,
             result: input.child.result
           }
         })

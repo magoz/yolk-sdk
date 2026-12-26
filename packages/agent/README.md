@@ -34,6 +34,7 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. I
 | `@yolk-sdk/agent/tools`                                  | Tool registry, deferred loading (`tool_search`), typed inputs, interactions, subagents/questions, durable tool ledger, staged tool plans, tool change previews, file capture |
 | `@yolk-sdk/agent/chat`                                   | Framework-neutral chat projection: event fold, reducer, selectors, render model, and their Schemas (no React)                                                                |
 | `@yolk-sdk/agent/react`                                  | Headless React chat hook (`useAgentChat`); re-exports `@yolk-sdk/agent/chat`                                                                                                 |
+| `@yolk-sdk/agent/convert-saved-names`                    | One-time conversion of what canary.196 and canary.197 saved, for a host’s migration (ADR 0028)                                                                               |
 | `@yolk-sdk/agent/oauth`                                  | Provider-neutral OAuth token and broker contracts                                                                                                                            |
 | `@yolk-sdk/agent/providers/openai`                       | OpenAI/Codex OAuth and broker helpers                                                                                                                                        |
 | `@yolk-sdk/agent/providers/openai/codex`                 | OpenAI Codex request and auth helpers                                                                                                                                        |
@@ -889,7 +890,7 @@ lowers a note as a user-role turn holding one tag per kind (`noteText`; `noteCon
 content has parts), after the tool results of a step it arrived in (`providerTranscriptMessages`):
 
 ```xml
-<subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_run="run_1">
+<subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_turn="turn_1">
 Found three drafts.
 </subagent_result>
 ```
@@ -1494,22 +1495,23 @@ Recommended setup:
 
 Durable hosts may opt into `background: true` in the tool registration options. This advertises an
 optional model parameter `background`; inline hosts keep their existing schema and behavior. Return
-`makeSubagentAcceptedToolResult({ callId, workflowRunId, parentTurnId })` for background acceptance.
-The optional parent identity lets a later conversation turn address the original child. Keep
-acceptance independent of how quickly the child finishes. It emits normal tool completion but
-**not** `SubagentCompleted`, and carries no usage. Keep the logical `subagent:<toolCallId>` identity
-separate from the physical Workflow id. Never append a second tool result for the original launch.
-Hosts may deliver findings automatically or expose host-owned status/wait tools whose observations
-do not masquerade as fresh child usage. The SDK registers none of those observation tools and
-promises no automatic delivery. Its default background parameter and acceptance text therefore defer
-to host instructions instead of naming unavailable tools. Hosts should describe their actual
-completion policy in model-visible instructions and retain lookup identities in accepted-result text
-if they customize it; structured metadata alone may not survive provider lowering. Host-owned
-storage must remain readable after parent end.
+`makeSubagentAcceptedToolResult({ callId, hostRunId, parentTurnId })` for background acceptance. The
+optional parent identity lets a later conversation turn address the original child. Keep acceptance
+independent of how quickly the child finishes. It emits normal tool completion but **not**
+`SubagentCompleted`, and carries no usage. Keep the logical `subagent:<toolCallId>` identity
+separate from the host's own id of what runs the child (`hostRunId`, for example a Workflow run's).
+Never append a second tool result for the original launch. Hosts may deliver findings automatically
+or expose host-owned status/wait tools whose observations do not masquerade as fresh child usage.
+The SDK registers none of those observation tools and promises no automatic delivery. Its default
+background parameter and acceptance text therefore defer to host instructions instead of naming
+unavailable tools. Hosts should describe their actual completion policy in model-visible
+instructions and retain lookup identities in accepted-result text if they customize it; structured
+metadata alone may not survive provider lowering. Host-owned storage must remain readable after
+parent end.
 
 A lost control response or exhausted observation budget is not a terminal child failure. Hosts can
 return a `ToolResult` with `structuredContent.type: 'subagent_observation'` and a matching
-`subagent_run_id: makeSubagentTurnId(call.id)`. The loop completes the tool observation but
+`subagent_turn_id: makeSubagentTurnId(call.id)`. The loop completes the tool observation but
 suppresses `SubagentCompleted`; nested results do not contribute child usage. Include truthful
 status and an owned recovery handle in the observation. Use normal final results for genuine
 terminal outcomes, not this marker. These child observations are separate from generic background
@@ -1783,6 +1785,8 @@ implementation bugs outside typed tool execution.
 - `@yolk-sdk/agent/classification` is provider-neutral (no Node, React, or provider code); provider
   subpaths supply `ClassifierModel` layers.
 - `@yolk-sdk/agent/chat` is the framework-neutral chat projection: it never imports React.
+- `@yolk-sdk/agent/convert-saved-names` is for a host's migration only. No Yolk code imports it. It
+  leaves a tool's own output alone; name what it cannot tell with `isSubagentContent`.
 - `@yolk-sdk/agent/react` is headless and uses React as an optional peer; it re-exports
   `@yolk-sdk/agent/chat` and adds `useAgentChat`.
 - Provider subpaths own vendor wire/auth mechanics only; hosts own token storage, refresh, routing,

@@ -86,8 +86,8 @@ ${streamId}:${step}:${eventSequence}:${executionId}
 
 Clients should de-dupe by `eventId` during resume/reconnect.
 
-`writeDurableAgentEvent` needs an `encode` that turns the event into the JSON object to save, because
-saved names can differ from the names in code. Pass `Schema.encodeEffect(AgentEvent)` for Yolk's
+`writeDurableAgentEvent` needs an `encode` that turns the event into the JSON object to save and
+fails on an invalid one. Pass `Schema.encodeEffect(AgentEvent)` for Yolk's
 events, or `Effect.succeed` for events that already are JSON objects. If you save the result of
 `sequenceDurableAgentEvent` yourself, pass it the encoded event.
 
@@ -98,7 +98,7 @@ Every execution of a step starts from the same `eventSequence`, and a step can r
 repeat: speculative execution re-runs a discarded body under the same attempt, possibly beside it),
 on every event the model call produces, from `LLMStreamStart` (required) through
 `AssistantMessage`/`UsageUpdate`. The sequencer appends it to the id and sets it on the event with
-the `streamId` and the model step's number as `executionTurn` (`executionStep` once decoded), so `step` must be the one its
+the `streamId` and the model step's number as `executionStep`, so `step` must be the one its
 model call streams (`runModelStep`'s `step`; a non-negative safe integer, or sequencing throws).
 Leave it off host events (a promoted user message, the terminal event written after the commit); a
 receipt replay rewrites only that terminal event.
@@ -108,7 +108,7 @@ ran for each step in which a newer execution superseded an older one (limits: a 
 user message shows both answers; a client that connects mid-step starts each execution's step from
 its first event (`executionStep`), so it cannot tell which of two executions streaming at once
 started later and shows the one it saw first as superseded until the terminal event; the committed
-answer is matched by value across the run; call ids reused across steps can mix calls in model
+answer is matched by value across the turn; call ids reused across steps can mix calls in model
 events without `executionStep` until the client sees a step start). Tool-batch steps are out of scope (read calls are
 not ledgered and can rerun differently). Upgrade clients with the server: older clients show both
 executions back to back.

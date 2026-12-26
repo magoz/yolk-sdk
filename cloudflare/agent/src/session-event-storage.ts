@@ -33,8 +33,7 @@ const SavedRuntimeEventLog = Schema.Struct({
 })
 
 /**
- * The log as Durable Object storage holds it: its encoded form, plain objects under the saved names
- * (ADR 0026).
+ * The log as Durable Object storage holds it: its encoded form, plain objects (ADR 0028).
  */
 export const makeRuntimeEventLogStorage = (
   sessionId: string,

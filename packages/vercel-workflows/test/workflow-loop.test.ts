@@ -18,21 +18,21 @@ import {
 const terminalModelResult = (input: VercelAgentWorkflowModelStepInput) =>
   ({
     done: true,
-    messages: [...(input.state.messages ?? [input.state.request]), `assistant-${input.state.turn}`],
-    createdMessages: [...input.state.createdMessages, `assistant-${input.state.turn}`],
+    messages: [...(input.state.messages ?? [input.state.request]), `assistant-${input.state.step}`],
+    createdMessages: [...input.state.createdMessages, `assistant-${input.state.step}`],
     toolCalls: [],
-    usage: { turns: input.state.turn },
-    turn: input.state.turn
+    usage: { steps: input.state.step },
+    step: input.state.step
   }) satisfies VercelAgentWorkflowModelStepResult
 
 const toolModelResult = (input: VercelAgentWorkflowModelStepInput) =>
   ({
     done: false,
-    messages: [...(input.state.messages ?? [input.state.request]), `assistant-${input.state.turn}`],
-    createdMessages: [...input.state.createdMessages, `assistant-${input.state.turn}`],
-    toolCalls: [`tool-${input.state.turn}-a`, `tool-${input.state.turn}-b`],
-    usage: { turns: input.state.turn },
-    turn: input.state.turn
+    messages: [...(input.state.messages ?? [input.state.request]), `assistant-${input.state.step}`],
+    createdMessages: [...input.state.createdMessages, `assistant-${input.state.step}`],
+    toolCalls: [`tool-${input.state.step}-a`, `tool-${input.state.step}-b`],
+    usage: { steps: input.state.step },
+    step: input.state.step
   }) satisfies VercelAgentWorkflowModelStepResult
 
 const toolBatchResult = (input: VercelAgentWorkflowToolBatchStepInput) =>
@@ -79,13 +79,13 @@ describe('runVercelAgentWorkflow', () => {
         request: 'request-1',
         messages: ['request-1', 'assistant-1'],
         createdMessages: ['assistant-1'],
-        usage: { turns: 1 },
-        turn: 1,
+        usage: { steps: 1 },
+        step: 1,
         eventSequence: 0
       }
     })
     expect(states).toEqual([
-      { request: 'request-1', createdMessages: [], turn: 1, eventSequence: 0 }
+      { request: 'request-1', createdMessages: [], step: 1, eventSequence: 0 }
     ])
     expect(closeCount).toBe(1)
   })
@@ -100,20 +100,20 @@ describe('runVercelAgentWorkflow', () => {
         step(() => {
           modelStates.push(input.state)
 
-          return input.state.turn === 1 ? toolModelResult(input) : terminalModelResult(input)
+          return input.state.step === 1 ? toolModelResult(input) : terminalModelResult(input)
         }),
       runToolBatchStep: input =>
         step(() => {
           toolInputs.push(input)
 
-          return { ...toolBatchResult(input), usage: { turns: 1, subagentTurns: 3 } }
+          return { ...toolBatchResult(input), usage: { steps: 1, subagentSteps: 3 } }
         }),
       closeStream: emptyStep,
       writeError: emptyStep
     })
 
     expect(result._tag).toBe('Completed')
-    expect(result).toMatchObject({ turns: 2 })
+    expect(result).toMatchObject({ steps: 2 })
     expect(toolInputs).toEqual([
       {
         context: 'ctx-1',
@@ -121,8 +121,8 @@ describe('runVercelAgentWorkflow', () => {
         calls: ['tool-1-a', 'tool-1-b'],
         createdMessages: ['assistant-1'],
         hitlResponses: [],
-        usage: { turns: 1 },
-        turn: 1,
+        usage: { steps: 1 },
+        step: 1,
         eventSequence: 0
       }
     ])
@@ -130,8 +130,8 @@ describe('runVercelAgentWorkflow', () => {
       request: 'request-1',
       messages: ['request-1', 'assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
       createdMessages: ['assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
-      usage: { turns: 1, subagentTurns: 3 },
-      turn: 2,
+      usage: { steps: 1, subagentSteps: 3 },
+      step: 2,
       eventSequence: 0
     })
   })
@@ -146,14 +146,14 @@ describe('runVercelAgentWorkflow', () => {
         step(() => {
           modelStates.push(input.state)
 
-          return input.state.turn === 1
+          return input.state.step === 1
             ? {
                 done: false,
                 messages: ['request-1', 'assistant-1', 'steered-user-2'],
                 createdMessages: ['assistant-1', 'steered-user-2'],
                 toolCalls: [],
                 usage: { inputTokens: 12, outputTokens: 4 },
-                turn: input.state.turn,
+                step: input.state.step,
                 eventSequence: 7
               }
             : terminalModelResult(input)
@@ -169,14 +169,14 @@ describe('runVercelAgentWorkflow', () => {
     })
 
     expect(result._tag).toBe('Completed')
-    expect(result).toMatchObject({ turns: 2 })
+    expect(result).toMatchObject({ steps: 2 })
     expect(toolBatchCalls).toBe(0)
     expect(modelStates[1]).toEqual({
       request: 'request-1',
       messages: ['request-1', 'assistant-1', 'steered-user-2'],
       createdMessages: ['assistant-1', 'steered-user-2'],
       usage: { inputTokens: 12, outputTokens: 4 },
-      turn: 2,
+      step: 2,
       eventSequence: 7
     })
   })
@@ -191,7 +191,7 @@ describe('runVercelAgentWorkflow', () => {
         step(() => {
           modelStates.push(input.state)
 
-          return input.state.turn === 1
+          return input.state.step === 1
             ? { ...toolModelResult(input), eventSequence: 3 }
             : terminalModelResult(input)
         }),
@@ -220,8 +220,8 @@ describe('runVercelAgentWorkflow', () => {
       hookToken: 'hook-1',
       requests: ['request-approval'],
       messages: ['assistant-1'],
-      usage: { turns: 1 },
-      turns: 1,
+      usage: { steps: 1 },
+      steps: 1,
       eventSequence: 7
     }
 
@@ -231,7 +231,7 @@ describe('runVercelAgentWorkflow', () => {
         step(() => {
           modelStates.push(input.state)
 
-          return input.state.turn === 1 ? toolModelResult(input) : terminalModelResult(input)
+          return input.state.step === 1 ? toolModelResult(input) : terminalModelResult(input)
         }),
       runToolBatchStep: input =>
         step(() => {
@@ -241,7 +241,7 @@ describe('runVercelAgentWorkflow', () => {
             ? { ...toolBatchResult(input), eventSequence: 9 }
             : {
                 ...toolBatchResult(input),
-                usage: { turns: 1, subagentTurns: 3 },
+                usage: { steps: 1, subagentSteps: 3 },
                 awaitingInput,
                 eventSequence: 5
               }
@@ -261,15 +261,15 @@ describe('runVercelAgentWorkflow', () => {
     })
 
     expect(result._tag).toBe('Completed')
-    expect(result).toMatchObject({ turns: 2 })
+    expect(result).toMatchObject({ steps: 2 })
     expect(awaitedInputs).toEqual([awaitingInput])
     expect(toolInputs.map(input => input.hitlResponses)).toEqual([[], ['approved']])
     expect(toolInputs.map(input => input.usage)).toEqual([
-      { turns: 1 },
-      { turns: 1, subagentTurns: 3 }
+      { steps: 1 },
+      { steps: 1, subagentSteps: 3 }
     ])
     expect(toolInputs.map(input => input.eventSequence)).toEqual([0, 7])
-    expect(modelStates[1]?.usage).toEqual({ turns: 1, subagentTurns: 3 })
+    expect(modelStates[1]?.usage).toEqual({ steps: 1, subagentSteps: 3 })
     expect(closeCount).toBe(1)
   })
 
@@ -284,15 +284,15 @@ describe('runVercelAgentWorkflow', () => {
       hookToken,
       requests: [`request-${hookToken}`],
       messages: ['assistant-1'],
-      usage: { turns: 1 },
-      turns: 1,
+      usage: { steps: 1 },
+      steps: 1,
       eventSequence
     })
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
       runModelStep: input =>
-        step(() => (input.state.turn === 1 ? toolModelResult(input) : terminalModelResult(input))),
+        step(() => (input.state.step === 1 ? toolModelResult(input) : terminalModelResult(input))),
       runToolBatchStep: input =>
         step(() => {
           toolBatchRound += 1
@@ -349,14 +349,14 @@ describe('runVercelAgentWorkflow', () => {
       hookToken,
       requests,
       messages: ['assistant-1'],
-      usage: { turns: 1 },
-      turns: 1
+      usage: { steps: 1 },
+      steps: 1
     })
 
     const result = await runWorkflow({
       input: { request: 'request-1', context: 'ctx-1' },
       runModelStep: input =>
-        step(() => (input.state.turn === 1 ? toolModelResult(input) : terminalModelResult(input))),
+        step(() => (input.state.step === 1 ? toolModelResult(input) : terminalModelResult(input))),
       runToolBatchStep: input =>
         step(() => {
           round += 1
@@ -391,8 +391,8 @@ describe('runVercelAgentWorkflow', () => {
       hookToken: 'hook-1',
       requests: ['request-approval'],
       messages: ['assistant-1'],
-      usage: { turns: 1 },
-      turns: 1,
+      usage: { steps: 1 },
+      steps: 1,
       eventSequence: 7
     }
 
@@ -402,7 +402,7 @@ describe('runVercelAgentWorkflow', () => {
       runToolBatchStep: input =>
         step(() => ({
           ...toolBatchResult(input),
-          usage: { turns: 1, subagentTurns: 3 },
+          usage: { steps: 1, subagentSteps: 3 },
           awaitingInput
         })),
       closeStream: emptyStep,
@@ -413,14 +413,14 @@ describe('runVercelAgentWorkflow', () => {
     })
 
     const expectedResultFields = {
-      turn: 1,
+      step: 1,
       awaitingInput,
       state: {
         request: 'request-1',
         messages: ['request-1', 'assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
         createdMessages: ['assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
-        usage: { turns: 1, subagentTurns: 3 },
-        turn: 1,
+        usage: { steps: 1, subagentSteps: 3 },
+        step: 1,
         eventSequence: 7
       }
     }
@@ -452,9 +452,9 @@ describe('runVercelAgentWorkflow', () => {
 
     expect(result).toEqual(
       VercelAgentWorkflowRunResult.ModelStepFailed({
-        turn: 1,
+        step: 1,
         error,
-        state: { request: 'request-1', createdMessages: [], turn: 1, eventSequence: 0 }
+        state: { request: 'request-1', createdMessages: [], step: 1, eventSequence: 0 }
       })
     )
     expect(errors).toEqual([error])
@@ -478,9 +478,9 @@ describe('runVercelAgentWorkflow', () => {
 
     expect(result).toEqual(
       VercelAgentWorkflowRunResult.ModelStepFailed({
-        turn: 1,
+        step: 1,
         error,
-        state: { request: 'request-1', createdMessages: [], turn: 1, eventSequence: 0 }
+        state: { request: 'request-1', createdMessages: [], step: 1, eventSequence: 0 }
       })
     )
     expect(errors).toEqual([error])
@@ -568,7 +568,7 @@ describe('runVercelAgentWorkflow', () => {
       toolBatchStepRetry: { maxAttempts: 2 },
       runModelStep: input =>
         step(() =>
-          input.state.turn === 1
+          input.state.step === 1
             ? { ...toolModelResult(input), eventSequence: 3 }
             : terminalModelResult(input)
         ),
@@ -624,7 +624,7 @@ describe('runVercelAgentWorkflow', () => {
         step(() => {
           modelStates.push(input.state)
 
-          return input.state.turn === 1 ? toolModelResult(input) : terminalModelResult(input)
+          return input.state.step === 1 ? toolModelResult(input) : terminalModelResult(input)
         }),
       runToolBatchStep: input =>
         step(() => {
@@ -642,7 +642,7 @@ describe('runVercelAgentWorkflow', () => {
     })
 
     expect(result._tag).toBe('Completed')
-    expect(result).toMatchObject({ turns: 2 })
+    expect(result).toMatchObject({ steps: 2 })
     expect(toolAttempts).toBe(2)
     expect(physicalLaunches).toBe(2)
     expect(modelStates[1]).toEqual({
@@ -655,8 +655,8 @@ describe('runVercelAgentWorkflow', () => {
       ],
       createdMessages: ['assistant-1', acknowledgement('tool-1-a'), acknowledgement('tool-1-b')],
       // Acceptance carries no nested usage; only the model usage is retained.
-      usage: { turns: 1 },
-      turn: 2,
+      usage: { steps: 1 },
+      step: 2,
       eventSequence: 0
     })
     expect(JSON.parse(JSON.stringify(modelStates[1]))).toEqual(modelStates[1])
@@ -669,8 +669,8 @@ describe('runVercelAgentWorkflow', () => {
       hookToken: 'hook-1',
       requests: ['request-approval'],
       messages: ['assistant-1'],
-      usage: { turns: 1 },
-      turns: 1,
+      usage: { steps: 1 },
+      steps: 1,
       eventSequence: 7
     }
 
@@ -682,7 +682,7 @@ describe('runVercelAgentWorkflow', () => {
           ? failStep(error)
           : step(() => ({
               ...toolBatchResult(input),
-              usage: { turns: 1, subagentTurns: 3 },
+              usage: { steps: 1, subagentSteps: 3 },
               awaitingInput
             })),
       awaitInput: () => step(() => 'approved'),
@@ -691,14 +691,14 @@ describe('runVercelAgentWorkflow', () => {
     })
 
     const expectedResultFields = {
-      turn: 1,
+      step: 1,
       error,
       state: {
         request: 'request-1',
         messages: ['request-1', 'assistant-1'],
         createdMessages: ['assistant-1'],
-        usage: { turns: 1, subagentTurns: 3 },
-        turn: 1,
+        usage: { steps: 1, subagentSteps: 3 },
+        step: 1,
         eventSequence: 7
       }
     }
@@ -716,7 +716,7 @@ describe('runVercelAgentWorkflow', () => {
       runToolBatchStep: input =>
         step(() => ({
           ...toolBatchResult(input),
-          usage: { turns: 1, subagentTurns: 4 },
+          usage: { steps: 1, subagentSteps: 4 },
           eventSequence: 11,
           failure: error
         })),
@@ -729,7 +729,7 @@ describe('runVercelAgentWorkflow', () => {
       state: {
         messages: ['request-1', 'assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
         createdMessages: ['assistant-1', 'result-tool-1-a', 'result-tool-1-b'],
-        usage: { turns: 1, subagentTurns: 4 },
+        usage: { steps: 1, subagentSteps: 4 },
         eventSequence: 11
       }
     }
@@ -746,7 +746,7 @@ describe('runVercelAgentWorkflow', () => {
       runModelStep: input =>
         step(() => ({
           ...toolModelResult(input),
-          usage: { turns: 1, subagentTurns: 2 },
+          usage: { steps: 1, subagentSteps: 2 },
           eventSequence: 9
         })),
       runToolBatchStep: () => failStep(error),
@@ -756,14 +756,14 @@ describe('runVercelAgentWorkflow', () => {
 
     expect(result).toEqual(
       VercelAgentWorkflowRunResult.ToolBatchStepFailed({
-        turn: 1,
+        step: 1,
         error,
         state: {
           request: 'request-1',
           messages: ['request-1', 'assistant-1'],
           createdMessages: ['assistant-1'],
-          usage: { turns: 1, subagentTurns: 2 },
-          turn: 1,
+          usage: { steps: 1, subagentSteps: 2 },
+          step: 1,
           eventSequence: 9
         }
       })
@@ -838,14 +838,14 @@ describe('runVercelAgentWorkflow', () => {
 
     expect(result).toEqual(
       VercelAgentWorkflowRunResult.CloseStreamFailed({
-        turns: 1,
+        steps: 1,
         error,
         state: {
           request: 'request-1',
           messages: ['request-1', 'assistant-1'],
           createdMessages: ['assistant-1'],
-          usage: { turns: 1 },
-          turn: 1,
+          usage: { steps: 1 },
+          step: 1,
           eventSequence: 0
         }
       })
@@ -869,11 +869,11 @@ describe('runVercelAgentWorkflow', () => {
         })
     })
 
-    expect(result._tag).toBe('MaxTurnsExceeded')
-    expect(result).toMatchObject({ maxTurns: 2 })
+    expect(result._tag).toBe('MaxStepsExceeded')
+    expect(result).toMatchObject({ maxSteps: 2 })
     expect(errors).toHaveLength(1)
     expect(errors[0]).toBeInstanceOf(Error)
-    expect(String(errors[0])).toContain('exceeded max turns: 2')
+    expect(String(errors[0])).toContain('exceeded max steps: 2')
   })
 
   it.each([
@@ -897,8 +897,8 @@ describe('runVercelAgentWorkflow', () => {
       writeError: emptyStep
     })
 
-    const expectedResultFields = { maxTurns: expectedSteps }
-    expect(result._tag).toBe('MaxTurnsExceeded')
+    const expectedResultFields = { maxSteps: expectedSteps }
+    expect(result._tag).toBe('MaxStepsExceeded')
     expect(result).toMatchObject(expectedResultFields)
     expect(modelStepsRun).toBe(expectedSteps)
   })
@@ -923,7 +923,7 @@ describe('runVercelAgentWorkflow', () => {
       })
 
       expect(result._tag).toBe('Completed')
-      expect(result).toMatchObject({ turns: 2 })
+      expect(result).toMatchObject({ steps: 2 })
       expect(modelStepsRun).toBe(2)
     }
   )

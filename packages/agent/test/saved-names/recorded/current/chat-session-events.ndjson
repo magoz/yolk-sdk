@@ -1,0 +1,5 @@
+{"_tag":"ProtocolMessageAppended","message":{"_tag":"Assistant","parts":[{"_tag":"Text","content":"12C"}]}}
+{"_tag":"UserMessageSubmitted","message":{"_tag":"User","createdAtMs":1781260200000,"author":{"displayName":"Anna"},"content":"Weather in Oslo?"}}
+{"_tag":"MessagesRegenerated","fromMessageId":"message-3-assistant","keptMessageIds":["message-0-user","message-1-assistant"]}
+{"_tag":"UserMessageEdited","messageId":"message-0-user","content":"Weather in Bergen?","keptMessageIds":["message-0-user"]}
+{"_tag":"RoundDeleted","roundStartMessageId":"message-0-user","deletedMessageIds":["message-0-user"]}

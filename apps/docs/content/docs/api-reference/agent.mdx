@@ -333,7 +333,7 @@ Configure `models` and `reasoningEfforts` on a subagent tool module to expose va
 inherit its current runtime setting. Hosts remain responsible for provider credentials, capability
 checks, constructing the selected child runtime, and context/tool-result budgeting. Pass effective
 runtime metadata to `makeSubagentToolResult`; optional `reasoningEffort`, `usage`, `steps`, and typed
-`error` fields are added to structured result metadata, where `steps` is saved as `turns`.
+`error` fields are added to structured result metadata.
 
 The public subagent types are:
 
@@ -437,7 +437,7 @@ Subagent helper signatures:
 | `makeSubagentToolModule`             | `<Context>(options: SubagentToolOptions<Context>) => ToolModule<Context>`                                        |
 | `makeNonRecursiveSubagentToolModule` | `<Context extends SubagentContext>(options: SubagentToolOptions<Context>) => ToolModule<Context>`                |
 | `makeSubagentToolResult`             | `(input: SubagentToolResultInput) => ToolResult`                                                                 |
-| `makeSubagentAcceptedToolResult`     | `({ callId, workflowRunId, parentTurnId? }) => ToolResult`                                                       |
+| `makeSubagentAcceptedToolResult`     | `({ callId, hostRunId, parentTurnId? }) => ToolResult`                                                           |
 | `formatSubagentResult`               | `(output: string) => string`                                                                                     |
 | `subagentResultFromEvents`           | `(events: ReadonlyArray<AgentEvent>) => SubagentTurnResult`                                                      |
 | `subagentResultText`                 | `(events: ReadonlyArray<AgentEvent>) => string`                                                                  |
@@ -456,12 +456,12 @@ accounting.
 
 ### Background acceptance
 
-`makeSubagentAcceptedToolResult({ callId, workflowRunId, parentTurnId? })` returns a `ToolResult`;
+`makeSubagentAcceptedToolResult({ callId, hostRunId, parentTurnId? })` returns a `ToolResult`;
 all input fields are strings. Enable `background: true` in registration options to advertise the
 optional model parameter. The host handles `params.background` and starts the actual child.
 
 The acknowledgement carries `type: 'subagent_accepted'`, `status: 'accepted'`, logical
-`subagent_run_id` (`subagent:<callId>`), physical `workflow_run_id`, and optional `parent_run_id`.
+`subagent_turn_id` (`subagent:<callId>`), `host_run_id` (the host's id of whatever runs the child, such as a Workflow run), and optional `parent_turn_id`.
 It completes the launch tool call, not the child: the loop emits no `SubagentCompleted` or child
 usage for this result. Later status/wait calls use their own tool-call ids; usage extraction requires
 the logical child id to match the result's call id, preventing observation calls from charging the
@@ -610,6 +610,25 @@ whole-transcript `estimateTokens`; use one estimator consistently and keep a saf
 
 Checkpoint predicates detect the package's open/close marker strings; they are not structural
 parsers. Use them only on host-produced projected context, not arbitrary user-authored messages.
+
+## Converting saved names
+
+`@yolk-sdk/agent/convert-saved-names` converts what canary.196 and canary.197 saved to the names of
+today. It is for a host's migration, run exactly once over each stored value; no Yolk code imports
+it. [The migration page](../migration#next-canary-saved-names-follow-code) has the steps and the
+table of names.
+
+| Export                                                                                      | Converts                                                         |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `convertSavedAgentEvent`, `convertSavedAgentMessage`, `convertSavedToolResult`              | an `AgentEvent`, `AgentMessage`, `ToolResult`                    |
+| `convertSavedRuntimeSessionEvent`, `convertSavedChatSessionEvent`                           | a `RuntimeSessionEvent`, `AgentChatSessionEvent`                 |
+| `convertSavedChatState`, `convertSavedChatProjection`, `convertSavedChatMessage`            | the chat's state, projection, or one message                     |
+| `convertSavedAgentStatus`, `convertSavedSubagentStatusEntry`, `convertSavedAgentStatusTree` | an `AgentStatus`, `SubagentStatusEntry`, `AgentStatusTree`       |
+| `SavedNamesConversionError`                                                                 | the refusal: `reason` (`AlreadyNew`, `NotRecognized`) and `path` |
+
+Each is `(saved: unknown, options?: ConvertSavedOptions) => Result<Json, SavedNamesConversionError>`:
+parsed JSON in, JSON out. `ConvertSavedOptions.isSubagentContent(content, toolCallId)` says whether a
+host tool's `structuredContent` is a subagent's result where the conversion cannot tell.
 
 ## OAuth
 

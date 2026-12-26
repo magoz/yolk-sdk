@@ -47,6 +47,10 @@
       "types": "./src/compaction/index.ts",
       "default": "./src/compaction/index.ts"
     },
+    "./convert-saved-names": {
+      "types": "./src/convert-saved-names/index.ts",
+      "default": "./src/convert-saved-names/index.ts"
+    },
     "./loop": {
       "types": "./src/loop/index.ts",
       "default": "./src/loop/index.ts"
@@ -236,6 +240,11 @@
         "types": "./dist/compaction/index.d.mts",
         "import": "./dist/compaction/index.mjs",
         "default": "./dist/compaction/index.mjs"
+      },
+      "./convert-saved-names": {
+        "types": "./dist/convert-saved-names/index.d.mts",
+        "import": "./dist/convert-saved-names/index.mjs",
+        "default": "./dist/convert-saved-names/index.mjs"
       },
       "./loop": {
         "types": "./dist/loop/index.d.mts",

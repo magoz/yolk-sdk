@@ -176,7 +176,7 @@ export const AgentChatMessageSchema = Schema.Union([
      * set by `buildAgentChatMessages`; not rendered.
      */
     toolBatch: Schema.optional(Schema.Literal(true))
-  }).pipe(Schema.encodeKeys({ roundId: 'turnId' })),
+  }),
   Schema.Struct({
     ...chatMessageFields,
     role: Schema.Literal('note'),
@@ -185,7 +185,7 @@ export const AgentChatMessageSchema = Schema.Union([
     /** Never set on a note: kept so every chat message reads the same fields. */
     interrupted: Schema.optional(Schema.Undefined),
     toolBatch: Schema.optional(Schema.Undefined)
-  }).pipe(Schema.encodeKeys({ roundId: 'turnId' }))
+  })
 ])
 
 export type AgentChatMessage = typeof AgentChatMessageSchema.Type
@@ -253,7 +253,7 @@ export const AgentChatStepStartSchema = Schema.Struct({
   closed: Schema.optional(Schema.Literal(true)),
   /** This turn has shown an answer or result, even if a promoted user message now follows it. */
   hasTurnOutput: Schema.optional(Schema.Literal(true))
-}).pipe(Schema.encodeKeys({ step: 'turn', turn: 'run', hasTurnOutput: 'hasRunOutput' }))
+})
 
 export type AgentChatStepStart = typeof AgentChatStepStartSchema.Type
 
@@ -284,9 +284,7 @@ const projectionFields = {
  * event ids applied, the model-step executions and the latest step's start. Keep the whole state
  * between events; `Schema.toCodecJson(AgentChatEventProjectionStateSchema)` is its JSON form.
  */
-export const AgentChatEventProjectionStateSchema = Schema.Struct(projectionFields).pipe(
-  Schema.encodeKeys({ stepStart: 'turnStart' })
-)
+export const AgentChatEventProjectionStateSchema = Schema.Struct(projectionFields)
 
 export type AgentChatEventProjectionState = typeof AgentChatEventProjectionStateSchema.Type
 
@@ -303,6 +301,6 @@ export const AgentChatStateSchema = Schema.Struct({
    * with `seenEventIds`; absent in states built before it.
    */
   hitlPauses: Schema.optional(HitlPauses)
-}).pipe(Schema.encodeKeys({ stepStart: 'turnStart' }))
+})
 
 export type AgentChatState = typeof AgentChatStateSchema.Type

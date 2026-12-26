@@ -20,6 +20,7 @@ const packages: ReadonlyArray<PackageManifest> = [
       './classification',
       './client',
       './compaction',
+      './convert-saved-names',
       './loop',
       './loop/testing',
       './oauth',

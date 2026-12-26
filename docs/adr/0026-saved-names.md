@@ -1,6 +1,7 @@
 # Saved names
 
-Status: accepted.
+Status: superseded by [ADR 0028](0028-saved-names-follow-code.md) (saved names follow code). What is
+saved or sent still goes through its Schema's encode; its names are now the ones in code.
 
 ## Context
 

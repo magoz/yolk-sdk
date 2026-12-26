@@ -253,7 +253,7 @@ const absoluteUrlPattern = /^[A-Za-z][A-Za-z\d+.-]*:/
 
 const invalidAgentTurnEndpointError = (endpoint: string) =>
   new AgentTransportError({
-    message: 'Invalid agent run endpoint',
+    message: 'Invalid agent turn endpoint',
     cause: endpoint
   })
 
@@ -324,7 +324,7 @@ const defaultAgentTurnEndpoint = (endpoint: string | undefined, turnId: string) 
 
 const invalidAgentTurnContinuationLimitError = (limit: number | undefined) =>
   new AgentTransportError({
-    message: 'Invalid agent run continuation limit',
+    message: 'Invalid agent turn continuation limit',
     cause: limit
   })
 
@@ -338,7 +338,7 @@ const agentTurnContinuationLimitEffect = (limit: number | undefined) => {
 
 const invalidIdleReconnectMaxAttemptsError = (limit: number | undefined) =>
   new AgentTransportError({
-    message: 'Invalid agent run idle reconnect max attempts',
+    message: 'Invalid agent turn idle reconnect max attempts',
     cause: limit
   })
 
@@ -358,7 +358,7 @@ const validateAgentTurnIdleReconnectEffect = (
   if (!Number.isSafeInteger(options.idleTimeoutMs) || options.idleTimeoutMs <= 0) {
     return Effect.fail(
       new AgentTransportError({
-        message: 'Invalid agent run idle reconnect timeout',
+        message: 'Invalid agent turn idle reconnect timeout',
         cause: options.idleTimeoutMs
       })
     )
@@ -377,7 +377,7 @@ const validateAgentTurnStartIndex = (startIndex: number | undefined) => {
 
 const invalidAgentTurnStartIndexError = (startIndex: number | undefined) =>
   new AgentTransportError({
-    message: 'Invalid agent run stream start index',
+    message: 'Invalid agent turn stream start index',
     cause: startIndex
   })
 
@@ -442,7 +442,7 @@ const makeRequest = <Request, Input>(
     Effect.mapError(toRequestError(message))
   )
 
-/** A request as JSON, encoded through its Schema: saved names can differ from code (ADR 0026). */
+/** A request as JSON, encoded through its Schema (ADR 0028). */
 const encodeRequest = <Request>(
   schema: Schema.Codec<Request, unknown>,
   request: Request,
@@ -459,7 +459,7 @@ const encodeEventsRequest = (request: Schema.Schema.Type<typeof AgentHttpEventsR
     Effect.flatMap(made => encodeRequest(AgentHttpEventsRequest, made, eventsRequestFailure))
   )
 
-const turnHitlResponseFailure = 'Could not serialize agent run HITL response'
+const turnHitlResponseFailure = 'Could not serialize agent turn HITL response'
 
 const encodeTurnHitlResponseRequest = (
   request: Schema.Schema.Type<typeof AgentHttpHitlResponseRequest>
@@ -630,7 +630,7 @@ const makeHttpRequest = (request: StreamAgentEventsRequest) =>
 
 const invalidAgentTurnHitlPauseError = (pause: string) =>
   new AgentTransportError({
-    message: 'Invalid agent run HITL pause',
+    message: 'Invalid agent turn HITL pause',
     cause: pause
   })
 
@@ -705,7 +705,7 @@ const requestAgentTurnResponse = (request: StreamAgentTurnEventsRequest) =>
           HttpClientRequest.setHeaders({ accept: 'application/x-ndjson' })
         )
       )
-      .pipe(Effect.mapError(toHttpClientTransportError('Agent run request failed')))
+      .pipe(Effect.mapError(toHttpClientTransportError('Agent turn request failed')))
 
     if (response.status >= 200 && response.status < 300) {
       yield* Effect.sync(() =>
@@ -719,7 +719,7 @@ const requestAgentTurnResponse = (request: StreamAgentTurnEventsRequest) =>
 
     return yield* Effect.fail(
       new AgentTransportError({
-        message: `Agent run request failed (${response.status}): ${message}`,
+        message: `Agent turn request failed (${response.status}): ${message}`,
         cause: response.status
       })
     )
@@ -732,7 +732,7 @@ const requestAgentTurnHitlResponse = (request: StreamAgentTurnHitlResponseEvents
 
     const response = yield* client
       .execute(httpRequest)
-      .pipe(Effect.mapError(toHttpClientTransportError('Agent run HITL request failed')))
+      .pipe(Effect.mapError(toHttpClientTransportError('Agent turn HITL request failed')))
 
     if (response.status >= 200 && response.status < 300) {
       yield* Effect.sync(() =>
@@ -746,7 +746,7 @@ const requestAgentTurnHitlResponse = (request: StreamAgentTurnHitlResponseEvents
 
     return yield* Effect.fail(
       new AgentTransportError({
-        message: `Agent run HITL request failed (${response.status}): ${message}`,
+        message: `Agent turn HITL request failed (${response.status}): ${message}`,
         cause: response.status
       })
     )
@@ -758,7 +758,7 @@ export const cancelAgentTurn = (request: CancelAgentTurnRequest) =>
 
     const response = yield* client
       .execute(HttpClientRequest.delete(request.endpoint))
-      .pipe(Effect.mapError(toHttpClientTransportError('Agent run cancel failed')))
+      .pipe(Effect.mapError(toHttpClientTransportError('Agent turn cancel failed')))
 
     if (response.status >= 200 && response.status < 300) {
       return
@@ -768,7 +768,7 @@ export const cancelAgentTurn = (request: CancelAgentTurnRequest) =>
 
     return yield* Effect.fail(
       new AgentTransportError({
-        message: `Agent run cancel failed (${response.status}): ${message}`,
+        message: `Agent turn cancel failed (${response.status}): ${message}`,
         cause: response.status
       })
     )
@@ -998,19 +998,19 @@ type AgentTurnContinuationInput = AgentTurnContinuationOptions & {
 
 const missingAgentTurnContinuationEndpointError = () =>
   new AgentTransportError({
-    message: 'Agent run continuation failed: missing x-workflow-run-id',
-    cause: 'missing_run_id'
+    message: 'Agent turn continuation failed: missing x-workflow-run-id',
+    cause: 'missing_turn_id'
   })
 
 const exhaustedAgentTurnContinuationLimitError = (limit: number) =>
   new AgentTransportError({
-    message: 'Agent run continuation limit reached before a terminal event',
+    message: 'Agent turn continuation limit reached before a terminal event',
     cause: { limit }
   })
 
 const noProgressAgentTurnContinuationError = (endpoint: string, startIndex: number | undefined) =>
   new AgentTransportError({
-    message: 'Agent run continuation made no progress before a terminal event',
+    message: 'Agent turn continuation made no progress before a terminal event',
     cause: { endpoint, startIndex }
   })
 
@@ -1018,14 +1018,14 @@ const noProgressAgentTurnContinuationDelayMs = 250
 
 const idleReconnectLimitReachedError = (limit: number) =>
   new AgentTransportError({
-    message: 'Agent run idle reconnect limit reached before a terminal event',
+    message: 'Agent turn idle reconnect limit reached before a terminal event',
     cause: { limit }
   })
 
 const missingIdleReconnectTurnEndpointError = () =>
   new AgentTransportError({
-    message: 'Agent run idle reconnect failed: missing x-workflow-run-id',
-    cause: 'missing_run_id'
+    message: 'Agent turn idle reconnect failed: missing x-workflow-run-id',
+    cause: 'missing_turn_id'
   })
 
 const waitForAgentTurnContinuationProgress = (signal: AbortSignal | undefined) => {
@@ -1036,7 +1036,7 @@ const waitForAgentTurnContinuationProgress = (signal: AbortSignal | undefined) =
 
 const missingAgentTurnTailIndexError = () =>
   new AgentTransportError({
-    message: 'Agent run HITL response missing x-workflow-stream-tail-index',
+    message: 'Agent turn HITL response missing x-workflow-stream-tail-index',
     cause: 'missing_tail_index'
   })
 

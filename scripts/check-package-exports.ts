@@ -112,6 +112,7 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './classification',
       './client',
       './compaction',
+      './convert-saved-names',
       './loop',
       './loop/testing',
       './oauth',

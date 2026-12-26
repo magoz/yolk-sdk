@@ -1,0 +1,7 @@
+{"_tag":"InputAppended","message":{"_tag":"User","createdAtMs":1781260200000,"author":{"displayName":"Anna"},"content":"Weather in Oslo?"}}
+{"_tag":"HitlResponseAppended","response":{"_tag":"ToolApprovalResponse","requestId":"approval:call_1","toolCallId":"call_1","decision":"approved","source":"user"}}
+{"_tag":"TurnStarted","turnId":"run:1"}
+{"_tag":"TurnCompleted","turnId":"run:1","messages":[{"_tag":"Assistant","parts":[{"_tag":"Text","content":"Looking"},{"_tag":"HostToolCall","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}}}]}]}
+{"_tag":"TurnAwaitingInput","turnId":"run:1","requests":[{"_tag":"ToolApprovalRequest","requestId":"approval:call_1","toolCallId":"call_1","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}}}],"messages":[{"_tag":"Assistant","parts":[{"_tag":"Text","content":"Looking"},{"_tag":"HostToolCall","call":{"id":"call_1","name":"weather","params":{"city":"Oslo"}}}]}]}
+{"_tag":"TurnFailed","turnId":"run:1","error":{"_tag":"AgentError","code":"aborted","message":"Stopped","retryable":false,"abortReason":"max_steps"}}
+{"_tag":"TurnInterrupted","turnId":"run:1"}

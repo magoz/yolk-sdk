@@ -436,6 +436,17 @@ const allowed = {
 }
 
 export const docsAllowances: ReadonlyArray<DocsAllowance> = [
+  { doc: 'docs/adr/0027-step-turn-round.md', token: 'maxTurns', reason: allowed.history },
+  {
+    doc: 'docs/adr/0028-saved-names-follow-code.md',
+    token: 'maxTurns',
+    reason: allowed.history
+  },
+  {
+    doc: 'docs/adr/0028-saved-names-follow-code.md',
+    token: 'MaxTurnsExceeded',
+    reason: allowed.history
+  },
   {
     doc: 'docs/adr/0019-docs-references-and-prose-wrap.md',
     token: 'tools/plan.ts',

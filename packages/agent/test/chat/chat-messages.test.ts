@@ -58,7 +58,7 @@ describe('agent chat messages', () => {
     const chatMessages: ReadonlyArray<AgentChatMessage> = [
       {
         id: 'message-0-user',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'user',
         parts: [
@@ -222,7 +222,7 @@ describe('agent chat messages', () => {
     expect(inputUpdated).toEqual([
       {
         id: 'message-0-assistant',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'assistant',
         parts: [
@@ -268,7 +268,7 @@ describe('agent chat messages', () => {
     expect(secondReady).toEqual([
       {
         id: 'message-0-assistant',
-        roundId: 'turn-0',
+        roundId: 'round-0',
         sequence: 0,
         role: 'assistant',
         parts: [
@@ -520,7 +520,7 @@ describe('agent chat messages', () => {
           ...messages.slice(0, 2),
           {
             id: 'message-2-user',
-            roundId: 'turn-2',
+            roundId: 'round-2',
             sequence: 2,
             role: 'user',
             parts: [
@@ -564,7 +564,7 @@ describe('agent chat messages', () => {
         messages[2],
         {
           id: 'message-3-user',
-          roundId: 'turn-3',
+          roundId: 'round-3',
           sequence: 3,
           role: 'user',
           parts: [
@@ -723,7 +723,7 @@ describe('agent chat messages', () => {
     // Ids are unique in a chat the projection builds; one rebuilt from elsewhere may repeat one.
     const message = (id: string, sequence: number): AgentChatMessage => ({
       id,
-      roundId: 'turn-0',
+      roundId: 'round-0',
       sequence,
       role: 'assistant',
       parts: []
@@ -860,7 +860,7 @@ describe('agent chat messages', () => {
         AgentError.make({ code: 'provider_error', message: 'boom', retryable: true })
       )
 
-      expect(failed.at(-1)?.roundId).toBe('error-turn')
+      expect(failed.at(-1)?.roundId).toBe('error-round')
 
       const ended = applyAgentEventToChatMessages(
         failed,
@@ -924,7 +924,7 @@ describe('agent chat messages', () => {
     it('reads a large chat once per terminal, not once per turn message', () => {
       const history = Array.from({ length: 2_000 }, (_, index): AgentChatMessage => ({
         id: `history-${index}`,
-        roundId: `history-turn-${index}`,
+        roundId: `history-round-${index}`,
         sequence: index,
         role: index % 2 === 0 ? 'user' : 'assistant',
         parts: [AgentChatPart.Text({ id: `history-text-${index}`, content: 'x', state: 'done' })]

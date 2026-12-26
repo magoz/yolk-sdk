@@ -134,22 +134,22 @@ it('continues from tool results', async () => {
   const result = await runVercelAgentWorkflow({
     input: { request: 'request-1', context: 'ctx-1' },
     runModelStep: async input =>
-      input.state.turn === 1
+      input.state.step === 1
         ? {
             done: false,
             messages: ['user', 'assistant'],
             createdMessages: ['assistant'],
             toolCalls: ['tool-a'],
-            usage: { turns: 1 },
-            turn: 1
+            usage: { steps: 1 },
+            step: 1
           }
         : {
             done: true,
             messages: ['user', 'assistant', 'tool-result', 'final'],
             createdMessages: ['assistant', 'tool-result', 'final'],
             toolCalls: [],
-            usage: { turns: 2 },
-            turn: 2
+            usage: { steps: 2 },
+            step: 2
           },
     runToolBatchStep: async input => ({
       messages: ['tool-result'],

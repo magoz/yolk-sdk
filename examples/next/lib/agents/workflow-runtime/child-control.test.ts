@@ -224,7 +224,7 @@ describe('Next child control steps without DB', () => {
         state: {
           request: null,
           createdMessages: [encodedMessage],
-          turn: 2,
+          step: 2,
           usage: await Effect.runPromise(Schema.encodeEffect(AgentUsage)(usage))
         }
       })
@@ -266,9 +266,9 @@ describe('Next child control steps without DB', () => {
       const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(ToolResult)(result))
       expect(decoded.structuredContent).toMatchObject({
         type: 'subagent_accepted',
-        parent_run_id: 'original-parent'
+        parent_turn_id: 'original-parent'
       })
-      expect(decoded.content).toContain('parent_run_id=original-parent')
+      expect(decoded.content).toContain('parent_turn_id=original-parent')
       expect(subagentUsageFromToolResult(decoded)).toBeUndefined()
     }
   })
@@ -279,7 +279,7 @@ describe('Next child control steps without DB', () => {
     const outcome = await runControl(
       persistChildTerminal(launch, {
         status: 'error',
-        state: { request: null, createdMessages: [], turn: 1 }
+        state: { request: null, createdMessages: [], step: 1 }
       })
     )
 
@@ -287,7 +287,7 @@ describe('Next child control steps without DB', () => {
     expect(result.isError).toBe(true)
     expect(result.structuredContent).toMatchObject({
       status: 'error',
-      subagent_run_id: 'subagent:call'
+      subagent_turn_id: 'subagent:call'
     })
   })
   it('commits exactly one result per original call in order and rejects partial/reordered batches', async () => {
@@ -458,7 +458,7 @@ describe('Next child control steps without DB', () => {
           ToolCall.make({
             id: 'status',
             name: 'subagent_status',
-            params: { tool_call_id: 'call', parent_run_id: 'original-parent' }
+            params: { tool_call_id: 'call', parent_turn_id: 'original-parent' }
           }),
           ToolCall.make({
             id: 'wait',
@@ -499,13 +499,49 @@ describe('Next child control steps without DB', () => {
       )
 
       expect(decoded.isError).toBe(true)
-      expect(decoded.content).toBe('Invalid child handle')
+      expect(decoded.content).toContain('Invalid child handle')
     }
 
     expect(await runControl(planWorkflowCall({ context, request: null, call: otherCall }))).toEqual(
       { type: 'normal' }
     )
   })
+
+  it.each(['subagent_status', 'subagent_wait'])(
+    'refuses a %s parent under a name it does not take, and says which it does',
+    async name => {
+      metadata.workflowRunId = 'live-parent'
+
+      const context = await Effect.runPromise(
+        Schema.encodeEffect(WorkflowAgentContext)(WorkflowAgentContext.make({ userId: 'owner' }))
+      )
+
+      // What a model sends that follows an acknowledgement from before `parent_turn_id`. Dropping
+      // the key would look the call up under the current parent: another child, or none.
+      const planned = await runControl(
+        planWorkflowCall({
+          context,
+          request: null,
+          call: {
+            id: 'lookup',
+            name,
+            params: { tool_call_id: 'call', parent_run_id: 'original-parent' }
+          }
+        })
+      )
+
+      expect(planned.type).toBe('result')
+
+      const { content, isError } = await Effect.runPromise(
+        Schema.decodeUnknownEffect(ToolResult)('result' in planned ? planned.result : undefined)
+      )
+
+      expect(isError).toBe(true)
+      expect(content).toContain('Invalid child handle')
+      expect(content).toContain('parent_run_id')
+      expect(content).toContain('parent_turn_id')
+    }
+  )
 
   it('reserves a child launch through an injectable text runtime factory', async () => {
     state = emptyWorkflowRegistry()

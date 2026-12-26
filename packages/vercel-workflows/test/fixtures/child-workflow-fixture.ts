@@ -84,7 +84,7 @@ export async function isolatedChildFixture(token: string, fail: boolean) {
 
 async function fixtureModelStep(input: VercelAgentWorkflowModelStepInput) {
   'use step'
-  const message = `model-${input.state.turn}`
+  const message = `model-${input.state.step}`
   const writer = getWritable<string>().getWriter()
 
   try {
@@ -94,12 +94,12 @@ async function fixtureModelStep(input: VercelAgentWorkflowModelStepInput) {
   }
 
   return {
-    done: input.state.turn === 2,
+    done: input.state.step === 2,
     messages: [...(input.state.messages ?? []), message],
     createdMessages: [...input.state.createdMessages, message],
-    toolCalls: input.state.turn === 1 ? ['tool'] : [],
+    toolCalls: input.state.step === 1 ? ['tool'] : [],
     usage: {},
-    turn: input.state.turn
+    step: input.state.step
   }
 }
 
