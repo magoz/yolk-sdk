@@ -541,6 +541,8 @@ describe('gmail.draft_reply recipients', () => {
     )
   }
 
+  const listInCc = { To: 'me@example.com', Cc: 'class@example.org' }
+
   for (const [name, replyTo, replyAll] of [
     ['none', {}, false],
     ['a blank one', { 'Reply-To': '' }, false],
@@ -548,7 +550,9 @@ describe('gmail.draft_reply recipients', () => {
     ['one that cannot be read', { 'Reply-To': '<parent@example.org' }, false],
     ["the owner's", { 'Reply-To': 'sales@example.com' }, false],
     ['a blank one, with replyAll', { 'Reply-To': '' }, true],
-    ['one that cannot be read, with replyAll', { 'Reply-To': '<parent@example.org' }, true]
+    ['one that cannot be read, with replyAll', { 'Reply-To': '<parent@example.org' }, true],
+    ['a blank one, the list in Cc', { 'Reply-To': '', ...listInCc }, false],
+    ['a blank one, the list in Cc, with replyAll', { 'Reply-To': '', ...listInCc }, true]
   ] as const) {
     it.effect(`answers no list for a contact form's Reply-To: ${name}`, () =>
       Effect.gen(function* () {

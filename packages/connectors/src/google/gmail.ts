@@ -1584,12 +1584,13 @@ const replyRecipients = (
   const replyTo = headerAddresses(original, 'Reply-To')
   const originalTo = headerAddresses(original, 'To')
   const isFromOwner = from.length > 0 && from.every(isOwn)
+  const recipients = withoutOwn([...originalTo, ...headerAddresses(original, 'Cc')])
   const isSent = original.labelIds?.includes('SENT') === true
 
   if (isFromOwner && !isSent && withoutOwn(replyTo).length === 0) {
     const isUnread = replyTo.length === 0 && headerValue(original, 'Reply-To') !== undefined
 
-    if (withoutOwn(originalTo).length > 0 && (isUnread || !replyAll)) return undefined
+    if (recipients.length > 0 && (isUnread || !replyAll)) return undefined
   }
 
   const senders = !isFromOwner
@@ -1599,7 +1600,7 @@ const replyRecipients = (
       : [replyTo, originalTo]
 
   const sender = senders.map(withoutOwn).find(addresses => addresses.length > 0) ?? []
-  const others = replyAll ? withoutOwn([...originalTo, ...headerAddresses(original, 'Cc')]) : []
+  const others = replyAll ? recipients : []
 
   if (sender.length === 0 && others.length === 0)
     return { to: uniqueAddresses(replyTo.length > 0 ? replyTo : from), cc: [] }
