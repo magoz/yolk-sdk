@@ -1562,11 +1562,13 @@ const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
 /**
  * Who a reply is addressed to. `to` is the sender: Reply-To, else From; for a message the owner
  * sent, its To recipients. From alone does not say the owner sent it (a contact form can send as
- * them), so Gmail's `SENT` label does; without it, To is used only when Reply-To and From name
- * nobody else. `replyAll` puts the other To and Cc recipients in `cc`. The owner's own addresses
- * are left out, and used only when the reply would otherwise name nobody (a note to self).
- * Undefined when a message From the owner that Gmail did not send has a Reply-To that names no
- * address: whom it asks to answer is not known, and its To list is not that.
+ * them), Gmail's `SENT` label does. `replyAll` puts the other To and Cc recipients in `cc`. The
+ * owner's own addresses are left out, and used only when the reply would otherwise name nobody (a
+ * note to self).
+ *
+ * Undefined when it is not known whom to answer: a message From the owner that Gmail did not send,
+ * to others, without a Reply-To that names someone else. Its To list is answered only when
+ * `replyAll` asks for everyone and no Reply-To is there unread.
  */
 const replyRecipients = (
   original: GmailMessageOutput,
@@ -1584,10 +1586,11 @@ const replyRecipients = (
   const isFromOwner = from.length > 0 && from.every(isOwn)
   const isSent = original.labelIds?.includes('SENT') === true
 
-  const hasUnreadReplyTo =
-    replyTo.length === 0 && (headerValue(original, 'Reply-To') ?? '').trim() !== ''
+  if (isFromOwner && !isSent && withoutOwn(replyTo).length === 0) {
+    const isUnread = replyTo.length === 0 && headerValue(original, 'Reply-To') !== undefined
 
-  if (isFromOwner && !isSent && hasUnreadReplyTo) return undefined
+    if (withoutOwn(originalTo).length > 0 && (isUnread || !replyAll)) return undefined
+  }
 
   const senders = !isFromOwner
     ? [replyTo, from]
@@ -2447,7 +2450,7 @@ const gmailDraftReplyEnvelope = (
       return ActionResult.failure({
         code: 'gmail_draft_reply_failed',
         message:
-          'Gmail draft reply failed: the Reply-To of the original cannot be read, so it is not known whom to answer. No draft was written. Compose a draft to the right address instead.'
+          'Gmail draft reply failed: the original is From the user but was not sent with this Gmail account, and has no Reply-To naming whom to answer. No draft was written. Compose a draft to the right address instead.'
       })
     }
 

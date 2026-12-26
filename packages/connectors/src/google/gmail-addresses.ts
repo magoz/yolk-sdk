@@ -123,7 +123,10 @@ const textOf = (pieces: ReadonlyArray<HeaderPiece>) =>
     .join('')
     .trim()
 
-/** The text without its comments, nor the space around one: `parent (Mom)@x.org` is one address. */
+/**
+ * The text with each comment as a space, or as nothing beside the at sign: `parent (Mom)@x.org` is
+ * one address, `Al (Mom) al@x.org` two words and none.
+ */
 const withoutComments = (pieces: ReadonlyArray<HeaderPiece>) => {
   let text = ''
   let isAfterComment = false
@@ -132,8 +135,9 @@ const withoutComments = (pieces: ReadonlyArray<HeaderPiece>) => {
     if (piece.kind === 'comment') {
       text = text.trimEnd()
       isAfterComment = true
-    } else if (!isAfterComment || piece.text.trim() !== '') {
-      text += piece.text
+    } else if (!isAfterComment) text += piece.text
+    else if (piece.text.trim() !== '') {
+      text += isMark(piece, '@') || text.endsWith('@') ? piece.text : ` ${piece.text}`
       isAfterComment = false
     }
   }

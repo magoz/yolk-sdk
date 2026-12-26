@@ -415,8 +415,7 @@ immediate permanent deletion, not trash, and claims no backup erasure.
 - A message From the user counts as sent by them only with Gmail's `SENT` label. A contact form that
   sends as the user through another service is answered at its Reply-To. One that sends through the
   user's own Gmail carries the label, so it is answered at its To recipients, if it has others.
-- Nothing is written when the send-as aliases cannot be read, nor for a message From the user that
-  Gmail did not send when its Reply-To cannot be read. After a failure whose
+- Nothing is written when the send-as aliases cannot be read, nor for a message From the user that Gmail did not send, to others, without a Reply-To that names someone else: it is not known whom to answer. `replyAll` answers its list, unless a Reply-To is there that cannot be read. After a failure whose
   `underlying.outcome` is `unknown`, check the drafts before trying again.
 - A mailing list that sets Reply-To to itself gets the reply. Otherwise the reply goes to the person
   who wrote, and `replyAll` puts the list in Cc.

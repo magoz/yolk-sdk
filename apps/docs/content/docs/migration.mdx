@@ -134,7 +134,8 @@ everyone. See [Gmail reply recipients](./integrations/connectors#gmail-reply-rec
 - A write Gmail accepted, whose answer cannot be read or names no draft, now fails with a
   `ConnectorError` whose `underlying.outcome` is `unknown`. Check the drafts before trying again, or
   there may be two.
-- The call fails, and writes nothing, when the send-as aliases cannot be read. The token needs the
+- The call fails, and writes nothing, when it is not known whom to answer (see the guide) or the
+  send-as aliases cannot be read. The token needs the
   scopes of `GoogleGmailDraftReplyOAuthCredentialSlot`.
 - Update tests that expect the other recipients in To.
 

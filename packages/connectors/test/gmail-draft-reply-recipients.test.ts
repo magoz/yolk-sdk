@@ -267,12 +267,6 @@ const cases: ReadonlyArray<Case> = [
     all: { to: [alice], cc: ['class@example.org'] }
   },
   {
-    name: 'a message from the owner that Gmail did not send',
-    original: { From: 'me@example.com', To: alice, Cc: bob },
-    sender: [alice],
-    all: { to: [alice], cc: [bob] }
-  },
-  {
     name: "a sender whose name holds the owner's address",
     original: { From: '"Me <me@example.com>" <notify@example.org>', To: `me@example.com, ${bob}` },
     sender: ['"Me <me@example.com>" <notify@example.org>'],
@@ -333,6 +327,12 @@ const cases: ReadonlyArray<Case> = [
     original: { From: 'John @ Acme, Inc. <john@acme.example>', To: 'me@example.com' },
     sender: ['Inc. <john@acme.example>'],
     all: { to: ['Inc. <john@acme.example>'], cc: [] }
+  },
+  {
+    name: 'a comment between a name and an address without brackets',
+    original: { From: alice, 'Reply-To': 'Al (Mom) al@example.org', To: 'me@example.com' },
+    sender: [alice],
+    all: { to: [alice], cc: [] }
   },
   {
     name: 'a comment before the at sign',
@@ -541,17 +541,19 @@ describe('gmail.draft_reply recipients', () => {
     )
   }
 
-  for (const replyAll of [false, true]) {
-    it.effect(`refuses a contact form whose Reply-To cannot be read, replyAll ${replyAll}`, () =>
+  for (const [name, replyTo, replyAll] of [
+    ['none', {}, false],
+    ['a blank one', { 'Reply-To': '' }, false],
+    ['one of spaces', { 'Reply-To': '  ' }, false],
+    ['one that cannot be read', { 'Reply-To': '<parent@example.org' }, false],
+    ["the owner's", { 'Reply-To': 'sales@example.com' }, false],
+    ['a blank one, with replyAll', { 'Reply-To': '' }, true],
+    ['one that cannot be read, with replyAll', { 'Reply-To': '<parent@example.org' }, true]
+  ] as const) {
+    it.effect(`answers no list for a contact form's Reply-To: ${name}`, () =>
       Effect.gen(function* () {
         const input = { messageId: 'm-1', body: 'Done.', replyAll }
-
-        const original = {
-          From: 'me@example.com',
-          'Reply-To': '<parent@example.org',
-          To: 'class@example.org'
-        }
-
+        const original = { From: 'me@example.com', To: 'class@example.org', ...replyTo }
         const held = makeMailbox({ original, labelIds: ['INBOX'] })
         const streamed = makeMailbox({ original, labelIds: ['INBOX'] })
 
@@ -573,6 +575,19 @@ describe('gmail.draft_reply recipients', () => {
       })
     )
   }
+
+  it.effect(
+    'answers everyone when asked, on a message from the owner that Gmail did not send',
+    () =>
+      Effect.gen(function* () {
+        const original = { From: 'me@example.com', To: alice, Cc: bob }
+
+        expect(yield* reply({ original }, { replyAll: true })).toEqual({
+          recipients: recipientLines([alice], [bob]),
+          output: { to: [alice], cc: [bob] }
+        })
+      })
+  )
 
   // Well under a second; a search from every opening takes minutes.
   it.effect(
@@ -650,6 +665,14 @@ describe('Gmail draft addresses', () => {
           'dan@example.org'
         ].join(', ')
       )
+    })
+  )
+
+  it.effect('never joins a name and an address into one', () =>
+    Effect.gen(function* () {
+      const { envelope } = yield* written(['Al (Mom) al@example.org'])
+
+      expect(envelope[0]).toBe('To: <Al al@example.org>')
     })
   )
 
