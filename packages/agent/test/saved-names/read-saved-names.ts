@@ -32,7 +32,7 @@ const PackageJson = Schema.fromJsonString(
 
 const loopWords = new Set(['turn', 'turns', 'run', 'runs', 'step', 'steps', 'round', 'rounds'])
 
-/** Whether a name uses a word of the loop: `executionTurn` and `max_turns`, not `truncated`. */
+/** Whether a name uses a word of the loop: `executionStep` and `max_steps`, not `truncated`. */
 export const isLoopName = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

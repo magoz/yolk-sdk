@@ -1,0 +1,460 @@
+{
+  "objects": [
+    {
+      "tag": "AgentAwaitingInput",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "messages",
+        "requests",
+        "steps",
+        "streamId",
+        "usage"
+      ]
+    },
+    {
+      "tag": "AgentEnd",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "messages",
+        "steps",
+        "streamId",
+        "usage"
+      ]
+    },
+    {
+      "tag": "AgentError",
+      "names": [
+        "abortReason",
+        "code",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "message",
+        "provider",
+        "responseIssue",
+        "retryable",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "AgentRetry",
+      "names": [
+        "attempt",
+        "createdAtMs",
+        "delayMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "message",
+        "provider",
+        "reason",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "AgentStart",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "streamId"]
+    },
+    {
+      "tag": "AssistantMessage",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "message", "streamId"]
+    },
+    {
+      "tag": "CompactionEnd",
+      "names": [
+        "afterTokens",
+        "beforeTokens",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "strategy",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "CompactionStart",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "strategy", "streamId"]
+    },
+    {
+      "tag": "InputCancelled",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "InputRequested",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "request", "streamId"]
+    },
+    {
+      "tag": "InputSubmitted",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "InteractionCancelled",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "InteractionRequested",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "request", "streamId"]
+    },
+    {
+      "tag": "InteractionSubmitted",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "LLMReasoningDelta",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "reasoningSoFar",
+        "streamId",
+        "text"
+      ]
+    },
+    {
+      "tag": "LLMReasoningReplay",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "replay", "streamId"]
+    },
+    {
+      "tag": "LLMStreamEnd",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "providerStopReason",
+        "step",
+        "streamId",
+        "usageUnavailable"
+      ]
+    },
+    {
+      "tag": "LLMStreamStart",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "step", "streamId"]
+    },
+    {
+      "tag": "LLMTextDelta",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "streamId",
+        "text",
+        "textSoFar"
+      ]
+    },
+    {
+      "tag": "NoTurnDetection",
+      "names": []
+    },
+    {
+      "tag": "NoteMessage",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "message", "streamId"]
+    },
+    {
+      "tag": "ProviderToolResult",
+      "names": [
+        "call",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "result",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "QuestionAnswered",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "QuestionCancelled",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "response", "streamId"]
+    },
+    {
+      "tag": "QuestionRequested",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "request", "streamId"]
+    },
+    {
+      "tag": "RoundDeleted",
+      "names": ["deletedMessageIds", "roundStartMessageId"]
+    },
+    {
+      "tag": "StepEnd",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "reason",
+        "step",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "StepStart",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "step", "streamId"]
+    },
+    {
+      "tag": "SubagentCompleted",
+      "names": [
+        "createdAtMs",
+        "description",
+        "durationMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "model",
+        "parentToolCallId",
+        "status",
+        "streamId",
+        "subagentTurnId",
+        "subagentType",
+        "summary"
+      ]
+    },
+    {
+      "tag": "SubagentStarted",
+      "names": [
+        "createdAtMs",
+        "description",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "model",
+        "parentToolCallId",
+        "streamId",
+        "subagentTurnId",
+        "subagentType"
+      ]
+    },
+    {
+      "tag": "Subagent",
+      "names": ["parentTurnId", "status", "title", "toolCallId"]
+    },
+    {
+      "tag": "ToolApprovalDenied",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "reason",
+        "response",
+        "streamId",
+        "toolCallId"
+      ]
+    },
+    {
+      "tag": "ToolApprovalGranted",
+      "names": [
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "response",
+        "streamId",
+        "toolCallId"
+      ]
+    },
+    {
+      "tag": "ToolApprovalRequested",
+      "names": [
+        "call",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "request",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "ToolExecutionAccepted",
+      "names": [
+        "call",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "result",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "ToolExecutionCompleted",
+      "names": [
+        "call",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "result",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "ToolExecutionError",
+      "names": [
+        "call",
+        "code",
+        "createdAtMs",
+        "eventId",
+        "executionId",
+        "executionStep",
+        "message",
+        "streamId"
+      ]
+    },
+    {
+      "tag": "ToolExecutionStarted",
+      "names": ["call", "createdAtMs", "eventId", "executionId", "executionStep", "streamId"]
+    },
+    {
+      "tag": "ToolInputDelta",
+      "names": ["createdAtMs", "delta", "eventId", "executionId", "executionStep", "id", "streamId"]
+    },
+    {
+      "tag": "ToolInputEnd",
+      "names": ["call", "createdAtMs", "eventId", "executionId", "executionStep", "streamId"]
+    },
+    {
+      "tag": "ToolInputStart",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "id", "name", "streamId"]
+    },
+    {
+      "tag": "TurnAwaitingInput",
+      "names": ["messages", "requests", "turnId"]
+    },
+    {
+      "tag": "TurnCompleted",
+      "names": ["messages", "turnId"]
+    },
+    {
+      "tag": "TurnFailed",
+      "names": ["error", "turnId"]
+    },
+    {
+      "tag": "TurnInterrupted",
+      "names": ["turnId"]
+    },
+    {
+      "tag": "TurnStarted",
+      "names": ["turnId"]
+    },
+    {
+      "tag": "UsageUpdate",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "streamId", "usage"]
+    },
+    {
+      "tag": "UserMessage",
+      "names": ["createdAtMs", "eventId", "executionId", "executionStep", "message", "streamId"]
+    },
+    {
+      "names": ["after", "closed", "hasTurnOutput", "step", "streamId", "turn"]
+    },
+    {
+      "names": [
+        "annotations",
+        "author",
+        "createdAtMs",
+        "id",
+        "instructionsAfter",
+        "interrupted",
+        "note",
+        "parts",
+        "role",
+        "roundId",
+        "sequence",
+        "toolBatch"
+      ]
+    },
+    {
+      "names": [
+        "annotations",
+        "author",
+        "createdAtMs",
+        "id",
+        "instructionsAfter",
+        "interrupted",
+        "parts",
+        "role",
+        "roundId",
+        "sequence",
+        "toolBatch"
+      ]
+    },
+    {
+      "names": ["answer", "calls", "executionId", "output", "status", "step"]
+    },
+    {
+      "names": ["applied", "failed", "input_required", "not_run", "skipped", "unknown"]
+    },
+    {
+      "names": [
+        "assistantDrafts",
+        "finalizedKeys",
+        "seenEventIds",
+        "turnToolCalls",
+        "turnToolResults",
+        "version"
+      ]
+    },
+    {
+      "names": [
+        "background",
+        "description",
+        "parentToolCallId",
+        "status",
+        "subagentTurnId",
+        "subagentType"
+      ]
+    },
+    {
+      "names": [
+        "chatMessages",
+        "executions",
+        "hitlPauses",
+        "seenEventIds",
+        "sessionEvents",
+        "status",
+        "stepStart",
+        "subagents"
+      ]
+    },
+    {
+      "names": ["chatMessages", "executions", "seenEventIds", "stepStart"]
+    },
+    {
+      "names": ["closedThroughStep", "ended", "executions", "retired", "streamId"]
+    },
+    {
+      "names": ["inputTranscription", "instructions", "model", "turnDetection", "voice"]
+    },
+    {
+      "names": ["parentTurnId", "toolCallId"]
+    }
+  ],
+  "values": [
+    "NoTurnDetection",
+    "RoundDeleted",
+    "StepEnd",
+    "StepStart",
+    "TurnAwaitingInput",
+    "TurnCompleted",
+    "TurnFailed",
+    "TurnInterrupted",
+    "TurnStarted",
+    "max_steps",
+    "not_run"
+  ]
+}

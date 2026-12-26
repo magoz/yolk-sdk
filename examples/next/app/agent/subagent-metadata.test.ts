@@ -16,7 +16,7 @@ describe('subagent display metadata', () => {
       subagentMetadata(call({ description: 'Input label', subagent_type: 'explore' }), {
         description: 'Result label',
         subagent_type: false,
-        subagent_run_id: 'run-1',
+        subagent_turn_id: 'run-1',
         started_at_ms: 0,
         ended_at_ms: 25,
         duration_ms: 'invalid',

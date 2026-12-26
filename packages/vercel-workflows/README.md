@@ -278,7 +278,7 @@ and request ids shape them:
   alone. A token that several pauses share (one per run or session) delivers a late duplicate of an
   earlier answer (a client retry, a double submit) to the next pause as its answer. Give every
   `awaitingInput` a token no earlier pause of the run used, for example
-  `hitl:${runId}:${input.turn ?? 0}:${input.hitlResponses?.length ?? 0}` (the model step's number
+  `hitl:${runId}:${input.step ?? 0}:${input.hitlResponses?.length ?? 0}` (the model step's number
   and how many answers the batch already took; a token built only from pending request ids repeats
   when a request re-pends after an invalid answer). Store it with the pending state you persist
   before `AgentAwaitingInput`, and resume the stored pause the answer names (next rule). The loop
@@ -378,10 +378,10 @@ const sequenced =
 eventSequence = sequenced.nextEventSequence
 ```
 
-`encode` turns the event into the JSON object to save, because saved names can differ from the names
-in code (`docs/adr/0026-saved-names.md`): `Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent`
-events, `Effect.succeed` for events that already are JSON objects. If you save the result of
-`sequenceDurableAgentEvent` yourself, pass it the encoded event.
+`encode` turns the event into the JSON object to save and fails on an invalid one:
+`Schema.encodeEffect(AgentEvent)` for `@yolk-sdk/agent` events, `Effect.succeed` for events that
+already are JSON objects. If you save the result of `sequenceDurableAgentEvent` yourself, pass it
+the encoded event.
 
 A rejected write fails with `DurableAgentEventWriteError`: its `message` is the rejection's message
 (or `String(rejection)`), and `cause` is the rejection itself.
@@ -415,8 +415,8 @@ example `${stepId}:${attempt}:${crypto.randomUUID()}`; step bodies are not repla
 needs to compute it again. `TestWorkflowWorld`'s `discardStepExecution` reproduces speculative
 re-execution in tests ([Test Workflow behavior](#test-workflow-behavior)). The sequencer appends it
 to the id and sets it as the event's `executionId` field (removed without it). Every written event
-also carries the `streamId` field, so clients keep each run's steps apart and a terminal event
-closes its own run (never parse either from the id: both contain `:`). Both must be non-empty
+also carries the `streamId` field, so clients keep each turn's steps apart and a terminal event
+closes its own turn (never parse either from the id: both contain `:`). Both must be non-empty
 without surrounding whitespace when `executionId` is set, or sequencing throws; without it, a blank
 or padded `streamId` is only left off the event.
 
@@ -438,33 +438,33 @@ yield * writeDurableAgentEvent({ writer, encode, event, streamId, step, executio
 ```
 
 `@yolk-sdk/agent` clients (`reduceAgentEvents`, `applyAgentEventToChatProjection`, the
-`useAgentChat` reducer) route events by those fields, per run (`streamId`) and step
+`useAgentChat` reducer) route events by those fields, per turn (`streamId`) and step
 (`LLMStreamStart.step`):
 
 - When a newer execution of the same step starts, the older one is superseded: its output is
   provisional and removed (streaming text, its `AssistantMessage`, and each tool call it touched
   that no host event acted on yet), and its later events are dropped. A call or earlier message it
   overwrote through a provider's reused call id is restored.
-- A later step's start, another run's start, a terminal event, a user message or `AgentStart`
+- A later step's start, another turn's start, a terminal event, a user message or `AgentStart`
   settles executions: their output stays and their later events (a losing concurrent execution) are
-  dropped. Only executions of earlier steps or other runs are settled by a start.
-- Only terminal events close a run: after `AgentEnd` or `AgentError` every start in it is stale, and
-  after `AgentAwaitingInput` a start at or below the paused step is (the resumed run starts a higher
-  one). A start for a step older than one its run already started is stale too. A stale start and
-  its later events are dropped. The client records a terminal's run from its `streamId` even when it
-  saw no execution of that run; a terminal without `streamId` closes the runs still streaming.
-  `AgentStart` begins a fresh run, even under a reused `streamId`.
-- At `AgentEnd` and `AgentAwaitingInput`, each step of the run in which a newer execution superseded
-  an older one, and that shows an answer other than the committed one, shows the committed assistant
-  message from the event's `messages` in its place, keeping the state of its tool calls (a completed
-  call stays completed, a pending question stays pending); the shown execution's calls that no host
-  event acted on are removed. The committed answer is the one among `messages` that an execution of
-  the step streamed; when none is found, the final step falls back to the last assistant message and
-  an earlier step keeps what it shows. The step's answer stays in its place (a user message after it
-  stays after it), and a later step's output never changes the messages its executions created.
-  Until that event, a non-final step whose older execution committed while the newer one streamed
-  shows the newer answer, beside the calls the tool batch ran; `AgentError` carries no messages and
-  reconciles nothing (see the limits under "Open cases").
+  dropped. Only executions of earlier steps or other turns are settled by a start.
+- Only terminal events close a turn: after `AgentEnd` or `AgentError` every start in it is stale,
+  and after `AgentAwaitingInput` a start at or below the paused step is (the resumed turn starts a
+  higher one). A start for a step older than one its turn already started is stale too. A stale
+  start and its later events are dropped. The client records a terminal's turn from its `streamId`
+  even when it saw no execution of that turn; a terminal without `streamId` closes the turns still
+  streaming. `AgentStart` begins a fresh turn, even under a reused `streamId`.
+- At `AgentEnd` and `AgentAwaitingInput`, each step of the turn in which a newer execution
+  superseded an older one, and that shows an answer other than the committed one, shows the
+  committed assistant message from the event's `messages` in its place, keeping the state of its
+  tool calls (a completed call stays completed, a pending question stays pending); the shown
+  execution's calls that no host event acted on are removed. The committed answer is the one among
+  `messages` that an execution of the step streamed; when none is found, the final step falls back
+  to the last assistant message and an earlier step keeps what it shows. The step's answer stays in
+  its place (a user message after it stays after it), and a later step's output never changes the
+  messages its executions created. Until that event, a non-final step whose older execution
+  committed while the newer one streamed shows the newer answer, beside the calls the tool batch
+  ran; `AgentError` carries no messages and reconciles nothing (see the limits under "Open cases").
 - Events without `executionId` keep the plain behaviour: the next `LLMStreamStart` only discards
   output still streaming.
 
@@ -473,16 +473,16 @@ Host duties:
 - Upgrade clients and server together: a client before this release ignores the fields and shows
   both executions' output back to back.
 - Use a `streamId` unique per workflow run (for example `workflow:${runId}`), unless the stream
-  emits `AgentStart` at each run: a run's ended state sticks to its `streamId`, so a later run that
-  reuses it without `AgentStart` has every start dropped. With unique `streamId`s, projection hosts
-  that keep one state across runs need nothing more; without `streamId` every run shares one scope,
-  so reset `executions` to `[]` when a new run starts.
+  emits `AgentStart` at each turn: a turn's ended state sticks to its `streamId`, so a later turn
+  that reuses it without `AgentStart` has every start dropped. With unique `streamId`s, projection
+  hosts that keep one state across turns need nothing more; without `streamId` every turn shares one
+  scope, so reset `executions` to `[]` when a new turn starts.
 - Write `AgentError` only from the final failure path (`writeError`), never before a retry: an
-  `AgentError` ends its run for good, and every later start in it is dropped.
-- Feed one state one run at a time: two runs streaming tagged events into one state at once are
-  unsupported (each run's start settles the other's live execution).
+  `AgentError` ends its turn for good, and every later start in it is dropped.
+- Feed one state one turn at a time: two turns streaming tagged events into one state at once are
+  unsupported (each turn's start settles the other's live execution).
 - `reduceAgentEvents` keeps a single draft buffer (`text`, `reasoning`): every `LLMStreamStart`
-  clears it, so a stopped run's unfinished draft is not kept there (the chat projections keep it).
+  clears it, so a stopped turn's unfinished draft is not kept there (the chat projections keep it).
 
 Open cases:
 
@@ -493,15 +493,15 @@ Open cases:
   deterministic `eventId` (de-duplicated by the client) are not affected. A client that connects
   mid-step never saw the executions' starts: each starts its step from its first event
   (`executionStep`), the one seen first counting as the older execution. The committed answer is
-  matched by value among the run's messages, not per step: an uncommitted answer equal to another
-  committed message of the run (same text, same call ids) counts as committed. Providers can reuse
+  matched by value among the turn's messages, not per step: an uncommitted answer equal to another
+  committed message of the turn (same text, same call ids) counts as committed. Providers can reuse
   call ids across steps: the chat projections match a step's tool events only after the latest step
   start they saw (a replayed or late request or tool-batch event for a call that step lacks, or
   holds as another call reusing the id, acts on the earlier part holding the same call, an answer on
   the part holding its request), and `reduceAgentEvents` scopes its tool runs the same way (one run
   per step for a reused id). `AgentStart` and a local submit record a turn start, so a resumed
   turn's tool batch before its next model step stays on the paused call (#352); a host that rebuilds
-  its state from a snapshot and reads the run from a cursor past `AgentStart` marks one itself with
+  its state from a snapshot and reads the turn from a cursor past `AgentStart` marks one itself with
   `markChatTurnStart` / `markAgentTurnStart` (#355). A client that joined mid-step, or rebuilt from
   a snapshot taken mid-step, starts that step from its first tagged event (`executionStep`), and its
   host events find calls in the snapshot as the same call. The limit left: model events without
@@ -510,8 +510,8 @@ Open cases:
   reconciled step ends; the committed answer takes the first part of each of its calls after the
   step's start.
 - A terminal written on a namespaced child stream (for example `workflow:<run>:tool:<ns>`) closes
-  only that stream's run, not the main run's steps. A late start from a losing execution of the main
-  run's paused step is then not fenced by that terminal.
+  only that stream's turn, not the main turn's steps. A late start from a losing execution of the
+  main turn's paused step is then not fenced by that terminal.
 
 ## Terminal barriers
 

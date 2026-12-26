@@ -10,18 +10,18 @@ import {
 import { makeSqliteSql } from './cloudflare-fakes.ts'
 
 // The platform saves step inputs, step results and the run result as they are, and a run can
-// outlive the deployment that started it. Nothing encodes them, so their names in code are the
-// saved names (ADR 0026). Every string here is what canary.196 saved: never edit one. Step results
+// outlive the deployment that started it: a renamed field strands the runs in flight (ADR 0028).
+// Every string here is what the loop saves: change one only in a release that says so. Step results
 // are parsed from strings, so renaming a field in code cannot rename it here.
 
 const modelResult =
-  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","turn":1,"eventSequence":3}'
+  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","step":1,"eventSequence":3}'
 
 const doneModelResult =
-  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","turn":2,"eventSequence":6}'
+  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","step":2,"eventSequence":6}'
 
 const pausedToolsResult =
-  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}}'
+  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4}}'
 
 const toolsResult =
   '{"messages":["result"],"createdMessages":["answer","result"],"usage":"usage","eventSequence":5}'
@@ -81,7 +81,7 @@ describe('workflow state saved names', () => {
       createdMessages: ['answer'],
       toolCalls: ['call'],
       usage: 'usage',
-      turn: 1,
+      step: 1,
       eventSequence: 3
     }
 
@@ -93,7 +93,7 @@ describe('workflow state saved names', () => {
         requests: ['request'],
         messages: ['answer'],
         usage: 'usage',
-        turns: 1,
+        steps: 1,
         eventSequence: 4
       }
     }
@@ -109,14 +109,14 @@ describe('workflow state saved names', () => {
     })
 
     expect(steps).toEqual([
-      '{"context":"context","state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0}}',
-      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":[],"usage":"usage","turn":1,"eventSequence":3}',
-      '{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}',
-      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":["approved"],"usage":"usage","turn":1,"eventSequence":4,"awaitingRequests":["request"]}',
-      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5}}'
+      '{"context":"context","state":{"request":"request","createdMessages":[],"step":1,"eventSequence":0}}',
+      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":[],"usage":"usage","step":1,"eventSequence":3}',
+      '{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4}',
+      '{"context":"context","request":"request","calls":["call"],"createdMessages":["answer"],"hitlResponses":["approved"],"usage":"usage","step":1,"eventSequence":4,"awaitingRequests":["request"]}',
+      '{"context":"context","state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","step":2,"eventSequence":5}}'
     ])
     expect(result).toBe(
-      '{"turns":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"Completed"}'
+      '{"steps":2,"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":2,"eventSequence":6},"_tag":"Completed"}'
     )
   })
 
@@ -124,12 +124,12 @@ describe('workflow state saved names', () => {
     [
       'a model step',
       { model: [], tools: [] },
-      '{"turn":1,"error":{},"state":{"request":"request","createdMessages":[],"turn":1,"eventSequence":0},"_tag":"ModelStepFailed"}'
+      '{"step":1,"error":{},"state":{"request":"request","createdMessages":[],"step":1,"eventSequence":0},"_tag":"ModelStepFailed"}'
     ],
     [
       'a tool batch step',
       { model: [modelResult], tools: [] },
-      '{"turn":1,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":3},"_tag":"ToolBatchStepFailed"}'
+      '{"step":1,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":1,"eventSequence":3},"_tag":"ToolBatchStepFailed"}'
     ],
     [
       'waiting for input',
@@ -138,7 +138,7 @@ describe('workflow state saved names', () => {
         tools: [pausedToolsResult],
         awaitInput: () => Promise.reject(new Error('failed'))
       },
-      '{"turn":1,"error":{},"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":1,"eventSequence":4},"_tag":"AwaitInputFailed"}'
+      '{"step":1,"error":{},"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","steps":1,"eventSequence":4},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":1,"eventSequence":4},"_tag":"AwaitInputFailed"}'
     ],
     [
       'closing the stream',
@@ -147,12 +147,12 @@ describe('workflow state saved names', () => {
         tools: [],
         closeStream: () => Promise.reject(new Error('failed'))
       },
-      '{"turns":2,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","turn":2,"eventSequence":6},"_tag":"CloseStreamFailed"}'
+      '{"steps":2,"error":{},"state":{"request":"request","messages":["request","answer"],"createdMessages":["answer"],"usage":"usage","step":2,"eventSequence":6},"_tag":"CloseStreamFailed"}'
     ],
     [
       'the limit',
       { model: [modelResult], tools: [toolsResult], limits: { maxSteps: 1 } },
-      '{"maxTurns":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","turn":2,"eventSequence":5},"_tag":"MaxTurnsExceeded"}'
+      '{"maxSteps":1,"error":{},"state":{"request":"request","messages":["request","answer","result"],"createdMessages":["answer","result"],"usage":"usage","step":2,"eventSequence":5},"_tag":"MaxStepsExceeded"}'
     ]
   ])('returns the recorded result when %s ends the run', async (_, input, recorded) => {
     const { result } = await savedBy(input)
@@ -161,6 +161,142 @@ describe('workflow state saved names', () => {
   })
 })
 
+// What canary.196 saved: never edit one. The loop reads no old format, so a run that goes on after
+// the upgrade has to fail and say why, never count from a `step` that is not there.
+const oldModelResult =
+  '{"done":false,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":["call"],"usage":"usage","turn":1,"eventSequence":3}'
+
+const oldDoneModelResult =
+  '{"done":true,"messages":["request","answer"],"createdMessages":["answer"],"toolCalls":[],"usage":"usage","turn":2,"eventSequence":6}'
+
+const oldPausedToolsResult =
+  '{"messages":[],"createdMessages":["answer"],"awaitingInput":{"hookToken":"hook","requests":["request"],"messages":["answer"],"usage":"usage","turns":1,"eventSequence":4}}'
+
+/** `result` with one field replaced; `undefined` leaves it out, as JSON does. */
+const withField = (result: string, field: string, value: unknown) =>
+  JSON.stringify({ ...JSON.parse(result), [field]: value })
+
+describe('saved step results of another shape', () => {
+  /** Runs the loop over saved results with retries on, and counts what it did with them. */
+  const run = async (model: string, tools?: string) => {
+    const written: Array<unknown> = []
+    const calls = { model: 0, tools: 0, awaitInput: 0, close: 0 }
+
+    const result = await runVercelAgentWorkflow({
+      input: { request: 'request', context: 'context' },
+      modelStepRetry: { maxAttempts: 3 },
+      toolBatchStepRetry: { maxAttempts: 3 },
+      runModelStep: () => {
+        calls.model += 1
+
+        return Promise.resolve(JSON.parse(model))
+      },
+      runToolBatchStep: () => {
+        calls.tools += 1
+
+        return tools === undefined
+          ? Promise.reject(new Error('unexpected tool batch'))
+          : Promise.resolve(JSON.parse(tools))
+      },
+      awaitInput: () => {
+        calls.awaitInput += 1
+
+        return Promise.reject(new Error('unexpected wait'))
+      },
+      closeStream: () => {
+        calls.close += 1
+
+        return Promise.resolve()
+      },
+      writeError: error => {
+        written.push(error)
+
+        return Promise.resolve()
+      }
+    })
+
+    return { result, written, calls }
+  }
+
+  const refusal = (what: string, field: string) =>
+    `Vercel agent workflow cannot go on: a saved ${what} result has no valid \`${field}\`. An older version may have saved it. Start the run again.`
+
+  it.each([
+    ['canary.196 saved', oldModelResult, 'step'],
+    ['canary.196 saved when it was done', oldDoneModelResult, 'step'],
+    ['that is null', 'null', 'value'],
+    ['with a `step` that is no number', withField(modelResult, 'step', '1'), 'step'],
+    ['with a `step` that is null', withField(modelResult, 'step', null), 'step'],
+    ['with a `step` that is no count', withField(modelResult, 'step', -1), 'step'],
+    [
+      'with an `eventSequence` of text',
+      withField(modelResult, 'eventSequence', '3'),
+      'eventSequence'
+    ],
+    ['without `done`', withField(modelResult, 'done', undefined), 'done'],
+    ['without `toolCalls`', withField(modelResult, 'toolCalls', undefined), 'toolCalls'],
+    ['without `messages`', withField(modelResult, 'messages', undefined), 'messages'],
+    [
+      'without `createdMessages`',
+      withField(modelResult, 'createdMessages', undefined),
+      'createdMessages'
+    ]
+  ])('fails the run on a model step result %s', async (_, saved, field) => {
+    const { result, written, calls } = await run(saved)
+    const error = new Error(refusal('model step', field))
+
+    expect(result).toEqual({
+      _tag: 'ModelStepFailed',
+      step: 1,
+      error,
+      state: { request: 'request', createdMessages: [], step: 1, eventSequence: 0 }
+    })
+    expect(written).toEqual([error])
+    // Not retried: running the model again would not change what is saved.
+    expect(calls).toEqual({ model: 1, tools: 0, awaitInput: 0, close: 0 })
+  })
+
+  it.each([
+    ['canary.196 saved for a pause', oldPausedToolsResult, 'awaitingInput.steps'],
+    [
+      'with an `awaitingInput` of null',
+      withField(toolsResult, 'awaitingInput', null),
+      'awaitingInput'
+    ],
+    ['without `messages`', withField(toolsResult, 'messages', undefined), 'messages'],
+    [
+      'without `createdMessages`',
+      withField(toolsResult, 'createdMessages', undefined),
+      'createdMessages'
+    ],
+    [
+      'with an `eventSequence` of text',
+      withField(toolsResult, 'eventSequence', '5'),
+      'eventSequence'
+    ]
+  ])('fails the run on a tool batch result %s', async (_, saved, field) => {
+    const { result, written, calls } = await run(modelResult, saved)
+    const error = new Error(refusal('tool batch', field))
+
+    expect(result).toEqual({
+      _tag: 'ToolBatchStepFailed',
+      step: 1,
+      error,
+      state: {
+        request: 'request',
+        messages: ['request', 'answer'],
+        createdMessages: ['answer'],
+        usage: 'usage',
+        step: 1,
+        eventSequence: 3
+      }
+    })
+    expect(written).toEqual([error])
+    expect(calls).toEqual({ model: 1, tools: 1, awaitInput: 0, close: 0 })
+  })
+})
+
+// Workflow's own words (its run and step): the names canary.196 stored are the names today.
 describe('Cloudflare workflow run saved names', () => {
   it('reads the rows of a run stored by canary.196', () => {
     const database = new DatabaseSync(':memory:')

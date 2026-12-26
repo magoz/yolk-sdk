@@ -105,7 +105,7 @@ const runRetriedModelStep = async (input: {
       const executionId = executionIdOf(TestWorkflowWorld.getStepMetadata())
       const deltas = outputs[executionIds.length] ?? []
       const isLast = executionIds.length === outputs.length - 1
-      const turn = stepInput.state.turn
+      const step = stepInput.state.step
       const writer = TestWorkflowWorld.getWritable<Uint8Array>().getWriter()
       let eventSequence = stepInput.state.eventSequence ?? 0
 
@@ -117,9 +117,9 @@ const runRetriedModelStep = async (input: {
           writeDurableAgentEvent({
             encode: Effect.succeed,
             writer,
-            event: { _tag: 'LLMStreamStart', turn },
+            event: { _tag: 'LLMStreamStart', step },
             streamId,
-            step: turn,
+            step,
             executionId,
             state: makeDurableAgentEventSequencerState(eventSequence)
           })
@@ -134,7 +134,7 @@ const runRetriedModelStep = async (input: {
               writer,
               event: { _tag: 'LLMTextDelta', text },
               streamId,
-              step: turn,
+              step,
               executionId,
               state: makeDurableAgentEventSequencerState(eventSequence)
             })
@@ -152,7 +152,7 @@ const runRetriedModelStep = async (input: {
             writer,
             event: { _tag: 'AgentEnd' },
             streamId,
-            step: turn,
+            step,
             state: makeDurableAgentEventSequencerState(eventSequence)
           })
         )
@@ -163,7 +163,7 @@ const runRetriedModelStep = async (input: {
           createdMessages: [],
           toolCalls: [],
           usage: {},
-          turn,
+          step,
           eventSequence: end.nextEventSequence
         }
       } finally {

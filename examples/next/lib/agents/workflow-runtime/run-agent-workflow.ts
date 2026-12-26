@@ -140,7 +140,7 @@ async function orchestrateAgentWorkflowTools(
         createdMessages: [],
         usage: undefined,
         eventSequence: 0,
-        eventNamespace: `${input.turn ?? 0}:${index}`
+        eventNamespace: `${input.step ?? 0}:${index}`
       }
 
       const eligible = await executableWorkflowCallStep(call, prepared.executableIds ?? [])

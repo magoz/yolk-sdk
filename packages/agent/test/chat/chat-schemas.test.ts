@@ -185,7 +185,7 @@ describe('chat projection Schemas', () => {
 
       const message: AgentChatMessage = {
         id: 'message-1-assistant',
-        roundId: 'turn-1',
+        roundId: 'round-1',
         sequence: 1,
         role: 'assistant',
         createdAtMs: 3,

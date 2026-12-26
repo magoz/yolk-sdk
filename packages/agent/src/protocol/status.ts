@@ -103,7 +103,7 @@ export const SubagentStatusEntry = Schema.Struct({
   /** The host accepted it as background work; its status comes from the host from then on. */
   background: Schema.Boolean,
   status: AgentStatus
-}).pipe(Schema.encodeKeys({ subagentTurnId: 'subagentRunId' }))
+})
 
 export type SubagentStatusEntry = typeof SubagentStatusEntry.Type
 

@@ -58,7 +58,7 @@ Cloudflare app for the Yolk durable agent runtime.
 - Use bootstrap-injected skillsets or generated fallback; never add Node filesystem adapters to
   Worker/DO code.
 - Prefer typed protocol events over app-local render models.
-- Persist runtime append logs, encoded (`makeRuntimeEventLogStorage`, ADR 0026); replay protocol
+- Persist runtime append logs, encoded (`makeRuntimeEventLogStorage`, ADR 0028); replay protocol
   transcripts via `@yolk-sdk/agent/runtime` helpers.
 - Keep Cloudflare error mapping in `src/cloudflare-error.ts` and cover adapter-only mappings in
   `test/`.

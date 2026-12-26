@@ -35,14 +35,15 @@ Keep provider calls, tool execution, persistence, telemetry, and Effect runtimes
 
 | Callback           | Directive                      | Input                                                                                     | Output                                                                                 |
 | ------------------ | ------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `runModelStep`     | `'use step'`                   | `{ context, state }`                                                                      | model result with `done`, `messages`, `createdMessages`, `toolCalls`, `usage`, `turn`  |
-| `runToolBatchStep` | step or workflow orchestration | `{ context, request, calls, createdMessages, hitlResponses, usage, turn, eventSequence }` | tool results, `awaitingInput`, or a wire-safe partial-progress `failure`               |
+| `runModelStep`     | `'use step'`                   | `{ context, state }`                                                                      | model result with `done`, `messages`, `createdMessages`, `toolCalls`, `usage`, `step`  |
+| `runToolBatchStep` | step or workflow orchestration | `{ context, request, calls, createdMessages, hitlResponses, usage, step, eventSequence }` | tool results, `awaitingInput`, or a wire-safe partial-progress `failure`               |
 | `awaitInput`       | workflow body                  | awaiting-input payload                                                                    | one host-decoded HITL response that the package appends to accumulated `hitlResponses` |
 | `closeStream`      | `'use step'`                   | none                                                                                      | closes the writer only; `AgentEnd` is written before it by the final model step        |
 | `writeError`       | `'use step'`                   | unknown error                                                                             | writes safe final error and closes failure stream; best-effort, not retried            |
 
-In this state and in every step and run result, `turn` is the number of the model step and `turns` how
-many ran. The platform saves these objects as they are, so the fields keep the names stored runs have.
+In this state and in every step and run result, `step` is the number of the model step and `steps` how
+many ran. The platform saves these objects as they are, so let runs end before you upgrade to a release
+that [renames one](../migration#next-canary-saved-names-follow-code).
 
 ## Model step
 
@@ -172,18 +173,18 @@ host-owned recovery handle. See the [callback signatures](../api-reference/workf
 
 `runVercelAgentWorkflow` returns `VercelAgentWorkflowRunResult` values from
 `@yolk-sdk/vercel-workflows` (`Data.taggedEnum` plain objects, `_tag` last). Construct or match
-with `VercelAgentWorkflowRunResult.Completed({ turns, state })` and siblings, or
+with `VercelAgentWorkflowRunResult.Completed({ steps, state })` and siblings, or
 `VercelAgentWorkflowRunResult.$is('Completed')`. `settleWorkflowStep` returns
 `WorkflowStepResult.Success({ value })` / `WorkflowStepResult.Failure({ error })`.
 
 | Tag                   | Meaning                                                   |
 | --------------------- | --------------------------------------------------------- |
 | `Completed`           | model ended and `closeStream` succeeded                   |
-| `ModelStepFailed`     | model step exhausted retries                              |
-| `ToolBatchStepFailed` | tool batch step exhausted retries                         |
+| `ModelStepFailed`     | model step exhausted retries, or its result is not valid  |
+| `ToolBatchStepFailed` | tool batch exhausted retries, or its result is not valid  |
 | `AwaitInputFailed`    | final HITL hook/resume failure; unlike a successful pause |
 | `CloseStreamFailed`   | terminal model step succeeded but every close failed      |
-| `MaxTurnsExceeded`    | loop exceeded `maxSteps`                                  |
+| `MaxStepsExceeded`    | loop exceeded `maxSteps`                                  |
 
 ## Retry policy
 

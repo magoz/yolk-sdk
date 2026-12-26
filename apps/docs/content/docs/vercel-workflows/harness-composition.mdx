@@ -139,7 +139,7 @@ host also owns:
   `awaitingInput`)
 
 This is not current Next policy. Next keeps the finalized collector visible in the model step.
-Workflow loop state is transcript, usage, `turn` (the model step's number), sequence, and `done`. It is not a harness recovery
+Workflow loop state is transcript, usage, `step` (the model step's number), sequence, and `done`. It is not a harness recovery
 checkpoint.
 
 Fragment. `hostPersistCompacted`, `hostScheduleRetry`, `hostLoopLayer`, and `hostCheckpoint` are

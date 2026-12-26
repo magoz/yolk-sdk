@@ -56,7 +56,7 @@ const makeSessionStoreLayer = (db: HostSessionDb) =>
 
 `HostSessionDb` is app-owned. It should persist `RuntimeSessionEventLog` rows or an equivalent append-only representation.
 
-Encode each event when you save it and decode it when you load it. This release keeps the stored names (`RunStarted`, `runId`) while code uses others (`TurnStarted`, `turnId`), so an event saved as it is in code can become unreadable:
+Encode each event when you save it and decode it when you load it. Events saved by canary.197 or before have other names: [convert them once](../migration#next-canary-saved-names-follow-code).
 
 ```ts
 import * as Schema from 'effect/Schema'

@@ -1,7 +1,6 @@
 import { Context, Data, Effect, Layer, Match, Option, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import { AgentError, AgentMessage, HitlRequest, HitlResponse } from '@yolk-sdk/agent/protocol'
-import { savedTag } from '../protocol/saved-names.ts'
 import { SessionConflictError, SessionNotFoundError } from './error.ts'
 import type { SessionLoadError, SessionSaveError } from './error.ts'
 
@@ -20,41 +19,41 @@ export class HitlResponseAppended extends Schema.TaggedClass<HitlResponseAppende
 
 export class TurnStarted extends Schema.Opaque<TurnStarted>()(
   Schema.Struct({
-    _tag: savedTag('TurnStarted', 'RunStarted'),
+    _tag: Schema.tag('TurnStarted'),
     turnId: Schema.String
-  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+  })
 ) {}
 
 export class TurnCompleted extends Schema.Opaque<TurnCompleted>()(
   Schema.Struct({
-    _tag: savedTag('TurnCompleted', 'RunCompleted'),
+    _tag: Schema.tag('TurnCompleted'),
     turnId: Schema.String,
     messages: Schema.Array(AgentMessage)
-  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+  })
 ) {}
 
 export class TurnAwaitingInput extends Schema.Opaque<TurnAwaitingInput>()(
   Schema.Struct({
-    _tag: savedTag('TurnAwaitingInput', 'RunAwaitingInput'),
+    _tag: Schema.tag('TurnAwaitingInput'),
     turnId: Schema.String,
     requests: Schema.NonEmptyArray(HitlRequest),
     messages: Schema.Array(AgentMessage)
-  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+  })
 ) {}
 
 export class TurnFailed extends Schema.Opaque<TurnFailed>()(
   Schema.Struct({
-    _tag: savedTag('TurnFailed', 'RunFailed'),
+    _tag: Schema.tag('TurnFailed'),
     turnId: Schema.String,
     error: AgentError
-  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+  })
 ) {}
 
 export class TurnInterrupted extends Schema.Opaque<TurnInterrupted>()(
   Schema.Struct({
-    _tag: savedTag('TurnInterrupted', 'RunInterrupted'),
+    _tag: Schema.tag('TurnInterrupted'),
     turnId: Schema.String
-  }).pipe(Schema.encodeKeys({ turnId: 'runId' }))
+  })
 ) {}
 
 export const RuntimeSessionEvent = Schema.Union([

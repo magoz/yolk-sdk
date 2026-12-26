@@ -471,7 +471,7 @@ describe('notes in the chat projection', () => {
     Effect.gen(function* () {
       const codec = Schema.toCodecJson(AgentChatMessageSchema)
 
-      const saved = { id: 'm', turnId: 't', sequence: 0, role: 'note', parts: [] }
+      const saved = { id: 'm', roundId: 'r', sequence: 0, role: 'note', parts: [] }
 
       const decode = (message: unknown) =>
         Schema.decodeUnknownEffect(codec)(message).pipe(Effect.result)

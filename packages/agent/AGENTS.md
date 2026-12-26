@@ -18,10 +18,18 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   type imports included (boundary rule, `test/chat/entry.test.ts`). `src/react/index.ts` re-exports
   it whole (`export *`) and adds only `useAgentChat` and its transport types; React-free chat code
   never goes in `src/react`.
-- Saved names are fixed (ADR 0026): what is saved or sent goes through its Schema's encode, never a
-  plain `JSON.stringify`, so code can use other names. State without a Schema (the ADR lists it)
-  keeps its names in code. `test/saved-names/recorded/` holds what canary.196 saved; only ever add
-  lines.
+- Saved names are the names in code (ADR 0028): never map one to another (`Schema.encodeKeys`), and
+  read no old format. Renaming a field, tag or id format of what is saved or sent strands stored
+  data, so it needs a decision and a conversion. What is saved or sent goes through its Schema's
+  encode, never a plain `JSON.stringify`. `test/saved-names/recorded/current/` holds what the code
+  saves; only ever add lines.
+- `src/convert-saved-names` (`@yolk-sdk/agent/convert-saved-names`) converts what canary.196 and
+  canary.197 saved, once, in a host's migration. No other code imports it (boundary rule). It goes
+  by tag and position (a chat message's `note` by its `role`), and tells a subagent's
+  `structuredContent` by the SDK's own checks: the call's `subagent:<call id>` with the `type`, or
+  every field of a finished result. A look-alike stays as it is; the host names exceptions with
+  `isSubagentContent`. It refuses what is already new or neither format. Its Schemas are today's, so
+  a new required field makes it refuse old data: give it that field or delete it.
 - Chat state Schemas live in `src/chat/chat-schemas.ts` (the list is there; the generic
   `AgentExecutionsSchema(output)` sits in `client/executions.ts` beside its hand-written type): the
   chat types are derived from them (change the Schema, never a hand-written copy). Naming, stated
@@ -1116,9 +1124,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   guaranteed to reach the provider.
 - Keep logical `subagent:<callId>` identity independent of physical run ids. Status/wait
   observations use their own tool-call ids and must not duplicate original usage accounting. Host
-  results marked `type: 'subagent_observation'` with the matching logical `subagent_run_id` suppress
-  child completion (not tool completion); uncertainty/budget exhaustion must not claim a terminal
-  outcome.
+  results marked `type: 'subagent_observation'` with the matching logical `subagent_turn_id`
+  suppress child completion (not tool completion); uncertainty/budget exhaustion must not claim a
+  terminal outcome.
 - Existing inline registrations do not advertise background execution and retain final-result
   compatibility.
 

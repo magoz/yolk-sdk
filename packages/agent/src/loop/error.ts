@@ -143,8 +143,7 @@ export const agentLoopErrorToAgentError = (error: AgentLoopError): AgentError =>
     Match.tag('AbortError', current =>
       AgentError.make({
         code: 'aborted',
-        // Saved and read by models, so it keeps the saved name of the reason (ADR 0026).
-        message: `Agent run aborted: ${current.reason === 'max_steps' ? 'max_turns' : current.reason}`,
+        message: `Agent turn aborted: ${current.reason}`,
         retryable: current.reason === 'system',
         abortReason: current.reason
       })

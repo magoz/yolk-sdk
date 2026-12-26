@@ -562,7 +562,7 @@ describe('subagent tool', () => {
       toolCallId: 'call_1',
       content: '<subagent_result>\nFound docs.\n</subagent_result>',
       structuredContent: {
-        subagent_run_id: 'subagent:call_1',
+        subagent_turn_id: 'subagent:call_1',
         subagent_type: 'explore',
         description: 'Find docs',
         duration_ms: 150,
@@ -570,7 +570,7 @@ describe('subagent tool', () => {
         model: 'test-model',
         reasoning_effort: 'high',
         usage: { input: { total: 120 }, output: { total: 30 } },
-        turns: 4
+        steps: 4
       }
     })
     expect(subagentUsageFromToolResult(result)).toEqual(
@@ -582,7 +582,7 @@ describe('subagent tool', () => {
           toolCallId: 'call_other',
           content: 'Other tool.',
           structuredContent: {
-            subagent_run_id: 'unrelated-run',
+            subagent_turn_id: 'unrelated-run',
             subagent_type: 'general',
             usage: { input: { total: 500 }, output: { total: 100 } }
           }
@@ -725,7 +725,7 @@ describe('subagent tool', () => {
     expect(result.structuredContent).toMatchObject({
       status: 'error',
       usage: { input: { total: 200 }, output: { total: 50 } },
-      turns: 2,
+      steps: 2,
       error: {
         code: 'context_overflow',
         retryable: false,

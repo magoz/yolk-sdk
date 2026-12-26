@@ -62,6 +62,7 @@ import { answersHitlRequest, WorkflowHitlPause } from '@/lib/services/agent-work
 
 import { addWorkflowToolResultUsage } from './workflow-tool-usage'
 
+import { decodeSavedStep } from './saved-step'
 import { AgentWorkflowStepError, workflowErrorEvent, workflowStepError } from './workflow-error'
 import { assertChildAdmission, workflowRuntime, WorkflowAgentContext } from './child-control'
 import { agentWorkflowHitlHookToken } from './workflow-contract'
@@ -254,7 +255,7 @@ const workflowAwaitingInput = (input: {
       requests: yield* Effect.forEach(input.event.requests, request => encodeHitlRequest(request)),
       messages: yield* Effect.forEach(input.event.messages, message => encodeMessage(message)),
       usage: yield* encodeUsage(input.event.usage),
-      turns: input.event.steps,
+      steps: input.event.steps,
       eventSequence: input.eventSequence
     }
   })
@@ -273,6 +274,7 @@ export async function runAgentWorkflowModelStep(input: {
 
   return await Effect.runPromise(
     Effect.gen(function* () {
+      const step = yield* decodeSavedStep(input.state.step)
       const request = yield* decodeStepRequest(input.state)
       yield* validateAgentRouteImages(request)
       yield* validateAgentRouteDocuments(request)
@@ -304,7 +306,7 @@ export async function runAgentWorkflowModelStep(input: {
           reasoningEffort: runtime.input.reasoningEffort ?? runtime.config.reasoningEffort,
           capabilities: runtime.config.capabilities,
           model: runtime.config.model,
-          step: input.state.turn
+          step
         }),
         {
           initialUsage,
@@ -313,7 +315,7 @@ export async function runAgentWorkflowModelStep(input: {
               writer,
               event,
               workflowRunId,
-              step: input.state.turn,
+              step,
               eventSequence,
               executionId
             })
@@ -359,11 +361,11 @@ export async function runAgentWorkflowModelStep(input: {
           writer,
           event: AgentEnd.make({
             messages: nextCreatedMessages,
-            steps: input.state.turn,
+            steps: step,
             usage: currentUsage
           }),
           workflowRunId,
-          step: input.state.turn,
+          step,
           eventSequence
         })
       }
@@ -378,7 +380,7 @@ export async function runAgentWorkflowModelStep(input: {
         ),
         toolCalls: yield* Effect.forEach(currentToolCalls, call => encodeToolCall(call)),
         usage: yield* encodeUsage(currentUsage),
-        turn: input.state.turn,
+        step,
         eventSequence: nextEventSequence
       }
     }).pipe(
@@ -397,7 +399,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
   readonly hitlResponses?: ReadonlyArray<unknown>
   readonly awaitingRequests?: ReadonlyArray<unknown> | undefined
   readonly usage?: unknown
-  readonly turn?: number
+  readonly step?: number
   readonly eventSequence?: number | undefined
   readonly preflightOnly?: boolean
   readonly result?: unknown
@@ -421,6 +423,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
 
   const result = await Effect.runPromiseExit(
     Effect.gen(function* () {
+      const step = yield* decodeSavedStep(input.step)
       const request = yield* Schema.decodeUnknownEffect(AgentRouteRequest)(input.request)
       const calls = yield* Schema.decodeUnknownEffect(Schema.Array(ToolCall))(input.calls)
       const createdMessages = yield* decodeMessages(input.createdMessages)
@@ -429,7 +432,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
       // Unique per pause: a batch pauses again only after it took one more answer.
       const hookToken = agentWorkflowHitlHookToken({
         runId: workflowRunId,
-        step: input.turn ?? 0,
+        step,
         answers: hitlResponses.length
       })
 
@@ -497,7 +500,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
         awaitingRequests,
         model: runtime.config.model,
         createdMessages,
-        step: input.turn,
+        step,
         usage
       })
 
@@ -567,7 +570,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
                     // names the pause by it when it answers.
                     pauseId: durableAgentEventId({
                       streamId: workflowEventStreamId(eventRunId),
-                      step: input.turn ?? 0,
+                      step,
                       eventSequence: sequence
                     }),
                     hookToken,
@@ -583,7 +586,7 @@ export async function runAgentWorkflowToolBatchStep(input: {
                 writer,
                 event,
                 workflowRunId: eventRunId,
-                step: input.turn ?? 0,
+                step,
                 eventSequence
               })
             ),
@@ -799,7 +802,7 @@ export async function startWorkflowChildToolStep(input: {
   readonly context: unknown
   readonly request: unknown
   readonly call: unknown
-  readonly turn?: number
+  readonly step?: number
   readonly eventNamespace: string
   readonly childModel: string | null
 }) {
@@ -808,6 +811,7 @@ export async function startWorkflowChildToolStep(input: {
 
   return await Effect.runPromise(
     Effect.gen(function* () {
+      const step = yield* decodeSavedStep(input.step)
       const context = yield* Schema.decodeUnknownEffect(WorkflowAgentContext)(input.context)
       yield* assertChildAdmission(context, workflowRunId)
       const call = yield* Schema.decodeUnknownEffect(ToolCall)(input.call)
@@ -838,7 +842,7 @@ export async function startWorkflowChildToolStep(input: {
           writer,
           event,
           workflowRunId: `${workflowRunId}:tool:${input.eventNamespace}`,
-          step: input.turn ?? 0,
+          step,
           eventSequence
         })
 

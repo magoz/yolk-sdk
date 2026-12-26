@@ -29,7 +29,7 @@ describe('background subagent contract', () => {
     Effect.gen(function* () {
       const result = makeSubagentAcceptedToolResult({
         callId: child.id,
-        workflowRunId: 'physical-child'
+        hostRunId: 'physical-child'
       })
 
       const events = yield* runToolBatch({ calls: [child] }).pipe(
@@ -60,7 +60,7 @@ describe('background subagent contract', () => {
     Effect.gen(function* () {
       const result = makeSubagentAcceptedToolResult({
         callId: child.id,
-        workflowRunId: 'physical-child'
+        hostRunId: 'physical-child'
       })
 
       const events = yield* runToolBatch({ calls: [child] }).pipe(
@@ -79,8 +79,8 @@ describe('background subagent contract', () => {
         'ToolExecutionCompleted'
       ])
       expect(result.structuredContent).toMatchObject({
-        subagent_run_id: 'subagent:child-call',
-        workflow_run_id: 'physical-child'
+        subagent_turn_id: 'subagent:child-call',
+        host_run_id: 'physical-child'
       })
       expect(subagentUsageFromToolResult(result)).toBeUndefined()
       expect(result.content).toContain('not completed')
@@ -101,7 +101,7 @@ describe('background subagent contract', () => {
             isError: true,
             structuredContent: {
               type: 'subagent_observation',
-              subagent_run_id: turnId,
+              subagent_turn_id: turnId,
               done: false,
               result: { usage: { input: { total: 12 }, output: { total: 4 } } }
             }

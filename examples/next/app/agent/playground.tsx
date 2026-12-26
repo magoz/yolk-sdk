@@ -801,7 +801,7 @@ export function AgentPlayground({
                 ...state.chatMessages,
                 {
                   id: 'draft-user',
-                  roundId: 'draft-user-turn',
+                  roundId: 'draft-user-round',
                   sequence: -1,
                   role: 'user',
                   parts: [

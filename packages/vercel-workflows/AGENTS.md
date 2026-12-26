@@ -67,9 +67,11 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   frees the token at once (Vercel records it at the next suspension).
 - Durable event helpers are pure/Effect-native: `sequenceDurableAgentEvent`,
   `writeDurableAgentEvent`, and `commitThenWriteTerminalEvent`; hosts own storage policy.
-- Saved names are fixed (ADR 0026): `writeDurableAgentEvent` requires the host's `encode`, and the
-  step input, step result and run result types have no Schema, so never rename their fields
-  (`test/saved-names.test.ts`).
+- Saved names are the names in code (ADR 0028): `writeDurableAgentEvent` requires the host's
+  `encode`, and the platform saves the step input, step result and run result as they are, so
+  renaming a field fails the runs in flight (`test/saved-names.test.ts`). The loop checks every step
+  result's shape before it reads it (`refuseInvalidResult`): a new field it counts, spreads or
+  returns joins the checks, and a check never looks for an old name.
 - Host-provided durable `streamId`s must be scoped to one independent run/session; clients de-dupe
   by `eventId`, so duplicate ids across runs drop legitimate live events.
 - Every execution of a step starts from the same `eventSequence`, so every event a model call
@@ -78,10 +80,10 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   `${stepId}:${attempt}:${crypto.randomUUID()}`, never `${stepId}:${attempt}` alone: Workflow 5.8
   speculative execution re-runs a discarded body under the same attempt; non-empty, trimmed, or
   sequencing throws). The sequencer appends it to the id and sets the event's `executionId` field
-  and `executionTurn` (its `step`, a non-negative safe integer or sequencing throws; it must equal
+  and `executionStep` (its `step`, a non-negative safe integer or sequencing throws; it must equal
   the model call's `LLMStreamStart.step`: clients that missed the start start the step from it, and
   a lower step drops the execution as stale), both removed without it, and, on every event,
-  `streamId` (so a terminal event closes its own run), which `@yolk-sdk/agent` clients route by;
+  `streamId` (so a terminal event closes its own turn), which `@yolk-sdk/agent` clients route by;
   without it a re-execution's different answer reuses the first one's ids and de-dupe splices them.
   Host events (promoted user messages, the terminal event written after the commit) never carry it,
   and a receipt replay rewrites only that terminal event. Without it ids are unchanged. Tool-batch
@@ -111,7 +113,7 @@ Vercel Workflow-backed agent loop primitives. Package stays Vercel-specific but 
   (`resolveTools(..., { ledger })` from `@yolk-sdk/agent/tools`) in their tool-batch steps; this
   package never builds tool sets or imports agent protocol, so it carries no ledger wiring.
 - `runVercelAgentWorkflow` returns structured terminal status (`Completed`, step failures,
-  `AwaitInputFailed`, `CloseStreamFailed`, `MaxTurnsExceeded`) even after writing errors.
+  `AwaitInputFailed`, `CloseStreamFailed`, `MaxStepsExceeded`) even after writing errors.
 - Destructure callback config before invoking workflow steps/hooks; hook suspension may serialize
   functions otherwise.
 - Test observable runtime contract, not Vercel SDK implementation details.

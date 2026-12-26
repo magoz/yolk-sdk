@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Cause, Effect, Exit } from 'effect'
 import {
   commitThenWriteTerminalEvent,
@@ -9,7 +9,8 @@ import {
 } from '../src/workflow.ts'
 import {
   CommitThenWriteTerminalEventResult,
-  DurableAgentEventWriteError
+  DurableAgentEventWriteError,
+  type DurableAgentEvent
 } from '../src/workflow-events.ts'
 
 describe('durable workflow agent events', () => {
@@ -34,13 +35,13 @@ describe('durable workflow agent events', () => {
       text: 'hej',
       eventId: 'workflow:run-1:2:3:step-1:1',
       executionId: 'step-1:1',
-      executionTurn: 2,
+      executionStep: 2,
       streamId: 'workflow:run-1'
     })
     expect(sequenced('step-1:2').event.eventId).toBe('workflow:run-1:2:3:step-1:2')
     expect(sequenced(undefined).event.eventId).toBe('workflow:run-1:2:3')
     expect(Object.hasOwn(sequenced(undefined).event, 'executionId')).toBe(false)
-    expect(Object.hasOwn(sequenced(undefined).event, 'executionTurn')).toBe(false)
+    expect(Object.hasOwn(sequenced(undefined).event, 'executionStep')).toBe(false)
     expect(sequenced('step-1:1').nextEventSequence).toBe(4)
   })
 
@@ -49,7 +50,7 @@ describe('durable workflow agent events', () => {
       _tag: 'LLMTextDelta',
       text: 'hej',
       executionId: 'old',
-      executionTurn: 9,
+      executionStep: 9,
       streamId: 'other'
     }
 
@@ -76,7 +77,7 @@ describe('durable workflow agent events', () => {
     })
 
     expect(tagged.event.executionId).toBe('step-1:2')
-    expect(tagged.event.executionTurn).toBe(1)
+    expect(tagged.event.executionStep).toBe(1)
     expect(tagged.event.streamId).toBe('workflow:run-1')
 
     // A tagged event names its step, so the step must be one a client can start.
@@ -303,16 +304,52 @@ describe('durable workflow agent events', () => {
     )
   })
 
-  it('takes an encoded event only: a decoded one can hold executionStep', () => {
-    const decoded = { _tag: 'LLMTextDelta', text: 'hej', executionStep: 1 }
+  it('types the fields the sequencer owns by what it does with them, not by the event', () => {
+    type Saved =
+      | {
+          readonly _tag: 'A'
+          readonly text: string
+          readonly eventId: 'old'
+          readonly executionId: string
+          readonly executionStep: number
+          readonly streamId: string
+          readonly createdAtMs: number
+        }
+      | { readonly _tag: 'B'; readonly usage: number }
 
-    sequenceDurableAgentEvent({
+    const saved: Saved = {
+      _tag: 'A',
+      text: 'hej',
+      eventId: 'old',
+      executionId: 'old',
+      executionStep: 1,
+      streamId: 'old',
+      createdAtMs: 1
+    }
+
+    const { event } = sequenceDurableAgentEvent<Saved>({
       state: makeDurableAgentEventSequencerState(),
-      streamId: 'workflow:run-1',
+      streamId: ' blank ',
       step: 1,
-      // @ts-expect-error `executionStep` is the name in code; saved events have `executionTurn`.
-      event: decoded
+      event: saved
     })
+
+    expect(event).toEqual({ _tag: 'A', text: 'hej', eventId: ' blank :1:0', createdAtMs: 1 })
+
+    expectTypeOf(event).toEqualTypeOf<DurableAgentEvent<Saved>>()
+
+    // Read from the member that has the fields: over the union, the other one hides a wrong type.
+    type A = Extract<typeof event, { readonly _tag: 'A' }>
+
+    expectTypeOf<A['eventId']>().toEqualTypeOf<string>()
+    expectTypeOf<A['executionId']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<A['executionStep']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<A['streamId']>().toEqualTypeOf<string | undefined>()
+    // Each member keeps its own fields: a union is not reduced to what its members share.
+    expectTypeOf<A['text']>().toEqualTypeOf<string>()
+    expectTypeOf<Extract<typeof event, { readonly _tag: 'B' }>['usage']>().toEqualTypeOf<number>()
+    // Kept from the event unless the input sets it.
+    expectTypeOf<A['createdAtMs']>().toEqualTypeOf<number>()
   })
 
   it('writes the encoded event, never the event as it is in code', async () => {
@@ -334,19 +371,19 @@ describe('durable workflow agent events', () => {
         event: { step: 1 }
       })
 
-    const result = await Effect.runPromise(write(event => Effect.succeed({ turn: event.step })))
+    const result = await Effect.runPromise(write(event => Effect.succeed({ encoded: event.step })))
     const failure = await Effect.runPromise(write(() => Effect.fail('invalid')).pipe(Effect.flip))
 
     writer.releaseLock()
 
     expect(result.event).toEqual({
-      turn: 1,
+      encoded: 1,
       eventId: 'workflow:run-1:1:0',
       streamId: 'workflow:run-1'
     })
     expect(failure).toBe('invalid')
     expect(chunks.map(chunk => new TextDecoder().decode(chunk))).toEqual([
-      '{"turn":1,"eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
+      '{"encoded":1,"eventId":"workflow:run-1:1:0","streamId":"workflow:run-1"}\n'
     ])
   })
 
@@ -368,14 +405,14 @@ describe('durable workflow agent events', () => {
         state: makeDurableAgentEventSequencerState(4),
         streamId: 'workflow:run-1',
         step: 1,
-        event: { _tag: 'LLMStreamEnd', turn: 1, usageUnavailable: true }
+        event: { _tag: 'LLMStreamEnd', step: 1, usageUnavailable: true }
       })
     )
 
     writer.releaseLock()
 
     expect(chunks.map(chunk => new TextDecoder().decode(chunk))).toEqual([
-      '{"_tag":"LLMStreamEnd","turn":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}\n'
+      '{"_tag":"LLMStreamEnd","step":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}\n'
     ])
   })
 

@@ -1,0 +1,71 @@
+{
+  "chatMessages": [
+    {
+      "id": "message-0-user",
+      "roundId": "round-0",
+      "sequence": 0,
+      "createdAtMs": 1781260200000,
+      "author": { "displayName": "Anna" },
+      "parts": [
+        {
+          "_tag": "Text",
+          "id": "message-0-user-text",
+          "content": "Weather in Oslo?",
+          "state": "done"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "id": "message-1-assistant",
+      "roundId": "round-0",
+      "sequence": 1,
+      "parts": [
+        {
+          "_tag": "ToolCall",
+          "id": "message-1-tool-call-call_1",
+          "call": { "id": "call_1", "name": "weather", "params": { "city": "Oslo" } },
+          "state": {
+            "_tag": "ApprovalRequested",
+            "request": {
+              "_tag": "ToolApprovalRequest",
+              "requestId": "approval:call_1",
+              "toolCallId": "call_1",
+              "call": { "id": "call_1", "name": "weather", "params": { "city": "Oslo" } },
+              "policy": { "mode": "manual" }
+            }
+          }
+        }
+      ],
+      "role": "assistant"
+    }
+  ],
+  "seenEventIds": [
+    "run:1:1:6",
+    "run:1:1:7",
+    "run:1:1:0",
+    "run:1:1:1",
+    "run:1:1:8",
+    "run:1:1:4:step:1:a",
+    "run:1:1:5:step:1:a",
+    "run:1:1:2:step:1:a",
+    "run:1:1:3:step:1:a"
+  ],
+  "executions": [
+    {
+      "streamId": "run:1",
+      "ended": false,
+      "closedThroughStep": 1,
+      "retired": false,
+      "executions": [
+        { "executionId": "step:1:a", "step": 1, "status": "Settled", "calls": [], "output": [] }
+      ]
+    }
+  ],
+  "stepStart": {
+    "streamId": "run:1",
+    "step": 1,
+    "after": { "_tag": "Some", "value": "message-0-user" },
+    "closed": true
+  }
+}

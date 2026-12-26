@@ -229,13 +229,13 @@ describe('makeAgentTextRuntime subagent tool wiring', () => {
     expect(result).toMatchObject({
       isError: true,
       structuredContent: {
-        subagent_run_id: 'subagent:call_2',
+        subagent_turn_id: 'subagent:call_2',
         started_at_ms: 100,
         ended_at_ms: 250,
         reasoning_effort: 'high',
         status: 'error',
         usage: { input: { total: 40 }, output: { total: 5 } },
-        turns: 2,
+        steps: 2,
         error: {
           code: 'context_overflow',
           provider: { provider: 'openai_codex', kind: 'context_overflow' }

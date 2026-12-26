@@ -184,22 +184,22 @@ async function packageModelStep(input: {
     readonly request: unknown
     readonly messages?: ReadonlyArray<unknown>
     readonly createdMessages: ReadonlyArray<unknown>
-    readonly turn: number
+    readonly step: number
   }
 }) {
   'use step'
 
   const baseMessages = input.state.messages ?? [input.state.request]
-  const assistantMessage = `assistant-${input.state.turn}`
+  const assistantMessage = `assistant-${input.state.step}`
 
-  if (input.state.turn === 1) {
+  if (input.state.step === 1) {
     return {
       done: false,
       messages: [...baseMessages, assistantMessage],
       createdMessages: [...input.state.createdMessages, assistantMessage],
       toolCalls: ['tool-a', 'tool-b'],
-      usage: { turns: input.state.turn },
-      turn: input.state.turn
+      usage: { steps: input.state.step },
+      step: input.state.step
     }
   }
 
@@ -208,8 +208,8 @@ async function packageModelStep(input: {
     messages: [...baseMessages, assistantMessage],
     createdMessages: [...input.state.createdMessages, assistantMessage],
     toolCalls: [],
-    usage: { turns: input.state.turn },
-    turn: input.state.turn
+    usage: { steps: input.state.step },
+    step: input.state.step
   }
 }
 
@@ -232,22 +232,22 @@ async function packageHitlModelStep(input: {
     readonly request: unknown
     readonly messages?: ReadonlyArray<unknown>
     readonly createdMessages: ReadonlyArray<unknown>
-    readonly turn: number
+    readonly step: number
   }
 }) {
   'use step'
 
   const baseMessages = input.state.messages ?? [input.state.request]
-  const assistantMessage = `assistant-${input.state.turn}`
+  const assistantMessage = `assistant-${input.state.step}`
 
-  if (input.state.turn === 1) {
+  if (input.state.step === 1) {
     return {
       done: false,
       messages: [...baseMessages, assistantMessage],
       createdMessages: [...input.state.createdMessages, assistantMessage],
       toolCalls: ['approval-tool'],
-      usage: { turns: input.state.turn },
-      turn: input.state.turn
+      usage: { steps: input.state.step },
+      step: input.state.step
     }
   }
 
@@ -256,8 +256,8 @@ async function packageHitlModelStep(input: {
     messages: [...baseMessages, assistantMessage],
     createdMessages: [...input.state.createdMessages, assistantMessage],
     toolCalls: [],
-    usage: { turns: input.state.turn },
-    turn: input.state.turn
+    usage: { steps: input.state.step },
+    step: input.state.step
   }
 }
 
@@ -275,7 +275,7 @@ async function packageHitlToolBatchStep(input: VercelAgentWorkflowToolBatchStepI
         requests: ['approval-request'],
         messages: input.createdMessages,
         usage: input.usage,
-        turns: input.turn ?? 0,
+        steps: input.step ?? 0,
         eventSequence: 7
       },
       eventSequence: 5

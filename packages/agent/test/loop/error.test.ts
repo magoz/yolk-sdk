@@ -79,7 +79,7 @@ describe('agentLoopErrorToAgentError', () => {
   it('maps abort and faux exhaustion errors', () => {
     expect(agentLoopErrorToAgentError(new AbortError({ reason: 'system' }))).toMatchObject({
       code: 'aborted',
-      message: 'Agent run aborted: system',
+      message: 'Agent turn aborted: system',
       retryable: true,
       abortReason: 'system'
     })
@@ -92,7 +92,7 @@ describe('agentLoopErrorToAgentError', () => {
 
     expect(agentLoopErrorToAgentError(new AbortError({ reason: 'max_steps' }))).toMatchObject({
       code: 'aborted',
-      message: 'Agent run aborted: max_turns',
+      message: 'Agent turn aborted: max_steps',
       retryable: false,
       abortReason: 'max_steps'
     })

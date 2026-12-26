@@ -211,8 +211,8 @@ describe('collectAgentEvents', () => {
   // stream end and for one recorded before the mark existed.
   it('decodes the stream end usage mark from durable NDJSON, and lines without it', async () => {
     const body = [
-      '{"_tag":"LLMStreamEnd","turn":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}',
-      '{"_tag":"LLMStreamEnd","turn":2,"eventId":"workflow:run-1:2:9","streamId":"workflow:run-1"}'
+      '{"_tag":"LLMStreamEnd","step":1,"usageUnavailable":true,"eventId":"workflow:run-1:1:4","streamId":"workflow:run-1"}',
+      '{"_tag":"LLMStreamEnd","step":2,"eventId":"workflow:run-1:2:9","streamId":"workflow:run-1"}'
     ].join('\n')
 
     const events = await Effect.runPromise(
@@ -415,7 +415,7 @@ describe('collectAgentEvents', () => {
       '/api/agent/run_1?startIndex=42#events'
     )
     expect(() => agentTurnEndpointWithStartIndex('/api/agent/run_1', -1)).toThrow(
-      'Invalid agent run stream start index'
+      'Invalid agent turn stream start index'
     )
   })
 
@@ -650,7 +650,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Invalid agent run stream start index'
+      message: 'Invalid agent turn stream start index'
     })
 
     expect(requests).toEqual([])
@@ -672,7 +672,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Invalid agent run stream start index'
+      message: 'Invalid agent turn stream start index'
     })
 
     expect(requests).toEqual([])
@@ -840,7 +840,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Invalid agent run HITL pause'
+      message: 'Invalid agent turn HITL pause'
     })
 
     expect(requests).toEqual([])
@@ -948,7 +948,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Agent run continuation failed: missing x-workflow-run-id'
+      message: 'Agent turn continuation failed: missing x-workflow-run-id'
     })
     expect(requests.map(item => item.request.url)).toEqual(['/api/agent'])
   })
@@ -1023,7 +1023,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Agent run HITL response missing x-workflow-stream-tail-index'
+      message: 'Agent turn HITL response missing x-workflow-stream-tail-index'
     })
     expect(requests.map(item => item.request.url)).toEqual(['/api/agent/run_1'])
   })
@@ -1044,7 +1044,7 @@ describe('collectAgentEvents', () => {
       )
     ).rejects.toMatchObject({
       _tag: 'AgentTransportError',
-      message: 'Invalid agent run continuation limit'
+      message: 'Invalid agent turn continuation limit'
     })
 
     expect(requests).toEqual([])

@@ -14,18 +14,18 @@ return {
   messages: [],
   createdMessages: input.createdMessages,
   awaitingInput: {
-    hookToken: `agent:${runId}:hitl:${input.turn ?? 0}:${input.hitlResponses?.length ?? 0}`,
+    hookToken: `agent:${runId}:hitl:${input.step ?? 0}:${input.hitlResponses?.length ?? 0}`,
     requests: pendingRequests,
     messages: input.createdMessages,
     usage: input.usage,
-    turns: input.turn ?? 0,
+    steps: input.step ?? 0,
     eventSequence: nextEventSequence
   },
   eventSequence: nextEventSequence
 }
 ```
 
-Use one token per pause: no earlier pause of the run may have used it. The model step's number (`turn`) plus the number of
+Use one token per pause: no earlier pause of the run may have used it. The model step's number (`step`) plus the number of
 answers the batch already took is unique per pause; a token built only from pending request ids
 repeats when a request re-pends after an invalid answer, and one token per run or session is reused
 by every pause. A disposed hook frees its token and `resumeHook` routes by token alone, so a reused
