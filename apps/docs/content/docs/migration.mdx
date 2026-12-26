@@ -43,8 +43,11 @@ state and stream, and nothing converts them.
   on under the new code fails with `ModelStepFailed` and an error that says to start it again.
 - The new client can no longer replay the stream of a run that ended before.
 
-If you store nothing yourself, then deploy server and clients together and rename the strings in the
-table. Open tabs have to reload.
+Never let an old and a new version serve at the same time: neither reads what the other sends or
+stores. Stop every old instance before a new one takes traffic, so no rolling deploy, and deploy the
+client with the server. Open tabs have to reload.
+
+If you store nothing yourself, that and the strings in the table are all.
 
 If you store events, transcripts, chat state, session events, tool results or statuses:
 
@@ -53,7 +56,7 @@ If you store events, transcripts, chat state, session events, tool results or st
 3. Back up what you are about to convert.
 4. Convert each stored value once, with the function for its kind, and record that it is done, in the
    same transaction where you can.
-5. Deploy server and clients together. Open tabs have to reload.
+5. Deploy, as above.
 
 ```ts
 import { Effect } from 'effect'
@@ -71,21 +74,22 @@ const convertTranscript = (messages: ReadonlyArray<unknown>) =>
   Effect.forEach(messages, message => Effect.fromResult(convertSavedAgentMessage(message)))
 ```
 
-| Stored value                                                         | Function                                                 |
-| -------------------------------------------------------------------- | -------------------------------------------------------- |
-| `AgentEvent`: an event log, a line of a stream you keep              | `convertSavedAgentEvent`                                 |
-| `AgentMessage`: a transcript                                         | `convertSavedAgentMessage`                               |
-| `RuntimeSessionEvent`: the `event` of each `SessionEventStore` entry | `convertSavedRuntimeSessionEvent`                        |
-| `AgentChatSessionEvent`                                              | `convertSavedChatSessionEvent`                           |
-| `AgentChatState`, `AgentChatEventProjectionState`                    | `convertSavedChatState`, `convertSavedChatProjection`    |
-| `AgentChatMessage` by itself                                         | `convertSavedChatMessage`                                |
-| `ToolResult`: the `outcome.result` of a tool ledger entry            | `convertSavedToolResult`                                 |
-| `AgentStatus`, `AgentStatusTree`                                     | `convertSavedAgentStatus`, `convertSavedAgentStatusTree` |
-| `SubagentStatusEntry`                                                | `convertSavedSubagentStatusEntry`                        |
+| Stored value                                                                       | Function                                                 |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `AgentEvent`: an event log, a line of a stream you keep                            | `convertSavedAgentEvent`                                 |
+| `AgentMessage`: a transcript                                                       | `convertSavedAgentMessage`                               |
+| `RuntimeSessionEvent`: the `event` of each `SessionEventStore` entry               | `convertSavedRuntimeSessionEvent`                        |
+| `AgentChatSessionEvent`                                                            | `convertSavedChatSessionEvent`                           |
+| `AgentChatState`, `AgentChatEventProjectionState`                                  | `convertSavedChatState`, `convertSavedChatProjection`    |
+| `AgentChatMessage` by itself                                                       | `convertSavedChatMessage`                                |
+| `ToolResult`: a ledger entry's `outcome.result`, a child's result in your registry | `convertSavedToolResult`                                 |
+| `AgentStatus`, `AgentStatusTree`                                                   | `convertSavedAgentStatus`, `convertSavedAgentStatusTree` |
+| `SubagentStatusEntry`                                                              | `convertSavedSubagentStatusEntry`                        |
 
 Each takes parsed JSON and returns a `Result` with JSON. A refused value fails with
-`SavedNamesConversionError`: its `reason` is `AlreadyNew` or `NotRecognized`, its `path` says where, and
-it never holds the value.
+`SavedNamesConversionError`: its `reason` is `AlreadyNew` or `NotRecognized`, its `path` says where (`$`
+for a value that is not JSON), and it never holds the value. Stop on either. `AlreadyNew` on a row you
+have no record of means that new code wrote it or that your record is wrong.
 
 A `structuredClone` store, such as Durable Object storage, can hold values that are not JSON, and those
 are refused. `JSON.parse(JSON.stringify(value))` makes JSON of them, but only where you know that the
@@ -94,10 +98,12 @@ or a list with `undefined` in it, and the round trip loses those without an erro
 around that output: take it out, convert the rest, put it back.
 
 - **Run it exactly once.** A value that changed is refused a second time. A value with nothing to
-  rename passes both times, so the refusal does not replace your own record.
+  rename passes both times, so the refusal does not replace your own record. After a failure, go on
+  with the rows that your record does not have.
 - **It keeps what it does not know**: unknown keys, tool parameters, a tool's own output,
   annotations and provider metadata. Ids stay, such as `turn-0` of a stored round. So does text the
-  model read, such as `parent_run_id=…` in a subagent's acknowledgement.
+  model read, such as `parent_run_id=…` in a subagent's acknowledgement, and the message of a stored
+  error, such as `Agent run aborted: max_turns`.
 - **It tells a subagent's result from a tool's own output** by what the SDK asks of one, not by its keys:
   the id `subagent:<call id>` of the call it answers, with `type: 'subagent_accepted'` and
   `status: 'accepted'`, with `type: 'subagent_observation'`, or with every field
@@ -109,7 +115,10 @@ around that output: take it out, convert the rest, put it back.
   A transcript you rebuilt with `toAgentMessages` holds a provider's result as an ordinary tool's:
   answer `false` for those that look like a subagent's.
 - **It cannot convert** your own columns and JSON paths (`event->>'runId'`, an index on `_tag`), or JSON
-  you built yourself from Yolk's values.
+  you built yourself from Yolk's values. A whole Yolk value inside a record of yours converts: take it
+  out, convert it, put it back. Change your own paths by what they hold, not by the word: `turnId` of a
+  chat message is `roundId` now, `runId` of a session event is `turnId`, and `turn` in a chat's step
+  start was a number and is a mark.
 - `convertSavedChatProjection` refuses an object that also has a `status`, `subagents` or
   `sessionEvents`. Use `convertSavedChatState` for a whole chat state; convert the parts of an object of
   your own apart.
@@ -119,27 +128,27 @@ around that output: take it out, convert the rest, put it back.
   conversation that has one. With Claude's `prefixMismatchBehavior: 'error'` the request can be
   refused: drop the `replay` of the reasoning that follows such a note when you convert.
 
-| Before                                                                                      | After                                                                                             | Where                                                                 |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `TurnStart`, `TurnEnd`                                                                      | `StepStart`, `StepEnd`                                                                            | event tags                                                            |
-| `turn`                                                                                      | `step`                                                                                            | those two, `LLMStreamStart`, `LLMStreamEnd`                           |
-| `turns`                                                                                     | `steps`                                                                                           | `AgentEnd`, `AgentAwaitingInput`                                      |
-| `executionTurn`                                                                             | `executionStep`                                                                                   | every event, `DurableAgentEvent` too                                  |
-| `max_turns`                                                                                 | `max_steps`                                                                                       | `abortReason`                                                         |
-| `subagentRunId`                                                                             | `subagentTurnId`                                                                                  | `SubagentStarted`, `SubagentCompleted`, status entries                |
-| `parentRunId`                                                                               | `parentTurnId`                                                                                    | a note's `from` and `inReplyTo`                                       |
-| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and `runId` | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted` and `turnId` | runtime session events                                                |
-| `TurnDeleted`, `turnStartMessageId`                                                         | `RoundDeleted`, `roundStartMessageId`                                                             | chat session events                                                   |
-| `turnId`                                                                                    | `roundId`                                                                                         | chat messages                                                         |
-| `turnStart` with `turn`, `run`, `hasRunOutput`                                              | `stepStart` with `step`, `turn`, `hasTurnOutput`                                                  | chat state and projection                                             |
-| `closedThroughTurn`, `turn`                                                                 | `closedThroughStep`, `step`                                                                       | chat executions                                                       |
-| `subagent_run_id`, `turns`                                                                  | `subagent_turn_id`, `steps`                                                                       | `structuredContent` of a subagent's result                            |
-| `parent_run_id`                                                                             | `parent_turn_id`                                                                                  | the same, accepted or observed, and the text of one                   |
-| `workflow_run_id`                                                                           | `host_run_id`                                                                                     | the same, accepted and observed: the host's id of what runs the child |
-| `in_reply_to_run`                                                                           | `in_reply_to_turn`                                                                                | a note's tag in the prompt                                            |
-| `turn-0`, `error-turn`                                                                      | `round-0`, `error-round`                                                                          | new round ids                                                         |
-| `Agent run aborted: max_turns`, `Agent run request failed`, `missing_run_id`                | `Agent turn aborted: max_steps`, `Agent turn request failed`, `missing_turn_id`                   | error texts and causes                                                |
-| `turn`, `turns`, `maxTurns`, `MaxTurnsExceeded`                                             | `step`, `steps`, `maxSteps`, `MaxStepsExceeded`                                                   | the Workflow loop's inputs and results                                |
+| Before                                                                                        | After                                                                                             | Where                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `TurnStart`, `TurnEnd`                                                                        | `StepStart`, `StepEnd`                                                                            | event tags                                                            |
+| `turn`                                                                                        | `step`                                                                                            | those two, `LLMStreamStart`, `LLMStreamEnd`                           |
+| `turns`                                                                                       | `steps`                                                                                           | `AgentEnd`, `AgentAwaitingInput`                                      |
+| `executionTurn`                                                                               | `executionStep`                                                                                   | every event, `DurableAgentEvent` too                                  |
+| `max_turns`                                                                                   | `max_steps`                                                                                       | `abortReason`                                                         |
+| `subagentRunId`                                                                               | `subagentTurnId`                                                                                  | `SubagentStarted`, `SubagentCompleted`, status entries                |
+| `parentRunId`                                                                                 | `parentTurnId`                                                                                    | a note's `from` and `inReplyTo`                                       |
+| `RunStarted`, `RunCompleted`, `RunAwaitingInput`, `RunFailed`, `RunInterrupted` and `runId`   | `TurnStarted`, `TurnCompleted`, `TurnAwaitingInput`, `TurnFailed`, `TurnInterrupted` and `turnId` | runtime session events                                                |
+| `TurnDeleted`, `turnStartMessageId`                                                           | `RoundDeleted`, `roundStartMessageId`                                                             | chat session events                                                   |
+| `turnId`                                                                                      | `roundId`                                                                                         | chat messages                                                         |
+| `turnStart` with `turn`, `run`, `hasRunOutput`                                                | `stepStart` with `step`, `turn`, `hasTurnOutput`                                                  | chat state and projection                                             |
+| `closedThroughTurn`, `turn`                                                                   | `closedThroughStep`, `step`                                                                       | chat executions                                                       |
+| `subagent_run_id`, `turns`                                                                    | `subagent_turn_id`, `steps`                                                                       | `structuredContent` of a subagent's result                            |
+| `parent_run_id`                                                                               | `parent_turn_id`                                                                                  | the same, accepted or observed, and the text of one                   |
+| `workflow_run_id`                                                                             | `host_run_id`                                                                                     | the same, accepted and observed: the host's id of what runs the child |
+| `in_reply_to_run`                                                                             | `in_reply_to_turn`                                                                                | a note's tag in the prompt                                            |
+| `turn-0`, `error-turn`, `draft-user-turn`, `draft-assistant-turn`                             | `round-0`, `error-round`, `draft-user-round`, `draft-assistant-round`                             | new round ids                                                         |
+| `Agent run …` such as `Agent run aborted: max_turns`, `Invalid agent run …`, `missing_run_id` | `Agent turn …` such as `Agent turn aborted: max_steps`, `Invalid agent turn …`, `missing_turn_id` | error texts and causes                                                |
+| `turn`, `turns`, `maxTurns`, `MaxTurnsExceeded`, `exceeded max turns`                         | `step`, `steps`, `maxSteps`, `MaxStepsExceeded`, `exceeded max steps`                             | the Workflow loop's inputs, results and error                         |
 
 - These keep their names, because they are not a step, turn or round of Yolk: the `x-workflow-run-id` header, the Cloudflare runtime's tables and keys, the harness's `runId`,
   tool runs, and voice turns.
