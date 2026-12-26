@@ -1565,6 +1565,8 @@ const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
  * them), so Gmail's `SENT` label does; without it, To is used only when Reply-To and From name
  * nobody else. `replyAll` puts the other To and Cc recipients in `cc`. The owner's own addresses
  * are left out, and used only when the reply would otherwise name nobody (a note to self).
+ * Undefined when a message From the owner that Gmail did not send has a Reply-To that names no
+ * address: whom it asks to answer is not known, and its To list is not that.
  */
 const replyRecipients = (
   original: GmailMessageOutput,
@@ -1581,6 +1583,11 @@ const replyRecipients = (
   const originalTo = headerAddresses(original, 'To')
   const isFromOwner = from.length > 0 && from.every(isOwn)
   const isSent = original.labelIds?.includes('SENT') === true
+
+  const hasUnreadReplyTo =
+    replyTo.length === 0 && (headerValue(original, 'Reply-To') ?? '').trim() !== ''
+
+  if (isFromOwner && !isSent && hasUnreadReplyTo) return undefined
 
   const senders = !isFromOwner
     ? [replyTo, from]
@@ -2434,7 +2441,17 @@ const gmailDraftReplyEnvelope = (
 
     const fromAddress = requestedFrom ?? detectReplyFromAddress(original, sendAsEmails.value)
 
-    const { to, cc } = replyRecipients(original, ownEmails, input.replyAll === true)
+    const recipients = replyRecipients(original, ownEmails, input.replyAll === true)
+
+    if (recipients === undefined) {
+      return ActionResult.failure({
+        code: 'gmail_draft_reply_failed',
+        message:
+          'Gmail draft reply failed: the Reply-To of the original cannot be read, so it is not known whom to answer. No draft was written. Compose a draft to the right address instead.'
+      })
+    }
+
+    const { to, cc } = recipients
 
     const messageId = headerValue(original, 'Message-ID')
 

@@ -329,6 +329,12 @@ const cases: ReadonlyArray<Case> = [
     all: { to: [alice], cc: [] }
   },
   {
+    name: 'a company name written without quotes',
+    original: { From: 'John @ Acme, Inc. <john@acme.example>', To: 'me@example.com' },
+    sender: ['Inc. <john@acme.example>'],
+    all: { to: ['Inc. <john@acme.example>'], cc: [] }
+  },
+  {
     name: 'a comment before the at sign',
     original: {
       From: 'me@example.com',
@@ -527,6 +533,39 @@ describe('gmail.draft_reply recipients', () => {
           expect(result).toMatchObject({
             _tag: 'Failure',
             error: { code: 'gmail_list_send_as_failed' }
+          })
+        }
+
+        expect([...held.written, ...streamed.written]).toEqual([])
+      })
+    )
+  }
+
+  for (const replyAll of [false, true]) {
+    it.effect(`refuses a contact form whose Reply-To cannot be read, replyAll ${replyAll}`, () =>
+      Effect.gen(function* () {
+        const input = { messageId: 'm-1', body: 'Done.', replyAll }
+
+        const original = {
+          From: 'me@example.com',
+          'Reply-To': '<parent@example.org',
+          To: 'class@example.org'
+        }
+
+        const held = makeMailbox({ original, labelIds: ['INBOX'] })
+        const streamed = makeMailbox({ original, labelIds: ['INBOX'] })
+
+        const results = [
+          yield* gmailDraftReplyAction
+            .execute({ integration, input })
+            .pipe(Effect.provide(held.layer)),
+          yield* replyStreamed(input).pipe(Effect.provide(streamed.layer))
+        ]
+
+        for (const result of results) {
+          expect(result).toMatchObject({
+            _tag: 'Failure',
+            error: { code: 'gmail_draft_reply_failed' }
           })
         }
 

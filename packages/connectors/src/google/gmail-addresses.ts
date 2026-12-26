@@ -123,11 +123,22 @@ const textOf = (pieces: ReadonlyArray<HeaderPiece>) =>
     .join('')
     .trim()
 
-/** `parent (Mom)@x.org` without its comment: the space that stood around it is no part of it. */
-const withoutSpaceAtSign = (email: string) => {
-  const at = email.lastIndexOf('@')
+/** The text without its comments, nor the space around one: `parent (Mom)@x.org` is one address. */
+const withoutComments = (pieces: ReadonlyArray<HeaderPiece>) => {
+  let text = ''
+  let isAfterComment = false
 
-  return at === -1 ? email : `${email.slice(0, at).trimEnd()}@${email.slice(at + 1).trimStart()}`
+  for (const piece of pieces) {
+    if (piece.kind === 'comment') {
+      text = text.trimEnd()
+      isAfterComment = true
+    } else if (!isAfterComment || piece.text.trim() !== '') {
+      text += piece.text
+      isAfterComment = false
+    }
+  }
+
+  return text.trim()
 }
 
 /** An encoded word (`=?utf-8?Q?…?=`), which may not be quoted: a reader would show its code. */
@@ -164,13 +175,7 @@ export const mailboxOf = (value: string) => {
 
   return {
     name: isUnsafe ? `"${name.replace(/["\\]/gu, String.raw`\$&`)}"` : name,
-    email: withoutSpaceAtSign(
-      textOf(
-        (isBracketed ? pieces.slice(open + 1, close) : pieces).filter(
-          piece => piece.kind !== 'comment'
-        )
-      )
-    )
+    email: withoutComments(isBracketed ? pieces.slice(open + 1, close) : pieces)
   }
 }
 
