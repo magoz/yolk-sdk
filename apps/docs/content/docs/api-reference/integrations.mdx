@@ -430,9 +430,12 @@ Gmail label contracts are `GmailLabel` (with `GmailLabelMessageListVisibility`,
 
 Gmail draft contracts are `GmailDraftComposeInput` (`to`, `subject`, `body`, optional
 `contentType`, `cc`, `bcc`, `from`, `attachments`), `GmailDraftUpdateInput` (the same fields plus
-`draftId`), `GmailDraftReplyInput` (`messageId`, `body`, optional `contentType`, `from`,
-`attachments`), `GmailDraftIdInput` (`draftId`), and `GmailDraftContentType` (`'text' | 'html'`;
-`text` when omitted). A `text` body is sent as `multipart/alternative` with a derived HTML part; see
+`draftId`), `GmailDraftReplyInput` (`messageId`, `body`, optional `replyAll`, `contentType`, `from`,
+`attachments`), `GmailDraftReplyOutput` (`id`, optional `message`, and the draft's `to` and `cc`),
+`GmailDraftIdInput` (`draftId`), and `GmailDraftContentType` (`'text' | 'html'`; `text` when
+omitted). A reply answers only the sender unless `replyAll` is `true`; see
+[Gmail reply recipients](../integrations/connectors#gmail-reply-recipients). A `text` body is sent
+as `multipart/alternative` with a derived HTML part; see
 [Gmail draft bodies](../integrations/connectors#gmail-draft-bodies).
 
 Gmail draft attachment contracts are `GmailDraftAttachment` (`{ filename, mimeType, contentBase64 }`),

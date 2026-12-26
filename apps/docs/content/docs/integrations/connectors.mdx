@@ -363,7 +363,7 @@ connector never manages OAuth callbacks, token refresh, storage, or consent UI.
 | `gmail.draft_compose`       | create a draft                                            |
 | `gmail.draft_update`        | update a draft                                            |
 | `gmail.draft_delete`        | delete a draft                                            |
-| `gmail.draft_reply`         | create a reply draft                                      |
+| `gmail.draft_reply`         | create a reply draft to the sender, or to everyone        |
 | `gmail.send_message`        | submit host-generated MIME for sending                    |
 | `gmail.list_attachments`    | list attachment metadata                                  |
 | `gmail.get_attachment`      | fetch one attachment; as an agent tool, a file (`fileId`) |
@@ -398,6 +398,33 @@ labels are never created, each delta capped at 100), `gmail.batch_trash`, and
 confirms success; 404 is a definitive rejection) and requires opt-in full-mail
 (`https://mail.google.com/`) consent, which is never added to combined/default consent. It is
 immediate permanent deletion, not trash, and claims no backup erasure.
+
+### Gmail reply recipients
+
+`gmail.draft_reply` answers only the sender unless `replyAll` is `true`. Its host-only twin
+`replyGmailDraftStreamed` addresses the draft the same way.
+
+| Original                  | To                                     | Cc with `replyAll: true`       |
+| ------------------------- | -------------------------------------- | ------------------------------ |
+| Received                  | its Reply-To, else its From            | its other To and Cc recipients |
+| Sent by the user (`SENT`) | its To recipients                      | its Cc recipients              |
+| Leaves nobody to answer   | the user (its Reply-To, else its From) | none                           |
+
+- The user's own addresses (the account, its send-as aliases, their `+tag` forms and, at gmail.com, other dots) are left out, and
+  nobody is named twice. A header that names only the user is passed over for the next one.
+- A message From the user counts as sent by them only with Gmail's `SENT` label. A contact form that
+  sends as the user through another service is answered at its Reply-To. One that sends through the
+  user's own Gmail carries the label, so it is answered at its To recipients, if it has others.
+- Nothing is written when the send-as aliases cannot be read, nor for a message From the user that Gmail did not send, to others, without a Reply-To that names someone else: it is not known whom to answer. `replyAll` answers its list, unless a Reply-To is there that cannot be read. After a failure whose
+  `underlying.outcome` is `unknown`, check the drafts before trying again.
+- A mailing list that sets Reply-To to itself gets the reply. Otherwise the reply goes to the person
+  who wrote, and `replyAll` puts the list in Cc.
+- The output is `GmailDraftReplyOutput`: Gmail's draft `id`, its `message` when Gmail returns it, and
+  the draft's recipients in `to` and `cc`. To address someone else, pass changed lists to `gmail.draft_update`.
+  That replaces the whole message and does not keep its reply headers.
+
+`fastmail.draft_reply` and `outlook.create_reply_draft` also answer the sender (or Reply-To). They
+have no `replyAll`.
 
 ### Gmail draft bodies
 

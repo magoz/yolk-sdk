@@ -255,6 +255,25 @@ above are in code only.
 - The client validates a request's messages and HITL responses before sending them. An invalid one
   fails with `AgentTransportError` instead of reaching your server.
 
+### Next canary: Gmail reply drafts answer the sender
+
+`gmail.draft_reply` and `replyGmailDraftStreamed` used to put everyone from the original's From, To
+and Cc in To, and ignored Reply-To. They now answer only the sender. Pass `replyAll: true` to answer
+everyone. See [Gmail reply recipients](./integrations/connectors#gmail-reply-recipients).
+
+- If your host has its own input schema for this action, add an optional `replyAll` and pass it on.
+  Without it, a reply to everyone is no longer possible.
+- Tell the model that a reply goes to the sender only unless `replyAll` is `true`.
+- The output is now `GmailDraftReplyOutput`: Gmail's draft `id`, its `message` when Gmail returns it,
+  and the draft's `to` and `cc`. Show the recipients where a person reviews the draft.
+- A write Gmail accepted, whose answer cannot be read or names no draft, now fails with a
+  `ConnectorError` whose `underlying.outcome` is `unknown`. Check the drafts before trying again, or
+  there may be two.
+- The call fails, and writes nothing, when it is not known whom to answer (see the guide) or the
+  send-as aliases cannot be read. The token needs the
+  scopes of `GoogleGmailDraftReplyOAuthCredentialSlot`.
+- Update tests that expect the other recipients in To.
+
 ### Canary.197: optional fields say when they take `undefined`
 
 An optional input that accepts `undefined` now has the type `field?: T | undefined`. This matters

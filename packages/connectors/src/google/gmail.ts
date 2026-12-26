@@ -20,6 +20,14 @@ import {
   type ConnectorHttpClientApi
 } from '../http.ts'
 import { ActionResult } from '../result.ts'
+import {
+  extractEmailAddress,
+  isEmailAddress,
+  mailboxOf,
+  reachesOwner,
+  splitAddresses,
+  writtenAddress
+} from './gmail-addresses.ts'
 import { gmailDraftMime, gmailDraftMixedPieces } from './gmail-draft-mime.ts'
 import type { ConnectorFileTransferError, ConnectorUploadBody } from '../file-transfer.ts'
 import { StreamedMimePiece, streamedMime } from '../mime-stream.ts'
@@ -476,9 +484,36 @@ export class GmailDraftReplyInput extends Schema.Class<GmailDraftReplyInput>(
 )({
   messageId: Schema.String,
   body: Schema.String,
+  replyAll: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        'true also puts the other To and Cc recipients of the original in Cc. Omitted or false: only the sender is answered.'
+    })
+  ),
   contentType: Schema.optional(GmailDraftContentType),
   from: Schema.optional(Schema.String),
   attachments: Schema.optional(GmailDraftAttachments)
+}) {}
+
+/** Gmail's answer to a draft write, as far as `GmailDraftReplyOutput` reports it. */
+const GmailWrittenDraft = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/\S/u)),
+  message: Schema.optional(
+    Schema.Struct({
+      id: Schema.String,
+      threadId: Schema.optional(Schema.String),
+      labelIds: Schema.optional(Schema.Array(Schema.String))
+    })
+  )
+})
+
+/** The written reply draft and its recipients, in the form `gmail.draft_update` takes them. */
+export class GmailDraftReplyOutput extends Schema.Class<GmailDraftReplyOutput>(
+  'GmailDraftReplyOutput'
+)({
+  ...GmailWrittenDraft.fields,
+  to: Schema.Array(Schema.String),
+  cc: Schema.Array(Schema.String)
 }) {}
 
 export class GmailDraftUpdateInput extends Schema.Class<GmailDraftUpdateInput>(
@@ -1175,6 +1210,13 @@ const composeGmailQuery = (input: {
   return `(${input.query}) ${suffix}`
 }
 
+/** An address header, left out when it names nobody (none given, or only an empty group). */
+const addressLine = (name: 'To' | 'Cc' | 'Bcc', addresses: ReadonlyArray<string>) => {
+  const list = encodeAddressList(addresses)
+
+  return list === '' ? [] : [`${name}: ${list}`]
+}
+
 /** A draft's address, subject, and threading header lines. */
 const draftHeaderLines = (input: {
   readonly to: ReadonlyArray<string>
@@ -1186,9 +1228,9 @@ const draftHeaderLines = (input: {
   readonly references?: string | undefined
 }): ReadonlyArray<string> => [
   ...(input.from === undefined ? [] : [`From: ${encodeEmailAddress(input.from)}`]),
-  ...(input.to.length === 0 ? [] : [`To: ${encodeAddressList(input.to)}`]),
-  ...(input.cc === undefined ? [] : [`Cc: ${encodeAddressList(input.cc)}`]),
-  ...(input.bcc === undefined ? [] : [`Bcc: ${encodeAddressList(input.bcc)}`]),
+  ...addressLine('To', input.to),
+  ...addressLine('Cc', input.cc ?? []),
+  ...addressLine('Bcc', input.bcc ?? []),
   `Subject: ${encodeRfc2047(input.subject)}`,
   ...(input.inReplyTo === undefined ? [] : [`In-Reply-To: ${sanitizeHeader(input.inReplyTo)}`]),
   ...(input.references === undefined ? [] : [`References: ${sanitizeHeader(input.references)}`])
@@ -1322,10 +1364,10 @@ const gmailDraftWriteRequest = (
 }
 
 /**
- * Write a draft with exactly one request (never retried) and return Gmail's draft answer
- * undecoded; a non-2xx answer is the action's usual provider failure.
+ * Submit a draft with exactly one request (never retried) and return Gmail's answer unread; a
+ * non-2xx answer is the action's usual provider failure.
  */
-const writeGmailDraft = (input: {
+const submitGmailDraft = (input: {
   readonly token: string
   readonly target: GmailDraftTarget
   readonly content: GmailDraftContent
@@ -1349,9 +1391,17 @@ const writeGmailDraft = (input: {
       )
     }
 
-    const output = yield* decodeJsonResponse(GmailUnknownOutput, response)
+    return ActionResult.success(response)
+  })
 
-    return ActionResult.success(output)
+/** `submitGmailDraft`, with Gmail's draft answer decoded as JSON. */
+const writeGmailDraft = (input: Parameters<typeof submitGmailDraft>[0]) =>
+  Effect.gen(function* () {
+    const submitted = yield* submitGmailDraft(input)
+
+    if (Predicate.isTagged(submitted, 'Failure')) return submitted
+
+    return ActionResult.success(yield* decodeJsonResponse(GmailUnknownOutput, submitted.value))
   })
 
 const sanitizeHeader = (value: string) => value.replaceAll('\r', ' ').replaceAll('\n', ' ').trim()
@@ -1376,19 +1426,14 @@ const encodeRfc2047 = (value: string) => {
 }
 
 const encodeEmailAddress = (address: string) => {
-  const trimmed = sanitizeHeader(address)
-  const angleIndex = trimmed.lastIndexOf('<')
+  const safeAddress = sanitizeHeader(address)
+  const { name, email } = mailboxOf(safeAddress)
 
-  if (angleIndex <= 0) return trimmed
+  if (hasOnlyAscii(name)) return writtenAddress(safeAddress)
 
-  const displayPart = trimmed.slice(0, angleIndex).trim()
-  const emailPart = trimmed.slice(angleIndex)
+  const unquoted = /^"(.*)"$/u.exec(name)?.[1]?.replace(/\\(.)/gu, '$1') ?? name
 
-  if (displayPart === '') return emailPart
-
-  const name = displayPart.replace(/^"(.*)"$/, '$1')
-
-  return hasOnlyAscii(name) ? trimmed : `${encodeRfc2047(name)} ${emailPart}`
+  return `${encodeRfc2047(unquoted)} <${email}>`
 }
 
 const encodeAddressList = (addresses: ReadonlyArray<string>) =>
@@ -1411,51 +1456,12 @@ const base64UrlEncode = (value: string) => {
 const headerValue = (message: GmailMessageOutput, name: string) =>
   message.payload?.headers?.find(header => header.name.toLowerCase() === name.toLowerCase())?.value
 
-const splitAddresses = (value: string | undefined) => {
-  if (value === undefined) return []
-
-  const result: Array<string> = []
-  let current = ''
-  let inQuotes = false
-  let inAngle = false
-
-  for (const char of value) {
-    if (char === '"' && !inAngle) {
-      inQuotes = !inQuotes
-    } else if (char === '<' && !inQuotes) {
-      inAngle = true
-    } else if (char === '>' && !inQuotes) {
-      inAngle = false
-    }
-
-    if (char === ',' && !inQuotes && !inAngle) {
-      const address = current.trim()
-
-      if (address !== '') result.push(address)
-      current = ''
-    } else {
-      current += char
-    }
-  }
-
-  const address = current.trim()
-
-  if (address !== '') result.push(address)
-
-  return result
-}
-
-const extractEmailAddress = (value: string) => {
-  const match = /<([^<>]+)>/.exec(value)
-
-  return (match?.[1] ?? value).trim().toLowerCase()
-}
-
 const sendAsEmailsFromOutput = (output: GmailListSendAsOutput) =>
   new Set(
     (output.sendAs ?? [])
       .flatMap(sendAs => (sendAs.sendAsEmail === undefined ? [] : [sendAs.sendAsEmail]))
       .map(extractEmailAddress)
+      .filter(isEmailAddress)
   )
 
 const fetchSendAsOutput = (token: string) =>
@@ -1491,15 +1497,11 @@ const fetchSendAsEmails = (token: string) =>
     )
   })
 
-const fetchOptionalSendAsEmails = (token: string) =>
-  fetchSendAsEmails(token).pipe(
-    Effect.map(result => (Predicate.isTagged(result, 'Success') ? result.value : new Set<string>()))
-  )
-
 const validateFromAddress = (fromAddress: string, sendAsEmails: ReadonlySet<string>) => {
-  const email = extractEmailAddress(fromAddress)
+  const isOne = splitAddresses(fromAddress).length === 1
 
-  if (sendAsEmails.has(email)) return ActionResult.success(fromAddress)
+  if (isOne && sendAsEmails.has(extractEmailAddress(fromAddress)))
+    return ActionResult.success(fromAddress)
 
   const available = [...sendAsEmails].sort().join(', ')
   const suffix = available === '' ? '' : ` Available addresses: ${available}`
@@ -1536,6 +1538,76 @@ const detectReplyFromAddress = (
   }
 
   return undefined
+}
+
+const headerAddresses = (message: GmailMessageOutput, name: string) =>
+  splitAddresses(headerValue(message, name))
+    .filter(address => isEmailAddress(extractEmailAddress(address)))
+    .map(writtenAddress)
+
+const uniqueAddresses = (addresses: ReadonlyArray<string>) => {
+  const seen = new Set<string>()
+
+  return addresses.filter(address => {
+    const email = extractEmailAddress(address)
+
+    if (seen.has(email)) return false
+
+    seen.add(email)
+
+    return true
+  })
+}
+
+/**
+ * Who a reply is addressed to. `to` is the sender: Reply-To, else From; for a message the owner
+ * sent, its To recipients. From alone does not say the owner sent it (a contact form can send as
+ * them), Gmail's `SENT` label does. `replyAll` puts the other To and Cc recipients in `cc`. The
+ * owner's own addresses are left out, and used only when the reply would otherwise name nobody (a
+ * note to self).
+ *
+ * Undefined when it is not known whom to answer: a message From the owner that Gmail did not send,
+ * to others, without a Reply-To that names someone else. Its To list is answered only when
+ * `replyAll` asks for everyone and no Reply-To is there unread.
+ */
+const replyRecipients = (
+  original: GmailMessageOutput,
+  ownEmails: ReadonlySet<string>,
+  replyAll: boolean
+) => {
+  const isOwn = reachesOwner(ownEmails)
+
+  const withoutOwn = (addresses: ReadonlyArray<string>) =>
+    addresses.filter(address => !isOwn(address))
+
+  const from = headerAddresses(original, 'From')
+  const replyTo = headerAddresses(original, 'Reply-To')
+  const originalTo = headerAddresses(original, 'To')
+  const isFromOwner = from.length > 0 && from.every(isOwn)
+  const recipients = withoutOwn([...originalTo, ...headerAddresses(original, 'Cc')])
+  const isSent = original.labelIds?.includes('SENT') === true
+
+  if (isFromOwner && !isSent && withoutOwn(replyTo).length === 0) {
+    const isUnread = replyTo.length === 0 && headerValue(original, 'Reply-To') !== undefined
+
+    if (recipients.length > 0 && (isUnread || !replyAll)) return undefined
+  }
+
+  const senders = !isFromOwner
+    ? [replyTo, from]
+    : isSent
+      ? [originalTo, replyTo]
+      : [replyTo, originalTo]
+
+  const sender = senders.map(withoutOwn).find(addresses => addresses.length > 0) ?? []
+  const others = replyAll ? recipients : []
+
+  if (sender.length === 0 && others.length === 0)
+    return { to: uniqueAddresses(replyTo.length > 0 ? replyTo : from), cc: [] }
+
+  const to = uniqueAddresses(sender)
+
+  return { to, cc: uniqueAddresses([...to, ...others]).slice(to.length) }
 }
 
 const replySubject = (subject: string | undefined) => {
@@ -2291,13 +2363,17 @@ export const gmailDraftDeleteAction = defineAction({
 })
 
 /**
- * A reply draft's header lines and thread, from the original message, the account's profile and
- * its send-as aliases (the recipients the original's, the account's own addresses left out); or
- * the failure the reply returns. Shared by `gmail.draft_reply` and `replyGmailDraftStreamed`.
+ * A reply draft's recipients (`replyRecipients`), header lines and thread, from the original
+ * message, the account's profile and its send-as aliases; or the failure the reply returns.
+ * Shared by `gmail.draft_reply` and `replyGmailDraftStreamed`.
  */
 const gmailDraftReplyEnvelope = (
   token: string,
-  input: { readonly messageId: string; readonly from?: string | undefined }
+  input: {
+    readonly messageId: string
+    readonly from?: string | undefined
+    readonly replyAll?: boolean | undefined
+  }
 ) =>
   Effect.gen(function* () {
     const http = yield* ConnectorHttpClient
@@ -2343,36 +2419,43 @@ const gmailDraftReplyEnvelope = (
 
     const requestedFrom = input.from
 
-    const sendAsEmailsResult =
-      requestedFrom === undefined
-        ? ActionResult.success(yield* fetchOptionalSendAsEmails(token))
-        : yield* fetchSendAsEmails(token).pipe(
-            Effect.flatMap(result => {
-              if (Predicate.isTagged(result, 'Failure')) return Effect.succeed(result)
+    // No draft without the aliases: the owner would be taken for someone to answer.
+    const sendAsEmails = yield* fetchSendAsEmails(token)
 
-              const fromValidation = validateFromAddress(requestedFrom, result.value)
+    if (Predicate.isTagged(sendAsEmails, 'Failure')) return sendAsEmails
 
-              return Effect.succeed(
-                Predicate.isTagged(fromValidation, 'Failure')
-                  ? fromValidation
-                  : ActionResult.success(result.value)
-              )
-            })
-          )
+    // Gmail always lists the account's own address: an empty list is an answer that says nothing.
+    if (sendAsEmails.value.size === 0) {
+      return ActionResult.failure({
+        code: 'gmail_list_send_as_failed',
+        message: 'Gmail list send-as aliases failed: the answer named no address'
+      })
+    }
 
-    if (Predicate.isTagged(sendAsEmailsResult, 'Failure')) return sendAsEmailsResult
+    if (requestedFrom !== undefined) {
+      const fromValidation = validateFromAddress(requestedFrom, sendAsEmails.value)
+
+      if (Predicate.isTagged(fromValidation, 'Failure')) return fromValidation
+    }
 
     const ownEmails = new Set([
-      ...sendAsEmailsResult.value,
+      ...sendAsEmails.value,
       ...(profile.emailAddress === undefined ? [] : [extractEmailAddress(profile.emailAddress)])
     ])
 
-    const fromAddress = requestedFrom ?? detectReplyFromAddress(original, sendAsEmailsResult.value)
+    const fromAddress = requestedFrom ?? detectReplyFromAddress(original, sendAsEmails.value)
 
-    const recipients = splitAddresses(headerValue(original, 'From'))
-      .concat(splitAddresses(headerValue(original, 'To')))
-      .concat(splitAddresses(headerValue(original, 'Cc')))
-      .filter(address => !ownEmails.has(extractEmailAddress(address)))
+    const recipients = replyRecipients(original, ownEmails, input.replyAll === true)
+
+    if (recipients === undefined) {
+      return ActionResult.failure({
+        code: 'gmail_draft_reply_failed',
+        message:
+          'Gmail draft reply failed: the original is From the user but was not sent with this Gmail account, and has no Reply-To naming whom to answer. No draft was written. Compose a draft to the right address instead.'
+      })
+    }
+
+    const { to, cc } = recipients
 
     const messageId = headerValue(original, 'Message-ID')
 
@@ -2381,8 +2464,11 @@ const gmailDraftReplyEnvelope = (
       .join(' ')
 
     return ActionResult.success({
+      to,
+      cc,
       headers: draftHeaderLines({
-        to: recipients,
+        to,
+        cc,
         subject: replySubject(headerValue(original, 'Subject')),
         from: fromAddress,
         inReplyTo: messageId,
@@ -2392,11 +2478,41 @@ const gmailDraftReplyEnvelope = (
     })
   })
 
+/**
+ * The reply's output: Gmail's draft answer and the recipients the draft was written with. An
+ * accepted write whose answer cannot be read, or names no draft, is an unknown outcome: the draft
+ * may exist.
+ */
+const gmailDraftReplyResult = (
+  integration: ConnectorIntegration,
+  submitted: ActionResult<ConnectorHttpResponse>,
+  { to, cc }: { readonly to: ReadonlyArray<string>; readonly cc: ReadonlyArray<string> }
+) =>
+  Effect.gen(function* () {
+    if (Predicate.isTagged(submitted, 'Failure')) return submitted
+
+    const draft = yield* decodeJsonResponse(GmailWrittenDraft, submitted.value).pipe(
+      Effect.mapError(() =>
+        connectorError(
+          integration,
+          'gmail.draft_reply',
+          'The Gmail draft write was not confirmed. Check the drafts before trying again.',
+          { outcome: 'unknown', retryable: false }
+        )
+      )
+    )
+
+    return ActionResult.success(GmailDraftReplyOutput.make({ ...draft, to, cc }))
+  })
+
+const gmailDraftReplyRecipientGuidance =
+  "By default it answers only the sender: To is the original's Reply-To, else its From; for a message the user sent, its To recipients. Set replyAll to true to answer everyone: the other To and Cc recipients then go in Cc. The user's own addresses are left out. The output's to and cc are the draft's recipients."
+
 export const gmailDraftReplyAction = defineAction({
   id: 'gmail.draft_reply',
-  description: `Create a simple Gmail reply draft. ${gmailDraftBodyGuidance} ${gmailDraftAttachmentGuidance}`,
+  description: `Create a Gmail reply draft. ${gmailDraftReplyRecipientGuidance} ${gmailDraftBodyGuidance} ${gmailDraftAttachmentGuidance}`,
   inputSchema: GmailDraftReplyInput,
-  outputSchema: GmailUnknownOutput,
+  outputSchema: GmailDraftReplyOutput,
   execute: ({ integration, input }) =>
     Effect.gen(function* () {
       const content = yield* gmailDraftContent(integration, 'gmail.draft_reply', input)
@@ -2418,7 +2534,7 @@ export const gmailDraftReplyAction = defineAction({
 
       yield* rejectOversizedGmailDraft(integration, 'gmail.draft_reply', content, mime)
 
-      return yield* writeGmailDraft({
+      const submitted = yield* submitGmailDraft({
         token,
         target: GmailDraftTarget.Create({ threadId: envelope.value.threadId }),
         content,
@@ -2426,6 +2542,8 @@ export const gmailDraftReplyAction = defineAction({
         errorCode: 'gmail_draft_reply_failed',
         errorMessage: 'Gmail draft reply failed'
       })
+
+      return yield* gmailDraftReplyResult(integration, submitted, envelope.value)
     })
 })
 
@@ -2751,14 +2869,16 @@ const gmailDraftStreamedMime = <E>(
     )
   )
 
-/** The one streamed request writing a draft: the multipart media upload `writeGmailDraft` sends. */
-const writeGmailDraftStreamed = <E>(input: {
+type GmailStreamedDraftWrite<E> = {
   readonly token: string
   readonly target: GmailDraftTarget
   readonly mime: ConnectorUploadBody<E>
   readonly errorCode: string
   readonly errorMessage: string
-}) =>
+}
+
+/** The one streamed request writing a draft: the multipart upload `submitGmailDraft` sends. */
+const submitGmailDraftStreamed = <E>(input: GmailStreamedDraftWrite<E>) =>
   Effect.gen(function* () {
     const { method, draftPath, metadata } = gmailDraftTargetRequest(input.target)
     const upload = gmailRelatedUpload('yolk_gmail_draft_', metadata, input.mime)
@@ -2784,15 +2904,22 @@ const writeGmailDraftStreamed = <E>(input: {
       return yield* gmailProviderFailure(input.errorCode, input.errorMessage, response.status, text)
 
     return ActionResult.success(
-      yield* decodeJsonResponse(
-        GmailUnknownOutput,
-        ConnectorHttpResponse.make({
-          status: response.status,
-          headers: response.headers,
-          body: text
-        })
-      )
+      ConnectorHttpResponse.make({
+        status: response.status,
+        headers: response.headers,
+        body: text
+      })
     )
+  })
+
+/** `submitGmailDraftStreamed`, with Gmail's draft answer decoded as JSON. */
+const writeGmailDraftStreamed = <E>(input: GmailStreamedDraftWrite<E>) =>
+  Effect.gen(function* () {
+    const submitted = yield* submitGmailDraftStreamed(input)
+
+    if (Predicate.isTagged(submitted, 'Failure')) return submitted
+
+    return ActionResult.success(yield* decodeJsonResponse(GmailUnknownOutput, submitted.value))
   })
 
 const isFileTransferError = <E>(
@@ -2962,13 +3089,15 @@ export const replyGmailDraftStreamed = <E>(
       attachments
     )
 
-    return yield* writeGmailDraftStreamed({
+    const submitted = yield* submitGmailDraftStreamed({
       token,
       target: GmailDraftTarget.Create({ threadId: envelope.value.threadId }),
       mime,
       errorCode: 'gmail_draft_reply_failed',
       errorMessage: 'Gmail draft reply failed'
     }).pipe(Effect.mapError(streamedDraftFailure(integration, actionId)))
+
+    return yield* gmailDraftReplyResult(integration, submitted, envelope.value)
   })
 
 export const gmailListAttachmentsAction = defineAction({
