@@ -2130,26 +2130,25 @@ A fourth profile, `figma`, answers on the provider endpoint `https://mcp.figma.c
 `@yolk-sdk/connectors/figma/conformance` fixtures (`mcpEmulatorFigmaFixtures`; synthetic
 placeholders, not recorded live and not derived from provider source, unverified), in the legacy era
 exactly as `synthetic-legacy` (the session-less era probe answered 400, `initialize` minting a
-session over SSE, `notifications/initialized` 202, the standing `GET` 405, the closing `DELETE` 200,
-one listing page of six known Figma tool names with synthetic schemas, the `get_metadata` read call,
-its tool error, the absent tool's SSE JSON-RPC error, and the 401). Every legacy session is bound to
-the profile that minted it (Figma sessions carry `profile: 'figma'` in the state), and a legacy
-profile answers only its own sessions. Its bearer follows the plain recognisable-bearer rule (send a
-synthetic token such as `synthetic-figma-token-0001`; a token starting with a hex digit is not
-emulated), and the public reserved invalid credential `yolk-conformance-invalid-credential-0000`
-answers the Figma 401 on its era probe. Route `https://mcp.figma.com` to it, or serve
-`fetchOn(mcpEmulatorFigmaOrigin)`.
+session over SSE, `notifications/initialized` 202, the closing `DELETE` 200, one listing page of six
+known Figma tool names with synthetic schemas, the `get_metadata` read call, its tool error, the
+absent tool's SSE JSON-RPC error, and the 401). Every legacy session is bound to the profile that
+minted it (Figma sessions carry `profile: 'figma'` in the state), and a legacy profile answers only
+its own sessions. Its bearer follows the plain recognisable-bearer rule (send a synthetic token such
+as `synthetic-figma-token-0001`; a token starting with a hex digit is not emulated), and the public
+reserved invalid credential `yolk-conformance-invalid-credential-0000` answers the Figma 401 on its
+era probe. Route `https://mcp.figma.com` to it, or serve `fetchOn(mcpEmulatorFigmaOrigin)`.
 
 The opt-in `mcp.legacy.server-ping` case of `@yolk-sdk/mcp/conformance` runs against
 `synthetic-legacy` seeded with `{ legacyInitialize: 'server-ping' }` (`McpEmulatorLegacyInitialize`;
 the default is `plain`): `initialize` then answers that case's fixture
 (`mcpEmulatorServerPingFixtures`), whose SSE answer sends a `ping` request before its response, and
 the session awaits the client's answer to that ping, which the `response:ping` row accepts once with
-the recorded 202, in either phase (over a socket it may arrive after `notifications/initialized`).
-The Figma profile records no ping and ignores the seed. Under that seed every applicable legacy case
-passes too: the call gate understands a plain ping whose answer the server accepted with 202 and no
-body, so the calling cases forward their `tools/call`; with the `pingAnswerRejected` drill the gate
-refuses them (#382).
+the recorded 202, in either phase. The Figma profile records no ping and ignores the seed. Under
+that seed every applicable legacy case passes too: the call gate understands a plain ping whose
+answer the server accepted with 202 and no body, so the calling cases forward their `tools/call`;
+with the `pingAnswerRejected` drill the client itself fails every operation, as it takes a refused
+answer to a ping for a refusal of the request the ping came with (#382).
 
 ```ts
 import { makeMcpEmulator, mcpEmulatorOrigin } from '@yolk-sdk/emulators/mcp'
@@ -2165,28 +2164,27 @@ await mcp.close()
 ```
 
 Routes (`mcpEmulatorRoutes`: one `RPC <origin><path>#<method>` row per recorded JSON-RPC method of
-each profile, plus the legacy `GET` and `DELETE` (`#session-end`) rows and the synthetic legacy
+each profile, plus the legacy `DELETE` (`#session-end`) rows and the synthetic legacy
 `response:ping` row; every row is a read, and every request needs `Authorization: Bearer <token>`, a
 recognisable bearer):
 
-| Row                                      | Answer (the recorded bytes)                                                      |
-| ---------------------------------------- | -------------------------------------------------------------------------------- |
-| `/modern/mcp#server/discover`            | The modern discover result                                                       |
-| `/modern/mcp#tools/list`                 | The one-page listing, or the paged listing's pages (seed `two-pages`)            |
-| `/modern/mcp#tools/call`                 | The read result, the `isError` tool result, or the absent tool's 400 error       |
-| `/legacy/mcp#server/discover`            | The recorded 400 JSON-RPC error that makes the client fall back to `initialize`  |
-| `/legacy/mcp#initialize`                 | The SSE `initialize` result with a minted `mcp-session-id`                       |
-| `/legacy/mcp#notifications/initialized`  | 202, no body, on an initializing session (which becomes ready)                   |
-| `/legacy/mcp#tools/list`                 | The SSE listing, on a ready session                                              |
-| `/legacy/mcp#tools/call`                 | The three recorded SSE call answers, on a ready session                          |
-| `/legacy/mcp#response:ping`              | 202, no body: the answer to the server ping, once, on a session awaiting it      |
-| `GET /legacy/mcp`                        | 405, no body, on a ready session                                                 |
-| `DELETE /legacy/mcp#session-end`         | 200, no body, on a ready session, which it ends (every later request is refused) |
-| `/{modern,legacy}/mcp#server/discover`   | With the reserved invalid credential: the recorded 401, byte for byte            |
-| `useafloat.com/mcp#server/discover`      | The Afloat discover result; with `afloat_yolkconformanceinvalid0000`, the 401    |
-| `useafloat.com/mcp#tools/list`           | The Afloat listing (the published tool subset, one page)                         |
-| `useafloat.com/mcp#tools/call`           | The `list-invoices` result, its tool error, or the absent tool's error           |
-| `mcp.figma.com/mcp#...`, `GET`, `DELETE` | As the legacy rows, from the Figma fixtures, on a session minted by Figma        |
+| Row                                     | Answer (the recorded bytes)                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `/modern/mcp#server/discover`           | The modern discover result                                                       |
+| `/modern/mcp#tools/list`                | The one-page listing, or the paged listing's pages (seed `two-pages`)            |
+| `/modern/mcp#tools/call`                | The read result, the `isError` tool result, or the absent tool's 400 error       |
+| `/legacy/mcp#server/discover`           | The recorded 400 JSON-RPC error that makes the client fall back to `initialize`  |
+| `/legacy/mcp#initialize`                | The SSE `initialize` result with a minted `mcp-session-id`                       |
+| `/legacy/mcp#notifications/initialized` | 202, no body, on an initializing session (which becomes ready)                   |
+| `/legacy/mcp#tools/list`                | The SSE listing, on a ready session                                              |
+| `/legacy/mcp#tools/call`                | The three recorded SSE call answers, on a ready session                          |
+| `/legacy/mcp#response:ping`             | 202, no body: the answer to the server ping, once, on a session awaiting it      |
+| `DELETE /legacy/mcp#session-end`        | 200, no body, on a ready session, which it ends (every later request is refused) |
+| `/{modern,legacy}/mcp#server/discover`  | With the reserved invalid credential: the recorded 401, byte for byte            |
+| `useafloat.com/mcp#server/discover`     | The Afloat discover result; with `afloat_yolkconformanceinvalid0000`, the 401    |
+| `useafloat.com/mcp#tools/list`          | The Afloat listing (the published tool subset, one page)                         |
+| `useafloat.com/mcp#tools/call`          | The `list-invoices` result, its tool error, or the absent tool's error           |
+| `mcp.figma.com/mcp#...`, `DELETE`       | As the legacy rows, from the Figma fixtures, on a session minted by Figma        |
 
 Every answer comes from a fixture, byte for byte (the copies live in `mcpEmulatorFixtures`), with
 exactly three request-derived or minted substitutions:
@@ -2261,26 +2259,25 @@ on the Afloat era probe.
   `_meta` client info (`io.modelcontextprotocol/clientInfo`) of a modern request; a session id this
   emulator minted on the same profile since the last reset or seed, and that no `DELETE` has ended,
   where the recording sends `mcp-session-id` (initializing for `notifications/initialized`, either
-  phase for the answer to the server ping, ready otherwise); on the `DELETE` that ends a session, an
-  `accept` of any media type (the Fetch default an HTTP layer adds where the recording sends none);
-  and, with the seed's `two-pages` listing, the cursor this emulator issued in the current
-  generation on the second page. `Authorization` must be exactly `Bearer <token>` (that spelling,
-  one space). Everything else (another origin or path, any query, other HTTP methods, a `GET` or
-  `DELETE` on the modern or Afloat profile, a bearer without `afloat_` on the Afloat profile or with
-  it on the synthetic profiles, an Afloat key whose remainder fails the rule above (such as one
-  starting with a hex digit), JSON-RPC methods no fixture of the profile records such as `ping`,
-  `resources/*`, or `prompts/*`, batches, client-sent responses other than the answer to the
-  recorded server ping (exactly as recorded, the server's ping id included, on a session awaiting
-  it), other members, a JSON body repeating a key (compared after unescaping), a `null`, negative,
-  or fractional id, other params (other tools, arguments, protocol versions, or capabilities, extra
-  client-info keys, a cursor on the Afloat listing, and a legacy `initialize` client info other than
-  the recorded one), the MCP headers `accept`, `content-type`, `mcp-method`, `mcp-protocol-version`,
-  `mcp-name`, and `last-event-id` other than the recorded values or present where none is recorded,
-  any other `mcp-*` header (such as `mcp-param-*`), `mcp-session-id` missing where recorded or
-  present where not, an unknown session or one in the wrong phase, a cursor not issued in the
-  current generation, a reserved invalid credential on anything but its profile's era probe, a
-  bearer repeated anywhere in the request, and a bearer an answer or a minted session id or cursor
-  would repeat) is not emulated.
+  phase for the answer to the server ping, ready otherwise); and, with the seed's `two-pages`
+  listing, the cursor this emulator issued in the current generation on the second page.
+  `Authorization` must be exactly `Bearer <token>` (that spelling, one space). Everything else
+  (another origin or path, any query, other HTTP methods, any `GET`, a `DELETE` on the modern or
+  Afloat profile, a bearer without `afloat_` on the Afloat profile or with it on the synthetic
+  profiles, an Afloat key whose remainder fails the rule above (such as one starting with a hex
+  digit), JSON-RPC methods no fixture of the profile records such as `ping`, `resources/*`, or
+  `prompts/*`, batches, client-sent responses other than the answer to the recorded server ping
+  (exactly as recorded, the server's ping id included, on a session awaiting it), other members, a
+  JSON body repeating a key (compared after unescaping), a `null`, negative, or fractional id, other
+  params (other tools, arguments, protocol versions, or capabilities, extra client-info keys, a
+  cursor on the Afloat listing, and a legacy `initialize` client info other than the recorded one),
+  the MCP headers `accept`, `content-type`, `mcp-method`, `mcp-protocol-version`, `mcp-name`, and
+  `last-event-id` other than the recorded values or present where none is recorded, any other
+  `mcp-*` header (such as `mcp-param-*`), `mcp-session-id` missing where recorded or present where
+  not, an unknown session or one in the wrong phase, a cursor not issued in the current generation,
+  a reserved invalid credential on anything but its profile's era probe, a bearer repeated anywhere
+  in the request, and a bearer an answer or a minted session id or cursor would repeat) is not
+  emulated.
 
 Not emulated (a constant-text 400 that writes nothing and uses up no fault): the client's own
 `ping`, `resources/*`, `prompts/*`, `logging/*`, `completion/*`, `tasks/*` (`@yolk-sdk/mcp/client`

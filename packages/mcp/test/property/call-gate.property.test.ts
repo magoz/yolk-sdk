@@ -206,7 +206,7 @@ const answersTo = (ping: Ping): ReadonlyArray<McpObservedExchange> => {
   const id = rpcId(ping.id)
 
   const plain: ClientAnswer = {
-    body: { result: {}, jsonrpc: '2.0', id },
+    body: { jsonrpc: '2.0', id, result: {} },
     answer: { status: 202, body: '' },
     session: session1,
     copies: 1
@@ -286,8 +286,8 @@ const operation = (script: Script): ReadonlyArray<McpObservedExchange> => {
     ...answered('initialize', true),
     carrier(
       'initialize',
-      { jsonrpc: '2.0', id: 0, method: 'initialize', params: {} },
-      { jsonrpc: '2.0', id: 0, result: mcpConformanceLegacyInitializeResult }
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+      { jsonrpc: '2.0', id: 1, result: mcpConformanceLegacyInitializeResult }
     ),
     ...answered('initialize', false),
     withSession(
@@ -298,8 +298,8 @@ const operation = (script: Script): ReadonlyArray<McpObservedExchange> => {
     ...answered('listing', true),
     carrier(
       'listing',
-      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { jsonrpc: '2.0', id: 1, result: { tools: [...mcpConformanceSyntheticTools] } }
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 2, result: { tools: [...mcpConformanceSyntheticTools] } }
     ),
     ...answered('listing', false),
     ...strayAnswers
@@ -308,13 +308,13 @@ const operation = (script: Script): ReadonlyArray<McpObservedExchange> => {
 
 const call = post({
   jsonrpc: '2.0',
-  id: 2,
+  id: 3,
   method: 'tools/call',
   params: { ...mcpConformanceSyntheticReadCall }
 })
 
 const forwards = (exchanges: ReadonlyArray<McpObservedExchange>) =>
-  gateVerdict(gate, call, exchanges, () => undefined) === undefined
+  gateVerdict(gate, call, exchanges) === undefined
 
 // The property's oracle: the claim, read off the exchanges (not off the generated script).
 
@@ -343,7 +343,7 @@ const isParamlessPing = (message: JsonObject): boolean => {
 
 const messagesRead = (exchange: McpObservedExchange): ReadonlyArray<Json> =>
   exchange.mediaType === 'text/event-stream' && exchange.responseBody !== undefined
-    ? sseMessagePayloads([exchange.responseBody]).flatMap(payload =>
+    ? sseMessagePayloads(exchange.responseBody).flatMap(payload =>
         Option.toArray(parseWireJson(payload))
       )
     : []

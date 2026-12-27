@@ -2,11 +2,11 @@
  * MCP conformance cases for `@yolk-sdk/conformance/runner`.
  *
  * Each case checks one wire claim `@yolk-sdk/mcp/client` relies on, by running the REAL client
- * operations (`listRemoteMcpServerTools`, `callRemoteMcpServerTool`: the official v2 SDK client
- * over the Effect `HttpClient` bridge) against the `McpConformanceTarget`, with the host's
- * `HttpClient` wrapped by the observing client (`makeMcpObservingHttpClient`). The cases send no
- * request of their own. The same cases run against replayed fixtures, an emulator, yolk's own
- * `makeMcpToolServer().handleHttpRequest` in-process, or a live server.
+ * (`operations.ts`: `layerMcpHttp` and `callMcpTool` over Effect's `McpClient`) against the
+ * `McpConformanceTarget`, with the host's `HttpClient` wrapped by the observing client
+ * (`makeMcpObservingHttpClient`). The cases send no request of their own. The same cases run
+ * against replayed fixtures, an emulator, yolk's own `handleMcpHttpRequest` in-process, or a live
+ * server.
  *
  * Every case is a `read`. Safety of the four calling cases (`mcp.modern.stateless`,
  * `mcp.errors.unknown-tool`, `mcp.tools.call-read`, `mcp.tools.call-tool-error`) comes from the
@@ -18,78 +18,66 @@
  * retry after a forwarded call is reported as a retry. Earlier preflight listings stay as friendly
  * early failures.
  *
- * Answers are read with `JSON.parse` semantics (`json.ts`), as the SDK reads them, so an
+ * Answers are read with `JSON.parse` semantics (`json.ts`), as the client reads them, so an
  * out-of-range number such as `1e400` is a value, not "not JSON".
  *
  * Mismatch messages and their `expected`/`actual` details carry only structural facts (methods,
  * statuses, counts, positions, codes, enums, host-supplied seeds), never response body text or the
  * target URL. A client failure a case re-raises is reported as the client words it (an
- * `McpError` message can quote a server body), and the runner sanitizes it
+ * `McpClientError` can quote the message of a JSON-RPC error), and the runner sanitizes it
  * (`sanitizeConformanceMessage`).
  *
  * None is observed live yet (`observed` absent = unverified); sub-claims no live run has settled
  * are marked "(unverified: ...)" in their `wire`. `mcp.modern.*` and `mcp.legacy.*` cases apply to
  * one era only: pass them through `selectMcpConformanceCases`.
  *
- * Pinned real-code facts the cases follow (`@modelcontextprotocol/client` 2.4.0):
+ * Pinned real-code facts the cases follow (`effect/ai/McpClient` 4.2.2 behind `connectMcp`):
  *
- * - Era negotiation (`negotiateEra`, auto mode): 401 and 403 abort; 5xx aborts; a discover result
- *   valid for the client's loose discover dispatch schema (it ignores `resultType`, and catches a
- *   bad `ttlMs` or `cacheScope`) and listing `2026-07-28` selects modern; any other discover
- *   result (an invalid one, such as one without `capabilities`, or one with no mutually supported
- *   modern version) falls back to legacy; a JSON-RPC error falls back to legacy,
- *   except `-32022` (UnsupportedProtocolVersion) whose `data.supported` lists `2026-07-28` (one
- *   corrective retry of the probe) or lists only other modern versions (fatal).
- * - SSE (`_handleSseStream` over `EventSourceParserStream`, which has no flush): the cases read
- *   event streams with the same `eventsource-parser` the client resolves (`sse.ts`; verified
- *   in-repo by a parity test), fed the chunks `TextDecoderStream` emits for the one buffered byte
- *   chunk: the streaming decode, then the flush (U+FFFD for an incomplete trailing sequence), as
- *   separate feeds. So the first feed drops the literal characters `ï»¿`, a CR at the end of a feed
- *   stays pending, and an unterminated final event is never dispatched; only events with non-empty
- *   data and no `event:` field or `event: message` are read; priming events (`id: X` with empty
- *   data, which the official server sends when it has an event store) and other event types are
- *   skipped.
- * - The era probe is not only an era selector: after the probe window closes, the rest of its
- *   stream reaches the protocol `onmessage`, so the call gate accepts a 2xx probe answer only when
- *   it holds nothing but the probe's own response, notifications and error responses.
- * - `callTool` retries a call after a modern `HeaderMismatch` error (after re-listing), and the
- *   input-required driver can re-send it.
- * - Resumption (SEP-1699): after a priming event, a POST stream that ends without its response is
- *   resumed by a GET with `last-event-id`, and the SDK accepts the response delivered there. The
- *   cases do NOT accept that delivery (the call gate treats any GET-delivered message as
- *   uncertainty); their wire texts mark it "(unverified: ...)".
- * - `listTools(undefined)` follows `nextCursor`, also a repeated one (it stops silently only on a
- *   repeated page: the same items under the same `nextCursor`, not added twice), lists
- *   nothing without `capabilities.tools`, and on modern connections drops tools with an invalid
- *   `x-mcp-header`. The tool schema keeps only the five annotation keys (`title`, `readOnlyHint`,
- *   `destructiveHint`, `idempotentHint`, `openWorldHint`), keeps `outputSchema` as received, and in
- *   the legacy era rejects the listing when an `inputSchema` or `outputSchema` root is not
- *   `type: "object"` (SDK servers wrap non-object output roots for legacy clients).
+ * - Era negotiation (`connectMcp`, the official client's rules): 401, 403 and 5xx abort; a discover
+ *   result with `supportedVersions` and `capabilities` that lists `2026-07-28` selects modern,
+ *   whatever it says of `resultType`, `ttlMs` or `cacheScope`; any other discover result, a
+ *   JSON-RPC error and any other 4xx fall back to legacy, except `-32022`
+ *   (UnsupportedProtocolVersion) whose `data.supported` lists `2026-07-28` (one more probe) or
+ *   lists only other modern versions (fatal).
+ * - SSE (`readEventStreams`, then Effect's transport): only whole events with data and no `event:`
+ *   field or `event: message` are read; priming events and other event types are skipped. The
+ *   client stops at the response to its request, so nothing after it is read.
+ * - One answer holds one JSON-RPC message: a batch, or a response with another id, fails the
+ *   request. A 202 to a request is no answer, and nothing is waited for on another stream.
+ * - The client opens no standing `GET`. In the legacy era it asks for the rest of a stream that
+ *   ended before its response, after an event with an id, by a `GET` with `last-event-id`
+ *   (SEP-1699). The cases do NOT accept that delivery (the call gate treats any GET-delivered
+ *   message as uncertainty); their wire texts mark it "(unverified: ...)".
+ * - `listTools` follows `nextCursor` and fails on a repeated one, lists nothing without
+ *   `capabilities.tools`, and drops tools with an invalid `x-mcp-header` on modern connections and
+ *   tools that require task execution on all. It fills in the hints a server left out;
+ *   `mcpToolHints` answers what was sent.
  * - `mcp-name` is the tool name through `encodeMcpParamValue` (`=?base64?...?=` for non-ASCII,
  *   padded or sentinel-shaped names).
- * - Delivery: the transport resolves a request from ANY stream: its POST answer, or a message on
- *   the standing GET (for example after the POST is answered 202). `callTool` sends a call for any
- *   name and enforces no annotation, and `callRemoteMcpServerTool` lists again on its own
- *   connection right before calling, so only that listing can prove a call safe.
+ * - `callTool` sends a call once, for any name, and enforces no annotation. The operation lists
+ *   again on its own connection right before calling, so only that listing can prove a call safe.
+ * - A server's `ping` is answered before the client reads on, and a refused answer fails the
+ *   request it came with.
  *
  * Opt-in cases (not in `mcpConformanceCases`): `mcp.elicitation.declaration` (a host opt-in) and
  * `mcp.legacy.server-ping` (a server's ping answered by the client: `2025-11-25` lets a server ping
  * but never requires it, and `2026-07-28` removed `ping`).
  *
- * Closing a legacy client that holds a session sends `DELETE` with it (`terminateSession()`,
- * best effort, at most 2 s; basic/transports "Session Management" item 5): `mcp.legacy.session`
- * covers it, and every legacy fixture with a session ends with it.
+ * Closing a legacy client that holds a session sends `DELETE` with it (best effort, at most 2 s;
+ * basic/transports "Session Management" item 5): `mcp.legacy.session` covers it, and every legacy
+ * fixture with a session ends with it.
  *
- * Not covered, because the client never sends them (`listTools` and `callTool` only; spec sources
- * in `AGENTS.md`): the client's own `ping`, `resources/*`, `prompts/*`, `completion/*`,
- * `logging/setLevel` (removed in `2026-07-28`), `tasks/*` (no task capability is declared; an
- * extension in `2026-07-28`), and JSON-RPC batches (removed in `2025-06-18`); servers'
- * `notifications/message` are only ignored (the legacy fixtures carry one). URL policy, stdio and
- * timeouts are unit tests.
+ * Not covered, because the operations never send them (spec sources in `AGENTS.md`): the client's
+ * own `ping`, `resources/*`, `prompts/*`, `completion/*`, `logging/setLevel` (removed in
+ * `2026-07-28`), `tasks/*` (no task capability is declared; an extension in `2026-07-28`), and
+ * JSON-RPC batches (removed in `2025-06-18`); servers' `notifications/message` are only ignored
+ * (the legacy fixtures carry one). URL policy and timeouts are unit tests.
  *
  * @experimental
  */
-import { Cause, Effect, Equal, Exit, Option, Predicate } from 'effect'
+import { Cause, Effect, Equal, Exit, Match, Option, Predicate } from 'effect'
+import * as Schema from 'effect/Schema'
+import { McpSchema } from 'effect/ai'
 import { HttpClient } from 'effect/http'
 import {
   ConformanceMismatch,
@@ -98,17 +86,10 @@ import {
   expectEqual,
   type ConformanceCase
 } from '@yolk-sdk/conformance/case'
-import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/client'
-import { DiscoverResultSchema } from '@modelcontextprotocol/core'
-import {
-  callRemoteMcpServerTool,
-  listRemoteMcpServerTools,
-  type McpClientOptions,
-  type McpResolvedTool
-} from '../client/client.ts'
-import type { McpRemoteServerConfig } from '../client/config.ts'
-import type { McpError } from '../client/errors.ts'
+import { legacyProtocolVersions } from '../client/connect.ts'
 import { latestMcpProtocolVersion } from '../client/protocol.ts'
+import { mcpToolHints } from '../client/tool-hints.ts'
+import type { McpToolHints } from '../client/tool-hints.ts'
 import { mcpAuthRejectedLegacyFixture, mcpAuthRejectedModernFixture } from './auth-rejected.ts'
 import { mcpCallReadLegacyFixture, mcpCallReadModernFixture } from './call-read.ts'
 import { mcpCallToolErrorLegacyFixture, mcpCallToolErrorModernFixture } from './call-tool-error.ts'
@@ -125,7 +106,6 @@ import {
 } from './negotiation-era.ts'
 import {
   makeMcpObservingHttpClient,
-  mcpResponseFeeds,
   rawListedToolNames,
   type McpObservedExchange,
   type McpObservingOptions
@@ -134,6 +114,7 @@ import {
   mcpResponseEncodingLegacyFixture,
   mcpResponseEncodingModernFixture
 } from './response-encoding.ts'
+import { callTool, listTools, type ListedTool, type OperationError } from './operations.ts'
 import { encodeMcpParamValue } from './param-value.ts'
 import { parseWireJson, type Json, type JsonObject } from './json.ts'
 import { sseMessagePayloads } from './sse.ts'
@@ -148,7 +129,7 @@ import {
 import { mcpToolsListLegacyFixture, mcpToolsListModernFixture } from './tools-list.ts'
 import { mcpUnknownToolLegacyFixture, mcpUnknownToolModernFixture } from './unknown-tool.ts'
 
-export type McpConformanceError = ConformanceMismatch | McpError
+export type McpConformanceError = OperationError
 
 /** What every MCP conformance case requires from the host. */
 export type McpConformanceRequirements =
@@ -157,9 +138,6 @@ export type McpConformanceRequirements =
   | McpConformanceConfig
 
 export type McpConformanceCase = ConformanceCase<McpConformanceError, McpConformanceRequirements>
-
-/** The `toolCallId` the call cases give the client (it never reaches the wire). */
-const toolCallId = 'yolk-conformance-call'
 
 const protocolVersionKey = 'io.modelcontextprotocol/protocolVersion'
 
@@ -174,9 +152,8 @@ const envelopeKeys = [
 /** The JSON-RPC code of UnsupportedProtocolVersion, which the probe classifier treats specially. */
 const unsupportedProtocolVersionCode = -32_022
 
-/** The annotation keys the SDK's tool schema keeps (it strips every other key). */
-const modeledAnnotationKeys = [
-  'title',
+/** The hints the client keeps as sent (`mcpToolHints`). */
+const hintNames: ReadonlyArray<keyof McpToolHints> = [
   'readOnlyHint',
   'destructiveHint',
   'idempotentHint',
@@ -207,15 +184,6 @@ const requireEra = (
         mismatch(`precondition: this case needs a ${era} target (see selectMcpConformanceCases)`)
       )
 
-const remoteConfig = (
-  target: McpConformanceTargetSettings,
-  headers: Readonly<Record<string, string>> = target.headers
-): McpRemoteServerConfig => ({ name: target.name, type: 'remote', url: target.url, headers })
-
-const clientOptions = (target: McpConformanceTargetSettings): McpClientOptions => ({
-  timeoutMs: target.timeoutMs
-})
-
 const invalidCredentialHeaders = (target: McpConformanceTargetSettings) =>
   target.invalidCredentialHeaders ?? mcpConformanceDefaultInvalidCredentialHeaders
 
@@ -234,7 +202,10 @@ const urlKey = (url: string): string => {
  * Run a client operation with the host's `HttpClient` wrapped by the observer, keeping its exit so
  * a case can explain a failure from the wire.
  */
-const observe = <A, R>(effect: Effect.Effect<A, McpError, R>, options: McpObservingOptions = {}) =>
+const observe = <A, R>(
+  effect: Effect.Effect<A, OperationError, R>,
+  options: McpObservingOptions = {}
+) =>
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient
     const observer = yield* makeMcpObservingHttpClient(http, options)
@@ -246,8 +217,22 @@ const observe = <A, R>(effect: Effect.Effect<A, McpError, R>, options: McpObserv
     return { exit, exchanges: yield* observer.exchanges }
   })
 
-const mcpErrorOf = <A>(exit: Exit.Exit<A, McpError>): McpError | undefined =>
-  Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
+/** What a failed operation says of the server's answer: its HTTP status and JSON-RPC code. */
+const refusalOf = <A>(exit: Exit.Exit<A, OperationError>) => {
+  const none = { status: undefined, code: undefined }
+
+  const error = Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+    : undefined
+
+  return Predicate.isTagged(error, 'McpClientError')
+    ? Match.value(error.reason).pipe(
+        Match.tag('HttpError', ({ code, status }) => ({ status, code })),
+        Match.tag('ProtocolError', ({ code }) => ({ status: undefined, code })),
+        Match.orElse(() => none)
+      )
+    : none
+}
 
 // JSON-RPC views of observed exchanges.
 
@@ -295,9 +280,7 @@ const answerMessages = (exchange: McpObservedExchange): ReadonlyArray<Json> => {
   }
 
   if (exchange.mediaType === 'text/event-stream') {
-    return sseMessagePayloads(mcpResponseFeeds(exchange)).flatMap(payload =>
-      Option.toArray(parseJson(payload))
-    )
+    return sseMessagePayloads(body).flatMap(payload => Option.toArray(parseJson(payload)))
   }
 
   return Option.match(parseJson(body), {
@@ -357,6 +340,12 @@ const errorOf = (exchange: McpObservedExchange | undefined): JsonObject | undefi
   return isRecord(error) ? error : undefined
 }
 
+const errorCodeOf = (exchange: McpObservedExchange | undefined): number | undefined => {
+  const code = errorOf(exchange)?.['code']
+
+  return Predicate.isNumber(code) ? code : undefined
+}
+
 const byMethod = (exchanges: ReadonlyArray<McpObservedExchange>, method: string) =>
   exchanges.filter(exchange => rpcMethod(exchange) === method)
 
@@ -379,29 +368,28 @@ const toolName = (tool: Json): string | undefined => {
 
 /**
  * The precondition of the call cases, checked through the real listing before any tools/call:
- * the listing marks the tool `readOnlyHint: true`. Returns the resolved tool.
+ * the listing marks the tool `readOnlyHint: true`. Returns the listed tool.
  */
 const requireReadOnlyTool = (target: McpConformanceTargetSettings, name: string) =>
   Effect.gen(function* () {
-    const tools = yield* listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    const tool = tools.find(candidate => candidate.mcpToolName === name)
+    const listed = (yield* listTools(target)).find(({ tool }) => tool.name === name)
 
-    if (tool === undefined) {
+    if (listed === undefined) {
       return yield* mismatch('precondition: the listing does not contain readTool')
     }
 
-    if (tool.annotations?.['readOnlyHint'] !== true) {
+    if (mcpToolHints(listed.tool).readOnlyHint !== true) {
       return yield* mismatch('precondition: the listing does not mark readTool readOnlyHint: true')
     }
 
-    return tool
+    return listed.tool
   })
 
 const absentToolPrecondition = 'precondition: the listing contains absentToolName'
 
 /**
- * Fail the precondition, before any tools/call, when a raw wire listing (before the SDK filters
- * anything) names `name`.
+ * Fail the precondition, before any tools/call, when a raw wire listing (before the client
+ * filters anything) names `name`.
  */
 const requireAbsent = (exchanges: ReadonlyArray<McpObservedExchange>, name: string) =>
   rawListedToolNames(exchanges).includes(name)
@@ -413,7 +401,7 @@ const requireAbsent = (exchanges: ReadonlyArray<McpObservedExchange>, name: stri
  * When no tools/call was forwarded before the refusal, the operation's own listing did not prove
  * the call safe, or something on the wire was not fully understood: a precondition failure with
  * zero forwarded calls. When a forwarded tools/call precedes the refusal, the client retried the
- * call (after a `HeaderMismatch` error, or to fulfil an input request) and the gate refused the
+ * call and the gate refused the
  * retry: one call WAS forwarded, so that is reported distinctly, not as a precondition.
  */
 const expectNotRefused = (exchanges: ReadonlyArray<McpObservedExchange>) => {
@@ -437,7 +425,7 @@ const expectNotRefused = (exchanges: ReadonlyArray<McpObservedExchange>) => {
   )
 }
 
-// The era probe, classified as the pinned SDK's auto negotiation classifies it.
+// The era probe, classified as the client's negotiation classifies it.
 
 type ProbeVerdict =
   | 'unanswered'
@@ -448,9 +436,7 @@ type ProbeVerdict =
   | 'corrective'
   | 'unsupported'
 
-/**
- * The JSON-RPC error in a probe answer (whatever its id: the SDK reads an HTTP error body whole).
- */
+/** The JSON-RPC error in a probe answer, whatever its id: the client reads an error body whole. */
 const probeError = (probe: McpObservedExchange): JsonObject | undefined => {
   const found = answerMessages(probe).find(
     message => isRecord(message) && isRecord(message['error'])
@@ -466,7 +452,7 @@ const stringList = (value: Json | undefined): ReadonlyArray<string> | undefined 
     ? value.filter(Predicate.isString)
     : undefined
 
-/** `classifyRpcError`: only -32022 with a usable `data.supported` is special. */
+/** Only -32022 with a usable `data.supported` is special. */
 const classifyProbeError = (error: JsonObject): ProbeVerdict => {
   if (error['code'] !== unsupportedProtocolVersionCode) {
     return 'legacy'
@@ -485,34 +471,19 @@ const classifyProbeError = (error: JsonObject): ProbeVerdict => {
   return supported.some(version => version >= latestMcpProtocolVersion) ? 'unsupported' : 'legacy'
 }
 
+const Discovery = Schema.Struct({
+  supportedVersions: Schema.Array(Schema.String),
+  capabilities: McpSchema.ServerCapabilities,
+  instructions: Schema.optional(Schema.String)
+})
+
 /**
- * Whether a discover result passes the pinned client's validation. `classifyResult` validates it
- * with `codecForVersion("2026-07-28").validateResult("server/discover", ...)`, which uses the
- * loose post-lift DISPATCH schema (`dispatchResultSchemas["server/discover"]`, a `liftedResult`
- * in `@modelcontextprotocol/client` 2.4.0 `dist/src-CeKsbNLO.mjs:3157`): it does not read
- * `resultType` at all; `ttlMs` and `cacheScope` fall back to defaults (`.catch`); it requires
- * `supportedVersions: string[]` and `capabilities` (`ServerCapabilities2026Schema`, which strips
- * `tasks`); `instructions` is an optional string. An invalid result falls back to legacy. That
- * schema is not exported, so this uses the exported `DiscoverResultSchema` of
- * `@modelcontextprotocol/core` 2.4.0 (`dist/schemas-DscsoNZN.mjs:369`), which requires the same
- * fields with the same capability shapes and is loose elsewhere, after leaving out
- * `capabilities.tasks` (stripped, never validated, by the client).
+ * Whether the client takes a discover result for one (`connectMcp`): it needs the versions and the
+ * capabilities, and does without a proper `resultType`, `ttlMs` or `cacheScope`.
  */
-const isValidDiscoverResult = (result: JsonObject | undefined): boolean => {
-  if (result === undefined) {
-    return false
-  }
+const isValidDiscoverResult = Schema.is(Schema.toEncoded(Discovery))
 
-  const capabilities = result['capabilities']
-
-  const withoutTasks = isRecord(capabilities)
-    ? Object.fromEntries(Object.entries(capabilities).filter(([key]) => key !== 'tasks'))
-    : capabilities
-
-  return DiscoverResultSchema.safeParse({ ...result, capabilities: withoutTasks }).success
-}
-
-/** `classifyProbeOutcome` for one observed probe (the client speaks only `2026-07-28`). */
+/** What one observed probe tells the client (of the modern era it speaks only `2026-07-28`). */
 const classifyProbe = (probe: McpObservedExchange): ProbeVerdict => {
   const status = probe.status
 
@@ -537,8 +508,8 @@ const classifyProbe = (probe: McpObservedExchange): ProbeVerdict => {
   const result = resultOf(probe)
   const supported = stringList(field(result, 'supportedVersions'))
 
-  // A 2xx discover result that is invalid for the client's 2026 codec or lacks its modern
-  // version, and any other 4xx answer, fall back to legacy (`classifyResult`).
+  // A 2xx discover result the client cannot read or that lacks its modern version, and any other
+  // 4xx answer, fall back to legacy.
   return status < 300 &&
     isValidDiscoverResult(result) &&
     supported?.includes(latestMcpProtocolVersion) === true
@@ -569,15 +540,13 @@ export const mcpNegotiationEraCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.negotiation.era',
   title: 'the era probe selects the target era and is never answered 5xx',
   safety: 'read',
-  docs: 'The client (official SDK, `versionNegotiation: { mode: "auto" }`) opens every operation with POST `server/discover` carrying the `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`) and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. The SDK classifies the answer (`classifyProbeOutcome`): 401, 403 and 5xx abort; a discover result that is valid for its 2026 codec schema and lists `2026-07-28` selects modern; any other discover result (an invalid one, for example without `capabilities`, or one with no mutually supported modern version) falls back to legacy; a JSON-RPC error, or a 4xx without one, falls back to legacy, except -32022 UnsupportedProtocolVersion, whose `data.supported` either lists `2026-07-28` (one corrective retry of the probe) or lists only other modern versions (fatal).',
-  wire: 'The first request to the target URL is POST `server/discover` with the three `_meta` envelope keys, `mcp-protocol-version: 2026-07-28` and `mcp-method: server/discover`. Classified as the SDK classifies it, the final probe answer selects `target.era`: modern (a 2xx discover result valid for the pinned 2026 schema whose `supportedVersions` lists `2026-07-28`, which must equal `target.protocolVersion`) or legacy (an invalid discover result or one without that version, a JSON-RPC error other than a modern -32022, or a 4xx other than 401/403). It is never a 5xx, 401 or 403, never a -32022 listing only other modern versions, and at most one corrective -32022 precedes it. The client then proceeds in that era (the next request is an enveloped tools/list, or `initialize`).',
+  docs: 'The client (`connectMcp`) opens every operation with POST `server/discover` carrying the `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`) and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. It reads the answer by the rules of the official client: 401, 403 and 5xx abort; a discover result with versions and capabilities that lists `2026-07-28` selects modern; any other discover result (one without `capabilities`, or one with no mutually supported modern version) falls back to legacy; a JSON-RPC error, or a 4xx without one, falls back to legacy, except -32022 UnsupportedProtocolVersion, whose `data.supported` either lists `2026-07-28` (one corrective retry of the probe) or lists only other modern versions (fatal).',
+  wire: 'The first request to the target URL is POST `server/discover` with the three `_meta` envelope keys, `mcp-protocol-version: 2026-07-28` and `mcp-method: server/discover`. Classified as the client classifies it, the final probe answer selects `target.era`: modern (a 2xx discover result with versions and capabilities whose `supportedVersions` lists `2026-07-28`, which must equal `target.protocolVersion`) or legacy (an invalid discover result or one without that version, a JSON-RPC error other than a modern -32022, or a 4xx other than 401/403). It is never a 5xx, 401 or 403, never a -32022 listing only other modern versions, and at most one corrective -32022 precedes it. The client then proceeds in that era (the next request is an enveloped tools/list, or `initialize`).',
   fixtures: [mcpNegotiationEraModernFixture.id, mcpNegotiationEraLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const { exit, exchanges } = yield* observe(listTools(target))
 
     const probeCount = exchanges.findIndex(exchange => rpcMethod(exchange) !== 'server/discover')
     const probes = exchanges.slice(0, probeCount === -1 ? exchanges.length : probeCount)
@@ -672,8 +641,8 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
   id: 'mcp.modern.stateless',
   title: 'modern requests carry the routing headers, answers carry no session, results complete',
   safety: 'read',
-  docs: 'In the modern era the client is stateless: it builds one SDK client per operation, sends the `_meta` envelope and mirrors it into `mcp-protocol-version` and `mcp-method` headers on every request (and `mcp-name`, the tool name through `encodeMcpParamValue`, on tools/call), and never reads or echoes a session id. The modern codec requires `resultType: "complete"` on results.',
-  wire: 'Over a listing and, once that raw wire listing confirms `absentToolName` is absent (a precondition), a tools/call of it, forwarded only when the call gate holds positive evidence from the call operation\'s own complete listing (precondition otherwise, with zero forwarded calls) (its answer is checked by `mcp.errors.unknown-tool`): no answer carries `mcp-session-id`. Every request is a POST whose body carries the `_meta` envelope for `target.protocolVersion`, with `mcp-protocol-version: 2026-07-28` and `mcp-method` equal to the body method; tools/call also carries `mcp-name` equal to `encodeMcpParamValue(name)`. Every JSON-RPC `result` is an object carrying `resultType: "complete"`. The call either succeeds or fails only with the server\'s JSON-RPC error (`McpError` `cause: "protocol"`).',
+  docs: 'In the modern era the client is stateless: it makes one connection per operation, sends the `_meta` envelope and mirrors it into `mcp-protocol-version` and `mcp-method` headers on every request (and `mcp-name`, the tool name through `encodeMcpParamValue`, on tools/call), and never reads or echoes a session id. `2026-07-28` requires `resultType: "complete"` on results; the client takes one without it for complete.',
+  wire: 'Over a listing and, once that raw wire listing confirms `absentToolName` is absent (a precondition), a tools/call of it, forwarded only when the call gate holds positive evidence from the call operation\'s own complete listing (precondition otherwise, with zero forwarded calls) (its answer is checked by `mcp.errors.unknown-tool`): no answer carries `mcp-session-id`. Every request is a POST whose body carries the `_meta` envelope for `target.protocolVersion`, with `mcp-protocol-version: 2026-07-28` and `mcp-method` equal to the body method; tools/call also carries `mcp-name` equal to `encodeMcpParamValue(name)`. Every JSON-RPC `result` is an object carrying `resultType: "complete"`. The call either succeeds or fails only with the server\'s JSON-RPC error (`McpClientError` carrying its code).',
   fixtures: [mcpModernStatelessFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
@@ -682,9 +651,7 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
 
     yield* requireEra(target, 'modern')
 
-    const listing = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const listing = yield* observe(listTools(target))
 
     if (Exit.isFailure(listing.exit)) {
       return yield* Effect.failCause(listing.exit.cause)
@@ -692,16 +659,9 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
 
     yield* requireAbsent(listing.exchanges, absentToolName)
 
-    const call = yield* observe(
-      callRemoteMcpServerTool({
-        config: remoteConfig(target),
-        mcpToolName: absentToolName,
-        toolCallId,
-        params: {},
-        options: clientOptions(target)
-      }),
-      { callGate: { kind: 'absent', name: absentToolName } }
-    )
+    const call = yield* observe(callTool(target, { name: absentToolName, arguments: {} }), {
+      callGate: { kind: 'absent', name: absentToolName }
+    })
 
     yield* expectNotRefused(call.exchanges)
 
@@ -757,12 +717,9 @@ export const mcpModernStatelessCase: McpConformanceCase = defineConformanceCase(
       }
     }
 
-    const error = mcpErrorOf(call.exit)
+    const { code } = refusalOf(call.exit)
 
-    if (
-      Exit.isFailure(call.exit) &&
-      !(error?.cause === 'protocol' && errorOf(calls[0]) !== undefined)
-    ) {
+    if (Exit.isFailure(call.exit) && !(code !== undefined && code === errorCodeOf(calls[0]))) {
       return yield* Effect.failCause(call.exit.cause)
     }
   })
@@ -773,17 +730,15 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
   title:
     'the legacy handshake issues a usable session, acknowledges initialized with 202, and the client ends the session',
   safety: 'read',
-  docs: 'In the legacy era the client (`StreamableHTTPClientTransport`) sends `initialize` with protocolVersion `2025-11-25`, reads the `mcp-session-id` answer header, sends `notifications/initialized` (a 202 makes it open a standing GET event stream; 405 is accepted), and echoes the session id and `mcp-protocol-version` on every later request. Each operation is its own connection, so the client no longer needs the session when it closes: it sends `DELETE` with the session id (MCP `2025-11-25` basic/transports, "Session Management" item 5: a client SHOULD; the server MAY answer 405, and a 404 means the session is already gone), awaited but best effort with a short timeout (at most 2 s), never changing the operation\'s result. Without a session id, or when the operation was interrupted, it sends none.',
-  wire: "`initialize` answers a `protocolVersion` the SDK supports (and equal to `target.protocolVersion`) with `capabilities.tools`. Any issued `mcp-session-id` is visible ASCII, is echoed on every later request, and is accepted (the listing succeeds). `notifications/initialized` gets 202 with an empty body. The standing `GET`, when answered before the client closes, gets 405 or an event stream (unverified: which, live). With a session issued, the client sends exactly one `DELETE` to the target URL, after its last POST, carrying the session id; the server answers it 2xx (the session ended), 404 (the session is already gone: a server MUST answer 404 to a session it ended, and some servers that do not route `DELETE` answer it too) or 405 (it does not let clients end sessions) within the client's termination timeout (no answer is no evidence, and fails). Without one, the client sends no `DELETE`.",
+  docs: 'In the legacy era the client sends `initialize` with protocolVersion `2025-11-25`, reads the `mcp-session-id` answer header, sends `notifications/initialized`, and echoes the session id and `mcp-protocol-version` on every later request. Each operation is its own connection, so the client no longer needs the session when it closes: it sends `DELETE` with the session id (MCP `2025-11-25` basic/transports, "Session Management" item 5: a client SHOULD; the server MAY answer 405, and a 404 means the session is already gone), awaited but best effort with a short timeout (at most 2 s), never changing the operation\'s result. Without a session id, or when the operation was interrupted, it sends none.',
+  wire: "`initialize` answers a `protocolVersion` the client supports (and equal to `target.protocolVersion`) with `capabilities.tools`. Any issued `mcp-session-id` is visible ASCII, is echoed on every later request, and is accepted (the listing succeeds). `notifications/initialized` gets 202 with an empty body. The client opens no standing `GET`; one that asks for the rest of a cut stream gets 405 or an event stream. With a session issued, the client sends exactly one `DELETE` to the target URL, after its last POST, carrying the session id; the server answers it 2xx (the session ended), 404 (the session is already gone: a server MUST answer 404 to a session it ended, and some servers that do not route `DELETE` answer it too) or 405 (it does not let clients end sessions) within the client's termination timeout (no answer is no evidence, and fails). Without one, the client sends no `DELETE`.",
   fixtures: [mcpLegacySessionFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
     yield* requireEra(target, 'legacy')
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const { exit, exchanges } = yield* observe(listTools(target))
 
     const initializeIndex = exchanges.findIndex(exchange => rpcMethod(exchange) === 'initialize')
     const initialize = exchanges[initializeIndex]
@@ -794,13 +749,18 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
         : yield* mismatch('expected the client to send initialize')
     }
 
+    // No answer to read (a dropped connection, a timeout): report the client's failure.
+    if (answerTo(initialize) === undefined && Exit.isFailure(exit)) {
+      return yield* Effect.failCause(exit.cause)
+    }
+
     const result = resultOf(initialize)
     const protocolVersion = field(result, 'protocolVersion')
 
     yield* expectConformance(
-      Predicate.isString(protocolVersion) && SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion),
-      'expected initialize to answer a protocolVersion the SDK supports',
-      { expected: [...SUPPORTED_PROTOCOL_VERSIONS] }
+      Predicate.isString(protocolVersion) && legacyProtocolVersions.includes(protocolVersion),
+      'expected initialize to answer a protocolVersion the client supports',
+      { expected: [...legacyProtocolVersions] }
     )
     yield* expectConformance(
       protocolVersion === target.protocolVersion,
@@ -844,7 +804,7 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
         get.status === undefined ||
           get.status === 405 ||
           (get.status === 200 && get.mediaType === 'text/event-stream'),
-        'expected the standing GET to get 405 or an event stream',
+        'expected a GET to get 405 or an event stream',
         { actual: get.status ?? null }
       )
     }
@@ -902,17 +862,15 @@ export const mcpLegacySessionCase: McpConformanceCase = defineConformanceCase({
 
 export const mcpResponseEncodingCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.transport.response-encoding',
-  title: 'answers are JSON or a finite SSE stream holding the response once; 202 has no body',
+  title: 'answers are JSON or an SSE stream holding the response once; 202 has no body',
   safety: 'read',
-  docs: 'The client dispatches on `content-type`: `application/json` holds the response; `text/event-stream` is read event by event (`_handleSseStream` over `EventSourceParserStream`, which dispatches only completed events and has no flush, so an unterminated final event is never read), skipping events with empty data (priming events) and events whose `event:` is neither absent nor `message`, and ignoring notifications before or after the response. The Effect fetch bridge (`makeEffectFetch`) buffers the whole body, so an SSE answer to a POST must END, or the call only fails at the request timeout. A 202 body is discarded.',
-  wire: 'Over a listing, every 2xx answer to a JSON-RPC request is `application/json` or `text/event-stream`. A JSON answer holds the response with the request id. An SSE answer ends (the client reads it to the end) and, among the events the client reads (completed, non-empty data, no `event:` or `event: message`; an unterminated final block is not an event), holds the response with the request id exactly once, every one of them JSON; priming events, other event types, and notifications before or after the response are allowed (unverified: that live servers send any). A 202 answering a POST has an empty body (a client-sent response, such as the answer to a server ping, is no request: only a 202 answering it is checked, so this case does not flag one answered 200 with a body; the opt-in `mcp.legacy.server-ping` requires its empty 202). Each response arrives on its own POST answer (unverified: SEP-1699 resumption, where the server primes, closes the POST stream and delivers the response on a `last-event-id` GET, is not accepted, although the SDK accepts it).',
+  docs: 'The client dispatches on `content-type`: `application/json` holds the response; `text/event-stream` is read event by event as it arrives (`readEventStreams`, then the transport of Effect), only completed events, skipping events with empty data (priming events) and events whose `event:` is neither absent nor `message`, and ignoring notifications before the response. It stops at the response, so a stream that ends late, or never, costs it nothing; a stream that never brings the response fails at the request timeout. A 202 body is discarded.',
+  wire: 'Over a listing, every 2xx answer to a JSON-RPC request is `application/json` or `text/event-stream`. A JSON answer holds the response with the request id. An SSE answer, as far as it arrived by the time the client had its response, holds among the events the client reads (completed, non-empty data, no `event:` or `event: message`; an unterminated final block is not an event) the response with the request id exactly once, every one of them JSON; priming events, other event types, and notifications are allowed (unverified: that live servers send any). A 202 answering a POST has an empty body (a client-sent response, such as the answer to a server ping, is no request: only a 202 answering it is checked, so this case does not flag one answered 200 with a body; the opt-in `mcp.legacy.server-ping` requires its empty 202). Each response arrives on its own POST answer (unverified: SEP-1699 resumption, where the server primes, closes the POST stream and delivers the response on a `last-event-id` GET, is not accepted, although the client accepts it).',
   fixtures: [mcpResponseEncodingModernFixture.id, mcpResponseEncodingLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const { exit, exchanges } = yield* observe(listTools(target))
 
     for (const exchange of exchanges) {
       const label = labelOf(exchange)
@@ -948,22 +906,29 @@ export const mcpResponseEncodingCase: McpConformanceCase = defineConformanceCase
         `expected the answer to ${label} to be application/json or text/event-stream`
       )
 
-      if (exchange.responseBody === undefined) {
-        // The answer never ended (the client then fails at its timeout): report that failure.
+      const messages =
+        exchange.mediaType === 'text/event-stream'
+          ? sseMessagePayloads(exchange.responseBody ?? '').map(payload =>
+              Option.getOrUndefined(parseJson(payload))
+            )
+          : []
+
+      yield* expectConformance(
+        messages.every(message => message !== undefined),
+        `expected every message event of the answer to ${label} to be JSON`
+      )
+
+      if (
+        exchange.responseBody === undefined ||
+        (exchange.responseOpen === true && answerTo(exchange) === undefined)
+      ) {
+        // The response never came (the client then fails at its timeout): report that failure.
         return Exit.isFailure(exit)
           ? yield* Effect.failCause(exit.cause)
-          : yield* mismatch(`expected the answer to ${label} to end`)
+          : yield* mismatch(`expected the answer to ${label} to bring its response`)
       }
 
       if (exchange.mediaType === 'text/event-stream') {
-        const messages = sseMessagePayloads(mcpResponseFeeds(exchange)).map(payload =>
-          Option.getOrUndefined(parseJson(payload))
-        )
-
-        yield* expectConformance(
-          messages.every(message => message !== undefined),
-          `expected every message event of the answer to ${label} to be JSON`
-        )
         yield* expectEqual(
           messages.filter(message => isResponseTo(message, id)).length,
           1,
@@ -990,19 +955,29 @@ type WireTool = {
   readonly value: JsonObject
 }
 
-/** The modeled annotation keys of an annotations value (the SDK strips every other key). */
-const modeledAnnotations = (annotations: unknown): JsonObject | undefined => {
-  if (!Predicate.isObject(annotations)) {
-    return undefined
+/** What a wire listing says of a tool, and what the client made of it: the parts it must keep. */
+const keptOf = (tool: ListedTool['tool'], hints: McpToolHints) => ({
+  title: tool.title,
+  outputSchema: tool.outputSchema,
+  annotationTitle: tool.annotations?.title,
+  hints
+})
+
+const sentOf = ({ value }: WireTool) => {
+  const annotations = value['annotations']
+
+  const hint = (name: keyof McpToolHints) => {
+    const said = field(annotations, name)
+
+    return Predicate.isBoolean(said) ? said : undefined
   }
 
-  return Object.fromEntries(
-    modeledAnnotationKeys.flatMap(key => {
-      const value = annotations[key]
-
-      return Predicate.isString(value) || Predicate.isBoolean(value) ? [[key, value]] : []
-    })
-  )
+  return {
+    title: value['title'],
+    outputSchema: value['outputSchema'],
+    annotationTitle: field(annotations, 'title'),
+    hints: Object.fromEntries(hintNames.map(name => [name, hint(name)]))
+  }
 }
 
 export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
@@ -1010,16 +985,14 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
   title:
     'the listing advertises tools, pages cleanly, and every tool reaches the adapter one to one',
   safety: 'read',
-  docs: '`listRemoteMcpServerTools` calls the SDK `listTools(undefined)`, which returns an empty listing WITHOUT a request when the server does not advertise `capabilities.tools`, follows `nextCursor` across pages, a repeated cursor included (it stops silently only on a repeated page, the same items under the same `nextCursor`, and fails after `listMaxPages`, default 64), and on modern connections silently drops tools whose `x-mcp-header` declarations are invalid. The SDK tool schema keeps only the five annotation keys (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and keeps `outputSchema` as received; in the legacy era it rejects the whole listing when an `inputSchema` or `outputSchema` root is not `type: "object"` (SDK servers wrap non-object output roots for legacy clients). `decodeToolsListResult` and `mcpToolToToolDef` then adapt each tool (`<server>_<sanitizeMcpName(tool)>`), and `listMcpTools` rejects duplicate adapted names.',
-  wire: 'The server advertises `capabilities.tools` (in the discover result, or the `initialize` result). Every tools/list page holds tools with a non-empty `name` and an object `inputSchema` with `type: "object"` (legacy: an `outputSchema`, when present, also has `type: "object"`). Any `nextCursor` is followed: each page after the first sends the previous cursor, no cursor repeats, and the last page has none (paging allowed). Listed tools and `McpResolvedTool`s correspond one to one (as many resolved as listed; none silently dropped), with `title`, `outputSchema` and the modeled annotation keys unchanged (other annotation keys are stripped by the SDK and not compared). Adapted names stay unique after `sanitizeMcpName`. `expectedTools` are listed, and no `notReadOnly` tool has `readOnlyHint: true`. Every page arrives on its own POST answer (unverified: SEP-1699 resumption on a `last-event-id` GET, which the SDK accepts, is not accepted).',
+  docs: '`listTools` returns an empty listing WITHOUT a request when the server does not advertise `capabilities.tools`, follows `nextCursor` across pages (a repeated cursor fails it, as do more than 100 pages or 10,000 tools), and silently drops tools whose `x-mcp-header` declarations are invalid (modern connections) or that require task execution. It keeps `outputSchema` as received and fills in the hints a server left out; `mcpToolHints` answers the four hints as sent. `mcpToolToToolDef` then adapts each tool (`<server>_<sanitizeMcpName(tool)>`), and `resolveMcpTools` refuses two tools with one adapted name.',
+  wire: 'The server advertises `capabilities.tools` (in the discover result, or the `initialize` result). Every tools/list page holds tools with a non-empty `name` and an object `inputSchema` with `type: "object"` (legacy: an `outputSchema`, when present, also has `type: "object"`). Any `nextCursor` is followed: each page after the first sends the previous cursor, no cursor repeats, and the last page has none (paging allowed). Listed tools and the tools the client answers correspond one to one (none silently dropped), with `title`, `outputSchema`, the annotation title and the four hints as sent (other annotation keys are not compared). Adapted names stay unique after `sanitizeMcpName`. `expectedTools` are listed, and no `notReadOnly` tool has `readOnlyHint: true`. Every page arrives on its own POST answer (unverified: SEP-1699 resumption on a `last-event-id` GET, which the client accepts, is not accepted).',
   fixtures: [mcpToolsListModernFixture.id, mcpToolsListLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
     const seeds = yield* McpConformanceConfig
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const { exit, exchanges } = yield* observe(listTools(target))
 
     const handshakeMethod = target.era === 'modern' ? 'server/discover' : 'initialize'
     const handshake = byMethod(exchanges, handshakeMethod).at(-1)
@@ -1089,7 +1062,7 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
         if (target.era === 'legacy' && tool['outputSchema'] !== undefined) {
           yield* expectConformance(
             field(tool['outputSchema'], 'type') === 'object',
-            `expected an outputSchema with type: "object", which the legacy client requires (${position})`
+            `expected an outputSchema with type: "object", which the legacy era requires (${position})`
           )
         }
 
@@ -1106,12 +1079,12 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
       return yield* Effect.failCause(exit.cause)
     }
 
-    const resolved: ReadonlyArray<McpResolvedTool> = exit.value
+    const resolved: ReadonlyArray<ListedTool> = exit.value
     const unmatched = [...resolved]
     const dropped: Array<string> = []
 
     for (const tool of tools) {
-      const index = unmatched.findIndex(candidate => candidate.mcpToolName === tool.name)
+      const index = unmatched.findIndex(candidate => candidate.tool.name === tool.name)
       const adapted = unmatched[index]
 
       if (adapted === undefined) {
@@ -1122,19 +1095,14 @@ export const mcpToolsListCase: McpConformanceCase = defineConformanceCase({
       unmatched.splice(index, 1)
 
       yield* expectConformance(
-        Equal.equals(adapted.title, tool.value['title']) &&
-          Equal.equals(adapted.outputSchema, tool.value['outputSchema']) &&
-          Equal.equals(
-            modeledAnnotations(adapted.annotations),
-            modeledAnnotations(tool.value['annotations'])
-          ),
-        `expected title, outputSchema and the modeled annotations to reach McpResolvedTool unchanged (${tool.position})`
+        Equal.equals(keptOf(adapted.tool, mcpToolHints(adapted.tool)), sentOf(tool)),
+        `expected title, outputSchema and the annotations to reach the listed tool unchanged (${tool.position})`
       )
     }
 
     yield* expectConformance(
       dropped.length === 0 && unmatched.length === 0,
-      `expected listed tools and McpResolvedTools to correspond one to one (listed ${tools.length}, resolved ${resolved.length}; silently dropped: ${dropped.join(', ') || 'none'})`
+      `expected the tools on the wire and the tools the client lists to correspond one to one (sent ${tools.length}, listed ${resolved.length}; silently dropped: ${dropped.join(', ') || 'none'})`
     )
 
     const adaptedNames = resolved.map(tool => tool.def.name)
@@ -1167,8 +1135,8 @@ export const mcpCallReadCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.tools.call-read',
   title: 'the read tool answers a tool result that decodes and passes output validation',
   safety: 'read',
-  docs: '`callRemoteMcpServerTool` lists tools and calls on one connection; the SDK validates `structuredContent` against the listed `outputSchema` (and requires it when the tool has one), then `decodeToolCallResult` and `mcpToolResult` map the answer to a `ToolResult` whose `structuredContent` is `{ value, files }`.',
-  wire: "Precondition, checked through the real listing before any tools/call, and again by the call gate on the call operation's own complete, fully understood listing (zero forwarded calls otherwise): the listing marks `readTool` `readOnlyHint: true`. Calling `readTool` with its seeded arguments answers a JSON-RPC `result` object (not an error, not a non-object result) that decodes as `ToolCallResult` with `isError` absent or false and maps to a `ToolResult`. When the tool has an `outputSchema`, `structuredContent` is present and passes SDK validation.",
+  docs: 'The operation lists tools and calls on one connection; `callMcpTool` validates `structuredContent` against the listed `outputSchema` (and requires it when the tool has one), then maps the answer to a `ToolResult` whose `structuredContent` is `{ value, files }`.',
+  wire: "Precondition, checked through the real listing before any tools/call, and again by the call gate on the call operation's own complete, fully understood listing (zero forwarded calls otherwise): the listing marks `readTool` `readOnlyHint: true`. Calling `readTool` with its seeded arguments answers a JSON-RPC `result` object (not an error, not a non-object result) that decodes as a `CallToolResult` with `isError` absent or false and maps to a `ToolResult`. When the tool has an `outputSchema`, `structuredContent` is present and passes validation.",
   fixtures: [mcpCallReadModernFixture.id, mcpCallReadLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
@@ -1176,13 +1144,7 @@ export const mcpCallReadCase: McpConformanceCase = defineConformanceCase({
     const listed = yield* requireReadOnlyTool(target, readTool.name)
 
     const { exit, exchanges } = yield* observe(
-      callRemoteMcpServerTool({
-        config: remoteConfig(target),
-        mcpToolName: readTool.name,
-        toolCallId,
-        params: readTool.arguments,
-        options: clientOptions(target)
-      }),
+      callTool(target, { name: readTool.name, arguments: readTool.arguments }),
       { callGate: { kind: 'read-only', name: readTool.name } }
     )
 
@@ -1235,7 +1197,7 @@ export const mcpCallToolErrorCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.tools.call-tool-error',
   title: 'invalid arguments answer a tool result with isError, not a JSON-RPC error',
   safety: 'read',
-  docs: 'A tool result with `isError: true` reaches the model as `ToolResult.isError` with its text, so the model can correct its arguments; a JSON-RPC error instead fails the whole call as `McpError` (`cause: "protocol"`).',
+  docs: 'A tool result with `isError: true` reaches the model as `ToolResult.isError` with its text, so the model can correct its arguments; a JSON-RPC error instead fails the whole call as `McpClientError`.',
   wire: "Precondition, checked through the real listing before any tools/call, and again by the call gate on the call operation's own complete, fully understood listing (zero forwarded calls otherwise): the listing marks `readTool` `readOnlyHint: true`. Calling `readTool` with `invalidArguments` answers a JSON-RPC `result` object (not an error; unverified: some servers answer -32602) with `isError: true` and at least one non-empty text content block, which maps to a `ToolResult` with `isError: true`.",
   fixtures: [mcpCallToolErrorModernFixture.id, mcpCallToolErrorLegacyFixture.id],
   run: Effect.gen(function* () {
@@ -1246,13 +1208,7 @@ export const mcpCallToolErrorCase: McpConformanceCase = defineConformanceCase({
     yield* requireReadOnlyTool(target, readTool.name)
 
     const { exit, exchanges } = yield* observe(
-      callRemoteMcpServerTool({
-        config: remoteConfig(target),
-        mcpToolName: readTool.name,
-        toolCallId,
-        params: invalidArguments,
-        options: clientOptions(target)
-      }),
+      callTool(target, { name: readTool.name, arguments: invalidArguments }),
       { callGate: { kind: 'read-only', name: readTool.name } }
     )
 
@@ -1292,17 +1248,15 @@ export const mcpUnknownToolCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.errors.unknown-tool',
   title: 'calling an absent tool answers a JSON-RPC error with the request id, never 5xx',
   safety: 'read',
-  docs: 'A JSON-RPC error answer to tools/call fails the call as `McpError` with `cause: "protocol"` (`sdkFailureCause` maps the SDK `ProtocolError`). On modern requests the SDK also routes a 400 whose body is a JSON-RPC error for the request id as that protocol error. Any other non-2xx fails as an `SdkError` whose message carries the body (`Error POSTing to endpoint: <body>`); `sdkFailureCause` maps it to `protocol` when that message mentions JSON, parse or content type (a JSON-RPC body usually does) and to `transport` otherwise, so the cause alone does not tell a JSON-RPC error from an HTTP failure: the case checks the status and the request id itself.',
-  wire: 'Precondition, checked on the raw wire listing (before the SDK filters anything) before any tools/call: no listing names `absentToolName`. The call is forwarded only when the call gate holds positive evidence from the call operation\'s own complete, fully understood listing that the name is absent; otherwise the precondition fails with zero forwarded calls. `tools/call` of it gets a JSON-RPC error carrying the request id: HTTP 200, or for modern targets HTTP 400 with the JSON-RPC body. Never a 5xx and never a `result` member. The call surfaces as `McpError` with `cause: "protocol"`.',
+  docs: 'A JSON-RPC error answer to tools/call fails the call as `McpClientError`: with reason `ProtocolError` when it came with HTTP 200, and `HttpError` when it is the body of another status; both carry its code. An HTTP failure without a JSON-RPC body has no code. The reason alone does not tell whether the error answered this request, so the case checks the status and the request id itself.',
+  wire: "Precondition, checked on the raw wire listing (before the client filters anything) before any tools/call: no listing names `absentToolName`. The call is forwarded only when the call gate holds positive evidence from the call operation's own complete, fully understood listing that the name is absent; otherwise the precondition fails with zero forwarded calls. `tools/call` of it gets a JSON-RPC error carrying the request id: HTTP 200, or for modern targets HTTP 400 with the JSON-RPC body. Never a 5xx and never a `result` member. The call surfaces as `McpClientError` with the code of that error.",
   fixtures: [mcpUnknownToolModernFixture.id, mcpUnknownToolLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
     const seeds = yield* McpConformanceConfig
     const absentToolName = seeds.absentToolName ?? mcpConformanceDefaultAbsentToolName
 
-    const listing = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
+    const listing = yield* observe(listTools(target))
 
     if (Exit.isFailure(listing.exit)) {
       return yield* Effect.failCause(listing.exit.cause)
@@ -1311,13 +1265,7 @@ export const mcpUnknownToolCase: McpConformanceCase = defineConformanceCase({
     yield* requireAbsent(listing.exchanges, absentToolName)
 
     const { exit, exchanges } = yield* observe(
-      callRemoteMcpServerTool({
-        config: remoteConfig(target),
-        mcpToolName: absentToolName,
-        toolCallId,
-        params: {},
-        options: clientOptions(target)
-      }),
+      callTool(target, { name: absentToolName, arguments: {} }),
       { callGate: { kind: 'absent', name: absentToolName } }
     )
 
@@ -1347,12 +1295,10 @@ export const mcpUnknownToolCase: McpConformanceCase = defineConformanceCase({
       'expected tools/call of an absent tool to answer a JSON-RPC error with the request id'
     )
 
-    const error = mcpErrorOf(exit)
-
     yield* expectEqual(
-      error?.cause ?? (Exit.isSuccess(exit) ? 'succeeded' : 'other failure'),
-      'protocol',
-      'expected the call to fail as McpError with cause "protocol"'
+      refusalOf(exit).code ?? (Exit.isSuccess(exit) ? 'succeeded' : 'other failure'),
+      errorCodeOf(call) ?? null,
+      'expected the call to fail as McpClientError with the code of the JSON-RPC error'
     )
   })
 })
@@ -1394,14 +1340,14 @@ export const mcpAuthRejectedCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.auth.rejected',
   title: 'an invalid credential is answered 401 with a Bearer challenge on the first request',
   safety: 'read',
-  docs: 'The client has no `authProvider`: it sends the static configured headers and never runs OAuth. The SDK era probe classifies 401 and 403 as fatal (`classifyHttpError`), so the operation fails before any listing as `McpError` with `cause: "transport"`.',
-  wire: 'The first request, sent with the non-credential `target.headers` and `target.invalidCredentialHeaders` merged over them (default `Authorization: Bearer yolk-conformance-invalid-credential-0000`), gets HTTP 401 (not 200, 403 or 5xx) with a `Bearer` challenge in `WWW-Authenticate` (in any position, any letter case; unverified: whether it carries `resource_metadata`). No tools/list is sent and the listing fails as `McpError` with `cause: "transport"`.',
+  docs: 'The client has no `authProvider`: it sends the static configured headers and never runs OAuth. A 401 or 403 to the era probe says nothing of the era, so the operation fails before any listing as `McpClientError` with reason `HttpError` and the status.',
+  wire: 'The first request, sent with the non-credential `target.headers` and `target.invalidCredentialHeaders` merged over them (default `Authorization: Bearer yolk-conformance-invalid-credential-0000`), gets HTTP 401 (not 200, 403 or 5xx) with a `Bearer` challenge in `WWW-Authenticate` (in any position, any letter case; unverified: whether it carries `resource_metadata`). No tools/list is sent and the listing fails as `McpClientError` with reason `HttpError` and status 401.',
   fixtures: [mcpAuthRejectedModernFixture.id, mcpAuthRejectedLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
     const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target, rejectedHeaders(target)), clientOptions(target))
+      listTools(target, { headers: rejectedHeaders(target) })
     )
 
     const [first] = exchanges
@@ -1421,36 +1367,29 @@ export const mcpAuthRejectedCase: McpConformanceCase = defineConformanceCase({
       'expected no tools/list after the 401'
     )
 
-    const error = mcpErrorOf(exit)
-
     yield* expectEqual(
-      error?.cause ?? (Exit.isSuccess(exit) ? 'succeeded' : 'other failure'),
-      'transport',
-      'expected the listing to fail as McpError with cause "transport"'
+      refusalOf(exit).status ?? (Exit.isSuccess(exit) ? 'succeeded' : 'other failure'),
+      401,
+      'expected the listing to fail as McpClientError with the HTTP status 401'
     )
   })
 })
 
 /**
- * Opt-in (not in `mcpConformanceCases`): run it for a host that sets
- * `McpClientOptions.elicitation`. It sends no tools/call, so it never triggers a confirmation.
+ * Opt-in (not in `mcpConformanceCases`): run it for a host that declares form elicitation
+ * (`capabilities` of `connectMcp`). It sends no tools/call, so it never triggers a confirmation.
  */
 export const mcpElicitationDeclarationCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.elicitation.declaration',
   title: 'an opted-in host declares form elicitation per modern request, never in legacy',
   safety: 'read',
-  docs: 'With `McpClientOptions.elicitation: { form: true }`, the remote listing and the resumable call functions put the client capabilities (`sdk.capabilities` plus `elicitation: { form: {} }`) in the `_meta` of every modern tools/list and tools/call; the SDK still sends its own capabilities on the era probe. In the legacy era nothing declares elicitation: legacy elicitation is a server-initiated request answered synchronously, which a durable host cannot do.',
-  wire: "The listing, made with the host opted in, succeeds. Modern: every tools/list carries an object `elicitation.form` in its `_meta` `io.modelcontextprotocol/clientCapabilities`, and every page is answered with an object result (the server accepts the declaration). Legacy: the `initialize` capabilities hold no `elicitation`, and no request after the era probe (which carries the SDK's own envelope) carries `_meta` client capabilities.",
+  docs: 'With `capabilities: { elicitation: { form: {} } }` the client puts them in the `_meta` of every modern request, the era probe included. In the legacy era nothing declares elicitation: legacy elicitation is a server-initiated request answered synchronously, which a durable host cannot do.',
+  wire: 'The listing, made with the host opted in, succeeds. Modern: every tools/list carries an object `elicitation.form` in its `_meta` `io.modelcontextprotocol/clientCapabilities`, and every page is answered with an object result (the server accepts the declaration). Legacy: the `initialize` capabilities hold no `elicitation`, and no request after the era probe carries `_meta` client capabilities.',
   fixtures: [mcpElicitationDeclarationModernFixture.id, mcpElicitationDeclarationLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), {
-        ...clientOptions(target),
-        elicitation: { form: true }
-      })
-    )
+    const { exit, exchanges } = yield* observe(listTools(target, { declaresForms: true }))
 
     if (Exit.isFailure(exit)) {
       return yield* Effect.failCause(exit.cause)
@@ -1485,7 +1424,7 @@ export const mcpElicitationDeclarationCase: McpConformanceCase = defineConforman
       'expected initialize to declare no elicitation capability'
     )
 
-    // The era probe goes out before the era is known, with the SDK's own envelope.
+    // The era probe goes out before the era is known, so it declares what a modern server is told.
     for (const exchange of exchanges.filter(sent => rpcMethod(sent) !== 'server/discover')) {
       yield* expectConformance(
         field(field(rpcParams(exchange), '_meta'), clientCapabilitiesKey) === undefined,
@@ -1520,21 +1459,15 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.legacy.server-ping',
   title: 'a server ping is answered with an empty result on a POST the server accepts with 202',
   safety: 'read',
-  docs: 'MCP `2025-11-25` lets either side ping (basic/utilities/ping: "The receiver MUST respond promptly with an empty response"); a server MAY send requests on a POST\'s SSE stream before its response (basic/transports, "Sending Messages to the Server", item 6), and pings are the requests it may send before `notifications/initialized` (basic/lifecycle). The pinned SDK client registers a `ping` handler by default (`Protocol` constructor) and answers each ping with `{"result":{},"jsonrpc":"2.0","id":<ping id>}` on a new POST through the transport (with the session id it holds; before the initialize result is processed, without `mcp-protocol-version`). A server MUST answer an accepted client response 202 with no body (items 3 and 4). The client never surfaces a rejected answer: its send error only reaches `onerror`, so the listing succeeds either way and only the wire shows the rejection. The Effect fetch bridge (`makeEffectFetch`) buffers the whole answer before the SDK reads it, so the client reads, and answers, a ping only after the SSE stream carrying it ends: a server that waits for the ping\'s answer before finishing that stream (unverified: whether live servers do) stalls the operation until the client\'s timeout, and a ping on the standing GET stream is unverified (the fixtures answer that GET 405). Yolk sends no ping of its own. Its call gate understands a plain ping (no params) only once the client\'s empty-result answer was accepted with 202 and no body, so the calling cases run against a pinging server; any other server request, or a ping whose answer is missing, rejected or bodied, still makes them refuse (#382).',
-  wire: 'Precondition: the target speaks the legacy era, and at least one answer of the listing holds a JSON-RPC `ping` request (an id and `method: "ping"`) among the messages the client reads; otherwise the case fails its precondition (this case needs a server that pings). The listing succeeds. For each server ping, the client sends exactly one JSON-RPC response with that id: a POST to the target URL whose body has `jsonrpc: "2.0"` and `result: {}` (no `error`), an `accept` listing both `application/json` and `text/event-stream`, and the session id `initialize` issued (when one was). Each such POST gets 202 with an empty body; an answer without that evidence (a transport failure, or the client closing before the server answered) fails. The client sends the answer in the background and closes once the listing ends, so a live server slower to answer it than to serve the rest of the listing can fail this way without having rejected the answer. The ping arrives on a POST\'s SSE stream that ends: the client answers only after the stream ends (unverified: a server that waits for the answer before ending the stream, or pings on the standing GET).',
+  docs: 'MCP `2025-11-25` lets either side ping (basic/utilities/ping: "The receiver MUST respond promptly with an empty response"); a server MAY send requests on a POST\'s SSE stream before its response (basic/transports, "Sending Messages to the Server", item 6), and pings are the requests it may send before `notifications/initialized` (basic/lifecycle). The client answers each ping with `{"jsonrpc":"2.0","id":<ping id>,"result":{}}` on a new POST (with the session id it holds; before the initialize result is read, without `mcp-protocol-version`) as soon as it reads the ping, and reads on once the server took the answer. A server MUST answer an accepted client response 202 with no body (items 3 and 4). A server that refuses the answer fails the request the ping came with. A server that waits for the answer before finishing the stream gets it. The client opens no standing GET, so it gets no ping there. Yolk sends no ping of its own. Its call gate understands a plain ping (no params) only once the client\'s empty-result answer was accepted with 202 and no body, so the calling cases run against a pinging server; any other server request, or a ping whose answer is missing, rejected or bodied, still makes them refuse (#382).',
+  wire: 'Precondition: the target speaks the legacy era, and at least one answer of the listing holds a JSON-RPC `ping` request (an id and `method: "ping"`) among the messages the client reads; otherwise the case fails its precondition (this case needs a server that pings). The listing succeeds. For each server ping, the client sends exactly one JSON-RPC response with that id: a POST to the target URL whose body has `jsonrpc: "2.0"` and `result: {}` (no `error`), an `accept` listing both `application/json` and `text/event-stream`, and the session id `initialize` issued (when one was). Each such POST gets 202 with an empty body; an answer without that evidence (a transport failure, or no answer before the timeout of the client) fails. The ping arrives on a POST\'s SSE stream.',
   fixtures: [mcpServerPingLegacyFixture.id],
   run: Effect.gen(function* () {
     const target = yield* McpConformanceTarget
 
     yield* requireEra(target, 'legacy')
 
-    const { exit, exchanges } = yield* observe(
-      listRemoteMcpServerTools(remoteConfig(target), clientOptions(target))
-    )
-
-    if (Exit.isFailure(exit)) {
-      return yield* Effect.failCause(exit.cause)
-    }
+    const { exit, exchanges } = yield* observe(listTools(target))
 
     const pingIds = exchanges.flatMap(exchange =>
       answerMessages(exchange).flatMap(message => {
@@ -1547,6 +1480,8 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
     )
 
     if (pingIds.length === 0) {
+      if (Exit.isFailure(exit)) return yield* Effect.failCause(exit.cause)
+
       return yield* mismatch(
         'precondition: no answer of the listing holds a ping request (this opt-in case needs a target that pings)'
       )
@@ -1597,16 +1532,21 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
       )
 
       // No status is no evidence of acceptance: the observer records the request before the
-      // transport answers, so a failed or abandoned POST has none, and the client hides it.
+      // transport answers, so a failed or abandoned POST has none.
       yield* expectConformance(
         answer.status !== undefined,
-        `expected the server to accept the answer to ${label} with 202 and an empty body (no answer was observed: a transport failure, or the client closed first)`
+        `expected the server to accept the answer to ${label} with 202 and an empty body (no answer was observed: a transport failure, or the client's timeout)`
       )
       yield* expectEqual(
         [answer.status ?? null, answer.responseBody?.length ?? null],
         [202, 0],
         `expected the server to accept the answer to ${label} with 202 and an empty body ([status, body length])`
       )
+    }
+
+    // A refused answer to a ping fails the listing too; what the wire shows says more.
+    if (Exit.isFailure(exit)) {
+      return yield* Effect.failCause(exit.cause)
     }
   })
 })

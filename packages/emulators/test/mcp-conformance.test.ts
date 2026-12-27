@@ -8,7 +8,8 @@
  * emulator; every case is a read and every legacy operation ends its session with `DELETE`, so
  * each emulator ends exactly at its seed; each drill knob makes exactly its case fail; an SSE
  * answer truncated before
- * its response fails the operation as an `McpError` at the client's timeout, never a hang; and the
+ * its response fails the operation as an `McpClientError` at the client's timeout, never a hang;
+ * and the
  * opt-in `mcp.legacy.server-ping` passes on the synthetic legacy profile under its seed, both
  * in-process and over loopback, with its own drill; under that seed every applicable legacy case
  * passes too, the calling cases through the call gate, which understands an accepted ping answer
@@ -24,7 +25,6 @@ import {
   type ConformanceReport,
   type ConformanceTarget
 } from '@yolk-sdk/conformance/runner'
-import { McpError } from '@yolk-sdk/mcp/client'
 import {
   McpConformanceConfig,
   McpConformanceTarget,
@@ -175,8 +175,8 @@ const requests = (entries: ReadonlyArray<McpLedgerEntry>) =>
   entries.map(entry => `${entry.method} ${entry.route ?? entry.path} ${entry.status}`)
 
 /**
- * The requests each case sends on a fresh emulator, per era (the standing GET may race): every
- * legacy operation ends its session with the `DELETE`.
+ * The requests each case sends on a fresh emulator, per era: every legacy operation ends its
+ * session with the `DELETE`.
  */
 const expectedRequests = (era: McpConformanceEra, id: string): ReadonlyArray<string> => {
   const row = (method: string) => `${mcpEmulatorOrigin}/${era}/mcp#${method}`
@@ -188,7 +188,6 @@ const expectedRequests = (era: McpConformanceEra, id: string): ReadonlyArray<str
           `POST ${row('server/discover')} 400`,
           `POST ${row('initialize')} 200`,
           `POST ${row('notifications/initialized')} 202`,
-          `GET ${mcpEmulatorOrigin}/legacy/mcp 405`,
           `POST ${row('tools/list')} 200`
         ]
 
@@ -210,9 +209,6 @@ const expectedRequests = (era: McpConformanceEra, id: string): ReadonlyArray<str
       return listing
   }
 }
-
-/** Entries in a canonical order: the standing GET is fire-and-forget, so it may arrive late. */
-const sorted = (lines: ReadonlyArray<string>) => [...lines].sort()
 
 /** No bearer, accepted or reserved, ever reaches the ledger, the state, or a control-plane read. */
 const expectNoCredential = async (emulator: McpEmulator) => {
@@ -266,7 +262,7 @@ for (const era of eras) {
             const report = yield* runEach(era, cases, {}, target, transport, (id, emulator) => {
               const entries = emulator.ledger.entries()
 
-              expect(sorted(requests(entries)), id).toEqual(sorted(expectedRequests(era, id)))
+              expect(requests(entries), id).toEqual(expectedRequests(era, id))
               expect(
                 entries.every(
                   entry => entry.notEmulated === undefined && entry.evidence === 'unverified'
@@ -298,9 +294,7 @@ for (const era of eras) {
 
               const once = cases.flatMap(testCase => expectedRequests(era, testCase.id))
 
-              expect(sorted(requests(emulator.ledger.entries()))).toEqual(
-                sorted([...once, ...once])
-              )
+              expect(requests(emulator.ledger.entries())).toEqual([...once, ...once])
               expect(
                 emulator.ledger.entries().every(entry => entry.notEmulated === undefined)
               ).toBe(true)
@@ -485,18 +479,17 @@ const initializeRow = `${mcpEmulatorOrigin}/legacy/mcp#initialize`
 const sendsCall = (testCase: McpConformanceCase) =>
   expectedRequests('legacy', testCase.id).some(line => line.includes('#tools/call'))
 
-/** The legacy cases that call a tool (through the call gate); the others only list. */
+/** The legacy cases that call a tool (through the call gate). */
 const legacyCallingCases = applicable('legacy').filter(sendsCall)
 
-const legacyOtherCases = applicable('legacy').filter(testCase => !sendsCall(testCase))
-
-/** The requests a case sends against the pinging seed: one accepted ping answer per handshake. */
-const expectedPingRequests = (id: string): ReadonlyArray<string> => {
-  const expected = expectedRequests('legacy', id)
-  const handshakes = expected.filter(line => line.includes('#initialize')).length
-
-  return [...expected, ...Array<string>(handshakes).fill(`POST ${pingRow} 202`)]
-}
+/**
+ * The requests a case sends against the pinging seed: the ping's answer right after each
+ * `initialize`, before the client reads on.
+ */
+const expectedPingRequests = (id: string): ReadonlyArray<string> =>
+  expectedRequests('legacy', id).flatMap(line =>
+    line.includes('#initialize') ? [line, `POST ${pingRow} 202`] : [line]
+  )
 
 describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
   it('the calling cases are the three that send tools/call through the gate', () => {
@@ -521,7 +514,7 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
             (id, emulator) => {
               const entries = emulator.ledger.entries()
 
-              expect(sorted(requests(entries)), id).toEqual(sorted(expectedPingRequests(id)))
+              expect(requests(entries), id).toEqual(expectedPingRequests(id))
               expect(entries.every(entry => entry.notEmulated === undefined)).toBe(true)
               // The listing ended the session after the ping was answered.
               expect(emulator.snapshot().sessions).toEqual([])
@@ -550,7 +543,7 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
             (id, emulator) => {
               const entries = emulator.ledger.entries()
 
-              expect(sorted(requests(entries)), id).toEqual(sorted(expectedPingRequests(id)))
+              expect(requests(entries), id).toEqual(expectedPingRequests(id))
               expect(
                 entries.every(entry => entry.notEmulated === undefined),
                 id
@@ -607,31 +600,14 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
   }
 
   it.effect(
-    'pingAnswerRejected fails only the server ping case; the calling cases refuse with no forwarded call',
+    'pingAnswerRejected fails every case on the pinging server; none forwards a call',
     () =>
       Effect.gen(function* () {
         const knobs: McpEmulatorDrills = { pingAnswerRejected: true }
 
         const report = yield* runEach(
           'legacy',
-          [mcpServerPingCase, ...legacyOtherCases],
-          { ...pingOptions, drills: knobs },
-          { kind: 'in-process' },
-          inProcessLayer
-        )
-
-        const failed = report.results.filter(result => result.status === 'failed')
-
-        expect(failed.map(result => result.id)).toEqual([mcpServerPingCase.id])
-        expect(failed[0]?.failure?.tag).toBe('ConformanceMismatch')
-        expect(failed[0]?.failure?.message).toContain(
-          'expected the server to accept the answer to ping 1 with 202 and an empty body'
-        )
-
-        // A rejected ping answer stays uncertainty to the call gate (#382).
-        const calling = yield* runEach(
-          'legacy',
-          legacyCallingCases,
+          [mcpServerPingCase, ...applicable('legacy')],
           { ...pingOptions, drills: knobs },
           { kind: 'in-process' },
           inProcessLayer,
@@ -643,12 +619,18 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
           }
         )
 
-        expect(calling.summary.failed, formatConformanceReport(calling)).toBe(
-          legacyCallingCases.length
+        const [ping, ...others] = report.results
+
+        expect(ping?.failure?.tag).toBe('ConformanceMismatch')
+        expect(ping?.failure?.message).toContain(
+          'expected the server to accept the answer to ping 1 with 202 and an empty body'
         )
 
-        for (const result of calling.results) {
-          expect(result.failure?.message).toContain('uncertain-exchange')
+        // Effect's client takes the refusal for an answer to the request the ping came with. The
+        // credential case gets its 401 before anything pings.
+        for (const result of others) {
+          if (result.id === 'mcp.auth.rejected') expect(result.status).toBe('passed')
+          else expect(result.failure?.message, result.id).toContain('MCP HTTP status 400')
         }
 
         // Without the seed nothing pings, so the knob changes no default legacy case.
@@ -720,8 +702,8 @@ describe('the session-end drill (sessionEndRejected): the DELETE answered 500', 
 
 describe('an SSE answer truncated before its response', () => {
   for (const [target, transport] of transports) {
-    it.effect(
-      `fails the listing as McpError at the timeout, not a hang (${target.kind})`,
+    it.live(
+      `fails the listing as McpClientError at the timeout, not a hang (${target.kind})`,
       () =>
         withEmulator({}, emulator =>
           Effect.gen(function* () {
@@ -744,8 +726,10 @@ describe('an SSE answer truncated before its response', () => {
               Effect.flip
             )
 
-            expect(error).toBeInstanceOf(McpError)
-            expect(error).toMatchObject({ cause: 'timeout' })
+            expect(error).toMatchObject({
+              _tag: 'McpClientError',
+              reason: { _tag: 'TimeoutError' }
+            })
             expect(Date.now() - started).toBeLessThan(5_000)
 
             const truncated = emulator.ledger
@@ -1015,7 +999,7 @@ const figmaTransports: ReadonlyArray<readonly [ConformanceTarget, Transport]> = 
 ]
 
 /**
- * The requests each case sends to the Figma profile on a fresh emulator (the GET may race): every
+ * The requests each case sends to the Figma profile on a fresh emulator: every
  * operation ends its session with the `DELETE`.
  */
 const figmaExpectedRequests = (id: string): ReadonlyArray<string> => {
@@ -1025,7 +1009,6 @@ const figmaExpectedRequests = (id: string): ReadonlyArray<string> => {
     `POST ${row('server/discover')} 400`,
     `POST ${row('initialize')} 200`,
     `POST ${row('notifications/initialized')} 202`,
-    `GET ${mcpEmulatorFigmaOrigin}/mcp 405`,
     `POST ${row('tools/list')} 200`
   ]
 
@@ -1121,7 +1104,7 @@ for (const [target, transport] of figmaTransports) {
           const report = yield* runFigma(figmaCases, {}, target, transport, (id, emulator) => {
             const entries = emulator.ledger.entries()
 
-            expect(sorted(requests(entries)), id).toEqual(sorted(figmaExpectedRequests(id)))
+            expect(requests(entries), id).toEqual(figmaExpectedRequests(id))
             expect(
               entries.every(
                 entry => entry.notEmulated === undefined && entry.evidence === 'unverified'
@@ -1158,7 +1141,7 @@ for (const [target, transport] of figmaTransports) {
 
             const once = figmaCases.flatMap(testCase => figmaExpectedRequests(testCase.id))
 
-            expect(sorted(requests(emulator.ledger.entries()))).toEqual(sorted([...once, ...once]))
+            expect(requests(emulator.ledger.entries())).toEqual([...once, ...once])
 
             yield* Effect.promise(() => expectNoFigmaCredential(emulator))
           })

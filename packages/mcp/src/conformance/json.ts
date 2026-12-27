@@ -1,7 +1,7 @@
 /**
- * JSON views of wire text, with the SDK's `JSON.parse` semantics (internal).
+ * JSON views of wire text, with the client's `JSON.parse` semantics (internal).
  *
- * The pinned SDK parses answers with `JSON.parse`, which turns an out-of-range number such as
+ * The client parses answers with `JSON.parse`, which turns an out-of-range number such as
  * `1e400` into `Infinity`, and its loose schemas accept that in unvalidated positions. Effect's
  * `Schema.Json` rejects non-finite numbers, so reading answers with it would see "not JSON" where
  * the client sees a value. Every answer the cases and the observer read goes through

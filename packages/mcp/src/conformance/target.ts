@@ -33,7 +33,7 @@ export const mcpConformanceDefaultAbsentToolName = 'yolk_conformance_absent'
  * credential, so hosts must never log them); the cases never copy header values into results.
  */
 export type McpConformanceTargetSettings = {
-  /** Server name: the prefix of every adapted tool name and the `server` of every `McpError`. */
+  /** Server name: the prefix of every adapted tool name. */
   readonly name: string
   /** The MCP endpoint (`https:`; the client's default security policy applies). */
   readonly url: string

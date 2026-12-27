@@ -1,9 +1,9 @@
 /**
  * MCP emulator route table (internal): one wire route per recorded HTTP shape (`POST /modern/mcp`,
- * `POST /legacy/mcp`, `GET /legacy/mcp`, `DELETE /legacy/mcp` on the synthetic origin, `POST /mcp`
- * on the Afloat origin, and `POST /mcp`, `GET /mcp`, and `DELETE /mcp` on the Figma origin), each
+ * `POST /legacy/mcp`, `DELETE /legacy/mcp` on the synthetic origin, `POST /mcp` on the Afloat
+ * origin, and `POST /mcp` and `DELETE /mcp` on the Figma origin), each
  * answering only the JSON-RPC methods its profile's fixtures record, as manifest variants
- * (`RPC <origin><path>#<method>`, plus each legacy profile's `GET` and `DELETE` rows, and the
+ * (`RPC <origin><path>#<method>`, plus each legacy profile's `DELETE` row, and the
  * synthetic legacy profile's `RPC <origin><path>#response:ping` row: the client's answer to the
  * recorded server ping).
  *
@@ -181,8 +181,7 @@ const recorded = {
   legacyRejected: exchangeOf(legacy('mcp.auth.rejected'), 0),
   legacyInitialize: exchangeOf(legacy('mcp.negotiation.era'), 1),
   legacyInitialized: exchangeOf(legacy('mcp.negotiation.era'), 2),
-  legacyGet: exchangeOf(legacy('mcp.negotiation.era'), 3),
-  legacyList: exchangeOf(legacy('mcp.negotiation.era'), 4),
+  legacyList: exchangeOf(legacy('mcp.negotiation.era'), 3),
   legacyCallRead: lastSending(legacy('mcp.tools.call-read'), 'tools/call'),
   legacyCallToolError: lastSending(legacy('mcp.tools.call-tool-error'), 'tools/call'),
   legacyCallAbsent: lastSending(legacy('mcp.errors.unknown-tool'), 'tools/call'),
@@ -199,8 +198,7 @@ const recorded = {
   figmaRejected: exchangeOf(figma('mcp.auth.rejected'), 0),
   figmaInitialize: exchangeOf(figma('mcp.negotiation.era'), 1),
   figmaInitialized: exchangeOf(figma('mcp.negotiation.era'), 2),
-  figmaGet: exchangeOf(figma('mcp.negotiation.era'), 3),
-  figmaList: exchangeOf(figma('mcp.negotiation.era'), 4),
+  figmaList: exchangeOf(figma('mcp.negotiation.era'), 3),
   figmaEnd: lastSending(figma('mcp.legacy.session'), 'DELETE'),
   figmaCallRead: lastSending(figma('mcp.tools.call-read'), 'tools/call'),
   figmaCallToolError: lastSending(figma('mcp.tools.call-tool-error'), 'tools/call'),
@@ -220,8 +218,7 @@ const recordedCursor = (() => {
   return cursor
 })()
 
-// The manifest: one row per recorded JSON-RPC method of each profile, plus the GET and DELETE
-// rows.
+// The manifest: one row per recorded JSON-RPC method of each profile, plus the DELETE rows.
 
 const casesSending = (
   origin: string,
@@ -306,17 +303,7 @@ const figmaRows = legacyMethods.map(method =>
   rpcRow(mcpEmulatorFigmaOrigin, mcpEmulatorFigmaPath, method)
 )
 
-/** The `GET` row of a legacy profile: the client's standing event stream. */
-const getRowOf = (origin: string, path: string): EmulatorRouteEvidence => ({
-  method: 'GET',
-  path: `${origin}${path}`,
-  kind: 'connector',
-  write: false,
-  caseIds: casesSending(origin, path, request => request.method === 'GET'),
-  evidence: 'unverified'
-})
-
-/** The suffix of the `DELETE` row's path (row paths are unique; the `GET` row holds the URL). */
+/** The suffix of the `DELETE` row's path (row paths are unique). */
 const sessionEndVariant = 'session-end'
 
 /**
@@ -740,7 +727,6 @@ type LegacyProfile = {
   readonly sessionProfile: 'figma' | undefined
   readonly reserved: (request: EmulatedRequest, env: McpApiEnv) => boolean
   readonly rows: ReadonlyArray<EmulatorRouteEvidence>
-  readonly getRow: EmulatorRouteEvidence
   readonly deleteRow: EmulatorRouteEvidence
   /**
    * The recorded server-ping handshake, when the profile records one: the `initialize` answer that
@@ -755,7 +741,6 @@ type LegacyProfile = {
     readonly rejected: RecordedKey
     readonly initialize: RecordedKey
     readonly initialized: RecordedKey
-    readonly get: RecordedKey
     readonly list: RecordedKey
     readonly calls: ReadonlyArray<RecordedKey>
     readonly end: RecordedKey
@@ -813,22 +798,23 @@ const drilled = (key: RecordedKey, answer: StreamedAnswer, id: RpcId, env: McpAp
         )
       }
 
+      // Both in one chunk, so that what is wrong arrives with the response the client stops at.
+      const inOneChunk = (events: (chunk: string) => ReadonlyArray<string>) => ({
+        ...next,
+        headers: { ...next.headers, 'content-type': 'text/event-stream' },
+        chunks: next.chunks.map(chunk =>
+          events(chunk)
+            .map(data => `event: message\ndata: ${data}\n\n`)
+            .join('')
+        )
+      })
+
       if (drills.discoverCarriesErrorResponse) {
-        next = {
-          ...next,
-          chunks: next.chunks.map(chunk => `[${drillErrorResponse},${chunk}]`)
-        }
+        next = inOneChunk(chunk => [chunk, drillErrorResponse])
       }
 
       if (drills.discoverAnsweredTwice) {
-        next = {
-          ...next,
-          headers: { ...next.headers, 'content-type': 'text/event-stream' },
-          chunks: next.chunks.flatMap(chunk => [
-            `event: message\ndata: ${chunk}\n\n`,
-            `event: message\ndata: ${chunk}\n\n`
-          ])
-        }
+        next = inOneChunk(chunk => [chunk, chunk])
       }
 
       return next
@@ -1298,47 +1284,9 @@ const legacyPostRoute = (profile: LegacyProfile): McpRoute => ({
   }
 })
 
-/** `GET <path>` of a legacy profile: the client's standing event stream, answered the 405. */
-const legacyGetRoute = (profile: LegacyProfile): McpRoute => ({
-  ...routeEvidenceOf('GET', profile.path, [profile.getRow], profile.origin),
-  body: 'none',
-  admit: (request, env) => {
-    const query = noQuery(request)
-
-    if (query !== undefined) return query
-
-    if (profile.reserved(request, env)) return notEmulated(reservedOnlyOnProbe)
-
-    const problem =
-      unrecordedMcpHeader(request) ??
-      headerProblem(request, recorded[profile.keys.get].request, comparedHeaders)
-
-    if (problem !== undefined) return problem
-
-    return admission(
-      profile.getRow.path,
-      {
-        key: profile.keys.get,
-        id: undefined,
-        cursor: undefined,
-        session: request.header(sessionHeader)
-      },
-      planOnSession(profile, profile.keys.get)
-    )
-  }
-})
-
 /**
- * The `accept` a fetch implementation adds to a request that sets none (the Fetch standard's
- * default, which Node's fetch sends): the recorded `DELETE` carries no `accept`, so over a socket
- * it arrives with this one.
- */
-const fetchDefaultAccept = '*/*'
-
-/**
- * `DELETE <path>` of a legacy profile: the client ending a ready session (the recorded headers, an
- * `accept` absent as recorded or the fetch default `*\/*`, and no body), answered the recorded
- * 200; the session ends.
+ * `DELETE <path>` of a legacy profile: the client ending a ready session (the recorded headers and
+ * no body), answered the recorded 200; the session ends.
  */
 const legacyDeleteRoute = (profile: LegacyProfile): McpRoute => ({
   ...routeEvidenceOf('DELETE', profile.path, [profile.deleteRow], profile.origin),
@@ -1350,18 +1298,9 @@ const legacyDeleteRoute = (profile: LegacyProfile): McpRoute => ({
 
     if (profile.reserved(request, env)) return notEmulated(reservedOnlyOnProbe)
 
-    const accept = request.header('accept')
-
     const problem =
       unrecordedMcpHeader(request) ??
-      headerProblem(
-        request,
-        recorded[profile.keys.end].request,
-        comparedHeaders.filter(name => name !== 'accept')
-      ) ??
-      (accept === undefined || accept === fetchDefaultAccept
-        ? undefined
-        : notEmulated('the accept header must be absent, as recorded, or the fetch default */*'))
+      headerProblem(request, recorded[profile.keys.end].request, comparedHeaders)
 
     if (problem !== undefined) return problem
 
@@ -1386,7 +1325,6 @@ const syntheticLegacyProfile: LegacyProfile = {
   sessionProfile: undefined,
   reserved: isReserved,
   rows: legacyRows,
-  getRow: getRowOf(mcpEmulatorOrigin, mcpEmulatorLegacyPath),
   deleteRow: deleteRowOf(mcpEmulatorOrigin, mcpEmulatorLegacyPath),
   serverPing: { initialize: 'legacyPingInitialize', answer: 'legacyPingAnswer' },
   keys: {
@@ -1394,7 +1332,6 @@ const syntheticLegacyProfile: LegacyProfile = {
     rejected: 'legacyRejected',
     initialize: 'legacyInitialize',
     initialized: 'legacyInitialized',
-    get: 'legacyGet',
     list: 'legacyList',
     calls: ['legacyCallRead', 'legacyCallToolError', 'legacyCallAbsent'],
     end: 'legacyEnd'
@@ -1414,14 +1351,12 @@ const figmaProfile: LegacyProfile = {
   sessionProfile: 'figma',
   reserved: (request, env) => request.bearerDigest === env.figmaReservedDigest,
   rows: figmaRows,
-  getRow: getRowOf(mcpEmulatorFigmaOrigin, mcpEmulatorFigmaPath),
   deleteRow: deleteRowOf(mcpEmulatorFigmaOrigin, mcpEmulatorFigmaPath),
   keys: {
     discover: 'figmaDiscover',
     rejected: 'figmaRejected',
     initialize: 'figmaInitialize',
     initialized: 'figmaInitialized',
-    get: 'figmaGet',
     list: 'figmaList',
     calls: ['figmaCallRead', 'figmaCallToolError', 'figmaCallAbsent'],
     end: 'figmaEnd'
@@ -1484,10 +1419,8 @@ const afloatRoute: McpRoute = {
 export const mcpApiRoutes: ReadonlyArray<McpRoute> = [
   modernRoute,
   legacyPostRoute(syntheticLegacyProfile),
-  legacyGetRoute(syntheticLegacyProfile),
   legacyDeleteRoute(syntheticLegacyProfile),
   afloatRoute,
   legacyPostRoute(figmaProfile),
-  legacyGetRoute(figmaProfile),
   legacyDeleteRoute(figmaProfile)
 ]

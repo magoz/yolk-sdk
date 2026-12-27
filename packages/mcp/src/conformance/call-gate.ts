@@ -1,23 +1,24 @@
 /**
  * The fail-closed call gate of the observing client (internal).
  *
- * A calling case wraps ONE client operation (`callRemoteMcpServerTool`, which lists and then
- * calls on one connection) in an observer with a `McpCallGate`. When that operation's `tools/call`
- * is about to be forwarded, `gateVerdict` decides from the exchanges the observer has seen since
- * the operation began. It forwards ONLY on positive evidence:
+ * A calling case wraps ONE client operation (`callTool`, which lists and then calls on one
+ * connection) in an observer with a `McpCallGate`. When that operation's `tools/call` is about to
+ * be forwarded, `gateVerdict` decides from the exchanges the observer has seen since the operation
+ * began. It forwards ONLY on positive evidence:
  *
  * 1. Every earlier exchange is fully understood (`isUnderstood`): a POST request answered 2xx with
- *    a complete JSON or SSE body (parsed with `JSON.parse` semantics) holding exactly one response
- *    to its id and otherwise only notifications; a notification answered 2xx (the SDK ignores the
- *    body); the era probe answered non-2xx (the transport classifies the HTTP error and dispatches
- *    no result), or answered 2xx (not 202) with a complete body holding only the probe's own
- *    response, notifications and error responses (any id, `null` included: an error cannot carry a
- *    listing); a GET answered non-2xx, or a GET whose bytes so far carry no data event. The probe
- *    does NOT only select the era: after the probe window closes, the rest of its stream reaches
- *    the client's protocol `onmessage`, so a `tools/list`-shaped response in its tail could resolve
- *    the listing. Anything else is uncertainty: a 202 answer to a request, a message delivered on a
- *    GET, an unparseable body, an unterminated stream, an unanswered request, two responses for
- *    one id, or an unknown shape. SSE bodies are read with the SDK's own parser (`sse.ts`).
+ *    a JSON or SSE body (parsed with `JSON.parse` semantics) holding exactly one response to its id
+ *    and otherwise only notifications; a notification answered 2xx (the client ignores the body);
+ *    the era probe answered non-2xx (the client classifies the HTTP error), or answered 2xx (not
+ *    202) with a body holding only the probe's own response, notifications and error responses (any
+ *    id, `null` included: an error cannot carry a listing); a GET answered non-2xx, or a GET whose
+ *    bytes so far carry no data event. Anything else is uncertainty: a 202 answer to a request, a
+ *    message delivered on a GET (the client asks for the rest of a cut stream with one), an
+ *    unparseable body, an unanswered request, two responses for one id, or an unknown shape. SSE
+ *    bodies are read with the client's own parser (`sse.ts`), and one with a line that means
+ *    nothing in SSE is an unknown shape: another reader could find a listing behind it.
+ *    A stream need not have ended. The client stops reading at the response to its request, and
+ *    has it before it can call, so what arrived so far is all it can know: that is what counts.
  *    One server request is understood, and only with its whole round trip in view: a benign
  *    server ping (`isBenignPing`) in a POST's answer, answered once by a later client POST whose
  *    body is exactly the empty result to it (`jsonrpc`, `id` and `result: {}`), which the server
@@ -26,20 +27,14 @@
  *    body) stays uncertainty, as does any other client-sent response.
  *    Why a ping is safe (MCP `2025-11-25` basic/utilities/ping): it is a liveness check whose only
  *    defined answer is an empty result ("The receiver MUST respond promptly with an empty
- *    response"); the pinned SDK answers it with a handler that returns `{}` and touches no state
- *    (`Protocol` constructor). A ping is a request, not a response, so it resolves none of the
- *    client's requests and can carry no listing; the client's answer carries only the empty
- *    result, and its 202 without a body delivers nothing back. So the round trip changes neither
- *    what the client saw nor what the gate proves (#382). `2026-07-28` has no ping (changelog,
- *    major changes 5 and 7): this matters for legacy servers only. The answer must also carry the
- *    session of the exchange whose answer held the ping (its answer's session, else its
- *    request's). The gate decides from what it has recorded when the call is about to be sent.
- *    Pings during `initialize` and in the answers of earlier `tools/list` pages are normally
- *    settled by then, since more round trips follow them (if not, the gate refuses). A ping in the
- *    LAST `tools/list` page's answer almost always refuses against a live server: `makeEffectFetch`
- *    buffers the whole page, the SDK sends the ping's answer and resolves `listTools` at almost the
- *    same moment, and the client does no network I/O between `listTools` and `callTool`, so the
- *    call is gated before the answer's 202 returns (fail closed).
+ *    response"), and Effect's client answers it so and changes nothing for it. A ping is a request,
+ *    not a response, so it resolves none of the client's requests and can carry no listing; the
+ *    client's answer carries only the empty result, and its 202 without a body delivers nothing
+ *    back. So the round trip changes neither what the client saw nor what the gate proves (#382).
+ *    `2026-07-28` has no ping (changelog, major changes 5 and 7): this matters for legacy servers
+ *    only. The answer must also carry the session of the exchange whose answer held the ping (its
+ *    answer's session, else its request's). The client reads on only once its answer to a ping was
+ *    accepted, so wherever the ping comes, it is settled by the time of the call.
  * 2. The operation's listing is complete: at least one `tools/list` page, each answered with a
  *    `result.tools` array, each page after the first sending the previous page's `nextCursor`,
  *    and the last page carrying no `nextCursor`.
@@ -54,11 +49,7 @@
 import { Option, Predicate } from 'effect'
 import { field, isJsonObject, parseWireJson, type Json, type JsonObject } from './json.ts'
 import type { McpObservedExchange } from './observe.ts'
-import { sseAllPayloads, sseMessagePayloads } from './sse.ts'
-
-/** The parser feeds of an answer (see `McpObservedExchange.responseFeeds`). */
-const feedsOf = (exchange: McpObservedExchange, body: string): ReadonlyArray<string> =>
-  exchange.responseFeeds ?? [body]
+import { hasOnlyKnownSseLines, sseAllPayloads, sseMessagePayloads } from './sse.ts'
 
 /** What a calling case lets through: a call of an absent tool, or of a read-only tool. */
 export type McpCallGate = {
@@ -88,7 +79,7 @@ const rpcIdOf = (exchange: McpObservedExchange): string | number | undefined => 
 
 const is2xx = (status: number | undefined) => status !== undefined && status >= 200 && status < 300
 
-/** The JSON-RPC messages of a complete answer body, or `undefined` when any part is not JSON. */
+/** The JSON-RPC messages of an answer body, or `undefined` when any part of it is unclear. */
 const messagesOf = (
   exchange: McpObservedExchange,
   body: string
@@ -96,7 +87,9 @@ const messagesOf = (
   const mediaType = exchange.mediaType
 
   if (mediaType === 'text/event-stream') {
-    const parsed = sseMessagePayloads(feedsOf(exchange, body)).map(parseWireJson)
+    if (!hasOnlyKnownSseLines(body)) return undefined
+
+    const parsed = sseMessagePayloads(body).map(parseWireJson)
 
     return parsed.every(Option.isSome) ? parsed.flatMap(Option.toArray) : undefined
   }
@@ -168,7 +161,7 @@ const isUnderstoodProbe = (exchange: McpObservedExchange): boolean => {
   )
 }
 
-/** The single response to the exchange's request in its complete answer, else `undefined`. */
+/** The single response to the exchange's request in its answer, else `undefined`. */
 const soleResponse = (exchange: McpObservedExchange): JsonObject | undefined => {
   const id = rpcIdOf(exchange)
   const body = exchange.responseBody
@@ -277,22 +270,14 @@ const pingsSettled = (earlier: ReadonlyArray<McpObservedExchange>): boolean => {
   )
 }
 
-/** Whether the SDK's view of `exchange` is fully accounted for (see the module doc, rule 1). */
-const isUnderstood = (
-  exchange: McpObservedExchange,
-  receivedSoFar: ReadonlyArray<string> | undefined
-): boolean => {
+/** Whether the client's view of `exchange` is fully accounted for (see the module doc, rule 1). */
+const isUnderstood = (exchange: McpObservedExchange): boolean => {
   if (exchange.method === 'GET') {
     if (exchange.status !== undefined && !is2xx(exchange.status)) {
       return true
     }
 
-    const feeds =
-      exchange.responseBody === undefined
-        ? (receivedSoFar ?? [])
-        : feedsOf(exchange, exchange.responseBody)
-
-    return sseAllPayloads(feeds).length === 0
+    return sseAllPayloads(exchange.responseBody ?? '').length === 0
   }
 
   if (exchange.method !== 'POST' || !isJsonObject(exchange.requestBody)) {
@@ -351,13 +336,12 @@ const listingOf = (exchanges: ReadonlyArray<McpObservedExchange>): Listing => {
 
 /**
  * Whether to forward the `tools/call` in `call`, given the exchanges seen before it in the same
- * operation and, for streams still open, the bytes received so far (by exchange index).
+ * operation (a stream still open with what arrived of it).
  */
 export const gateVerdict = (
   gate: McpCallGate,
   call: McpObservedExchange,
-  earlier: ReadonlyArray<McpObservedExchange>,
-  receivedSoFar: (index: number) => ReadonlyArray<string> | undefined
+  earlier: ReadonlyArray<McpObservedExchange>
 ): McpCallRefusal | undefined => {
   if (
     field(field(call.requestBody, 'params'), 'name') !== gate.name ||
@@ -369,10 +353,7 @@ export const gateVerdict = (
   // A client answer to a ping is understood only through `pingsSettled`, which pairs it with its
   // ping; every other exchange must be understood on its own.
   if (
-    !earlier.every(
-      (exchange, index) =>
-        pingAnswerIdOf(exchange) !== undefined || isUnderstood(exchange, receivedSoFar(index))
-    ) ||
+    !earlier.every(exchange => pingAnswerIdOf(exchange) !== undefined || isUnderstood(exchange)) ||
     !pingsSettled(earlier)
   ) {
     return 'uncertain-exchange'

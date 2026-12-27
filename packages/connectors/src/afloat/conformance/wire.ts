@@ -23,8 +23,12 @@ import { afloatMcpConformanceTools } from './tools.ts'
 /** Calendar date of the derived fixtures. */
 export const afloatMcpConformanceRecordedAt = '2026-10-02'
 
-/** The JSON-RPC id the pinned client SDK gives its era probe (`server/discover`). */
-const discoverRequestId = 'server-discover-probe-1'
+/** The JSON-RPC ids of an operation's requests: the client counts from 1 on each connection. */
+const discoverRequestId = 1
+
+const listRequestId = 2
+
+const callRequestId = 3
 
 /** The provider's server info (its public `serverInfo`). */
 const serverInfo = { name: 'afloat', version: '2.0.0' }
@@ -115,8 +119,8 @@ const discover: WireExchange = {
 }
 
 const toolsList: WireExchange = {
-  request: request(0, 'tools/list'),
-  response: resultAnswer(0, {
+  request: request(listRequestId, 'tools/list'),
+  response: resultAnswer(listRequestId, {
     tools: [...afloatMcpConformanceTools],
     resultType: 'complete',
     ttlMs: 0,
@@ -124,7 +128,7 @@ const toolsList: WireExchange = {
   })
 }
 
-/** `listRemoteMcpServerTools`: the era probe, then one tools/list page (id 0). */
+/** A listing: the era probe, then one tools/list page (id 2). */
 export const afloatListingExchanges = (): ReadonlyArray<WireExchange> => [discover, toolsList]
 
 /** How the provider answers one tools/call: a tool result, or a JSON-RPC error. */
@@ -133,8 +137,8 @@ export type AfloatMcpCallAnswer =
   | { readonly kind: 'error'; readonly code: number; readonly message: string }
 
 /**
- * `callRemoteMcpServerTool`: the era probe, tools/list (id 0), and tools/call (id 1). A result
- * carries `resultType: 'complete'`; a JSON-RPC error is answered HTTP 200.
+ * A listing and a call: the era probe, tools/list (id 2), and tools/call (id 3). A result carries
+ * `resultType: 'complete'`; a JSON-RPC error is answered HTTP 200.
  */
 export const afloatCallExchanges = (
   call: { readonly name: string; readonly arguments: Schema.JsonObject },
@@ -142,11 +146,11 @@ export const afloatCallExchanges = (
 ): ReadonlyArray<WireExchange> => [
   ...afloatListingExchanges(),
   {
-    request: request(1, 'tools/call', { name: call.name, arguments: call.arguments }),
+    request: request(callRequestId, 'tools/call', { name: call.name, arguments: call.arguments }),
     response:
       answer.kind === 'result'
-        ? resultAnswer(1, { ...answer.result, resultType: 'complete' })
-        : errorAnswer(1, answer.code, answer.message)
+        ? resultAnswer(callRequestId, { ...answer.result, resultType: 'complete' })
+        : errorAnswer(callRequestId, answer.code, answer.message)
   }
 ]
 

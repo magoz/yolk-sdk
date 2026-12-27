@@ -24,6 +24,7 @@ import {
   caseServices,
   drillFixture,
   eraOf,
+  ids,
   lastIndexOf,
   replayLayer,
   withResponse
@@ -134,7 +135,7 @@ describe('mcp.elicitation.declaration (opt-in)', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
-          id: 0,
+          id: ids.list,
           error: { code: -32_602, message: 'Invalid client capabilities' }
         })
       })

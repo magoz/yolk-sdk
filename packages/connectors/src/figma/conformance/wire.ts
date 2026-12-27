@@ -5,7 +5,7 @@
  * Provenance: synthetic placeholders, not a live recording and not derived from provider source.
  * The envelopes are the ones a pre-2026 stateful MCP server built on the official server SDK
  * answers (the era probe refused 400 without a session, `initialize` answered over SSE with an
- * `mcp-session-id`, `notifications/initialized` 202, the standing GET 405, and the `DELETE` that
+ * `mcp-session-id`, `notifications/initialized` 202, and the `DELETE` that
  * ends the session answered 200 with no body, as that SDK answers it); the tool listing
  * publishes a small subset of tool NAMES the Figma remote MCP server is known to offer, with
  * synthetic placeholder schemas and descriptions (never Figma's; dynamic discovery owns the real
@@ -34,8 +34,17 @@ const modernProtocolVersion = '2026-07-28'
 /** The session id the synthetic fixtures record (the emulator mints its own). */
 export const figmaMcpConformanceSessionId = 'yolk-synthetic-figma-session-0001'
 
-/** The JSON-RPC id the pinned client SDK gives its era probe (`server/discover`). */
-const discoverRequestId = 'server-discover-probe-1'
+/**
+ * The JSON-RPC ids of an operation's requests. The client counts from 1 on each connection, and
+ * `initialize` goes out on one of its own, after the era probe's.
+ */
+const discoverRequestId = 1
+
+const initializeRequestId = 1
+
+const listRequestId = 2
+
+const callRequestId = 3
 
 /** Synthetic server info (never the provider's). */
 const serverInfo = { name: 'yolk-synthetic-figma', version: '0.0.0' }
@@ -121,8 +130,8 @@ export const figmaMcpConformanceInitializeResult: Schema.JsonObject = {
 
 /**
  * The legacy handshake: the era probe answered 400 with a JSON-RPC error (the session-less
- * rejection a pre-2026 stateful server sends), `initialize` (id 0) answered over SSE with a session
- * id, `notifications/initialized` answered 202, and the client's standing `GET` answered 405.
+ * rejection a pre-2026 stateful server sends), `initialize` (id 1) answered over SSE with a session
+ * id, and `notifications/initialized` answered 202.
  */
 const handshakeExchanges = (): ReadonlyArray<WireExchange> => [
   {
@@ -136,7 +145,7 @@ const handshakeExchanges = (): ReadonlyArray<WireExchange> => [
       headers: { accept, 'content-type': 'application/json' },
       body: {
         jsonrpc: '2.0',
-        id: 0,
+        id: initializeRequestId,
         method: 'initialize',
         params: {
           protocolVersion: figmaMcpConformanceProtocolVersion,
@@ -145,7 +154,7 @@ const handshakeExchanges = (): ReadonlyArray<WireExchange> => [
         }
       }
     },
-    response: sseAnswer(success(0, figmaMcpConformanceInitializeResult))
+    response: sseAnswer(success(initializeRequestId, figmaMcpConformanceInitializeResult))
   },
   {
     request: {
@@ -155,18 +164,6 @@ const handshakeExchanges = (): ReadonlyArray<WireExchange> => [
       body: { jsonrpc: '2.0', method: 'notifications/initialized' }
     },
     response: { status: 202, headers: {}, body: '' }
-  },
-  {
-    request: {
-      method: 'GET',
-      url: figmaMcpServerUrl,
-      headers: {
-        accept: 'text/event-stream',
-        'mcp-protocol-version': figmaMcpConformanceProtocolVersion,
-        'mcp-session-id': figmaMcpConformanceSessionId
-      }
-    },
-    response: { status: 405, headers: {}, body: '' }
   }
 ]
 
@@ -175,21 +172,22 @@ const toolsList = (): WireExchange => ({
     method: 'POST',
     url: figmaMcpServerUrl,
     headers: sessionHeaders,
-    body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+    body: { jsonrpc: '2.0', id: listRequestId, method: 'tools/list', params: {} }
   },
-  response: sseAnswer(success(1, { tools: [...figmaMcpConformanceTools] }))
+  response: sseAnswer(success(listRequestId, { tools: [...figmaMcpConformanceTools] }))
 })
 
 /**
  * The client ending its session as it closes (MCP `2025-11-25` basic/transports, "Session
- * Management" item 5): `DELETE` with the session and `mcp-protocol-version` headers, no body,
- * answered 200 with no body. Every operation ends with it, after its last POST.
+ * Management" item 5): `DELETE` with the session, `mcp-protocol-version` and `accept` headers and
+ * no body, answered 200 with no body. Every operation ends with it, after its last POST.
  */
 const sessionEnd = (): WireExchange => ({
   request: {
     method: 'DELETE',
     url: figmaMcpServerUrl,
     headers: {
+      accept,
       'mcp-protocol-version': figmaMcpConformanceProtocolVersion,
       'mcp-session-id': figmaMcpConformanceSessionId
     }
@@ -198,7 +196,7 @@ const sessionEnd = (): WireExchange => ({
 })
 
 /**
- * `listRemoteMcpServerTools`: the handshake, tools/list (id 1) on the session, and the `DELETE`
+ * A listing: the handshake, tools/list (id 2) on the session, and the `DELETE`
  * that ends it.
  */
 export const figmaListingExchanges = (): ReadonlyArray<WireExchange> => [
@@ -213,7 +211,7 @@ export type FigmaMcpCallAnswer =
   | { readonly kind: 'error'; readonly code: number; readonly message: string }
 
 /**
- * `callRemoteMcpServerTool`: the handshake, tools/list (id 1), tools/call (id 2), all on the
+ * A listing and a call: the handshake, tools/list (id 2), tools/call (id 3), all on the
  * session, and the `DELETE` that ends it. A JSON-RPC error is answered HTTP 200 inside the SSE
  * stream, as a legacy server does.
  */
@@ -230,13 +228,15 @@ export const figmaCallExchanges = (
       headers: sessionHeaders,
       body: {
         jsonrpc: '2.0',
-        id: 2,
+        id: callRequestId,
         method: 'tools/call',
         params: { name: call.name, arguments: call.arguments }
       }
     },
     response: sseAnswer(
-      answer.kind === 'result' ? success(2, answer.result) : failure(2, answer.code, answer.message)
+      answer.kind === 'result'
+        ? success(callRequestId, answer.result)
+        : failure(callRequestId, answer.code, answer.message)
     )
   },
   sessionEnd()

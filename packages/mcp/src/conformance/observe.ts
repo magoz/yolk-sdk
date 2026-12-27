@@ -24,7 +24,7 @@
  * operation's own listing is complete, and that listing proves the call safe (the absent tool is
  * not listed; the read tool is marked `readOnlyHint: true`). Otherwise the call is answered
  * locally with a transport failure and recorded with its `refused` reason. Answers are read with
- * `JSON.parse` semantics, as the SDK reads them.
+ * `JSON.parse` semantics, as the client reads them.
  *
  * @experimental
  */
@@ -33,7 +33,7 @@ import type * as Schema from 'effect/Schema'
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { gateVerdict, type McpCallGate, type McpCallRefusal } from './call-gate.ts'
 import { field, parseWireJson, type Json } from './json.ts'
-import { decodeAsTextDecoderStream, sseAllPayloads } from './sse.ts'
+import { sseAllPayloads } from './sse.ts'
 
 export type { McpCallGate, McpCallRefusal } from './call-gate.ts'
 
@@ -88,19 +88,15 @@ export type McpObservedExchange = {
   readonly responseSession?: McpObservedSession
   /** Lower-case media type of the answer (`content-type` without parameters). */
   readonly mediaType?: string
-  /** The whole answer body as received; absent until the caller has read it all. Sensitive. */
+  /** The answer body as received; absent until any of it can be read. Sensitive. */
   readonly responseBody?: string
   /**
-   * The same body as the text chunks `TextDecoderStream` emits for it (the streaming decode, then
-   * the flush when non-empty): the separate parser feeds the client's SSE reader gets. Set
-   * together with `responseBody`, whose text they concatenate to. Sensitive.
+   * The answer is an event stream that has not ended: `responseBody` holds what arrived of it. The
+   * client reads no further than its response, so most streams of a server that ends them late, or
+   * says more after the response, stay like this.
    */
-  readonly responseFeeds?: ReadonlyArray<string>
+  readonly responseOpen?: true
 }
-
-/** The parser feeds of an exchange's answer (its `responseFeeds`, else its body as one feed). */
-export const mcpResponseFeeds = (exchange: McpObservedExchange): ReadonlyArray<string> =>
-  exchange.responseFeeds ?? (exchange.responseBody === undefined ? [] : [exchange.responseBody])
 
 export type McpObservingOptions = {
   /**
@@ -166,7 +162,7 @@ const jsonRpcMethod = (body: Option.Option<Json>): string | undefined => {
 /** Every JSON value in an answer: the whole JSON body, or every dispatched SSE data payload. */
 const answerValues = (exchange: McpObservedExchange): ReadonlyArray<Json> =>
   (exchange.mediaType === 'text/event-stream'
-    ? sseAllPayloads(mcpResponseFeeds(exchange))
+    ? sseAllPayloads(exchange.responseBody ?? '')
     : [exchange.responseBody ?? '']
   ).flatMap(payload =>
     Option.match(parseWireJson(payload), {
@@ -192,7 +188,7 @@ const toolNamesIn = (values: ReadonlyArray<Json>): ReadonlyArray<string> =>
 /**
  * Every tool name in any answer carrying `result.tools` among `exchanges` (internal), whichever
  * request it answers (GET included): every JSON value of each answer (every dispatched SSE event,
- * whatever its type), parsed as `JSON.parse` parses it, before the SDK filters anything.
+ * whatever its type), parsed as `JSON.parse` parses it, before the client filters anything.
  */
 export const rawListedToolNames = (
   exchanges: ReadonlyArray<McpObservedExchange>
@@ -203,8 +199,8 @@ export const rawListedToolNames = (
 
 /**
  * Wrap `upstream` so every exchange is observed. Event streams are teed chunk by chunk (the caller
- * reads them exactly as before, and a stream that never ends is never waited for); other bodies
- * are read once and handed on as the same bytes.
+ * reads them exactly as before, and a stream that never ends is never waited for; one the caller
+ * leaves stays `responseOpen`); other bodies are read once and handed on as the same bytes.
  */
 export const makeMcpObservingHttpClient = (
   upstream: HttpClient.HttpClient,
@@ -214,15 +210,23 @@ export const makeMcpObservingHttpClient = (
     const state = yield* Ref.make<ReadonlyArray<McpObservedExchange>>([])
     // Digest of a session value to its class; the raw value is never kept.
     const sessions = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
-    // Bytes received so far on each still-open event stream, by exchange index (for the gate).
-    const openStreams = new Map<number, Array<Uint8Array>>()
+    // Bytes received so far on each event stream that has not ended, by exchange index.
+    const openStreams = new Map<number, ReadonlyArray<Uint8Array>>()
 
-    // Parser feeds of the bytes received so far (the decoder has not flushed: the stream is open).
-    const receivedSoFar = (index: number): ReadonlyArray<string> | undefined => {
-      const chunks = openStreams.get(index)
+    // Every exchange so far, an open stream with what arrived of it.
+    const seen = Effect.map(Ref.get(state), exchanges =>
+      exchanges.map((exchange, index): McpObservedExchange => {
+        const chunks = openStreams.get(index)
 
-      return chunks === undefined ? undefined : decodeAsTextDecoderStream(concat(chunks), false)
-    }
+        return chunks === undefined
+          ? exchange
+          : {
+              ...exchange,
+              responseBody: new TextDecoder().decode(concat(chunks), { stream: true }),
+              responseOpen: true
+            }
+      })
+    )
 
     const allowlisted = (
       headers: Readonly<Record<string, string | undefined>>,
@@ -305,7 +309,7 @@ export const makeMcpObservingHttpClient = (
 
           const refused =
             options.callGate !== undefined && rpcMethod === 'tools/call'
-              ? gateVerdict(options.callGate, withBody, yield* Ref.get(state), receivedSoFar)
+              ? gateVerdict(options.callGate, withBody, yield* seen)
               : undefined
 
           if (refused !== undefined) {
@@ -339,11 +343,10 @@ export const makeMcpObservingHttpClient = (
           const init = { status: response.status, headers: response.headers }
 
           const settle = (bytes: Uint8Array) =>
-            update(index, exchange => {
-              const responseFeeds = decodeAsTextDecoderStream(bytes, true)
-
-              return { ...exchange, responseBody: responseFeeds.join(''), responseFeeds }
-            })
+            update(index, exchange => ({
+              ...exchange,
+              responseBody: new TextDecoder().decode(bytes)
+            }))
 
           if (mediaType === 'text/event-stream') {
             const chunks: Array<Uint8Array> = []
@@ -352,7 +355,13 @@ export const makeMcpObservingHttpClient = (
 
             const teed = response.stream.pipe(
               Stream.tap(bytes => Effect.sync(() => chunks.push(bytes))),
-              Stream.onExit(exit => (Exit.isSuccess(exit) ? settle(concat(chunks)) : Effect.void))
+              Stream.onExit(exit =>
+                Exit.isSuccess(exit)
+                  ? Effect.tap(settle(concat(chunks)), () =>
+                      Effect.sync(() => openStreams.delete(index))
+                    )
+                  : Effect.void
+              )
             )
 
             const readable = Stream.toReadableStream(teed, { strategy: { highWaterMark: 0 } })
@@ -371,5 +380,5 @@ export const makeMcpObservingHttpClient = (
         })
     )
 
-    return { client, exchanges: Ref.get(state) }
+    return { client, exchanges: seen }
   })

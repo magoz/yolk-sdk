@@ -26,10 +26,10 @@ export const figmaMcpNegotiationEraFixture: WireFixture = figmaMcpFixture({
   exchanges: figmaListingExchanges()
 })
 
-/** The handshake's session id, echoed on every later request; initialized 202, GET 405. */
+/** The handshake's session id, echoed on every later request; initialized 202, DELETE 200. */
 export const figmaMcpLegacySessionFixture: WireFixture = figmaMcpFixture({
   caseId: 'mcp.legacy.session',
-  note: 'initialize issues a synthetic session id that every later request echoes; initialized gets 202 and GET gets 405.',
+  note: 'initialize issues a synthetic session id that every later request echoes; initialized gets 202 and the closing DELETE 200.',
   exchanges: figmaListingExchanges()
 })
 

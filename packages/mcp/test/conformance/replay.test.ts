@@ -11,7 +11,6 @@ import {
   formatConformanceReport,
   runConformance
 } from '@yolk-sdk/conformance/runner'
-import { McpError } from '../../src/client/index.ts'
 import {
   mcpConformanceCaseEra,
   mcpConformanceCases,
@@ -143,7 +142,7 @@ describe('MCP conformance cases', () => {
       })
     )
 
-    it.effect(`send exactly the ${era} fixture requests, in the SDK's order`, () =>
+    it.effect(`send exactly the ${era} fixture requests, in the client's order`, () =>
       Effect.gen(function* () {
         for (const testCase of selectMcpConformanceCases(mcpConformanceCases, era).applicable) {
           const [fixture] = fixturesFor(testCase, era)
@@ -223,8 +222,10 @@ describe('MCP conformance faults', () => {
         Effect.flip
       )
 
-      expect(error).toBeInstanceOf(McpError)
-      expect(error).toMatchObject({ cause: 'timeout' })
+      expect(error).toMatchObject({
+        _tag: 'McpClientError',
+        reason: { _tag: 'TimeoutError' }
+      })
       expect(Date.now() - started).toBeLessThan(3_000)
 
       const entries = (yield* Ref.get(ledger))?.entries

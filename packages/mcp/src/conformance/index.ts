@@ -91,6 +91,7 @@ export {
   legacySseAnswer,
   mcpConformanceDiscoverRequestId,
   mcpConformanceFixtureSeeds,
+  mcpConformanceInitializeRequestId,
   mcpConformanceLegacyInitializeResult,
   mcpConformanceModernDiscoverResult,
   mcpConformanceSyntheticCursor,

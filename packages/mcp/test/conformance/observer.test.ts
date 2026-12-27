@@ -3,7 +3,7 @@ import { HttpClient } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import type { WireExchange, WireFixture } from '@yolk-sdk/conformance/fixture'
 import { makeReplayHttpClient } from '@yolk-sdk/conformance/replay'
-import { listRemoteMcpServerTools } from '../../src/client/index.ts'
+import { listTools } from '../../src/conformance/operations.ts'
 import {
   makeMcpObservingHttpClient,
   mcpConformanceSyntheticLegacyUrl,
@@ -42,10 +42,9 @@ const observeListing = (fixture: WireFixture, headers: Readonly<Record<string, s
     const { client: replay, ledger } = yield* makeReplayHttpClient([fixture])
     const observer = yield* makeMcpObservingHttpClient(replay)
 
-    yield* listRemoteMcpServerTools(
-      { name: 'synthetic', type: 'remote', url: mcpConformanceSyntheticLegacyUrl, headers },
-      { timeoutMs: mcpConformanceSyntheticTarget('legacy').timeoutMs }
-    ).pipe(Effect.provide(Layer.succeed(HttpClient.HttpClient, observer.client)))
+    yield* listTools({ ...mcpConformanceSyntheticTarget('legacy'), headers }).pipe(
+      Effect.provide(Layer.succeed(HttpClient.HttpClient, observer.client))
+    )
 
     return { exchanges: yield* observer.exchanges, entries: yield* ledger.entries }
   })
@@ -81,7 +80,7 @@ describe('the observing HttpClient', () => {
           ['POST', 400],
           ['POST', 200],
           ['POST', 202],
-          ['GET', 405]
+          ['DELETE', 200]
         ])
       )
       expect(
@@ -104,12 +103,12 @@ describe('the observing HttpClient', () => {
       const initialize = exchanges.find(exchange => exchange.status === 200)
 
       expect(initialize?.responseSession).toEqual({ id: 'session#1', visibleAscii: true })
-      // notifications/initialized, the standing GET, tools/list, and the closing DELETE.
+      // notifications/initialized, tools/list, and the closing DELETE.
       expect(
         exchanges
           .filter(exchange => exchange.requestSession !== undefined)
           .map(exchange => exchange.requestSession?.id)
-      ).toEqual(['session#1', 'session#1', 'session#1', 'session#1'])
+      ).toEqual(['session#1', 'session#1', 'session#1'])
     })
   )
 
