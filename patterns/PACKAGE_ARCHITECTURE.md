@@ -61,7 +61,6 @@ metadata.
   - `@yolk-sdk/mcp/core`
   - `@yolk-sdk/mcp/protocol`
   - `@yolk-sdk/mcp/server`
-  - `@yolk-sdk/mcp/server/node`
 - `@yolk-sdk/knowledge` owns knowledge document/file/context/search contracts. Public subpaths:
   `./documents`, `./files`, `./store`, `./context`, `./chunking`, `./embeddings`, `./extraction`,
   `./ingestion`, `./search`, `./summarization`, `./errors`, and `./agent`.
@@ -250,12 +249,11 @@ only code under `src/conformance/` may. Package tests may import it.
 - No top-level env reads, service construction, SDK clients, or network calls in packages.
 - Import types as types; Oxlint enforces `typescript/consistent-type-imports`.
 - Keep Node-specific APIs behind Node subpaths (`@yolk-sdk/codemode/node`,
-  `@yolk-sdk/extractors/node`, `@yolk-sdk/mcp/client/node`, `@yolk-sdk/mcp/server/node`,
-  `@yolk-sdk/emulators/node`, `@yolk-sdk/emulators/fortnox`, `@yolk-sdk/emulators/microsoft`,
-  `@yolk-sdk/emulators/dropbox`, `@yolk-sdk/emulators/notion`, `@yolk-sdk/emulators/todoist`,
-  `@yolk-sdk/emulators/telegram`, `@yolk-sdk/emulators/github`, `@yolk-sdk/emulators/google`,
-  `@yolk-sdk/emulators/fastmail`, `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`,
-  `@yolk-sdk/emulators/kie`).
+  `@yolk-sdk/extractors/node`, `@yolk-sdk/mcp/client/node`, `@yolk-sdk/emulators/node`,
+  `@yolk-sdk/emulators/fortnox`, `@yolk-sdk/emulators/microsoft`, `@yolk-sdk/emulators/dropbox`,
+  `@yolk-sdk/emulators/notion`, `@yolk-sdk/emulators/todoist`, `@yolk-sdk/emulators/telegram`,
+  `@yolk-sdk/emulators/github`, `@yolk-sdk/emulators/google`, `@yolk-sdk/emulators/fastmail`,
+  `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`, `@yolk-sdk/emulators/kie`).
 - Keep Cloudflare Workers APIs (`cloudflare:workers`) behind Workers subpaths
   (`@yolk-sdk/codemode/cloudflare`, `@yolk-sdk/sandbox/cloudflare`,
   `@yolk-sdk/vercel-workflows/cloudflare`, `@yolk-sdk/vercel-workflows/cloudflare/api`); type them

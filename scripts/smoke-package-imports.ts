@@ -119,16 +119,7 @@ const packages: ReadonlyArray<PackageManifest> = [
   },
   {
     name: '@yolk-sdk/mcp',
-    exports: [
-      '.',
-      './client',
-      './client/node',
-      './conformance',
-      './core',
-      './protocol',
-      './server',
-      './server/node'
-    ]
+    exports: ['.', './client', './client/node', './conformance', './core', './protocol', './server']
   },
   { name: '@yolk-sdk/sandbox', exports: ['.', './agent', './cloudflare', './testing', './vercel'] },
   { name: '@yolk-sdk/files', exports: ['.'] },

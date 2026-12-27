@@ -165,8 +165,7 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './conformance',
       './core',
       './protocol',
-      './server',
-      './server/node'
+      './server'
     ],
     root: 'tiny'
   },
