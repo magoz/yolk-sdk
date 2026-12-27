@@ -1,10 +1,27 @@
-export * from '@modelcontextprotocol/server'
+export { mcpServerTools } from './layer.ts'
+
+export type { McpServerToolSet } from './layer.ts'
+
+export { handleMcpHttpRequest } from './http.ts'
+
+export type { McpHttpOptions } from './http.ts'
+
+export { makeMcpServerElicitedTool } from './tools.ts'
+
+export type {
+  McpServerApprovalTool,
+  McpServerDirectTool,
+  McpServerElicitedTool,
+  McpServerForwardingTool,
+  McpServerTool,
+  McpServerToolAnnotations
+} from './tools.ts'
 
 export {
   approvalForm,
   approvalInputKey,
+  approvalUnavailableMessage,
   changedPromptMessage,
-  declaresFormElicitation,
   declinedApprovalMessage,
   mcpServerMaxPromptBytes,
   oversizedPromptMessage,
@@ -36,21 +53,8 @@ export type {
   McpServerForm,
   McpServerFormField,
   McpServerFormFieldOf,
-  McpServerFormOption
+  McpServerFormOption,
+  McpServerFormSchema
 } from './form.ts'
 
 export { McpServerError } from './errors.ts'
-
-export { makeMcpServerElicitedTool, makeMcpToolServer } from './server.ts'
-
-export type {
-  McpServerApprovalTool,
-  McpServerDirectTool,
-  McpServerElicitedTool,
-  McpServerForwardingTool,
-  McpServerTool,
-  McpServerToolAnnotations,
-  McpToolServer
-} from './server.ts'
-
-export { runStdioMcpServer } from './stdio.ts'

@@ -12,13 +12,17 @@
  */
 import { Array as Arr, type Option } from 'effect'
 import * as Schema from 'effect/Schema'
-import type {
-  BooleanSchema,
-  ElicitRequestFormParams,
-  PrimitiveSchemaDefinition,
-  TitledMultiSelectEnumSchema,
-  TitledSingleSelectEnumSchema
-} from '@modelcontextprotocol/server'
+import type { McpSchema } from 'effect/ai'
+
+/** One field as the client renders it (the `2026-07-28` restricted JSON Schema). */
+type FieldJson = typeof McpSchema.PrimitiveSchemaDefinition.Encoded
+
+/** The restricted JSON Schema of a whole form: one flat object. */
+export type McpServerFormSchema = {
+  readonly type: 'object'
+  readonly properties: Readonly<Record<string, FieldJson>>
+  readonly required: ReadonlyArray<string>
+}
 
 /** One titled option of a choice or multi-select field. */
 export type McpServerFormOption<V extends string> = {
@@ -50,7 +54,7 @@ export type McpServerFormField = Schema.Top & { readonly DecodingServices: never
 
 type FieldParts = {
   readonly [mcpFormFieldBrand]: true
-  readonly mcpFormField: PrimitiveSchemaDefinition
+  readonly mcpFormField: FieldJson
   readonly mcpFormProblems: ReadonlyArray<string>
 }
 
@@ -65,7 +69,7 @@ export type McpServerFormFieldOf<S extends Schema.Top> = S['Rebuild'] & FieldPar
 // `annotate` returns a fresh schema, so the JSON is attached to this field's instance only.
 const field = <S extends Schema.Top>(
   schema: S,
-  json: PrimitiveSchemaDefinition & FieldText,
+  json: FieldJson & FieldText,
   problems: ReadonlyArray<string>
 ): McpServerFormFieldOf<S> =>
   Object.assign(schema.annotate({}), {
@@ -76,7 +80,10 @@ const field = <S extends Schema.Top>(
 
 /** A yes/no checkbox; the answer is a boolean. */
 export const mcpFormBoolean = (input: FieldText & { readonly default?: boolean }) => {
-  const json: BooleanSchema & FieldText = { type: 'boolean', ...describe(input) }
+  const json: typeof McpSchema.ElicitationBoolean.Encoded & FieldText = {
+    type: 'boolean',
+    ...describe(input)
+  }
 
   return field(
     Schema.Boolean,
@@ -114,7 +121,7 @@ export const mcpFormChoice = <const V extends string>(
 ) => {
   const values = optionValues(input.options)
 
-  const json: TitledSingleSelectEnumSchema & FieldText = {
+  const json: typeof McpSchema.TitledSingleSelectEnum.Encoded & FieldText = {
     type: 'string',
     ...describe(input),
     oneOf: input.options.map(optionJson)
@@ -168,7 +175,7 @@ export const mcpFormMultiSelect = <const V extends string>(
   const { maxItems } = input
   const items = { anyOf: input.options.map(optionJson) }
 
-  const json: TitledMultiSelectEnumSchema & FieldText =
+  const json: typeof McpSchema.TitledMultiSelectEnum.Encoded & FieldText =
     maxItems === undefined
       ? { type: 'array', ...describe(input), minItems: 1, items }
       : { type: 'array', ...describe(input), minItems: 1, maxItems, items }
@@ -201,7 +208,7 @@ export const mcpFormMultiSelect = <const V extends string>(
 export type McpServerForm<A> = {
   readonly [mcpServerFormBrand]: true
   readonly decode: (content: unknown) => Option.Option<A>
-  readonly requestedSchema: ElicitRequestFormParams['requestedSchema']
+  readonly requestedSchema: McpServerFormSchema
   readonly problems: ReadonlyArray<string>
 }
 

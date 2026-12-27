@@ -20,20 +20,20 @@ import {
   forwardEmptyPauseMessage,
   forwardStaleMessage,
   forwardUnsupportedMessage,
-  makeMcpToolServer,
   McpForwardRound,
   McpServerError,
-  type McpServerApprovalOptions,
   type McpServerForwardingTool
 } from '../../src/server'
 import {
   CallResult,
-  decodeJson,
   InputRequired,
   jsonObject,
   key,
+  legacyRequest,
   modernRequest,
   respond,
+  toolServer,
+  type TestApprovals,
   type ToolServer
 } from './mcp-requests'
 
@@ -46,7 +46,7 @@ const inProcess = (server: ToolServer) =>
           ? new TextDecoder().decode(request.body.body)
           : undefined
 
-        const response = yield* server.handleHttpRequest(
+        const response = yield* server(
           new Request(request.url, {
             method: request.method,
             headers: request.headers,
@@ -63,7 +63,7 @@ const parameters = { type: 'object', properties: { id: { type: 'string' } } }
 
 /** The remote server: `delete` asks its own approval, like a confirmation-gated tool. */
 const remoteServer = (deleted: Ref.Ref<ReadonlyArray<string>>) =>
-  makeMcpToolServer({
+  toolServer({
     name: 'remote',
     version: '0',
     approvals: { key, principal: 'remote-token' },
@@ -158,7 +158,7 @@ const proxyServer = (input: {
   readonly rounds: Rounds
   /** The `roundId` of each resume, in order. */
   readonly roundIds: Array<string>
-  readonly approvals: McpServerApprovalOptions | undefined
+  readonly approvals: TestApprovals | undefined
   readonly askFirst: boolean
   /** Whether the host answers a duplicate once-only key with its stored outcome (`replaying`). */
   readonly replays?: boolean
@@ -211,8 +211,8 @@ const proxyServer = (input: {
   const forwarding = input.replays === true ? replaying(proxied) : proxied
 
   return input.approvals === undefined
-    ? makeMcpToolServer({ name: 'proxy', version: '0', tools: [forwarding] })
-    : makeMcpToolServer({
+    ? toolServer({ name: 'proxy', version: '0', tools: [forwarding] })
+    : toolServer({
         name: 'proxy',
         version: '0',
         tools: [forwarding],
@@ -456,7 +456,8 @@ describe('forwarding a remote elicitation', () => {
       })
   )
 
-  it.effect('asks again in the same round: a re-asked pause never opens a second resume', () =>
+  // Real time: the in-process client runs each request on its own runtime clock.
+  it.live('asks again in the same round: a re-asked pause never opens a second resume', () =>
     Effect.gen(function* () {
       const { roundIds, proxy, layer } = yield* setup()
       const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
@@ -571,7 +572,7 @@ describe('forwarding a remote elicitation', () => {
     })
   )
 
-  it.effect('runs only the first round on the header-less JSON path', () =>
+  it.effect('runs only the first round for a 2025-era request', () =>
     Effect.gen(function* () {
       const deleted = yield* Ref.make<ReadonlyArray<string>>([])
       const rounds: Rounds = []
@@ -584,18 +585,13 @@ describe('forwarding a remote elicitation', () => {
         askFirst: false
       })
 
-      const body = yield* proxy.handleJson(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
+      const answer = yield* respond(
+        proxy,
+        legacyRequest({
           method: 'tools/call',
           params: { name: 'proxy_delete', arguments: { id: 'e1' } }
         })
-      )
-
-      const answer = yield* decodeJson(body).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(CallResult))
-      )
+      ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CallResult)))
 
       expect(answer.result.isError).toBe(true)
       expect(rounds).toEqual(['initial:false:-'])
@@ -630,7 +626,7 @@ describe('forwarding a remote elicitation', () => {
 
     /** A forwarding tool whose remote answers `initial`, then `resumed` on every resume. */
     const scripted = (initial: McpInputRequired, resumed: McpInputRequired) =>
-      makeMcpToolServer({
+      toolServer({
         name: 'proxy',
         version: '0',
         approvals: { key, principal: 'proxy-token' },
@@ -724,7 +720,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },
@@ -816,7 +812,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },
@@ -888,7 +884,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },

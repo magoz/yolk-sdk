@@ -22,27 +22,28 @@
  */
 import { Clock, Data, Effect, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
+import { McpSchema } from 'effect/ai'
+import type { ToolCall } from '@yolk-sdk/agent/protocol'
 import {
-  inputRequired,
-  isSpecType,
-  type InputRequiredResult,
-  type ServerContext
-} from '@modelcontextprotocol/server'
-import { type ToolCall, ToolResult } from '@yolk-sdk/agent/protocol'
-import {
-  mcpArgumentsDigest,
   McpElicitationResponse,
   McpInputRequired,
   toMcpInputResponses,
   type McpElicitationResponses,
   type McpToolCallOutcome
-} from '@yolk-sdk/mcp/client'
+} from '../client/elicitation.ts'
 import {
+  askForms,
   declaresFormElicitation,
+  digestOf,
+  encodingError,
+  errorResult,
+  jsonBytes,
+  type McpRequestContext,
   type McpServerApprovals,
   type McpServerCallOutcome
 } from './approval.ts'
-import { McpServerError } from './errors.ts'
+import type { McpServerError } from './errors.ts'
+import { ForwardState } from './forward-state.ts'
 
 /**
  * One round of a forwarding tool's call, as the host's `execute` receives it.
@@ -95,81 +96,60 @@ export const forwardMalformedMessage =
 export const forwardStaleMessage =
   'This call answers a forwarded prompt that expired or no longer matches. Nothing more ran; call it again.'
 
-const ForwardState = Schema.Struct({
-  kind: Schema.Literal('forward'),
-  tool: Schema.String,
-  argumentsDigest: Schema.String,
-  roundId: Schema.String,
-  /** When the remote pause stops being answerable here (epoch ms), kept when asked again. */
-  expiresAtMs: Schema.Number,
-  approvalId: Schema.optionalKey(Schema.String),
-  pause: McpInputRequired
-})
-
-type ForwardState = typeof ForwardState.Type
-
-const ForwardStateJson = Schema.toCodecJson(ForwardState)
-
-const decodeForwardState = Schema.decodeUnknownOption(ForwardStateJson)
-
-const encodeForwardState = Schema.encodeUnknownEffect(ForwardStateJson)
+const encodeForwardState = Schema.encodeUnknownEffect(Schema.toCodecJson(ForwardState))
 
 const decodeResponse = Schema.decodeUnknownOption(McpElicitationResponse)
 
-const decodeRawState = Schema.decodeUnknownOption(Schema.String)
+const decodeForm = Schema.decodeUnknownOption(McpSchema.ElicitRequestFormParams)
 
-const errorResult = (call: ToolCall, message: string): McpServerCallOutcome =>
-  ToolResult.make({ toolCallId: call.id, content: message, isError: true })
+/** Whether Effect can ask this form: its answer to one it cannot is a bare internal error. */
+const canAsk = ({ message, requestedSchema }: McpInputRequired['elicitations'][number]) =>
+  Option.isSome(decodeForm({ mode: 'form', message, requestedSchema }))
 
-const encoder = new TextEncoder()
+/** One round's request: the call, what the client sent with it, and the approvals. */
+type ForwardRequest = {
+  readonly approvals: McpServerApprovals
+  readonly call: ToolCall
+  readonly ctx: McpRequestContext
+}
 
-/** Whether the request carries a `requestState`, so it answers a prompt of an earlier round. */
-export const answersRound = (ctx: ServerContext) =>
-  Option.isSome(decodeRawState(ctx.mcpReq.requestState<unknown>()))
+type ForwardCall<R> = ForwardRequest & {
+  readonly execute: (
+    call: ToolCall,
+    round: McpForwardRound
+  ) => Effect.Effect<McpToolCallOutcome, McpServerError, R>
+}
 
 /** The verified forward state of this round, when it belongs to this call. */
 const verifiedForwardState = (
-  approvals: McpServerApprovals,
-  call: ToolCall,
-  argumentsDigest: string,
-  ctx: ServerContext
-): Effect.Effect<Option.Option<ForwardState>> => {
-  if (!Predicate.isTagged(approvals, 'Configured')) return Effect.succeed(Option.none())
+  { approvals, call, ctx }: ForwardRequest,
+  argumentsDigest: string
+): Effect.Effect<Option.Option<ForwardState>> =>
+  Predicate.isTagged(approvals, 'Configured')
+    ? Effect.gen(function* () {
+        const state = yield* approvals.forwardCodec.verify(ctx.requestState)
+        const now = yield* Clock.currentTimeMillis
 
-  const { forwardCodec } = approvals
-
-  return Option.match(decodeRawState(ctx.mcpReq.requestState<unknown>()), {
-    onNone: () => Effect.succeed(Option.none<ForwardState>()),
-    onSome: raw =>
-      Effect.tryPromise(() => forwardCodec.verify(raw, ctx)).pipe(
-        Effect.flatMap(payload =>
-          Effect.map(Clock.currentTimeMillis, now =>
-            Option.filter(
-              decodeForwardState(payload),
-              state =>
-                state.tool === call.name &&
-                state.argumentsDigest === argumentsDigest &&
-                now < state.expiresAtMs
-            )
-          )
-        ),
-        Effect.orElseSucceed(() => Option.none<ForwardState>())
-      )
-  })
-}
+        return Option.filter(
+          state,
+          current =>
+            current.tool === call.name &&
+            current.argumentsDigest === argumentsDigest &&
+            now < current.expiresAtMs
+        )
+      })
+    : Effect.succeed(Option.none())
 
 /** The client's answers to every forwarded form, or none when any is missing or does not fit. */
-const answersOf = (state: ForwardState, ctx: ServerContext) =>
+const answersOf = (state: ForwardState, ctx: McpRequestContext) =>
   Effect.gen(function* () {
-    const entries = state.pause.elicitations.map(
-      form => [form.key, decodeResponse(ctx.mcpReq.inputResponses?.[form.key])] as const
-    )
-
-    if (entries.some(([, response]) => Option.isNone(response)))
-      return Option.none<McpElicitationResponses>()
-
     const responses: McpElicitationResponses = Object.fromEntries(
-      entries.flatMap(([key, response]) => (Option.isSome(response) ? [[key, response.value]] : []))
+      state.pause.elicitations.flatMap(form =>
+        Option.match(decodeResponse(ctx.inputResponses?.[form.key]), {
+          onNone: () => [],
+          onSome: response => [[form.key, response] as const]
+        })
+      )
     )
 
     // The forms are the remote server's: check the answers before resuming, as the client would.
@@ -192,14 +172,6 @@ type ForwardOrigin =
   | { readonly kind: 'approval'; readonly approvalId: string }
   | { readonly kind: 'round'; readonly roundId: string }
   | { readonly kind: 'call' }
-
-/**
- * The round a forwarded prompt belongs to: a new remote pause opens one (expiry `ttlSeconds` from
- * now); asking a pause's forms again keeps its round.
- */
-type ForwardRound =
-  | { readonly kind: 'new'; readonly origin: ForwardOrigin }
-  | { readonly kind: 'again'; readonly roundId: string; readonly expiresAtMs: number }
 
 /** What names a remote pause: its forms, remote `requestState` and binding (not `tool`). */
 const PauseIdentity = Schema.Struct({
@@ -225,195 +197,92 @@ const newRoundId = (origin: ForwardOrigin, pause: McpInputRequired) => {
   if (origin.kind === 'call') return Effect.sync(() => crypto.randomUUID())
 
   return encodePauseIdentity(pause).pipe(
+    Effect.mapError(encodingError),
     Effect.flatMap(identity =>
-      mcpArgumentsDigest({
+      digestOf({
         origin:
           origin.kind === 'approval' ? `approval:${origin.approvalId}` : `round:${origin.roundId}`,
         pause: identity
       })
-    ),
-    Effect.mapError(
-      error =>
-        new McpServerError({
-          message: `Could not encode the forwarded prompt: ${error.message}`,
-          cause: 'encoding'
-        })
     )
   )
 }
 
-/** Asks the client the remote pause's forms under a signed forward state of its round. */
-const ask = (input: {
-  readonly approvals: McpServerApprovals
-  readonly call: ToolCall
-  readonly argumentsDigest: string
-  readonly pause: McpInputRequired
-  readonly approvalId: string | undefined
-  readonly round: ForwardRound
-  readonly ctx: ServerContext
-}): Effect.Effect<McpServerCallOutcome, McpServerError> =>
+/** Asks the client the forms of the state's pause, under the state signed again. */
+const ask = ({ approvals, call }: ForwardRequest, state: ForwardState) =>
   Effect.gen(function* () {
-    const { approvals, call, pause } = input
-
     if (!Predicate.isTagged(approvals, 'Configured'))
       return errorResult(call, forwardUnsupportedMessage)
 
-    const now = yield* Clock.currentTimeMillis
+    const encoded = yield* encodeForwardState(state).pipe(Effect.mapError(encodingError))
 
-    const round =
-      input.round.kind === 'again'
-        ? { roundId: input.round.roundId, expiresAtMs: input.round.expiresAtMs }
-        : {
-            roundId: yield* newRoundId(input.round.origin, pause),
-            expiresAtMs: now + approvals.ttlSeconds * 1000
-          }
-
-    const base = {
-      kind: 'forward' as const,
-      tool: call.name,
-      argumentsDigest: input.argumentsDigest,
-      ...round,
-      pause
-    }
-
-    const state: ForwardState =
-      input.approvalId === undefined ? base : { ...base, approvalId: input.approvalId }
-
-    const encoded = yield* encodeForwardState(state).pipe(
-      Effect.mapError(
-        error =>
-          new McpServerError({
-            message: `Could not encode the forwarded prompt: ${error.message}`,
-            cause: 'encoding'
-          })
-      )
-    )
-
-    if (encoder.encode(JSON.stringify(encoded)).length > mcpForwardMaxStateBytes)
+    if (jsonBytes(encoded) > mcpForwardMaxStateBytes)
       return errorResult(call, forwardOversizedMessage)
 
-    const requestState = yield* Effect.tryPromise({
-      try: () => approvals.forwardCodec.mint(encoded, input.ctx),
-      catch: error =>
-        new McpServerError({
-          message: `Could not sign the forwarded prompt: ${error instanceof Error ? error.message : String(error)}`,
-          cause: 'protocol'
-        })
-    })
+    const requestState = yield* approvals.forwardCodec
+      .mint(state)
+      .pipe(Effect.mapError(encodingError))
 
-    // The client decoded the remote forms with Yolk's schema; the SDK's guard types them again.
-    const forms = pause.elicitations.flatMap(form => {
-      const params = { mode: 'form', message: form.message, requestedSchema: form.requestedSchema }
-
-      return isSpecType.ElicitRequestFormParams(params) ? [[form.key, params] as const] : []
-    })
-
-    if (forms.length !== pause.elicitations.length)
-      return errorResult(call, forwardMalformedMessage)
-
-    const result: InputRequiredResult = inputRequired({
-      inputRequests: Object.fromEntries(
-        forms.map(([key, params]) => [key, inputRequired.elicit(params)])
-      ),
-      requestState
-    })
-
-    return result
+    return askForms(requestState, state.pause.elicitations)
   })
 
 /** What a remote round came to, as this server answers it. */
-const outcomeOf = (input: {
-  readonly approvals: McpServerApprovals
-  readonly call: ToolCall
-  readonly argumentsDigest: string
-  readonly outcome: McpToolCallOutcome
-  readonly approvalId: string | undefined
-  readonly origin: ForwardOrigin
-  readonly clientElicitation: boolean
-  readonly ctx: ServerContext | undefined
-}): Effect.Effect<McpServerCallOutcome, McpServerError> => {
-  const { call, outcome } = input
+const answerOutcome = (
+  request: ForwardRequest,
+  outcome: McpToolCallOutcome,
+  from: { readonly origin: ForwardOrigin; readonly approvalId: string | undefined }
+): Effect.Effect<McpServerCallOutcome, McpServerError> =>
+  Effect.gen(function* () {
+    const { approvals, call } = request
 
-  if (Predicate.isTagged(outcome, 'Complete')) return Effect.succeed(outcome.result)
+    if (Predicate.isTagged(outcome, 'Complete')) return outcome.result
 
-  if (outcome.inputRequired.elicitations.length === 0)
-    return Effect.succeed(errorResult(call, forwardEmptyPauseMessage))
+    const pause = outcome.inputRequired
 
-  if (!input.clientElicitation || input.ctx === undefined)
-    return Effect.succeed(errorResult(call, forwardUnsupportedMessage))
+    if (pause.elicitations.length === 0) return errorResult(call, forwardEmptyPauseMessage)
 
-  return ask({
-    approvals: input.approvals,
-    call,
-    argumentsDigest: input.argumentsDigest,
-    pause: outcome.inputRequired,
-    approvalId: input.approvalId,
-    round: { kind: 'new', origin: input.origin },
-    ctx: input.ctx
-  })
-}
+    if (!Predicate.isTagged(approvals, 'Configured') || !declaresFormElicitation(request.ctx))
+      return errorResult(call, forwardUnsupportedMessage)
 
-/** Whether this request can carry a forwarded prompt to its client. */
-const clientElicits = (input: {
-  readonly approvals: McpServerApprovals
-  readonly ctx: ServerContext | undefined
-  readonly modern: boolean
-}) =>
-  input.modern &&
-  input.ctx !== undefined &&
-  Predicate.isTagged(input.approvals, 'Configured') &&
-  declaresFormElicitation(input.ctx.mcpReq.envelope)
+    if (!pause.elicitations.every(canAsk)) return errorResult(call, forwardMalformedMessage)
 
-const argumentsDigestOf = (call: ToolCall) =>
-  mcpArgumentsDigest(call.params).pipe(
-    Effect.mapError(
-      error =>
-        new McpServerError({
-          message: `Invalid tools/call arguments: not JSON: ${error.message}`,
-          cause: 'validation'
-        })
+    const now = yield* Clock.currentTimeMillis
+
+    const state = {
+      tool: call.name,
+      argumentsDigest: yield* digestOf(call.params),
+      roundId: yield* newRoundId(from.origin, pause),
+      expiresAtMs: now + approvals.ttlSeconds * 1000,
+      pause
+    }
+
+    return yield* ask(
+      request,
+      from.approvalId === undefined ? state : { ...state, approvalId: from.approvalId }
     )
-  )
+  })
 
 /**
  * The first round of a forwarding tool's call: run the remote call and answer its result, or
- * forward its pause. `ctx` is absent off the SDK path (the header-less JSON path), which forwards
- * nothing.
+ * forward its pause.
  */
-export const forwardInitialRound = <R>(input: {
-  readonly approvals: McpServerApprovals
-  readonly execute: (
-    call: ToolCall,
-    round: McpForwardRound
-  ) => Effect.Effect<McpToolCallOutcome, McpServerError, R>
-  readonly call: ToolCall
-  readonly approvalId: string | undefined
-  readonly ctx: ServerContext | undefined
-  readonly modern: boolean
-}): Effect.Effect<McpServerCallOutcome, McpServerError, R> =>
+export const forwardInitialRound = <R>(
+  input: ForwardCall<R> & { readonly approvalId: string | undefined }
+): Effect.Effect<McpServerCallOutcome, McpServerError, R> =>
   Effect.gen(function* () {
-    const { call, ctx } = input
-    const clientElicitation = clientElicits(input)
+    const { approvalId, approvals, call } = input
 
-    const argumentsDigest = yield* argumentsDigestOf(call)
+    const clientElicitation =
+      Predicate.isTagged(approvals, 'Configured') && declaresFormElicitation(input.ctx)
 
     const outcome = yield* input.execute(
       call,
-      McpForwardRound.Initial({ clientElicitation, approvalId: input.approvalId })
+      McpForwardRound.Initial({ clientElicitation, approvalId })
     )
 
-    return yield* outcomeOf({
-      approvals: input.approvals,
-      call,
-      argumentsDigest,
-      outcome,
-      approvalId: input.approvalId,
-      origin:
-        input.approvalId === undefined
-          ? { kind: 'call' }
-          : { kind: 'approval', approvalId: input.approvalId },
-      clientElicitation,
-      ctx
+    return yield* answerOutcome(input, outcome, {
+      origin: approvalId === undefined ? { kind: 'call' } : { kind: 'approval', approvalId },
+      approvalId
     })
   })
 
@@ -423,58 +292,31 @@ export const forwardInitialRound = <R>(input: {
  * answers to every forwarded form resume the remote call; otherwise the same forms are asked again
  * in the same round (`roundId` and expiry kept).
  */
-export const forwardAnswerRound = <R>(input: {
-  readonly approvals: McpServerApprovals
-  readonly execute: (
-    call: ToolCall,
-    round: McpForwardRound
-  ) => Effect.Effect<McpToolCallOutcome, McpServerError, R>
-  readonly call: ToolCall
-  readonly ctx: ServerContext
-}): Effect.Effect<Option.Option<McpServerCallOutcome>, McpServerError, R> =>
+export const forwardAnswerRound = <R>(
+  input: ForwardCall<R>
+): Effect.Effect<Option.Option<McpServerCallOutcome>, McpServerError, R> =>
   Effect.gen(function* () {
-    const { approvals, call, ctx } = input
-    const argumentsDigest = yield* argumentsDigestOf(call)
-    const state = yield* verifiedForwardState(approvals, call, argumentsDigest, ctx)
+    const { call, ctx } = input
+    const state = yield* verifiedForwardState(input, yield* digestOf(call.params))
 
     if (Option.isNone(state)) return Option.none()
 
-    const forward = state.value
-    const responses = yield* answersOf(forward, ctx)
+    const { approvalId, pause, roundId } = state.value
+    const responses = yield* answersOf(state.value, ctx)
 
-    if (Option.isNone(responses))
-      return Option.some(
-        yield* ask({
-          approvals,
-          call,
-          argumentsDigest,
-          pause: forward.pause,
-          approvalId: forward.approvalId,
-          round: { kind: 'again', roundId: forward.roundId, expiresAtMs: forward.expiresAtMs },
-          ctx
-        })
-      )
+    if (Option.isNone(responses)) return Option.some(yield* ask(input, state.value))
 
     const outcome = yield* input.execute(
       call,
       McpForwardRound.Resume({
-        roundId: forward.roundId,
-        inputRequired: forward.pause,
+        roundId,
+        inputRequired: pause,
         responses: responses.value,
-        approvalId: forward.approvalId
+        approvalId
       })
     )
 
     return Option.some(
-      yield* outcomeOf({
-        approvals,
-        call,
-        argumentsDigest,
-        outcome,
-        approvalId: forward.approvalId,
-        origin: { kind: 'round', roundId: forward.roundId },
-        clientElicitation: clientElicits({ approvals, ctx, modern: true }),
-        ctx
-      })
+      yield* answerOutcome(input, outcome, { origin: { kind: 'round', roundId }, approvalId })
     )
   })

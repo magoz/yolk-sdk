@@ -1,6 +1,7 @@
 import { Effect, Layer, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import { HttpClient, HttpClientResponse } from 'effect/http'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from '@effect/vitest'
 import { ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
 import {
@@ -13,28 +14,29 @@ import {
   approvalInputKey,
   changedPromptMessage,
   declinedApprovalMessage,
-  declaresFormElicitation,
+  approvalUnavailableMessage,
   staleApprovalMessage,
-  makeMcpToolServer,
-  type McpServerApprovalOptions,
   type McpServerTool
 } from '../../src/server'
 import {
   CallResult,
-  decodeJson,
   formCapabilities,
   InputRequired,
   jsonObject,
   key,
+  legacyRequest,
+  legacyVersions,
   modernRequest,
   respond,
+  toolServer,
+  type TestApprovals,
   type ToolServer
 } from './mcp-requests'
 
 /** A server with one approval tool `send` that records each `approvalId` it ran with. */
 const approvalServer = (options: {
   readonly runs: Ref.Ref<ReadonlyArray<string>>
-  readonly approvals?: McpServerApprovalOptions
+  readonly approvals?: TestApprovals
   readonly greeting?: Ref.Ref<string>
 }) => {
   const { greeting } = options
@@ -66,8 +68,8 @@ const approvalServer = (options: {
   }
 
   return options.approvals === undefined
-    ? makeMcpToolServer({ name: 'approval-server', version: '0', tools: [echo, send] })
-    : makeMcpToolServer({
+    ? toolServer({ name: 'approval-server', version: '0', tools: [echo, send] })
+    : toolServer({
         name: 'approval-server',
         version: '0',
         tools: [echo, send],
@@ -75,7 +77,7 @@ const approvalServer = (options: {
       })
 }
 
-const configured = { key, principal: 'token-1' } satisfies McpServerApprovalOptions
+const configured = { key, principal: 'token-1' } satisfies TestApprovals
 
 const callSend = (input: {
   readonly id?: number
@@ -133,13 +135,7 @@ describe('MCP tool server approvals', () => {
         }
       })
 
-      const legacy = yield* respond(
-        server,
-        new Request('https://example.com/mcp', {
-          method: 'POST',
-          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-        })
-      )
+      const legacy = yield* respond(server, legacyRequest({ method: 'tools/list', id: 2 }))
 
       expect(legacy).toEqual({
         jsonrpc: '2.0',
@@ -150,7 +146,13 @@ describe('MCP tool server approvals', () => {
               name: 'echo',
               description: 'Echo',
               inputSchema: { type: 'object' },
-              annotations: { readOnlyHint: true }
+              // Effect lists every hint, the ones the tool leaves out with the protocol's default.
+              annotations: {
+                readOnlyHint: true,
+                destructiveHint: true,
+                idempotentHint: false,
+                openWorldHint: true
+              }
             }
           ]
         }
@@ -347,34 +349,35 @@ describe('MCP tool server approvals', () => {
         expect(result.result.content[0]?.text).toContain('does not support form elicitation')
       }
 
+      // An empty `elicitation` declares form, as before the modes had names.
+      const declared: ReadonlyArray<Schema.JsonObject> = [
+        { elicitation: {} },
+        { elicitation: { form: {}, url: {} } }
+      ]
+
+      for (const capabilities of declared) {
+        yield* respond(server, callSend({ capabilities })).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(InputRequired))
+        )
+      }
+
       expect(yield* Ref.get(runs)).toEqual([])
     })
   )
 
-  it.effect('offers no approval tool without approvals, and refuses one on the JSON path', () =>
+  it.effect('offers no approval tool without approvals', () =>
     Effect.gen(function* () {
       const runs = yield* Ref.make<ReadonlyArray<string>>([])
       const unconfigured = approvalServer({ runs })
-
       const listed = yield* respond(unconfigured, modernRequest({ method: 'tools/list' }))
 
       // An array matches only at its exact length: `send` is not listed.
       expect(listed).toMatchObject({ result: { tools: [{ name: 'echo' }] } })
 
-      const json = yield* respond(
-        approvalServer({ runs, approvals: configured }),
-        new Request('https://example.com/mcp', {
-          method: 'POST',
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 7,
-            method: 'tools/call',
-            params: { name: 'send', arguments: {} }
-          })
-        })
-      )
+      const called = yield* callResult(unconfigured, callSend({}))
 
-      expect(json).toMatchObject({ id: 7, result: { isError: true } })
+      expect(called.result.isError).toBe(true)
+      expect(called.result.content[0]?.text).toContain('which this server does not offer')
       expect(yield* Ref.get(runs)).toEqual([])
     })
   )
@@ -391,7 +394,7 @@ describe('MCP tool server approvals', () => {
         /^This tool needs the user's approval, which is misconfigured here \(.+\)\.$/u
       )
 
-      const misconfigurations: ReadonlyArray<McpServerApprovalOptions> = [
+      const misconfigurations: ReadonlyArray<TestApprovals> = [
         { key, principal: '' },
         { key, principal: 'token-1', ttlSeconds: 0 },
         { key, principal: 'token-1', ttlSeconds: 1.5 }
@@ -408,47 +411,55 @@ describe('MCP tool server approvals', () => {
     })
   )
 
-  it.effect('offers no approval tool to SDK-routed 2025-era requests', () =>
+  it.effect('offers no approval tool to 2025-era requests, and tells a caller why', () =>
     Effect.gen(function* () {
       const runs = yield* Ref.make<ReadonlyArray<string>>([])
       const server = approvalServer({ runs, approvals: configured })
 
-      const legacy = (body: Schema.JsonObject) =>
-        Effect.gen(function* () {
-          const response = yield* server.handleHttpRequest(
-            new Request('https://example.com/mcp', {
-              method: 'POST',
-              headers: {
-                accept: 'application/json, text/event-stream',
-                'content-type': 'application/json',
-                'mcp-protocol-version': '2025-06-18'
-              },
-              body: JSON.stringify(body)
-            })
-          )
+      for (const version of legacyVersions) {
+        const listed = yield* respond(server, legacyRequest({ method: 'tools/list', version }))
 
-          const text = yield* Effect.promise(() => response.text())
+        expect(listed).toMatchObject({ result: { tools: [{ name: 'echo' }] } })
 
-          return yield* Effect.forEach(
-            text.split('\n').flatMap(line => (line.startsWith('data: ') ? [line.slice(6)] : [])),
-            data => decodeJson(data)
-          )
+        const called = yield* callResult(
+          server,
+          legacyRequest({
+            method: 'tools/call',
+            version,
+            params: { name: 'send', arguments: { to: 'ada' } }
+          })
+        )
+
+        expect(called.result).toEqual({
+          content: [{ type: 'text', text: approvalUnavailableMessage }],
+          isError: true
         })
+      }
 
-      const listed = yield* legacy({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
-
-      expect(listed).toMatchObject([{ id: 1, result: { tools: [{ name: 'echo' }] } }])
-
-      const called = yield* legacy({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/call',
-        params: { name: 'send', arguments: { to: 'ada' } }
-      })
-
-      expect(called).toHaveLength(1)
-      expect(called).not.toMatchObject([{ result: { content: [{ text: 'sent' }] } }])
       expect(yield* Ref.get(runs)).toEqual([])
+    })
+  )
+
+  it.effect('asks again once the state expired', () =>
+    Effect.gen(function* () {
+      const runs = yield* Ref.make<ReadonlyArray<string>>([])
+      const server = approvalServer({ runs, approvals: configured })
+      const pause = yield* ask(server)
+
+      const retry = {
+        requestState: pause.result.requestState,
+        response: { action: 'accept', content: { decision: 'approve' } }
+      }
+
+      yield* TestClock.adjust('599 seconds')
+      yield* callResult(server, callSend({ id: 2, retry }))
+      expect(yield* Ref.get(runs)).toHaveLength(1)
+
+      yield* TestClock.adjust('1 second')
+      yield* respond(server, callSend({ id: 3, retry })).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(InputRequired))
+      )
+      expect(yield* Ref.get(runs)).toHaveLength(1)
     })
   )
 
@@ -458,7 +469,7 @@ describe('MCP tool server approvals', () => {
       const pause = yield* ask(approvalServer({ runs, approvals: configured }))
 
       // The host's policy changed: `send` now runs without asking.
-      const direct = makeMcpToolServer({
+      const direct = toolServer({
         name: 'approval-server',
         version: '0',
         tools: [
@@ -512,7 +523,7 @@ describe('MCP tool server approvals', () => {
       }
 
       const renamed = (name: string, toolName: string) =>
-        makeMcpToolServer({
+        toolServer({
           name,
           version: '0',
           tools: [
@@ -561,21 +572,6 @@ describe('MCP tool server approvals', () => {
   )
 })
 
-describe('declaresFormElicitation', () => {
-  it('reads the 2026-07-28 envelope capabilities', () => {
-    const envelope = (elicitation: unknown) => ({
-      'io.modelcontextprotocol/clientCapabilities': elicitation === undefined ? {} : { elicitation }
-    })
-
-    expect(declaresFormElicitation(envelope({ form: {} }))).toBe(true)
-    expect(declaresFormElicitation(envelope({}))).toBe(true)
-    expect(declaresFormElicitation(envelope({ form: {}, url: {} }))).toBe(true)
-    expect(declaresFormElicitation(envelope({ url: {} }))).toBe(false)
-    expect(declaresFormElicitation(envelope(undefined))).toBe(false)
-    expect(declaresFormElicitation(undefined)).toBe(false)
-  })
-})
-
 /** The real `@yolk-sdk/mcp/client` resumable functions against this server, in-process. */
 describe('MCP tool server approvals through the Yolk client', () => {
   const clientConfig: McpRemoteServerConfig = {
@@ -593,7 +589,7 @@ describe('MCP tool server approvals through the Yolk client', () => {
             ? new TextDecoder().decode(request.body.body)
             : undefined
 
-          const response = yield* server.handleHttpRequest(
+          const response = yield* server(
             new Request(request.url, {
               method: request.method,
               headers: request.headers,

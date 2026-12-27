@@ -12,7 +12,6 @@ import {
   approvalInputKey,
   changedPromptMessage,
   makeMcpServerElicitedTool,
-  makeMcpToolServer,
   mcpFormBoolean,
   mcpFormChoice,
   mcpFormMultiSelect,
@@ -22,12 +21,14 @@ import {
 } from '../../src/server'
 import {
   CallResult,
-  decodeJson,
   InputRequired,
   jsonObject,
   key,
+  legacyRequest,
+  legacyVersions,
   modernRequest,
   respond,
+  toolServer,
   type ToolServer
 } from './mcp-requests'
 
@@ -196,7 +197,7 @@ const reviewServer = (input: {
   readonly message?: string
   readonly maxItems?: number
 }) =>
-  makeMcpToolServer({
+  toolServer({
     name: 'review-server',
     version: '0',
     approvals: { key, principal: 'token-1' },
@@ -422,68 +423,35 @@ describe('MCP elicited tools', () => {
     })
   )
 
-  it.effect('is never offered to SDK-routed 2025-era requests', () =>
+  it.effect('is never offered to 2025-era requests', () =>
     Effect.gen(function* () {
       const runs = yield* Ref.make<ReadonlyArray<Answered>>([])
       const server = reviewServer({ runs })
 
-      const legacy = (body: Schema.JsonObject) =>
-        Effect.gen(function* () {
-          const response = yield* server.handleHttpRequest(
-            new Request('https://example.com/mcp', {
-              method: 'POST',
-              headers: {
-                accept: 'application/json, text/event-stream',
-                'content-type': 'application/json',
-                'mcp-protocol-version': '2025-06-18'
-              },
-              body: JSON.stringify(body)
-            })
-          )
-
-          const text = yield* Effect.promise(() => response.text())
-
-          return yield* Effect.forEach(
-            text.split('\n').flatMap(line => (line.startsWith('data: ') ? [line.slice(6)] : [])),
-            data => decodeJson(data)
-          )
+      for (const version of legacyVersions) {
+        expect(yield* respond(server, legacyRequest({ method: 'tools/list', version }))).toEqual({
+          jsonrpc: '2.0',
+          id: 1,
+          result: { tools: [] }
         })
 
-      // Its only tool unregistered, the 2025-era server has no tools at all.
-      expect(yield* legacy({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toMatchObject([
-        { jsonrpc: '2.0', id: 1, error: { code: -32601 } }
-      ])
+        const called = yield* respond(
+          server,
+          legacyRequest({
+            method: 'tools/call',
+            version,
+            params: { name: 'apply', arguments: { planId: 'p1' } }
+          })
+        )
 
-      const called = yield* legacy({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/call',
-        params: { name: 'apply', arguments: { planId: 'p1' } }
-      })
+        expect(called).toMatchObject({ result: { isError: true } })
+      }
 
-      expect(called).toMatchObject([{ jsonrpc: '2.0', id: 2, error: { code: -32601 } }])
       expect(yield* Ref.get(runs)).toEqual([])
-    })
-  )
-
-  it.effect('is never offered on the header-less JSON path', () =>
-    Effect.gen(function* () {
-      const runs = yield* Ref.make<ReadonlyArray<Answered>>([])
-
-      const listed = yield* respond(
-        reviewServer({ runs }),
-        new Request('https://example.com/mcp', {
-          method: 'POST',
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
-        })
-      )
-
-      expect(listed).toEqual({ jsonrpc: '2.0', id: 1, result: { tools: [] } })
     })
   )
 })
 
-/** The real `@yolk-sdk/mcp/client` resumable functions answering a multi-select, in-process. */
 describe('MCP elicited tools through the Yolk client', () => {
   it.effect('pauses with the form and completes a resume that picks a subset', () =>
     Effect.gen(function* () {
@@ -498,7 +466,7 @@ describe('MCP elicited tools through the Yolk client', () => {
               ? new TextDecoder().decode(request.body.body)
               : undefined
 
-            const response = yield* server.handleHttpRequest(
+            const response = yield* server(
               new Request(request.url, {
                 method: request.method,
                 headers: request.headers,
