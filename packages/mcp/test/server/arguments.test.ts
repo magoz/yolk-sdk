@@ -1,4 +1,4 @@
-import { Effect, Predicate } from 'effect'
+import { Cause, Effect, ErrorReporter, Layer, Logger, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { describe, expect, it, vi } from '@effect/vitest'
 import { type ToolCall, ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
@@ -182,7 +182,23 @@ describe('a tool that dies', () => {
         ]
       })
 
-      const body = yield* respond(server, callOf('dies', {}))
+      const logged: Array<unknown> = []
+      const reported: Array<string> = []
+
+      const listening = Layer.mergeAll(
+        Logger.layer([
+          Logger.make(({ cause, message }) => {
+            logged.push(message, Cause.pretty(cause))
+          })
+        ]),
+        ErrorReporter.layer([
+          ErrorReporter.make(({ cause }) => {
+            reported.push(Cause.pretty(cause))
+          })
+        ])
+      )
+
+      const body = yield* respond(server, callOf('dies', {})).pipe(Effect.provide(listening))
 
       expect(body).toMatchObject({
         result: {
@@ -191,6 +207,10 @@ describe('a tool that dies', () => {
         }
       })
       expect(Predicate.isObjectOrArray(body) && JSON.stringify(body)).not.toContain('secret')
+      // A log is read by more people than an error report.
+      expect(JSON.stringify(logged)).toContain('dies')
+      expect(JSON.stringify(logged)).not.toContain('secret')
+      expect(reported.join()).toContain('secret detail')
     })
   )
 })

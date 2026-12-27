@@ -155,9 +155,9 @@ const callTool = <R>(
       Effect.catchTag('McpServerError', error =>
         Effect.succeed(errorCallToolResult(`MCP tool failed: ${error.message}`))
       ),
-      // As Effect's toolkits do: reported here, and nothing of it told to the client.
+      // The cause can hold what the tool was working with, so only the reporter gets it.
       Effect.catchDefect(defect =>
-        Effect.logError(defect).pipe(
+        Effect.logError('An MCP tool died', { tool: name }).pipe(
           Effect.andThen(ErrorReporter.report(Cause.die(defect))),
           Effect.as(errorCallToolResult(`MCP tool failed: ${name} hit an internal error.`))
         )
