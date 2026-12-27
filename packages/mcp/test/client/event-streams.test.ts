@@ -173,6 +173,23 @@ describe('an answer whose connection ended early', () => {
     })
   )
 
+  it.effect('is asked for with a pause between, whatever the server says', () =>
+    Effect.gen(function* () {
+      const endless = Array.from(
+        { length: 5_000 },
+        (_, index) => () => stream([`retry: 0\n${event(String(index + 2), progress)}`])
+      )
+
+      const { asked, layer } = server(() => stream([`retry: 0\n${event('1')}`]), endless)
+
+      yield* callOver(layer).pipe(Effect.timeoutOption('10 seconds'))
+
+      expect(asked.length).toBeGreaterThan(5)
+      // `callOver` lets a minute pass.
+      expect(asked.length).toBeLessThanOrEqual(121)
+    })
+  )
+
   it.effect('is lost at once when the server numbers nothing', () =>
     Effect.gen(function* () {
       const { asked, layer } = server(() => stream([event(undefined, progress)]), [])

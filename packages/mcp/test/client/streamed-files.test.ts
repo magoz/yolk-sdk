@@ -1069,6 +1069,88 @@ describe('remote calls with streamed result files', () => {
     })
   )
 
+  /** An older server that closes the stream of a call, and has the next pieces for each `GET`. */
+  const resumingLayer = (pieces: (id: unknown) => ReadonlyArray<string>, asked: Array<string>) => {
+    let calling: unknown
+
+    return Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(request =>
+        Effect.sync(() => {
+          const message = Option.getOrUndefined(requestMessage(request.body))
+
+          const answers = (result: object) =>
+            new Response(JSON.stringify({ jsonrpc: '2.0', id: message?.id, result }), {
+              headers: { 'content-type': 'application/json' }
+            })
+
+          const respond = () => {
+            switch (message?.method ?? request.method) {
+              case 'initialize':
+                return answers({
+                  protocolVersion: '2025-11-25',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'older', version: '1' }
+                })
+              case 'tools/list':
+                return answers({ tools: [{ name: 'render', inputSchema: { type: 'object' } }] })
+              case 'tools/call':
+              case 'GET': {
+                asked.push(request.method)
+                calling = message?.id ?? calling
+
+                return new Response(pieces(calling)[asked.length - 1] ?? '', {
+                  headers: { 'content-type': 'text/event-stream' }
+                })
+              }
+
+              case 'server/discover':
+                return new Response(null, { status: 404 })
+              default:
+                return new Response(null, { status: 202 })
+            }
+          }
+
+          return HttpClientResponse.fromWeb(request, respond())
+        })
+      )
+    )
+  }
+
+  const note = (id: number, length: number) =>
+    `id: ${id}\nretry: 1\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x'.repeat(length) } })}\n\n`
+
+  const last = (id: unknown) =>
+    `id: 9\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: { content: [] } })}\n\n`
+
+  const resumed: ReadonlyArray<readonly [string, ReadonlyArray<number>, number]> = [
+    ['one stream over the bound is not asked for again', [100, 8192], 2],
+    ['the bound is of the call, not of each stream', [2048, 2048, 2048, 2048], 2]
+  ]
+
+  it.live.each(resumed)('resumed: %s', ([, sizes, streams]) =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+
+      const layer = resumingLayer(
+        id => [...sizes.map((size, index) => note(index + 1, size)), last(id)],
+        asked
+      )
+
+      const error = yield* completeOnce({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: meteredSink({ maxInlineBytes: 4096 }).sink
+      }).pipe(Effect.provide(layer), Effect.flip)
+
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'LimitError' } })
+      expect(asked).toHaveLength(streams)
+    })
+  )
+
   it.effect('no base64, a refused store, an error result: no file, the model told', () =>
     Effect.gen(function* () {
       const big = base64(new Uint8Array(96 * 1024).fill(9))

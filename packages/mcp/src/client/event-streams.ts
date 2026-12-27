@@ -3,7 +3,8 @@ import { McpClientError } from 'effect/ai'
 import { Sse } from 'effect/encoding'
 import * as Schema from 'effect/Schema'
 import { HttpBody, HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
-import { mediaTypeOf, withBody } from './response-body.ts'
+import { mediaType, withBody } from './response-body.ts'
+import { McpResultScanError } from './result-files.ts'
 
 /** Tries in a row that bring nothing new before the answer is lost, as in the official SDK. */
 const fruitlessTries = 2
@@ -11,8 +12,11 @@ const fruitlessTries = 2
 /** Until the server names a time (`retry`). */
 const defaultRetry = Duration.seconds(1)
 
+/** The least time between two tries, whatever the server names: `retry: 0` asks without a pause. */
+const shortestRetry = Duration.millis(500)
+
 const isEventStream = (response: HttpClientResponse.HttpClientResponse) =>
-  mediaTypeOf(response) === 'text/event-stream'
+  mediaType(response.headers['content-type']) === 'text/event-stream'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -31,14 +35,25 @@ const tooLong = new McpClientError.McpClientError({
   reason: new McpClientError.LimitError({ description: 'MCP SSE event exceeds maxMessageBytes' })
 })
 
-/** A failure of `readEventStreams` reaches the client inside others: the bound, named again. */
-export const nameLimit = (error: McpClientError.McpClientError): McpClientError.McpClientError => {
+/** The failure `isOurs` knows, inside those that carried it here. */
+const findCause = <A>(error: unknown, isOurs: (cause: unknown) => cause is A): Option.Option<A> => {
   let cause: unknown = error
 
-  while (Predicate.hasProperty(cause, 'cause') && cause !== tooLong) cause = cause.cause
+  while (!isOurs(cause) && Predicate.hasProperty(cause, 'cause')) cause = cause.cause
 
-  return cause === tooLong ? tooLong : error
+  return isOurs(cause) ? Option.some(cause) : Option.none()
 }
+
+const isTooLong = (cause: unknown): cause is typeof tooLong => cause === tooLong
+
+/** A failure of `readEventStreams` reaches the client inside others: the bound, named again. */
+export const nameLimit = (error: McpClientError.McpClientError): McpClientError.McpClientError =>
+  Option.getOrElse(findCause(error, isTooLong), () => error)
+
+/** What ends the reading for good. A connection that breaks does not: the rest is asked for. */
+type ReadingError = McpClientError.McpClientError | McpResultScanError
+
+const isScanError = Schema.is(McpResultScanError)
 
 type Progress = {
   readonly lastEventId: string | undefined
@@ -85,7 +100,7 @@ export const readEventStreams = (
             'last-event-id': progress.lastEventId
           }),
           http.execute,
-          Effect.delay(progress.retry),
+          Effect.delay(Duration.max(progress.retry, shortestRetry)),
           Effect.map(response =>
             isEventStream(response) ? events(request, response, progress) : Stream.empty
           ),
@@ -96,14 +111,14 @@ export const readEventStreams = (
   const again = (
     request: HttpClientRequest.HttpClientRequest,
     progress: Progress
-  ): Stream.Stream<string, McpClientError.McpClientError> =>
+  ): Stream.Stream<string, ReadingError> =>
     Stream.suspend(() => ask(request, { ...progress, fruitless: progress.fruitless + 1 }))
 
   const events = (
     request: HttpClientRequest.HttpClientRequest,
     response: HttpClientResponse.HttpClientResponse,
     before: Progress
-  ): Stream.Stream<string, McpClientError.McpClientError> =>
+  ): Stream.Stream<string, ReadingError> =>
     Stream.suspend(() => {
       let progress = before
       let isFruitless = true
@@ -136,7 +151,12 @@ export const readEventStreams = (
       return response.stream.pipe(
         Stream.decodeText,
         // A connection that breaks is one that ends: what is missing is asked for next.
-        Stream.catch(() => Stream.empty),
+        Stream.catch(error =>
+          Option.match(findCause(error, isScanError), {
+            onNone: () => Stream.empty,
+            onSome: Stream.fail
+          })
+        ),
         Stream.flatMap(chunk => {
           const overflow = parser.feed(chunk)
           const events = Stream.fromIterable(whole.splice(0))

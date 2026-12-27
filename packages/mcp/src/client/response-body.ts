@@ -1,8 +1,8 @@
 import { Effect, Stream } from 'effect'
 import { type HttpClientRequest, HttpClientResponse } from 'effect/http'
 
-export const mediaTypeOf = (response: HttpClientResponse.HttpClientResponse) =>
-  response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase()
+export const mediaType = (contentType: string | undefined) =>
+  contentType?.split(';', 1)[0]?.trim().toLowerCase()
 
 /** Statuses whose answer has no body, and which a web `Response` refuses to make with one. */
 const bodiless: ReadonlySet<number> = new Set([204, 205, 304])

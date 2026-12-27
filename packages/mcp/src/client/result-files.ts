@@ -12,6 +12,7 @@ import {
   Stream
 } from 'effect'
 import * as Schema from 'effect/Schema'
+import { mediaType } from './response-body.ts'
 import {
   makeJsonScanner,
   makeSseScanner,
@@ -164,12 +165,13 @@ export const CallResultFiles = Context.Reference<McpResultFiles | undefined>(
 /** Why a rewritten response body failed. */
 export type McpResultScanFailure = 'too_large' | ScanFailure
 
-class McpResultScanError extends Schema.TaggedError<McpResultScanError>()('McpResultScanError', {
-  reason: Schema.Literals(['too_large', 'invalid_json'])
-}) {}
-
-const mediaType = (contentType: string | undefined) =>
-  (contentType ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''
+/** What ends a body that is scanned: the scan itself, never the connection. */
+export class McpResultScanError extends Schema.TaggedError<McpResultScanError>()(
+  'McpResultScanError',
+  {
+    reason: Schema.Literals(['too_large', 'invalid_json'])
+  }
+) {}
 
 /** The placeholder prefix: base64 letters, so Effect's client decodes it. */
 const tokenPrefix = 'yolkMcpStreamedFile'
@@ -183,8 +185,8 @@ type OpenFile = {
   readonly head: { readonly bytes: Uint8Array; length: number } | undefined
 }
 
-/** One body's scan: the file whose string it is in, and the bytes it passed on so far. */
-type ScanState = { file: OpenFile | undefined; inline: number }
+/** One body's scan: the file whose string it is in. */
+type ScanState = { file: OpenFile | undefined }
 
 const outcomeOf = (
   exit: Exit.Exit<McpStagedResultFile, McpResultFileBodyError | McpResultFileStoreError>,
@@ -254,6 +256,8 @@ export const makeMcpResultFiles = (
     )
 
     let counter = 0
+    // Of the whole call: an answer may come in several streams, one after another.
+    let inline = 0
     let failed: McpResultScanFailure | undefined
 
     const token = () => {
@@ -302,6 +306,18 @@ export const makeMcpResultFiles = (
         return { queue, head }
       })
 
+    /** Counts bytes that stay in the answer; past the bound the call has failed. */
+    const keep = (bytes: Uint8Array) =>
+      Effect.suspend(() => {
+        inline += bytes.byteLength
+
+        if (inline <= sink.maxInlineBytes) return Effect.succeed(bytes)
+
+        failed = 'too_large'
+
+        return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
+      })
+
     /** Runs a chunk's actions: the rewritten bytes out, each file's bytes into its sink. */
     const run = (
       actions: ReadonlyArray<ScanAction>,
@@ -314,19 +330,9 @@ export const makeMcpResultFiles = (
         for (const action of actions) {
           yield* ScanAction.$match(action, {
             Out: ({ bytes }) =>
-              Effect.suspend(() => {
-                state.inline += bytes.byteLength
-
-                if (state.inline > sink.maxInlineBytes) {
-                  failed = 'too_large'
-
-                  return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
-                }
-
-                out.push(bytes)
-                length += bytes.byteLength
-
-                return Effect.void
+              Effect.map(keep(bytes), kept => {
+                out.push(kept)
+                length += kept.byteLength
               }),
             Open: ({ token, encoding }) =>
               Effect.gen(function* () {
@@ -385,7 +391,7 @@ export const makeMcpResultFiles = (
       }
     ) =>
       Stream.suspend(() => {
-        const state: ScanState = { file: undefined, inline: 0 }
+        const state: ScanState = { file: undefined }
 
         // A body that ends, fails or stops inside a file's string cuts that file: nothing stored.
         const cut = Effect.suspend(() =>
@@ -419,24 +425,6 @@ export const makeMcpResultFiles = (
         )
       })
 
-    // Bytes of a body that is neither JSON nor SSE count against the bound too.
-    const counted = (body: Stream.Stream<Uint8Array, unknown>) =>
-      Stream.suspend(() => {
-        let inline = 0
-
-        return body.pipe(
-          Stream.mapEffect(chunk => {
-            inline += chunk.byteLength
-
-            if (inline <= sink.maxInlineBytes) return Effect.succeed(chunk)
-
-            failed = 'too_large'
-
-            return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
-          })
-        )
-      })
-
     const rewrite: McpResultFiles['rewrite'] = (contentType, body) => {
       const type = mediaType(contentType)
 
@@ -446,7 +434,8 @@ export const makeMcpResultFiles = (
       if (type === 'text/event-stream')
         return scanned(body, makeSseScanner({ minStreamedChars, minStreamedTextChars, token }))
 
-      return counted(body)
+      // Bytes of a body that is neither count against the bound too.
+      return Stream.mapEffect(body, keep)
     }
 
     return {
