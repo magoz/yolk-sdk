@@ -12,7 +12,7 @@ Client:
 - `mcpToolHints(tool)` answers the four hints as the server sent them. Effect's `tool.annotations` has defaults filled in: do not read "not said" from it.
 - An output schema that cannot be read is logged and the answer accepted, instead of failing the call before it is sent.
 - A call, listing or test under a `TestClock` now follows that clock.
-- When a server asks something while a tool runs (a `ping`), what it makes of the reply no longer matters to the call. After a deadline, an older server that hangs costs 2 s at most, and an interruption nothing.
+- When a server asks something while a tool runs (a `ping`), what it makes of the reply no longer matters to the call. After a deadline, an older server that hangs costs 2 s at most, and 250 ms when an interruption closes the connection.
 - Local servers over stdio are Effect's `McpClient.layerStdio`.
 - `mcpToolToToolDef` and `exposure` take Effect's `McpSchema.Tool`. The `JsonRpc*`, `Initialize*`, `make*` and `decode*` helpers are gone.
 

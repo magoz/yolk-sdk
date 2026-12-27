@@ -82,18 +82,18 @@ the call, its bounds, the check of the person's decisions), tool names, exposure
 
 **Standing in until Effect has it:**
 
-| Ours                                                                                                                  | What Effect does                                | What it takes upstream                                             |
-| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
-| The version is found out                                                                                              | Takes one from the caller and refuses any other | `protocol` as a list, and the rules of fallback                    |
-| Servers that name a version of 2024                                                                                   | Has no such protocol for a client               | The versions among those it takes                                  |
-| Hints as sent (`mcpToolHints`)                                                                                        | Fills in the protocol's defaults                | Optional hints                                                     |
-| Results against the listed output schema                                                                              | Checks only a schema the caller passes          | A validator option in `callTool`                                   |
-| Streams that break off are resumed                                                                                    | Ignores event ids and fails                     | A `GET` with `last-event-id`, 2025 era only                        |
-| Events of other types are skipped                                                                                     | Reads each as a message and fails               | One condition                                                      |
-| A discovery without cache hints counts                                                                                | Refuses it                                      | Two defaults                                                       |
-| A server's request answered at best effort                                                                            | Fails the call with the status the answer got   | Ignoring a failed answer                                           |
-| Cancellation and `DELETE` within 2 s, neither on interruption                                                         | Waits 5 s for each, always                      | Sending the first without waiting, a look at the exit of the scope |
-| Results without `content`, unpadded base64, `resource_link` from older servers, `null` for `properties` or `required` | Refuses the answer, or the whole listing        | Lenient decoding, as the official client has it                    |
+| Ours                                                                                                                             | What Effect does                                | What it takes upstream                                             |
+| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
+| The version is found out                                                                                                         | Takes one from the caller and refuses any other | `protocol` as a list, and the rules of fallback                    |
+| Servers that name a version of 2024                                                                                              | Has no such protocol for a client               | The versions among those it takes                                  |
+| Hints as sent (`mcpToolHints`)                                                                                                   | Fills in the protocol's defaults                | Optional hints                                                     |
+| Results against the listed output schema                                                                                         | Checks only a schema the caller passes          | A validator option in `callTool`                                   |
+| Streams that break off are resumed                                                                                               | Ignores event ids and fails                     | A `GET` with `last-event-id`, 2025 era only                        |
+| Events of other types are skipped                                                                                                | Reads each as a message and fails               | One condition                                                      |
+| A discovery without cache hints counts                                                                                           | Refuses it                                      | Two defaults                                                       |
+| A server's request answered at best effort                                                                                       | Fails the call with the status the answer got   | Ignoring a failed answer                                           |
+| Cancellation and `DELETE` within 2 s; on interruption 250 ms for the first alone                                                 | Waits 5 s for each, always                      | Sending the first without waiting, a look at the exit of the scope |
+| Results without `content`, unpadded base64, `resource_link` from older servers, malformed `properties` or `required` of one tool | Refuses the answer, or the whole listing        | Lenient decoding                                                   |
 
 When Effect gains one, ours goes.
 

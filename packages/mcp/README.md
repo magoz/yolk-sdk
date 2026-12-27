@@ -62,8 +62,9 @@ const listing = Effect.gen(function* () {
   version of 2024, which is served as `2025-03-26`.
 - A session of an older server is ended with `DELETE` when the layer's scope closes. The
   cancellation of a call that took too long and this `DELETE` take at most 2 s together, whatever
-  the server does. An interruption waits for neither: the cancellation is sent, and the session left
-  to expire.
+  the server does. An interrupted call is over at once, and the server told of it meanwhile. Only
+  when the connection closes with it does closing wait for that message, 250 ms at most, as the HTTP
+  client may close next and drop it. The session is then left to expire.
 - An answer an older server breaks off, after numbering its events, is asked for again
   (`last-event-id`), every half second at most.
 - When a server asks something while a tool runs (a `ping`), what it makes of the client's reply
@@ -149,8 +150,9 @@ Pass `files` (`McpResultFileSink`) to `callMcpTool` or `resumeMcpTool`, and an i
 `data`, an embedded resource's `blob` or `text`, or a text block's `text`, of more than
 `minStreamedChars` bytes, is decoded into your storage as the answer arrives, never whole in memory
 ([ADR 0021](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0021-streamed-mcp-result-files.md)).
-The rest of the answer is bounded by `maxInlineBytes`, over all the streams it comes in. It takes a
-client of `layerMcpHttp` or `connectMcp`; with another client the answer is held whole.
+The rest of the answer is bounded by `maxInlineBytes`, over all the streams it comes in; an event
+that was cut and is sent again counts once. It takes a client of `layerMcpHttp` or `connectMcp`;
+with another client the answer is held whole.
 
 ## Calls that pause for a person
 
@@ -322,7 +324,8 @@ working with; the cause goes to Effect's `ErrorReporter`, so provide one to see 
 
 A parameter marked `x-mcp-header` is compared with its `Mcp-Param-*` header on `2026-07-28`
 requests, as the official server does: a header that is missing or says something else is answered
-`400` (`-32020`), and nothing runs.
+`400` (`-32020`), and nothing runs. A mark without a valid header name, or on a parameter without
+one primitive `type`, is ignored.
 
 ### Ask the user before a tool runs
 

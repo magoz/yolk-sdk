@@ -40,10 +40,13 @@
   client's answer to a request of the server counts as taken whatever becomes of it: Effect would
   fail the call with that status, and a host that reads the 401 as the call's own runs the tool
   twice. The cancellation is let go of, detached, as the call's scope closes next and would abort
-  it. It and the `DELETE` share 2 s; an interrupted connection sends no `DELETE`.
+  it. A closing connection waits for it, 250 ms at most: the host's HTTP client may close next and
+  drop a request that has only begun (`test/client/unawaited.test.ts`, over the Node clients). It
+  and the `DELETE` share 2 s; an interrupted connection sends no `DELETE`.
 - `readable` (`src/client/readable.ts`) is the one place that changes a raw answer before Effect
   decodes it: what Effect refuses and the official client takes. An answer refused there is lost
-  although the tool has run. Compare with the official client in `test/client/readable.test.ts`.
+  although the tool has run. A result that is no finished call (a pause, a task) stays as it is.
+  Compare with the official client in `test/client/readable.test.ts`.
 - `readEventStreams` (`src/client/event-streams.ts`) stands before Effect's reader in both eras: it
   drops events of another type than `message` and, in the `initialize` era, asks for the rest of a
   stream that broke off (`last-event-id`), never sooner than half a second later. It passes whole
