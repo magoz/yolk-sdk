@@ -128,7 +128,7 @@ export const mcpPausedToolBytes = (tool: McpPausedTool): Option.Option<number> =
  */
 export const mcpMaxInputRequiredBytes = (input: {
   readonly server: string
-  readonly elicitation: McpElicitationSupport | undefined
+  readonly elicitation?: McpElicitationSupport | undefined
 }): Effect.Effect<number, McpInputRequiredError> => {
   const maxBytes = input.elicitation?.maxInputRequiredBytes ?? defaultMcpMaxInputRequiredBytes
 

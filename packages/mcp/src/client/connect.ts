@@ -1,10 +1,18 @@
 import { Effect, Layer, Match, Option, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
-import { McpClient, type McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
+import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
 import { HttpClient, HttpClientRequest } from 'effect/http'
+import { withBody } from './response-body.ts'
+import type { McpResultFiles } from './result-files.ts'
+import { resumeEventStreams } from './resumed-stream.ts'
 
 /** What `McpClient.layerHttp` takes, without the protocol: that is what this module finds out. */
-export type McpNegotiateOptions = Omit<Parameters<typeof McpClient.layerHttp>[0], 'protocol'>
+export type McpConnectOptions = Omit<Parameters<typeof McpClient.layerHttp>[0], 'protocol'> & {
+  /** Streams a call's large files out of its response (`makeMcpResultFiles`). */
+  readonly files?: Pick<McpResultFiles, 'rewrite'> | undefined
+  /** Lets `http:` through for a server on this computer. Every other address needs `https:`. */
+  readonly allowHttpLocalhost?: boolean | undefined
+}
 
 const modern = McpProtocol.v2026_07_28
 
@@ -16,6 +24,47 @@ const olderProtocols = [McpProtocol.v2025_06_18, McpProtocol.v2025_03_26]
 const versionHeader = 'mcp-protocol-version'
 
 const unsupportedProtocolVersion = -32_022
+
+/** Where a listed tool keeps its annotations as the server sent them (`mcpToolHints`). */
+export const sentAnnotationsKey = 'dev.yolk/annotations'
+
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+const withSentAnnotations = (tool: unknown) =>
+  isObject(tool) && isObject(tool['annotations'])
+    ? {
+        ...tool,
+        _meta: {
+          ...(isObject(tool['_meta']) ? tool['_meta'] : {}),
+          [sentAnnotationsKey]: tool['annotations']
+        }
+      }
+    : tool
+
+/**
+ * Effect's client fills in the hints a server left out, so "destructive" and "not said" read the
+ * same. Hosts tell them apart, so what was sent goes along in the tool's `_meta`.
+ */
+const keepSentAnnotations = (response: McpSchema.JsonRpcResponse): McpSchema.JsonRpcResponse =>
+  response.error === undefined &&
+  isObject(response.result) &&
+  Array.isArray(response.result['tools'])
+    ? {
+        ...response,
+        result: { ...response.result, tools: response.result['tools'].map(withSentAnnotations) }
+      }
+    : response
+
+const makeWith = (options: McpConnectOptions, transport: McpClient.Transport) =>
+  McpClient.make(options).pipe(
+    Effect.provideService(McpClient.Transport, {
+      ...transport,
+      request: (message, tool) =>
+        message.method === 'tools/list'
+          ? Effect.map(transport.request(message, tool), keepSentAnnotations)
+          : transport.request(message, tool)
+    })
+  )
 
 const decodeInitialized = Schema.decodeUnknownOption(
   Schema.Struct({ result: Schema.Struct({ protocolVersion: Schema.String }) })
@@ -61,13 +110,13 @@ const isLegacyEraEvidence = ({ reason }: McpClientError.McpClientError) =>
  * and refuses any other answer, so the first try learns the version, and the second goes on in it
  * with the same answer and session: nothing is sent twice.
  */
-const connectLegacy = (options: McpNegotiateOptions) =>
+const connectLegacy = (options: McpConnectOptions) =>
   Effect.gen(function* () {
     const answer = yield* Ref.make(Option.none<McpSchema.JsonRpcResponse>())
     const version = Effect.map(Ref.get(answer), Option.flatMap(answeredVersion))
 
     // The transport names the version it was made with; the session goes on in the one answered.
-    const http = HttpClient.mapRequestEffect(yield* HttpClient.HttpClient, request =>
+    const named = HttpClient.mapRequestEffect(yield* HttpClient.HttpClient, request =>
       Effect.map(
         version,
         Option.match({
@@ -78,7 +127,7 @@ const connectLegacy = (options: McpNegotiateOptions) =>
     )
 
     const transport = yield* McpClient.http({ ...options, protocol: newestLegacy }).pipe(
-      Effect.provideService(HttpClient.HttpClient, http)
+      Effect.provideService(HttpClient.HttpClient, resumeEventStreams(named))
     )
 
     const initialize = (message: McpSchema.JsonRpcRequest) =>
@@ -94,14 +143,12 @@ const connectLegacy = (options: McpNegotiateOptions) =>
       )
 
     const connectAs = (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) =>
-      McpClient.make(options).pipe(
-        Effect.provideService(McpClient.Transport, {
-          ...transport,
-          protocol,
-          request: (message, tool) =>
-            message.method === 'initialize' ? initialize(message) : transport.request(message, tool)
-        })
-      )
+      makeWith(options, {
+        ...transport,
+        protocol,
+        request: (message, tool) =>
+          message.method === 'initialize' ? initialize(message) : transport.request(message, tool)
+      })
 
     return yield* connectAs(newestLegacy).pipe(
       Effect.catch(error =>
@@ -116,6 +163,25 @@ const connectLegacy = (options: McpNegotiateOptions) =>
     )
   })
 
+const localHosts: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+const misconfigured = (description: string) =>
+  Effect.fail(
+    new McpClientError.McpClientError({
+      reason: new McpClientError.ConfigurationError({ description })
+    })
+  )
+
+const checkUrl = ({ allowHttpLocalhost = false, url }: McpConnectOptions) =>
+  Option.match(Option.liftThrowable(() => new URL(url))(), {
+    onNone: () => misconfigured('The address of the MCP server is no URL'),
+    onSome: ({ hostname, protocol }) =>
+      protocol === 'https:' ||
+      (allowHttpLocalhost && protocol === 'http:' && localHosts.has(hostname))
+        ? Effect.void
+        : misconfigured('A remote MCP server needs an https: address')
+  })
+
 /**
  * Effect's MCP client over Streamable HTTP, in the version the server speaks: `2026-07-28` when it
  * answers `server/discover`, else what it answers to `initialize`. `capabilities` (elicitation and
@@ -123,17 +189,35 @@ const connectLegacy = (options: McpNegotiateOptions) =>
  *
  * Effect's own `layerHttp` takes the version from its caller. This stands in until it does not.
  */
-export const connectMcp = (options: McpNegotiateOptions) =>
-  McpClient.http({ ...options, protocol: modern }).pipe(
-    Effect.flatMap(transport =>
-      McpClient.make(options).pipe(Effect.provideService(McpClient.Transport, transport))
-    ),
-    Effect.catchIf(isLegacyEraEvidence, () => {
-      const { capabilities: _modernOnly, ...legacy } = options
+export const connectMcp = (options: McpConnectOptions) =>
+  Effect.gen(function* () {
+    yield* checkUrl(options)
+    const { files } = options
+    const http = yield* HttpClient.HttpClient
 
-      return connectLegacy(legacy)
-    })
-  )
+    return yield* McpClient.http({ ...options, protocol: modern }).pipe(
+      Effect.flatMap(transport => makeWith(options, transport)),
+      Effect.catchIf(isLegacyEraEvidence, () => {
+        const { capabilities: _modernOnly, ...legacy } = options
 
-export const layerMcpHttp = (options: McpNegotiateOptions) =>
+        return connectLegacy(legacy)
+      }),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        files === undefined
+          ? http
+          : HttpClient.transform(http, (sent, request) =>
+              Effect.map(sent, response =>
+                withBody(
+                  request,
+                  response,
+                  files.rewrite(response.headers['content-type'], response.stream)
+                )
+              )
+            )
+      )
+    )
+  })
+
+export const layerMcpHttp = (options: McpConnectOptions) =>
   Layer.effect(McpClient.McpClient, connectMcp(options))

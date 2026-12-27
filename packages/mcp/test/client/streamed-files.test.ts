@@ -4,12 +4,7 @@ import { HttpClient, type HttpClientRequest, HttpClientResponse } from 'effect/h
 import { assert, describe, expect, it } from '@effect/vitest'
 import { FileDescriptor, refAttachmentSource } from '@yolk-sdk/agent/protocol'
 import { makeToolFileCapture, type FileStoreApi } from '@yolk-sdk/agent/tools'
-import {
-  callRemoteMcpServerTool,
-  callRemoteMcpServerToolResumable,
-  McpResultFileStoreError,
-  type McpResultFileSink
-} from '../../src/client'
+import { McpResultFileStoreError, type McpResultFileSink } from '../../src/client'
 import {
   makeJsonScanner,
   makeSseScanner,
@@ -20,6 +15,15 @@ import {
 // arrives, so the response, its base64 and the file are never whole in memory.
 
 const encoder = new TextEncoder()
+
+import { callOnce } from './one-connection.ts'
+
+const completeOnce = (input: Parameters<typeof callOnce>[0]) =>
+  Effect.map(callOnce(input), outcome => {
+    assert(Predicate.isTagged(outcome, 'Complete'))
+
+    return outcome.result
+  })
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
@@ -566,7 +570,7 @@ describe('remote calls with streamed result files', () => {
             })
         }))
 
-        const outcome = yield* callRemoteMcpServerToolResumable({
+        const outcome = yield* callOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -647,7 +651,7 @@ describe('remote calls with streamed result files', () => {
             })
         }))
 
-        const outcome = yield* callRemoteMcpServerToolResumable({
+        const outcome = yield* callOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -695,7 +699,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -769,13 +773,13 @@ describe('remote calls with streamed result files', () => {
       // call's own check (`assertStructuredOutput`) both pass the server's value.
       const direct = meteredSink()
 
-      const result = yield* callRemoteMcpServerTool(input(direct)).pipe(
+      const result = yield* completeOnce(input(direct)).pipe(
         Effect.provide(remoteLayer(answer(value), tools))
       )
 
       const resumable = meteredSink()
 
-      const outcome = yield* callRemoteMcpServerToolResumable(input(resumable)).pipe(
+      const outcome = yield* callOnce(input(resumable)).pipe(
         Effect.provide(remoteLayer(answer(value), tools))
       )
 
@@ -798,14 +802,8 @@ describe('remote calls with streamed result files', () => {
       const refusing = remoteLayer(answer({ rows: [{ text: 3 }] }), tools)
 
       const refused: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
-        yield* callRemoteMcpServerTool(input(meteredSink())).pipe(
-          Effect.provide(refusing),
-          Effect.exit
-        ),
-        yield* callRemoteMcpServerToolResumable(input(meteredSink())).pipe(
-          Effect.provide(refusing),
-          Effect.exit
-        )
+        yield* completeOnce(input(meteredSink())).pipe(Effect.provide(refusing), Effect.exit),
+        yield* callOnce(input(meteredSink())).pipe(Effect.provide(refusing), Effect.exit)
       ]
 
       for (const exit of refused) {
@@ -832,7 +830,7 @@ describe('remote calls with streamed result files', () => {
           )
       }))
 
-      const outcome = yield* callRemoteMcpServerToolResumable({
+      const outcome = yield* callOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -859,7 +857,7 @@ describe('remote calls with streamed result files', () => {
         body: () => pulledBody(fileChunks + 2, imageResponseChunks(id, fileChunks), 30)
       }))
 
-      const exit = yield* callRemoteMcpServerTool({
+      const exit = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -894,7 +892,7 @@ describe('remote calls with streamed result files', () => {
           ).body ?? pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -928,7 +926,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -962,7 +960,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -1004,7 +1002,7 @@ describe('remote calls with streamed result files', () => {
       ]) {
         const metered = meteredSink(overrides)
 
-        const exit = yield* callRemoteMcpServerTool({
+        const exit = yield* completeOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -1048,11 +1046,11 @@ describe('remote calls with streamed result files', () => {
         fileCapture: makeToolFileCapture({ store: metered.store })
       }
 
-      const streamed = yield* callRemoteMcpServerTool({ ...input, files: metered.sink }).pipe(
+      const streamed = yield* completeOnce({ ...input, files: metered.sink }).pipe(
         Effect.provide(layer)
       )
 
-      const held = yield* callRemoteMcpServerTool(input).pipe(Effect.provide(layer))
+      const held = yield* completeOnce(input).pipe(Effect.provide(layer))
 
       expect(streamed).toEqual(held)
       expect(metered.events).toEqual([])
@@ -1081,7 +1079,7 @@ describe('remote calls with streamed result files', () => {
           ).body ?? pulledBody(0, () => new Uint8Array())
       }))
 
-      const error = yield* callRemoteMcpServerTool({
+      const error = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -1107,7 +1105,7 @@ describe('remote calls with streamed result files', () => {
         }))
 
       const call = (sink: McpResultFileSink, layer: Layer.Layer<HttpClient.HttpClient>) =>
-        callRemoteMcpServerTool({
+        completeOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',

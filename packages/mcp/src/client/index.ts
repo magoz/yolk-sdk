@@ -66,12 +66,18 @@ export {
 export {
   defaultMcpMinStreamedChars,
   defaultMcpTextPreviewBytes,
+  makeMcpResultFiles,
   McpResultFileBodyError,
   McpResultFileBodyFailure,
   McpResultFileStoreError
 } from './result-files.ts'
 
-export type { McpResultFileKind, McpResultFileSink, McpStagedResultFile } from './result-files.ts'
+export type {
+  McpResultFileKind,
+  McpResultFiles,
+  McpResultFileSink,
+  McpStagedResultFile
+} from './result-files.ts'
 
 export {
   decodeJsonRpcMessageFromJson,
@@ -114,6 +120,10 @@ export {
 
 export type { JsonRpcMessage as JsonRpcMessageType, McpToolExposureResolver } from './protocol.ts'
 
-export { connectMcp, layerMcpHttp } from './negotiate.ts'
+export { connectMcp, layerMcpHttp } from './connect.ts'
 
-export type { McpNegotiateOptions } from './negotiate.ts'
+export type { McpConnectOptions } from './connect.ts'
+
+export { callMcpTool, resumeMcpTool } from './call.ts'
+
+export type { McpCallError, McpCallInput, McpResumeInput } from './call.ts'
