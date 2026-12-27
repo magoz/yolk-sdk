@@ -100,15 +100,20 @@ const answer = <E, R>(
 const post = (request: Request, headers: Readonly<Record<string, string>>, body: string) => {
   const merged = new Headers(request.headers)
 
+  // There are no sessions here, but a client may still name one it had of an earlier server.
+  merged.delete(sessionHeader)
+
   for (const [name, value] of Object.entries(headers)) merged.set(name, value)
 
   return new Request(request.url, { method: 'POST', headers: merged, body })
 }
 
-const legacyHeaders = {
-  accept: 'application/json, text/event-stream',
-  'content-type': 'application/json'
+/** Effect refuses a request that does not accept both, also when its answer would be the one. */
+const exchangeHeaders = {
+  accept: 'application/json, text/event-stream'
 }
+
+const legacyHeaders = { ...exchangeHeaders, 'content-type': 'application/json' }
 
 const decodeInitialize = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ method: Schema.Literal('initialize') }))
@@ -240,7 +245,9 @@ export const handleMcpHttpRequest = <R>(options: McpHttpOptions<R>, request: Req
     // Its one typed failure is an unusable option, such as a negative `ttl` in `cacheHints`.
     const app = yield* Effect.orDie(HttpRouter.toHttpEffect(layer))
 
-    if (request.method !== 'POST') return yield* answer(app, request)
+    // Refused all alike, but for the origin. Effect has no route for a method such as `PROPFIND`.
+    if (request.method !== 'POST')
+      return yield* answer(app, new Request(request.url, { headers: request.headers }))
 
     const body = yield* readBody(request, maxBytes)
 
@@ -248,7 +255,7 @@ export const handleMcpHttpRequest = <R>(options: McpHttpOptions<R>, request: Req
 
     return request.headers.get(versionHeader) === modern.protocolVersion &&
       !isInitialize(body.success)
-      ? yield* answer(app, post(request, {}, body.success))
+      ? yield* answer(app, post(request, exchangeHeaders, body.success))
       : yield* answerLegacy(app, request, body.success)
   }).pipe(Effect.scoped)
 

@@ -620,6 +620,57 @@ describe('MCP tool server', () => {
     })
   )
 
+  it.effect.each(['application/json', '*/*', 'text/event-stream'])(
+    'serves a modern request that accepts %s',
+    accept =>
+      Effect.gen(function* () {
+        const response = yield* server(
+          modernHttpRequest({ method: 'tools/list', headers: { accept } })
+        )
+
+        expect(response.status).toBe(200)
+      })
+  )
+
+  it.effect.each(['initialize', 'tools/list'])(
+    'takes no notice of a session a 2025-era client brings along (%s)',
+    method =>
+      Effect.gen(function* () {
+        const response = yield* server(
+          new Request('https://example.com/mcp', {
+            method: 'POST',
+            headers: {
+              accept: 'application/json, text/event-stream',
+              'content-type': 'application/json',
+              'mcp-session-id': 'gone'
+            },
+            body: requestLine({
+              jsonrpc: '2.0',
+              id: 1,
+              method,
+              params: {
+                protocolVersion: '2025-11-25',
+                capabilities: {},
+                clientInfo: { name: 'old', version: '1' }
+              }
+            })
+          })
+        )
+
+        expect(response.status).toBe(200)
+        expect(response.headers.get('mcp-session-id')).toBeNull()
+      })
+  )
+
+  it.effect.each(['PROPFIND', 'HEAD', 'DELETE'])('answers %s 405', method =>
+    Effect.gen(function* () {
+      const response = yield* server(new Request('https://example.com/mcp', { method }))
+
+      expect(response.status).toBe(405)
+      expect(response.headers.get('allow')).toBe('POST')
+    })
+  )
+
   it.effect('maps consumed HTTP request bodies to a JSON-RPC bad request', () =>
     Effect.gen(function* () {
       const request = new Request('https://example.com/mcp', {
