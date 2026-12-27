@@ -1,68 +1,100 @@
-import { Effect, Layer, Match, Option, Predicate, Ref } from 'effect'
+import {
+  ByteSize,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Ref,
+  Struct
+} from 'effect'
 import * as Schema from 'effect/Schema'
 import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
-import { HttpClient, HttpClientRequest } from 'effect/http'
+import { HttpClient, HttpClientError, HttpClientRequest } from 'effect/http'
 import { withBody } from './response-body.ts'
-import type { McpResultFiles } from './result-files.ts'
-import { resumeEventStreams } from './resumed-stream.ts'
+import { CallResultFiles } from './result-files.ts'
+import { nameLimit, readEventStreams } from './event-streams.ts'
+import { keepSentAnnotations } from './tool-hints.ts'
 
 /** What `McpClient.layerHttp` takes, without the protocol: that is what this module finds out. */
 export type McpConnectOptions = Omit<Parameters<typeof McpClient.layerHttp>[0], 'protocol'> & {
-  /** Streams a call's large files out of its response (`makeMcpResultFiles`). */
-  readonly files?: Pick<McpResultFiles, 'rewrite'> | undefined
   /** Lets `http:` through for a server on this computer. Every other address needs `https:`. */
   readonly allowHttpLocalhost?: boolean | undefined
 }
+
+type Protocol = McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>
 
 const modern = McpProtocol.v2026_07_28
 
 /** The newest version offered to a server of the `initialize` era; it may answer an older one. */
 const newestLegacy = McpProtocol.v2025_11_25
 
-const olderProtocols = [McpProtocol.v2025_06_18, McpProtocol.v2025_03_26]
+/**
+ * The protocol to go on in, by the version a server answers. Effect's client has none of 2024.
+ * Servers that still name one over Streamable HTTP are common, and what they speak is
+ * `2025-03-26`, so they get that, as the official client serves them.
+ */
+const olderProtocols: ReadonlyMap<string, Protocol> = new Map<string, Protocol>([
+  ['2025-06-18', McpProtocol.v2025_06_18],
+  ['2025-03-26', McpProtocol.v2025_03_26],
+  ['2024-11-05', McpProtocol.v2025_03_26],
+  ['2024-10-07', McpProtocol.v2025_03_26]
+])
+
+/** Every version a server of the `initialize` era may answer. */
+export const legacyProtocolVersions: ReadonlyArray<string> = [
+  newestLegacy.protocolVersion,
+  ...olderProtocols.keys()
+]
 
 const versionHeader = 'mcp-protocol-version'
 
 const unsupportedProtocolVersion = -32_022
 
-/** Where a listed tool keeps its annotations as the server sent them (`mcpToolHints`). */
-export const sentAnnotationsKey = 'dev.yolk/annotations'
-
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
 
-const withSentAnnotations = (tool: unknown) =>
-  isObject(tool) && isObject(tool['annotations'])
-    ? {
-        ...tool,
-        _meta: {
-          ...(isObject(tool['_meta']) ? tool['_meta'] : {}),
-          [sentAnnotationsKey]: tool['annotations']
-        }
-      }
-    : tool
+const isCacheScope = Schema.is(Schema.Literals(['public', 'private']))
+
+const isMillis = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
 
 /**
- * Effect's client fills in the hints a server left out, so "destructive" and "not said" read the
- * same. Hosts tell them apart, so what was sent goes along in the tool's `_meta`.
+ * A discovery whose hints on how long it may be kept are missing or malformed is one that is not
+ * kept, and it can be nothing but complete. Effect takes such an answer for no discovery at all,
+ * and with it a server of the modern era for an older one. The official client does not.
  */
-const keepSentAnnotations = (response: McpSchema.JsonRpcResponse): McpSchema.JsonRpcResponse =>
-  response.error === undefined &&
-  isObject(response.result) &&
-  Array.isArray(response.result['tools'])
-    ? {
-        ...response,
-        result: { ...response.result, tools: response.result['tools'].map(withSentAnnotations) }
-      }
-    : response
+const asDiscovery = (response: McpSchema.JsonRpcResponse): McpSchema.JsonRpcResponse => {
+  if (response.error !== undefined || !isObject(response.result)) return response
+
+  const { cacheScope, ttlMs } = response.result
+
+  return {
+    ...response,
+    result: {
+      ...response.result,
+      resultType: 'complete',
+      ttlMs: isMillis(ttlMs) ? ttlMs : 0,
+      cacheScope: isCacheScope(cacheScope) ? cacheScope : 'private'
+    }
+  }
+}
+
+const readable = (method: string) =>
+  Match.value(method).pipe(
+    Match.when('server/discover', () => asDiscovery),
+    Match.when('tools/list', () => keepSentAnnotations),
+    Match.orElse(() => (response: McpSchema.JsonRpcResponse) => response)
+  )
 
 const makeWith = (options: McpConnectOptions, transport: McpClient.Transport) =>
   McpClient.make(options).pipe(
     Effect.provideService(McpClient.Transport, {
       ...transport,
       request: (message, tool) =>
-        message.method === 'tools/list'
-          ? Effect.map(transport.request(message, tool), keepSentAnnotations)
-          : transport.request(message, tool)
+        transport
+          .request(message, tool)
+          .pipe(Effect.mapError(nameLimit), Effect.map(readable(message.method)))
     })
   )
 
@@ -72,6 +104,25 @@ const decodeInitialized = Schema.decodeUnknownOption(
 
 const answeredVersion = (response: McpSchema.JsonRpcResponse) =>
   Option.map(decodeInitialized(response), ({ result }) => result.protocolVersion)
+
+/**
+ * A server that refuses our version and lists it. The official client asks once more, as the next
+ * try may reach another instance. Effect does so only when the refusal also repeats the version.
+ */
+const isWorthAnotherTry = ({ reason }: McpClientError.McpClientError) =>
+  Match.value(reason).pipe(
+    Match.tag(
+      'HttpError',
+      'ProtocolError',
+      ({ code, data }) =>
+        code === unsupportedProtocolVersion &&
+        Predicate.hasProperty(data, 'supported') &&
+        Array.isArray(data.supported) &&
+        data.supported.includes(modern.protocolVersion) &&
+        !Predicate.hasProperty(data, 'requested')
+    ),
+    Match.orElse(() => false)
+  )
 
 /** A server of the modern era that lists modern versions, none of them ours. */
 const listsOnlyOtherModernVersions = (data: unknown) =>
@@ -105,6 +156,60 @@ const isLegacyEraEvidence = ({ reason }: McpClientError.McpClientError) =>
     Match.orElse(() => false)
   )
 
+/** The server's answer to `initialize`, in the version its client is made for. */
+const inVersion = (response: McpSchema.JsonRpcResponse, protocolVersion: string) =>
+  response.error === undefined && isObject(response.result)
+    ? { ...response, result: { ...response.result, protocolVersion } }
+    : response
+
+/** Effect's own bound of a message, for when the caller names none. */
+const defaultMaxMessageBytes = ByteSize.mebibytes(16)
+
+const messageBytes = ({ maxMessageBytes = defaultMaxMessageBytes }: McpConnectOptions) =>
+  ByteSize.fromInput(maxMessageBytes).pipe(
+    Option.flatMap(ByteSize.toNumber),
+    // Not a size: Effect's transport refuses it before anything is read.
+    Option.getOrElse(() => 0)
+  )
+
+/** How long a closing client waits for the server to end its session. */
+const sessionEndTimeout = Duration.seconds(2)
+
+/**
+ * Sends the `DELETE` that ends a session for a short while only, and not at all once the
+ * connection is interrupted: that must be over at once, and the server lets the session expire.
+ * Effect waits five seconds for it either way.
+ */
+const endSessionsPromptly = (http: HttpClient.HttpClient) =>
+  Effect.gen(function* () {
+    const interrupted = yield* Ref.make(false)
+
+    const promptly = HttpClient.transform(http, (sent, request) => {
+      if (request.method !== 'DELETE') return sent
+
+      const given = (description: string) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description })
+          })
+        )
+
+      return Effect.flatMap(Ref.get(interrupted), isInterrupted =>
+        isInterrupted
+          ? given('The connection was interrupted')
+          : Effect.timeoutOrElse(sent, {
+              duration: sessionEndTimeout,
+              orElse: () => given('The server did not end the session in time')
+            })
+      )
+    })
+
+    // Finalizers run in reverse, so this one has to be added after the transport's own.
+    const onClose = Effect.addFinalizer(exit => Ref.set(interrupted, Exit.hasInterrupts(exit)))
+
+    return { promptly, onClose }
+  })
+
 /**
  * Connects with `initialize` in the version the server answers. Effect's client takes one version
  * and refuses any other answer, so the first try learns the version, and the second goes on in it
@@ -114,23 +219,30 @@ const connectLegacy = (options: McpConnectOptions) =>
   Effect.gen(function* () {
     const answer = yield* Ref.make(Option.none<McpSchema.JsonRpcResponse>())
     const version = Effect.map(Ref.get(answer), Option.flatMap(answeredVersion))
+    const { onClose, promptly } = yield* endSessionsPromptly(yield* HttpClient.HttpClient)
 
-    // The transport names the version it was made with; the session goes on in the one answered.
-    const named = HttpClient.mapRequestEffect(yield* HttpClient.HttpClient, request =>
+    // The transport names the version it was made with. Until one is agreed there is none to
+    // name, and a server may refuse one it does not know; from then on it is the one answered.
+    const named = HttpClient.mapRequestEffect(promptly, request =>
       Effect.map(
         version,
         Option.match({
-          onNone: () => request,
+          onNone: () => HttpClientRequest.removeHeader(request, versionHeader),
           onSome: answered => HttpClientRequest.setHeader(request, versionHeader, answered)
         })
       )
     )
 
     const transport = yield* McpClient.http({ ...options, protocol: newestLegacy }).pipe(
-      Effect.provideService(HttpClient.HttpClient, resumeEventStreams(named))
+      Effect.provideService(
+        HttpClient.HttpClient,
+        readEventStreams(named, { maxEventSize: messageBytes(options), resumes: true })
+      )
     )
 
-    const initialize = (message: McpSchema.JsonRpcRequest) =>
+    yield* onClose
+
+    const initialize = (message: McpSchema.JsonRpcRequest, { protocolVersion }: Protocol) =>
       Effect.flatMap(
         Ref.get(answer),
         Option.match({
@@ -138,27 +250,28 @@ const connectLegacy = (options: McpConnectOptions) =>
             Effect.tap(transport.request(message), response =>
               Ref.set(answer, Option.some(response))
             ),
-          onSome: Effect.succeed
+          onSome: response => Effect.succeed(inVersion(response, protocolVersion))
         })
       )
 
-    const connectAs = (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) =>
+    const connectAs = (protocol: Protocol) =>
       makeWith(options, {
         ...transport,
         protocol,
         request: (message, tool) =>
-          message.method === 'initialize' ? initialize(message) : transport.request(message, tool)
+          message.method === 'initialize'
+            ? initialize(message, protocol)
+            : transport.request(message, tool)
       })
 
     return yield* connectAs(newestLegacy).pipe(
       Effect.catch(error =>
-        Effect.flatMap(version, answered => {
-          const older = olderProtocols.find(({ protocolVersion }) =>
-            Option.contains(answered, protocolVersion)
+        Effect.flatMap(version, answered =>
+          Option.match(
+            Option.flatMap(answered, found => Option.fromUndefinedOr(olderProtocols.get(found))),
+            { onNone: () => Effect.fail(error), onSome: connectAs }
           )
-
-          return older === undefined ? Effect.fail(error) : connectAs(older)
-        })
+        )
       )
     )
   })
@@ -182,6 +295,22 @@ const checkUrl = ({ allowHttpLocalhost = false, url }: McpConnectOptions) =>
         : misconfigured('A remote MCP server needs an https: address')
   })
 
+/** Streams the large files of the call being made out of its answer (`McpCallInput.files`). */
+const streamCallFiles = (http: HttpClient.HttpClient) =>
+  HttpClient.transform(http, (sent, request) =>
+    Effect.flatMap(CallResultFiles, files =>
+      files === undefined
+        ? sent
+        : Effect.flatMap(sent, response =>
+            withBody(
+              request,
+              response,
+              files.rewrite(response.headers['content-type'], response.stream)
+            )
+          )
+    )
+  )
+
 /**
  * Effect's MCP client over Streamable HTTP, in the version the server speaks: `2026-07-28` when it
  * answers `server/discover`, else what it answers to `initialize`. `capabilities` (elicitation and
@@ -192,30 +321,27 @@ const checkUrl = ({ allowHttpLocalhost = false, url }: McpConnectOptions) =>
 export const connectMcp = (options: McpConnectOptions) =>
   Effect.gen(function* () {
     yield* checkUrl(options)
-    const { files } = options
     const http = yield* HttpClient.HttpClient
 
-    return yield* McpClient.http({ ...options, protocol: modern }).pipe(
-      Effect.flatMap(transport => makeWith(options, transport)),
-      Effect.catchIf(isLegacyEraEvidence, () => {
-        const { capabilities: _modernOnly, ...legacy } = options
+    const connectModern = Effect.gen(function* () {
+      const answers = yield* HttpClient.HttpClient
 
-        return connectLegacy(legacy)
-      }),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        files === undefined
-          ? http
-          : HttpClient.transform(http, (sent, request) =>
-              Effect.map(sent, response =>
-                withBody(
-                  request,
-                  response,
-                  files.rewrite(response.headers['content-type'], response.stream)
-                )
-              )
-            )
+      const transport = yield* McpClient.http({ ...options, protocol: modern }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          readEventStreams(answers, { maxEventSize: messageBytes(options), resumes: false })
+        )
       )
+
+      return yield* makeWith(options, transport)
+    })
+
+    return yield* connectModern.pipe(
+      Effect.catchIf(isWorthAnotherTry, () => connectModern),
+      Effect.catchIf(isLegacyEraEvidence, () =>
+        connectLegacy(Struct.omit(options, ['capabilities']))
+      ),
+      Effect.provideService(HttpClient.HttpClient, streamCallFiles(http))
     )
   })
 

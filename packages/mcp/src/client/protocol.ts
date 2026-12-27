@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
+import { McpClientError, type McpSchema } from 'effect/ai'
 import {
   AudioPart,
   base64ToBytes,
@@ -19,7 +20,7 @@ import {
   toolFileJsonSchemaDefinitions,
   toolOutputDecoder,
   toolOutputFiles,
-  ToolJsonSchemaObject,
+  type ToolJsonSchemaObject,
   ToolResult,
   decodeToolJsonSchemaObject,
   inlineBase64Source,
@@ -32,7 +33,6 @@ import type {
   ToolFileValue,
   ToolOutputDecoder
 } from '@yolk-sdk/agent/protocol'
-import { McpError } from './errors.ts'
 import type {
   McpResultFileKind,
   McpResultFiles,
@@ -41,85 +41,6 @@ import type {
 } from './result-files.ts'
 
 export const latestMcpProtocolVersion = '2026-07-28'
-
-export const legacyMcpProtocolVersion = '2024-11-05'
-
-export const JsonRpcErrorObject = Schema.Struct({
-  code: Schema.Number,
-  message: Schema.String,
-  data: Schema.optional(Schema.Unknown)
-})
-
-export type JsonRpcErrorObject = typeof JsonRpcErrorObject.Type
-
-export const JsonRpcSuccessResponse = Schema.Struct({
-  jsonrpc: Schema.Literal('2.0'),
-  id: Schema.Union([Schema.String, Schema.Number, Schema.Null]),
-  result: Schema.Unknown
-})
-
-export type JsonRpcSuccessResponse = typeof JsonRpcSuccessResponse.Type
-
-export const JsonRpcErrorResponse = Schema.Struct({
-  jsonrpc: Schema.Literal('2.0'),
-  id: Schema.Union([Schema.String, Schema.Number, Schema.Null]),
-  error: JsonRpcErrorObject
-})
-
-export type JsonRpcErrorResponse = typeof JsonRpcErrorResponse.Type
-
-export const JsonRpcResponse = Schema.Union([JsonRpcSuccessResponse, JsonRpcErrorResponse])
-
-export type JsonRpcResponse = typeof JsonRpcResponse.Type
-
-export const JsonRpcRequest = Schema.Struct({
-  jsonrpc: Schema.Literal('2.0'),
-  id: Schema.Union([Schema.String, Schema.Number]),
-  method: Schema.String,
-  params: Schema.optional(Schema.Unknown)
-})
-
-export type JsonRpcRequest = typeof JsonRpcRequest.Type
-
-export const JsonRpcNotification = Schema.Struct({
-  jsonrpc: Schema.Literal('2.0'),
-  method: Schema.String,
-  params: Schema.optional(Schema.Unknown)
-})
-
-export type JsonRpcNotification = typeof JsonRpcNotification.Type
-
-export const JsonRpcMessage = Schema.Union([JsonRpcRequest, JsonRpcNotification])
-
-export type JsonRpcMessage = typeof JsonRpcMessage.Type
-
-export const McpToolAnnotations = Schema.Record(Schema.String, Schema.Unknown)
-
-export type McpToolAnnotations = typeof McpToolAnnotations.Type
-
-export const McpTool = Schema.Struct({
-  name: Schema.String,
-  title: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
-  inputSchema: Schema.optional(ToolJsonSchemaObject),
-  outputSchema: Schema.optional(Schema.Unknown),
-  annotations: Schema.optional(McpToolAnnotations)
-})
-
-export type McpTool = typeof McpTool.Type
-
-export const ToolsListResult = Schema.Struct({
-  tools: Schema.Array(McpTool)
-})
-
-export type ToolsListResult = typeof ToolsListResult.Type
-
-export const TextContentBlock = Schema.Struct({
-  type: Schema.Literal('text'),
-  text: Schema.String
-})
-
-export type TextContentBlock = typeof TextContentBlock.Type
 
 export const GenericContentBlock = Schema.Record(Schema.String, Schema.Unknown)
 
@@ -150,85 +71,6 @@ export const ToolCallResult = Schema.Struct({
 
 export type ToolCallResult = typeof ToolCallResult.Type
 
-export const InitializeClientInfo = Schema.Struct({
-  name: Schema.String,
-  version: Schema.String
-})
-
-export type InitializeClientInfo = typeof InitializeClientInfo.Type
-
-export const InitializeParams = Schema.Struct({
-  protocolVersion: Schema.String,
-  capabilities: Schema.Record(Schema.String, Schema.Unknown),
-  clientInfo: InitializeClientInfo
-})
-
-export type InitializeParams = typeof InitializeParams.Type
-
-export const InitializedNotification = Schema.Struct({
-  jsonrpc: Schema.Literal('2.0'),
-  method: Schema.Literal('notifications/initialized')
-})
-
-export type InitializedNotification = typeof InitializedNotification.Type
-
-export const ToolsCallParams = Schema.Struct({
-  name: Schema.String,
-  arguments: Schema.optional(Schema.Unknown)
-})
-
-export type ToolsCallParams = typeof ToolsCallParams.Type
-
-export const makeJsonRpcRequest = (input: {
-  readonly id: string | number
-  readonly method: string
-  readonly params?: unknown
-}): JsonRpcRequest => {
-  const id = input.id
-  const method = input.method
-
-  if (input.params !== undefined) {
-    return JsonRpcRequest.make({
-      jsonrpc: '2.0',
-      id,
-      method,
-      params: input.params
-    })
-  }
-
-  return JsonRpcRequest.make({
-    jsonrpc: '2.0',
-    id,
-    method
-  })
-}
-
-export const makeInitializedNotification = (): JsonRpcNotification =>
-  InitializedNotification.make({
-    jsonrpc: '2.0',
-    method: 'notifications/initialized'
-  })
-
-export const makeInitializeParams = (input: {
-  readonly name: string
-  readonly version: string
-}): InitializeParams =>
-  InitializeParams.make({
-    protocolVersion: legacyMcpProtocolVersion,
-    capabilities: {},
-    clientInfo: InitializeClientInfo.make({
-      name: input.name,
-      version: input.version
-    })
-  })
-
-export const jsonRpcErrorToMcpError = (server: string, error: JsonRpcErrorObject) =>
-  new McpError({
-    server,
-    message: `MCP JSON-RPC error ${error.code}: ${error.message}`,
-    cause: 'protocol'
-  })
-
 /** Tool exposure (`callableBy`/`discovery`/`loading`) for adapted MCP tools: one value for every
  * tool, or per listed tool.
  * Omitted: the agent defaults (`callableBy: 'all'`). `resolveTools` still rejects invalid
@@ -236,7 +78,7 @@ export const jsonRpcErrorToMcpError = (server: string, error: JsonRpcErrorObject
  */
 export type McpToolExposureResolver =
   | ToolExposure
-  | ((tool: McpTool, serverName: string) => ToolExposure)
+  | ((tool: McpSchema.Tool, serverName: string) => ToolExposure)
 
 type McpToolDefFields = {
   name: string
@@ -328,20 +170,26 @@ export const mcpToolOutputSchema = (outputSchema: unknown): JsonSchemaObject => 
   return definitions === undefined ? schema : { ...schema, definitions }
 }
 
+/** A listed tool's input schema, unless it holds what JSON cannot (`1e999` reads as no number). */
+const plainInputSchema = (tool: McpSchema.Tool) => decodeToolJsonSchemaObject(tool.inputSchema)
+
 /** Adapts one listed MCP tool. Its `ToolDef.outputSchema` is `mcpToolOutputSchema`: a present
  * `outputSchema` that is a plain JSON Schema object declares `value`; any other value leaves it
- * unknown. `exposure` (host policy) sets `callableBy`/`discovery`/`loading`; without it none is
- * set.
+ * unknown. An input schema that is no plain JSON takes any object (`resolveMcpTools` refuses it).
+ * `exposure` (host policy) sets `callableBy`/`discovery`/`loading`; without it none is set.
  */
 export const mcpToolToToolDef = (input: {
   readonly serverName: string
-  readonly tool: McpTool
-  readonly exposure?: McpToolExposureResolver
-}) => {
+  readonly tool: McpSchema.Tool
+  readonly exposure?: McpToolExposureResolver | undefined
+}): ToolDef => {
   const fields: McpToolDefFields = {
     name: `${sanitizeMcpName(input.serverName)}_${sanitizeMcpName(input.tool.name)}`,
     description: input.tool.description ?? `MCP tool ${input.serverName}/${input.tool.name}`,
-    parameters: input.tool.inputSchema ?? { type: 'object', additionalProperties: true },
+    parameters: Option.getOrElse(plainInputSchema(input.tool), () => ({
+      type: 'object',
+      additionalProperties: true
+    })),
     outputSchema: mcpToolOutputSchema(input.tool.outputSchema)
   }
 
@@ -363,6 +211,55 @@ export const sanitizeMcpName = (name: string) => {
 
   return sanitized.length === 0 ? 'mcp' : sanitized
 }
+
+/** The tools of one server, as its client listed them. */
+export type McpServerListing = {
+  /** The host's name for the server: the prefix of its tools' names. */
+  readonly serverName: string
+  readonly tools: ReadonlyArray<McpSchema.Tool>
+  readonly exposure?: McpToolExposureResolver | undefined
+}
+
+/** A listed tool and what the agent gets of it. The call takes `tool`, never `def`. */
+export type McpResolvedTool = {
+  readonly serverName: string
+  readonly tool: McpSchema.Tool
+  readonly def: ToolDef
+}
+
+const unresolvable = (description: string) =>
+  new McpClientError.McpClientError({
+    reason: new McpClientError.ConfigurationError({ description })
+  })
+
+/**
+ * Adapts the tools of every server an agent takes (`mcpToolToToolDef`). Names are made of what a
+ * model accepts, so two tools can end up with one: that fails, as a call would reach either.
+ */
+export const resolveMcpTools = (
+  servers: ReadonlyArray<McpServerListing>
+): Effect.Effect<ReadonlyArray<McpResolvedTool>, McpClientError.McpClientError> =>
+  Effect.gen(function* () {
+    const resolved = new Map<string, McpResolvedTool>()
+
+    for (const { exposure, serverName, tools } of servers) {
+      for (const tool of tools) {
+        const def = mcpToolToToolDef({ serverName, tool, exposure })
+
+        if (Option.isNone(plainInputSchema(tool))) {
+          return yield* unresolvable(`The input schema of ${def.name} is not plain JSON`)
+        }
+
+        if (resolved.has(def.name)) {
+          return yield* unresolvable(`Two MCP tools are named ${def.name}`)
+        }
+
+        resolved.set(def.name, { serverName, tool, def })
+      }
+    }
+
+    return Array.from(resolved.values())
+  })
 
 const stringProperty = (block: GenericContentBlock, key: string) =>
   Schema.decodeUnknownOption(Schema.String)(block[key])
@@ -860,9 +757,8 @@ export const mcpTextValue = (blocks: ReadonlyArray<GenericContentBlock>): Schema
 
 /**
  * The declared output of an adapted MCP tool (`mcpToolOutputSchema`) as a schema: the shape of
- * every `mcpToolResult` value. `value` is any JSON here: the remote client checks it against the
- * server's `outputSchema` before `mcpToolResult` runs (the local client does the same when its
- * listing holds the tool).
+ * every `mcpToolResult` value. `value` is any JSON here: `callMcpTool` checks it against the
+ * server's `outputSchema` before `mcpToolResult` runs.
  */
 export const McpToolOutput = Schema.Struct({ value: Schema.Json, files: Schema.Array(ToolFile) })
 
@@ -938,8 +834,7 @@ const previewStreamedTexts = (
 /**
  * `mcpToolResult` of a call whose large file blocks streamed (`files`, ADR 0021): each block whose
  * text is a placeholder of `files` is captured as its stored file (`FileStored`); an error result
- * shows such a block as its fallback text. The remote call functions use it; hosts call
- * `mcpToolResult`.
+ * shows such a block as its fallback text. `callMcpTool` uses it; hosts call `mcpToolResult`.
  *
  * @internal
  */
@@ -1005,64 +900,3 @@ export const mcpToolResultWithFiles = (
     ? converted
     : converted.pipe(Effect.provideService(ToolFileCapture, input.fileCapture))
 }
-
-export const decodeJsonRpcResponse = Schema.decodeUnknownEffect(JsonRpcResponse)
-
-export const decodeToolsListResult = Schema.decodeUnknownEffect(ToolsListResult)
-
-export const decodeToolCallResult = Schema.decodeUnknownEffect(ToolCallResult)
-
-export const encodeJsonRpcMessage = (
-  server: string,
-  message: JsonRpcRequest | JsonRpcNotification | JsonRpcResponse
-) =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(message).pipe(
-    Effect.mapError(
-      error =>
-        new McpError({
-          server,
-          message: `Could not encode MCP JSON-RPC message: ${String(error)}`,
-          cause: 'encoding'
-        })
-    )
-  )
-
-const decodeJsonString = (server: string, text: string) =>
-  Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-    Effect.mapError(
-      error =>
-        new McpError({
-          server,
-          message: `Malformed MCP JSON: ${String(error)}`,
-          cause: 'parse'
-        })
-    )
-  )
-
-export const decodeJsonRpcResponseFromJson = (server: string, text: string) =>
-  decodeJsonString(server, text).pipe(
-    Effect.flatMap(decodeJsonRpcResponse),
-    Effect.mapError(error =>
-      error instanceof McpError
-        ? error
-        : new McpError({
-            server,
-            message: `Invalid MCP JSON-RPC response: ${String(error)}`,
-            cause: 'validation'
-          })
-    )
-  )
-
-export const decodeJsonRpcMessageFromJson = (server: string, text: string) =>
-  decodeJsonString(server, text).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(JsonRpcMessage)),
-    Effect.mapError(error =>
-      error instanceof McpError
-        ? error
-        : new McpError({
-            server,
-            message: `Invalid MCP JSON-RPC message: ${String(error)}`,
-            cause: 'validation'
-          })
-    )
-  )

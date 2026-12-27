@@ -1,5 +1,5 @@
 // Internal: an incremental scan of a JSON-RPC response body (JSON, or the `data` lines of SSE) that
-// diverts large file blocks' base64 and large text out of the text the SDK parses. Not
+// diverts large file blocks' base64 and large text out of the text the client parses. Not
 // re-exported.
 import { Data, Option } from 'effect'
 import * as Schema from 'effect/Schema'
@@ -260,7 +260,7 @@ const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff
 
 /**
- * A text string's UTF-8 bytes, as the SDK's parse would read it and `TextEncoder` write it: raw
+ * A text string's UTF-8 bytes, as the client's parse would read it and `TextEncoder` write it: raw
  * bytes decoded as UTF-8 (an invalid or cut sequence one U+FFFD, as `response.json()` reads the
  * body), escapes resolved, an escaped surrogate pair one character (both halves may arrive in
  * different chunks), a lone surrogate U+FFFD. A multi-byte character cut by a chunk stays pending
@@ -366,7 +366,7 @@ type Mode =
  * `Data` of the file it `Open`s. One of at most its threshold is held and passed on whole: the
  * buffer grows as it fills, doubling but never past the larger threshold, and the string passed on
  * is a copy of it, so a held string costs at most about twice its threshold here. The scan
- * follows strings and containers only: anything else is the SDK's to parse, which reads the
+ * follows strings and containers only: anything else is the client's to parse, which reads the
  * rewritten text.
  * A diverted string's text is read here instead, so a raw control byte or a malformed escape in it
  * fails the scan, as `JSON.parse` would.
@@ -674,9 +674,9 @@ export type SseScanner = {
 /**
  * Scans an SSE body (`text/event-stream`) as it streams: each event's `data` lines are one JSON
  * text (`makeJsonScanner`, fresh per event, the lines joined by a line feed), every other byte
- * passed on as it came. A `data` line's value is rewritten in place, so the SDK's own event parser
- * reads the events it would have, their file strings replaced by placeholders. An event that ends
- * (a blank line) inside a diverted string closes that file `cut`, as its JSON is.
+ * passed on as it came. A `data` line's value is rewritten in place, so the client's own event
+ * parser reads the events it would have, their file strings replaced by placeholders. An event
+ * that ends (a blank line) inside a diverted string closes that file `cut`, as its JSON is.
  */
 export const makeSseScanner = (options: ScanOptions): SseScanner => {
   let json = makeJsonScanner(options)

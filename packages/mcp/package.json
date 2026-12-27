@@ -1,7 +1,7 @@
 {
   "name": "@yolk-sdk/mcp",
   "version": "0.1.0-canary.198",
-  "description": "MCP v2 client/server/protocol APIs, Effect/Yolk adapters, legacy compatibility, and experimental conformance cases.",
+  "description": "MCP tools for Yolk agents over Effect's MCP client and server: calls that pause and resume, streamed result files, approvals and forms, and experimental conformance cases.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -33,14 +33,6 @@
     "./client": {
       "types": "./src/client/index.ts",
       "default": "./src/client/index.ts"
-    },
-    "./core": {
-      "types": "./src/core.ts",
-      "default": "./src/core.ts"
-    },
-    "./client/node": {
-      "types": "./src/client/node.ts",
-      "default": "./src/client/node.ts"
     },
     "./conformance": {
       "types": "./src/conformance/index.ts",
@@ -77,16 +69,6 @@
         "import": "./dist/client/index.mjs",
         "default": "./dist/client/index.mjs"
       },
-      "./core": {
-        "types": "./dist/core.d.mts",
-        "import": "./dist/core.mjs",
-        "default": "./dist/core.mjs"
-      },
-      "./client/node": {
-        "types": "./dist/client/node.d.mts",
-        "import": "./dist/client/node.mjs",
-        "default": "./dist/client/node.mjs"
-      },
       "./conformance": {
         "types": "./dist/conformance/index.d.mts",
         "import": "./dist/conformance/index.mjs",
@@ -112,24 +94,16 @@
   },
   "dependencies": {
     "@cfworker/json-schema": "4.1.1",
-    "@modelcontextprotocol/client": "2.4.0",
-    "@modelcontextprotocol/core": "2.4.0",
-    "@modelcontextprotocol/server": "2.4.0",
     "@yolk-sdk/agent": "workspace:^",
-    "@yolk-sdk/conformance": "workspace:^",
-    "eventsource-parser": "^3.0.8"
+    "@yolk-sdk/conformance": "workspace:^"
   },
   "peerDependencies": {
-    "@effect/platform-node": "~4.2.0",
     "effect": "~4.2.0"
-  },
-  "peerDependenciesMeta": {
-    "@effect/platform-node": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "effect": "catalog:"
   }
 }

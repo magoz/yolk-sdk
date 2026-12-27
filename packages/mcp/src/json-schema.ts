@@ -6,6 +6,7 @@
  */
 import { Validator, type Schema as JsonSchema } from '@cfworker/json-schema'
 import { Effect } from 'effect'
+import type { McpSchema } from 'effect/ai'
 import * as Schema from 'effect/Schema'
 
 /** The schema itself cannot be read, such as one whose `pattern` is no regular expression. */
@@ -16,7 +17,7 @@ export class UnreadableJsonSchema extends Schema.TaggedError<UnreadableJsonSchem
 
 /** What is wrong with `value`, or undefined when it fits. */
 export const jsonSchemaProblem = (
-  schema: Readonly<Record<string, unknown>>,
+  schema: McpSchema.ToolOutputJson,
   value: unknown
 ): Effect.Effect<string | undefined, UnreadableJsonSchema> =>
   Effect.try({

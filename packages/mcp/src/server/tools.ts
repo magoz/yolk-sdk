@@ -36,7 +36,7 @@ export type McpServerDirectTool<R = never> = {
  * A tool proxying a remote MCP tool whose own form elicitation is forwarded to this server's client
  * (`forward.ts`). `execute` runs one round: `Initial` calls the remote tool, `Resume` resumes its
  * pause with the client's answers (key once-only resumption on `roundId`); it answers the remote
- * outcome (`callRemoteMcpServerToolResumable` / `resumeRemoteMcpServerToolCall`), and a pause is
+ * outcome (`callMcpTool` / `resumeMcpTool`), and a pause is
  * forwarded on `2026-07-28` requests that declare form elicitation, with `approvals` configured.
  * With `approval` the call first asks this server's approval (offered like an approval tool), and
  * every round names its `approvalId`. Without it the tool is listed everywhere; requests that

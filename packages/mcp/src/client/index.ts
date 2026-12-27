@@ -1,36 +1,3 @@
-export * from '@modelcontextprotocol/client'
-
-export { defaultMcpClientInfo, defaultMcpSecurityPolicy } from './config.ts'
-
-export type {
-  McpClientInfo,
-  McpLocalServerConfig,
-  McpRemoteServerConfig,
-  McpSecurityPolicy,
-  McpServerConfig
-} from './config.ts'
-
-export {
-  callLocalMcpServerTool,
-  callMcpServerTool,
-  callRemoteMcpServerTool,
-  callRemoteMcpServerToolResumable,
-  listLocalMcpServerTools,
-  listMcpServerTools,
-  listMcpTools,
-  listRemoteMcpServerTools,
-  resumeRemoteMcpServerToolCall
-} from './client.ts'
-
-export type {
-  CallMcpServerToolInput,
-  CallRemoteMcpServerToolInput,
-  McpClientOptions,
-  McpResolvedTool,
-  McpResumableToolCallError,
-  ResumeRemoteMcpServerToolCallInput
-} from './client.ts'
-
 export {
   canonicalMcpJson,
   decodeMcpInputRequired,
@@ -57,8 +24,6 @@ export type { McpElicitationSupport, McpPauseBinding, McpWireElicitResult } from
 
 export {
   McpClientCapabilityRequiredError,
-  McpError,
-  McpErrorCause,
   McpInputRequiredError,
   McpInputRequiredErrorReason
 } from './errors.ts'
@@ -66,64 +31,38 @@ export {
 export {
   defaultMcpMinStreamedChars,
   defaultMcpTextPreviewBytes,
-  makeMcpResultFiles,
   McpResultFileBodyError,
   McpResultFileBodyFailure,
   McpResultFileStoreError
 } from './result-files.ts'
 
-export type {
-  McpResultFileKind,
-  McpResultFiles,
-  McpResultFileSink,
-  McpStagedResultFile
-} from './result-files.ts'
+export type { McpResultFileKind, McpResultFileSink, McpStagedResultFile } from './result-files.ts'
 
 export {
-  decodeJsonRpcMessageFromJson,
-  decodeJsonRpcResponse,
-  decodeJsonRpcResponseFromJson,
-  decodeToolCallResult,
-  decodeToolsListResult,
-  encodeJsonRpcMessage,
   GenericContentBlock,
-  InitializeClientInfo,
-  InitializedNotification,
-  InitializeParams,
-  JsonRpcErrorObject,
-  JsonRpcErrorResponse,
-  JsonRpcMessage,
-  JsonRpcNotification,
-  JsonRpcRequest,
-  JsonRpcResponse,
-  JsonRpcSuccessResponse,
-  jsonRpcErrorToMcpError,
   latestMcpProtocolVersion,
-  legacyMcpProtocolVersion,
-  makeInitializedNotification,
-  makeInitializeParams,
-  makeJsonRpcRequest,
-  McpTool,
   mcpTextValue,
   McpToolOutput,
   mcpToolOutputDecoder,
   mcpToolOutputSchema,
   mcpToolResult,
   mcpToolToToolDef,
+  resolveMcpTools,
   sanitizeMcpName,
-  TextContentBlock,
   ToolCallResult,
-  toolCallResultToToolResult,
-  ToolsCallParams,
-  ToolsListResult
+  toolCallResultToToolResult
 } from './protocol.ts'
 
-export type { JsonRpcMessage as JsonRpcMessageType, McpToolExposureResolver } from './protocol.ts'
+export type { McpResolvedTool, McpServerListing, McpToolExposureResolver } from './protocol.ts'
 
 export { connectMcp, layerMcpHttp } from './connect.ts'
 
 export type { McpConnectOptions } from './connect.ts'
 
 export { callMcpTool, resumeMcpTool } from './call.ts'
+
+export { mcpToolHints } from './tool-hints.ts'
+
+export type { McpToolHints } from './tool-hints.ts'
 
 export type { McpCallError, McpCallInput, McpResumeInput } from './call.ts'

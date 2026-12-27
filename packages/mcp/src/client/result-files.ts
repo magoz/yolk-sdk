@@ -1,5 +1,6 @@
 import {
   Cause,
+  Context,
   Data,
   Deferred,
   Effect,
@@ -23,7 +24,7 @@ import {
  * Streamed result files (ADR 0021): a remote call's large blocks (an image's or audio's `data`, an
  * embedded resource's `blob` or `text`, a text block's `text`) leave the response as they arrive,
  * decoded (base64's bytes, text's UTF-8) into the host's `McpResultFileSink`, so neither the
- * JSON-RPC response nor the string nor the file is ever whole in memory; the SDK parses the rest
+ * JSON-RPC response nor the string nor the file is ever whole in memory; the client parses the rest
  * of the response, each such string replaced by a placeholder, and the adapted result names the
  * stored file (`FileStored`), a text with a bounded preview.
  */
@@ -85,8 +86,9 @@ export type McpResultFileSink = {
   >
   /**
    * The most bytes a response may have once its streamed strings are out (its structure, short
-   * strings, `structuredContent`, SSE framing, placeholders); past it the call fails (`McpError`
-   * `too_large`) before the SDK parses it. A finite number (otherwise the call dies: a host bug).
+   * strings, `structuredContent`, SSE framing, placeholders); past it the call fails
+   * (`McpClientError`, `LimitError`) before it is parsed. A finite number
+   * (otherwise the call dies: a host bug).
    */
   readonly maxInlineBytes: number
   /**
@@ -139,7 +141,7 @@ export type McpStreamedFileOutcome = Data.TaggedEnum<{
 export const McpStreamedFileOutcome = Data.taggedEnum<McpStreamedFileOutcome>()
 
 /**
- * One call's streamed files: `rewrite` scans each response body as the SDK reads it, `outcome`
+ * One call's streamed files: `rewrite` scans the answer as the client reads it, `outcome`
  * answers a placeholder's file once its body ended, `failure` why a rewritten body failed (an
  * oversized response, or a diverted string that is no JSON text).
  */
@@ -153,6 +155,12 @@ export type McpResultFiles = {
   readonly failure: () => McpResultScanFailure | undefined
 }
 
+/** The streamed files of the call being made, which its connection reads the answer with. */
+export const CallResultFiles = Context.Reference<McpResultFiles | undefined>(
+  '@yolk-sdk/mcp/client/CallResultFiles',
+  { defaultValue: () => undefined }
+)
+
 /** Why a rewritten response body failed. */
 export type McpResultScanFailure = 'too_large' | ScanFailure
 
@@ -163,7 +171,7 @@ class McpResultScanError extends Schema.TaggedError<McpResultScanError>()('McpRe
 const mediaType = (contentType: string | undefined) =>
   (contentType ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''
 
-/** The placeholder prefix: base64 letters, so the SDK's `atob` check passes it. */
+/** The placeholder prefix: base64 letters, so Effect's client decodes it. */
 const tokenPrefix = 'yolkMcpStreamedFile'
 
 /** Pads to a whole base64 quantum, so `atob` reads it without `=`. */
@@ -225,7 +233,7 @@ export const makeMcpResultFiles = (
   Effect.gen(function* () {
     const nonce = (yield* Effect.sync(() => crypto.randomUUID())).replaceAll('-', '')
     // The call's services (its logger, tracer, anything the sink reads): the scan runs where the
-    // SDK reads the body, outside the call's fiber.
+    // client reads the body, outside the call's fiber.
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
 

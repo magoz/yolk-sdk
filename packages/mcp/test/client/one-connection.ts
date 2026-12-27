@@ -8,7 +8,6 @@ import type { ToolFileCapture } from '@yolk-sdk/agent/protocol'
 import {
   callMcpTool,
   connectMcp,
-  makeMcpResultFiles,
   resumeMcpTool,
   type McpElicitationResponses,
   type McpElicitationSupport,
@@ -31,17 +30,12 @@ type RemoteCall = {
   readonly fileCapture?: ToolFileCapture['Service']
 }
 
-const connect = (
-  config: RemoteCall['config'],
-  options: RemoteOptions | undefined,
-  files?: Effect.Success<ReturnType<typeof makeMcpResultFiles>>
-) =>
+const connect = (config: RemoteCall['config'], options: RemoteOptions | undefined) =>
   connectMcp({
     name: 'yolk',
     version: '0.0.0',
     url: config.url,
     timeout: options?.timeoutMs ?? 30_000,
-    files,
     capabilities: options?.elicitation === undefined ? {} : { elicitation: { form: {} } }
   })
 
@@ -58,16 +52,10 @@ const callOptions = (input: RemoteCall) => ({
   toolCallId: input.toolCallId,
   arguments: input.params,
   elicitation: input.options?.elicitation,
+  files: input.files,
   fileCapture: input.fileCapture,
   timeout: input.options?.timeoutMs ?? 30_000
 })
-
-const withFiles = (input: RemoteCall) =>
-  Effect.gen(function* () {
-    if (input.files === undefined) return undefined
-
-    return yield* makeMcpResultFiles(input.files, yield* Effect.scope)
-  })
 
 export const listOnce = (config: RemoteCall['config'], options?: RemoteOptions) =>
   Effect.gen(function* () {
@@ -76,11 +64,10 @@ export const listOnce = (config: RemoteCall['config'], options?: RemoteOptions) 
 
 export const callOnce = (input: RemoteCall) =>
   Effect.gen(function* () {
-    const files = yield* withFiles(input)
-    const client = yield* connect(input.config, input.options, files)
+    const client = yield* connect(input.config, input.options)
     const tool = yield* toolOf(client, input.mcpToolName)
 
-    return yield* callMcpTool(client, { ...callOptions(input), files, tool })
+    return yield* callMcpTool(client, { ...callOptions(input), tool })
   }).pipe(Effect.scoped)
 
 export const resumeOnce = (
@@ -90,12 +77,10 @@ export const resumeOnce = (
   }
 ) =>
   Effect.gen(function* () {
-    const files = yield* withFiles(input)
-    const client = yield* connect(input.config, input.options, files)
+    const client = yield* connect(input.config, input.options)
 
     return yield* resumeMcpTool(client, {
       ...callOptions(input),
-      files,
       toolName: input.mcpToolName,
       inputRequired: input.inputRequired,
       responses: input.responses

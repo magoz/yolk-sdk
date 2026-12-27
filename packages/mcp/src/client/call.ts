@@ -1,4 +1,4 @@
-import { type Duration, Effect, Match, Option } from 'effect'
+import { type Duration, Effect, Match, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { type McpClient, McpClientError, McpSchema } from 'effect/ai'
 import type { ToolFileCapture } from '@yolk-sdk/agent/protocol'
@@ -18,8 +18,13 @@ import {
   type McpToolCallOutcome
 } from './elicitation.ts'
 import { McpClientCapabilityRequiredError, McpInputRequiredError } from './errors.ts'
-import { mcpToolResultWithFiles } from './protocol.ts'
-import type { McpResultFiles } from './result-files.ts'
+import { latestMcpProtocolVersion, mcpToolResultWithFiles } from './protocol.ts'
+import {
+  CallResultFiles,
+  makeMcpResultFiles,
+  type McpResultFiles,
+  type McpResultFileSink
+} from './result-files.ts'
 
 /** What a call takes beside the client it is made with (`connectMcp`, or Effect's own layers). */
 type CallOptions = {
@@ -29,10 +34,14 @@ type CallOptions = {
   readonly arguments: unknown
   /** The bounds of a pause. The client declares that it takes forms (`capabilities`). */
   readonly elicitation?: McpElicitationSupport | undefined
-  /** The files the client streams (`McpConnectOptions.files`). */
-  readonly files?: McpResultFiles | undefined
+  /**
+   * Streams the answer's large blocks into the host's storage as they arrive (ADR 0021). It takes
+   * a client of `connectMcp` or `layerMcpHttp`; with another, the answer is held whole.
+   */
+  readonly files?: McpResultFileSink | undefined
   /** Stores the files that stay in the answer; without it, the ambient `ToolFileCapture`. */
   readonly fileCapture?: ToolFileCapture['Service'] | undefined
+  /** Without it, a call may take for as long as it takes. */
   readonly timeout?: Duration.Input | undefined
 }
 
@@ -142,21 +151,17 @@ const checkPromised = (
   )
 }
 
-const adapted = (input: CallOptions, result: McpSchema.CallToolResult) =>
+const adapted = (
+  input: CallOptions,
+  result: McpSchema.CallToolResult,
+  files: McpResultFiles | undefined
+) =>
   encodeResult(result).pipe(
     Effect.mapError(error => invalid('The answer cannot be read', error)),
-    Effect.flatMap(({ content, isError, structuredContent }) =>
+    Effect.flatMap(encoded =>
       mcpToolResultWithFiles(
-        {
-          toolCallId: input.toolCallId,
-          result: {
-            content,
-            ...(isError === undefined ? {} : { isError }),
-            ...(structuredContent === undefined ? {} : { structuredContent })
-          },
-          fileCapture: input.fileCapture
-        },
-        input.files
+        { toolCallId: input.toolCallId, result: encoded, fileCapture: input.fileCapture },
+        files
       )
     )
   )
@@ -179,20 +184,31 @@ const nameScanFailure =
       Match.orElse(() => error)
     )
 
-const requiredCapabilities = (server: string, { reason }: McpClientError.McpClientError) =>
-  (reason._tag === 'HttpError' || reason._tag === 'ProtocolError') &&
-  reason.code === missingClientCapability
-    ? Option.some(
-        new McpClientCapabilityRequiredError({
-          server,
-          message: reason.description ?? 'The server needs a capability this call did not declare',
-          requiredCapabilities: Option.match(decodeRequired(reason.data), {
-            onNone: () => ({}),
-            onSome: ({ requiredCapabilities }) => requiredCapabilities
-          })
-        })
-      )
-    : Option.none()
+/** The server's refusal for a capability the call did not declare, or the error as it is. */
+const nameRequiredCapabilities =
+  (server: string) =>
+  (error: McpClientError.McpClientError): McpCallError =>
+    Match.value(error.reason).pipe(
+      Match.tag('HttpError', 'ProtocolError', ({ code, data, description }) =>
+        code === missingClientCapability
+          ? new McpClientCapabilityRequiredError({
+              server,
+              message: description ?? 'The server needs a capability this call did not declare',
+              requiredCapabilities: Option.match(decodeRequired(data), {
+                onNone: () => ({}),
+                onSome: ({ requiredCapabilities }) => requiredCapabilities
+              })
+            })
+          : error
+      ),
+      Match.orElse(() => error)
+    )
+
+/** What a resumed call sends beside its arguments. */
+type Continuation = Pick<
+  Parameters<McpClient.McpClient['callTool']>[0],
+  'inputResponses' | 'requestState'
+>
 
 const send = (
   client: McpClient.McpClient,
@@ -202,37 +218,59 @@ const send = (
     readonly paused: McpPausedTool | undefined
     readonly args: typeof ToolArguments.Type
     readonly digest: string
-    readonly continuation?: Pick<
-      Parameters<McpClient.McpClient['callTool']>[0],
-      'inputResponses' | 'requestState'
-    >
+    readonly continuation?: Continuation
   }
 ): Effect.Effect<McpToolCallOutcome, McpCallError> =>
-  client
-    .callTool(
-      { tool: call.tool, arguments: call.args, ...call.continuation },
-      { timeout: input.timeout }
-    )
-    .pipe(
-      Effect.mapError(nameScanFailure(input.files)),
-      Effect.tap(result => checkPromised(call.tool, result)),
-      Effect.flatMap(result => adapted(input, result)),
-      Effect.map((result): McpToolCallOutcome => McpToolCallComplete.make({ result })),
-      Effect.catchTag('McpClientError', (error): Effect.Effect<McpToolCallOutcome, McpCallError> =>
-        error.reason._tag === 'InputRequiredError'
-          ? decodeMcpInputRequired({
-              server: input.server,
-              raw: { ...error.reason.result, resultType: 'input_required' },
-              elicitation: input.elicitation,
-              binding: {
-                mcpToolName: call.tool.name,
-                argumentsDigest: call.digest,
-                tool: call.paused
-              }
-            }).pipe(Effect.map(inputRequired => McpToolCallInputRequired.make({ inputRequired })))
-          : Effect.fail(Option.getOrElse(requiredCapabilities(input.server, error), () => error))
+  Effect.gen(function* () {
+    const files =
+      input.files === undefined
+        ? undefined
+        : yield* makeMcpResultFiles(input.files, yield* Effect.scope)
+
+    return yield* client
+      .callTool(
+        { tool: call.tool, arguments: call.args, ...call.continuation },
+        { timeout: input.timeout }
       )
-    )
+      .pipe(
+        Effect.provideService(CallResultFiles, files),
+        Effect.mapError(nameScanFailure(files)),
+        Effect.tap(result => checkPromised(call.tool, result)),
+        Effect.flatMap(result => adapted(input, result, files)),
+        Effect.map((result): McpToolCallOutcome => McpToolCallComplete.make({ result })),
+        Effect.catchTag(
+          'McpClientError',
+          (error): Effect.Effect<McpToolCallOutcome, McpCallError> =>
+            Predicate.isTagged(error.reason, 'InputRequiredError')
+              ? decodeMcpInputRequired({
+                  server: input.server,
+                  raw: { ...error.reason.result, resultType: 'input_required' },
+                  elicitation: input.elicitation,
+                  binding: {
+                    mcpToolName: call.tool.name,
+                    argumentsDigest: call.digest,
+                    tool: call.paused
+                  }
+                }).pipe(
+                  Effect.map(inputRequired => McpToolCallInputRequired.make({ inputRequired }))
+                )
+              : Effect.fail(nameRequiredCapabilities(input.server)(error))
+        )
+      )
+  }).pipe(Effect.scoped)
+
+/**
+ * The tool a pause of this call would carry. Where forms are declared, one that does not fit fails
+ * the call. Without them a server can still ask to be called again later (`requestState` alone),
+ * and that works without the tool too. A server before `2026-07-28` pauses nothing.
+ */
+const pausable = (client: McpClient.McpClient, input: McpCallInput, maxBytes: number) => {
+  if (client.protocolVersion !== latestMcpProtocolVersion) return Effect.succeed(undefined)
+
+  const carried = carriedTool(input.server, input.tool, maxBytes)
+
+  return input.elicitation === undefined ? Effect.orElseSucceed(carried, () => undefined) : carried
+}
 
 /**
  * Calls a tool with Effect's client and answers in Yolk's terms: `Complete`, the adapted result,
@@ -244,10 +282,7 @@ export const callMcpTool = (client: McpClient.McpClient, input: McpCallInput) =>
     const maxBytes = yield* mcpMaxInputRequiredBytes(input)
     const { args, digest } = yield* readArguments(input)
 
-    const paused =
-      input.elicitation === undefined
-        ? undefined
-        : yield* carriedTool(input.server, input.tool, maxBytes)
+    const paused = yield* pausable(client, input, maxBytes)
 
     return yield* send(client, input, { tool: input.tool, paused, args, digest })
   })
@@ -292,7 +327,7 @@ export const resumeMcpTool = (client: McpClient.McpClient, input: McpResumeInput
       responses: input.responses
     })
 
-    if (client.protocolVersion !== '2026-07-28') {
+    if (client.protocolVersion !== latestMcpProtocolVersion) {
       return yield* refusedResume(
         server,
         'unsupported_era',
@@ -313,9 +348,10 @@ export const resumeMcpTool = (client: McpClient.McpClient, input: McpResumeInput
       paused: pause.tool,
       args,
       digest,
+      // Effect leaves out what is undefined, and a pause without forms takes no answers.
       continuation: {
-        ...(pause.elicitations.length === 0 ? {} : { inputResponses }),
-        ...(pause.requestState === undefined ? {} : { requestState: pause.requestState })
+        inputResponses: pause.elicitations.length === 0 ? undefined : inputResponses,
+        requestState: pause.requestState
       }
     })
   })

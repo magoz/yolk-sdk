@@ -5,11 +5,6 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from '@effect/vitest'
 import { ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
 import {
-  callRemoteMcpServerToolResumable,
-  resumeRemoteMcpServerToolCall,
-  type McpRemoteServerConfig
-} from '../../src/client'
-import {
   approvalForm,
   approvalInputKey,
   changedPromptMessage,
@@ -32,6 +27,7 @@ import {
   type TestApprovals,
   type ToolServer
 } from './mcp-requests'
+import { callOnce, resumeOnce } from '../client/one-connection.ts'
 
 /** A server with one approval tool `send` that records each `approvalId` it ran with. */
 const approvalServer = (options: {
@@ -574,9 +570,8 @@ describe('MCP tool server approvals', () => {
 
 /** The real `@yolk-sdk/mcp/client` resumable functions against this server, in-process. */
 describe('MCP tool server approvals through the Yolk client', () => {
-  const clientConfig: McpRemoteServerConfig = {
+  const clientConfig = {
     name: 'o-o',
-    type: 'remote',
     url: 'https://example.com/mcp'
   }
 
@@ -608,14 +603,14 @@ describe('MCP tool server approvals through the Yolk client', () => {
     toolCallId: 'call_1',
     params: { to: 'ada' },
     options: { elicitation: { form: true } }
-  } satisfies Parameters<typeof callRemoteMcpServerToolResumable>[0]
+  } satisfies Parameters<typeof callOnce>[0]
 
   it.effect('pauses, then completes an accepted resume', () =>
     Effect.gen(function* () {
       const runs = yield* Ref.make<ReadonlyArray<string>>([])
       const layer = inProcess(approvalServer({ runs, approvals: configured }))
 
-      const first = yield* callRemoteMcpServerToolResumable(call).pipe(Effect.provide(layer))
+      const first = yield* callOnce(call).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired')) {
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
@@ -626,7 +621,7 @@ describe('MCP tool server approvals through the Yolk client', () => {
       ])
       expect(yield* Ref.get(runs)).toEqual([])
 
-      const resumed = yield* resumeRemoteMcpServerToolCall({
+      const resumed = yield* resumeOnce({
         ...call,
         inputRequired: first.inputRequired,
         responses: { [approvalInputKey]: { action: 'accept', content: { decision: 'approve' } } }
@@ -640,13 +635,13 @@ describe('MCP tool server approvals through the Yolk client', () => {
       expect(yield* Ref.get(runs)).toHaveLength(1)
 
       // A deny chosen in the form runs nothing.
-      const second = yield* callRemoteMcpServerToolResumable(call).pipe(Effect.provide(layer))
+      const second = yield* callOnce(call).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(second, 'InputRequired')) {
         return expect.fail(`Expected InputRequired, got ${second._tag}`)
       }
 
-      const denied = yield* resumeRemoteMcpServerToolCall({
+      const denied = yield* resumeOnce({
         ...call,
         inputRequired: second.inputRequired,
         responses: { [approvalInputKey]: { action: 'accept', content: { decision: 'deny' } } }
@@ -667,9 +662,7 @@ describe('MCP tool server approvals through the Yolk client', () => {
       const runs = yield* Ref.make<ReadonlyArray<string>>([])
       const layer = inProcess(approvalServer({ runs, approvals: configured }))
 
-      const outcome = yield* callRemoteMcpServerToolResumable({ ...call, options: {} }).pipe(
-        Effect.provide(layer)
-      )
+      const outcome = yield* callOnce({ ...call, options: {} }).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(outcome, 'Complete')) {
         return expect.fail(`Expected Complete, got ${outcome._tag}`)

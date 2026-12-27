@@ -1,10 +1,11 @@
 import { Duration, Effect, Option, Predicate, Stream } from 'effect'
+import { McpClientError } from 'effect/ai'
 import { Sse } from 'effect/encoding'
 import * as Schema from 'effect/Schema'
-import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
+import { HttpBody, HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { mediaTypeOf, withBody } from './response-body.ts'
 
-/** Tries in a row that bring nothing new before the answer counts as lost, as in the official SDK. */
+/** Tries in a row that bring nothing new before the answer is lost, as in the official SDK. */
 const fruitlessTries = 2
 
 /** Until the server names a time (`retry`). */
@@ -15,12 +16,29 @@ const isEventStream = (response: HttpClientResponse.HttpClientResponse) =>
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
-/** A JSON-RPC response, which ends the exchange; requests and notifications of the server do not. */
+/** A JSON-RPC response, which ends the exchange; what else a server sends does not. */
 const isAnswer = (data: string) =>
   Option.exists(
     decodeJson(data),
     message => Predicate.hasProperty(message, 'result') || Predicate.hasProperty(message, 'error')
   )
+
+/**
+ * An event has to be whole before it is passed on, so the bound of a message is kept here: the
+ * reader behind this one would never see an event that does not end.
+ */
+const tooLong = new McpClientError.McpClientError({
+  reason: new McpClientError.LimitError({ description: 'MCP SSE event exceeds maxMessageBytes' })
+})
+
+/** A failure of `readEventStreams` reaches the client inside others: the bound, named again. */
+export const nameLimit = (error: McpClientError.McpClientError): McpClientError.McpClientError => {
+  let cause: unknown = error
+
+  while (Predicate.hasProperty(cause, 'cause') && cause !== tooLong) cause = cause.cause
+
+  return cause === tooLong ? tooLong : error
+}
 
 type Progress = {
   readonly lastEventId: string | undefined
@@ -30,22 +48,39 @@ type Progress = {
   readonly fruitless: number
 }
 
+type EventStreamOptions = {
+  /** The bound of one event, in characters. */
+  readonly maxEventSize: number
+  /** Whether the server may close a stream and keep the rest for later. */
+  readonly resumes: boolean
+}
+
 /**
- * Goes on with an answer whose connection ended early. In the `initialize` era a server that gives
- * its events ids may close a stream at will, and the client asks for the rest with a `GET` naming
- * the last one (MCP `2025-11-25` basic/transports, "Resumability and Redelivery"). Only whole
- * events pass, so what was cut is read from the redelivery, never in half. A stream without ids
- * ends where it ends, as does one that has its answer.
+ * Reads the event streams of answers as the official client does, where Effect's own does not yet:
  *
- * Effect's client does not resume. This stands in until it does.
+ * - An event of another type than `message` is no message (servers keep connections open with
+ *   them). Effect takes it for one and fails.
+ * - In the `initialize` era a server that gives its events ids may close a stream at will, and the
+ *   client asks for the rest with a `GET` naming the last one (MCP `2025-11-25` basic/transports,
+ *   "Resumability and Redelivery"). Only whole events pass, so what was cut is read from the
+ *   redelivery, never in half. A stream without ids ends where it ends, as does one that has its
+ *   answer.
  */
-export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.HttpClient => {
+export const readEventStreams = (
+  http: HttpClient.HttpClient,
+  { maxEventSize, resumes }: EventStreamOptions
+): HttpClient.HttpClient => {
   const ask = (request: HttpClientRequest.HttpClientRequest, progress: Progress) =>
-    progress.answered || progress.lastEventId === undefined || progress.fruitless >= fruitlessTries
+    !resumes ||
+    progress.answered ||
+    progress.lastEventId === undefined ||
+    progress.fruitless >= fruitlessTries
       ? Stream.empty
-      : HttpClientRequest.get(request.url).pipe(
+      : request.pipe(
+          HttpClientRequest.setMethod('GET'),
+          HttpClientRequest.setBody(HttpBody.empty),
+          HttpClientRequest.removeHeader('content-type'),
           HttpClientRequest.setHeaders({
-            ...request.headers,
             accept: 'text/event-stream',
             'last-event-id': progress.lastEventId
           }),
@@ -61,14 +96,14 @@ export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.Http
   const again = (
     request: HttpClientRequest.HttpClientRequest,
     progress: Progress
-  ): Stream.Stream<string> =>
+  ): Stream.Stream<string, McpClientError.McpClientError> =>
     Stream.suspend(() => ask(request, { ...progress, fruitless: progress.fruitless + 1 }))
 
   const events = (
     request: HttpClientRequest.HttpClientRequest,
     response: HttpClientResponse.HttpClientResponse,
     before: Progress
-  ): Stream.Stream<string> =>
+  ): Stream.Stream<string, McpClientError.McpClientError> =>
     Stream.suspend(() => {
       let progress = before
       let isFruitless = true
@@ -76,25 +111,26 @@ export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.Http
 
       const parser = Sse.makeParser(
         event => {
-          if (event._tag === 'Retry') {
+          if (Predicate.isTagged(event, 'Retry')) {
             progress = { ...progress, retry: event.duration }
 
             return
           }
+
+          const isMessage = event.event === 'message'
 
           isFruitless = false
 
           progress = {
             ...progress,
             lastEventId: event.id ?? progress.lastEventId,
-            answered: progress.answered || isAnswer(event.data),
+            answered: progress.answered || (isMessage && isAnswer(event.data)),
             fruitless: 0
           }
 
-          whole.push(Sse.encoder.write(event))
+          if (isMessage) whole.push(Sse.encoder.write(event))
         },
-        // The reader has a bound of its own.
-        { maxEventSize: Number.MAX_SAFE_INTEGER }
+        { maxEventSize }
       )
 
       return response.stream.pipe(
@@ -102,9 +138,10 @@ export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.Http
         // A connection that breaks is one that ends: what is missing is asked for next.
         Stream.catch(() => Stream.empty),
         Stream.flatMap(chunk => {
-          parser.feed(chunk)
+          const overflow = parser.feed(chunk)
+          const events = Stream.fromIterable(whole.splice(0))
 
-          return Stream.fromIterable(whole.splice(0))
+          return overflow === undefined ? events : Stream.concat(events, Stream.fail(tooLong))
         }),
         Stream.concat(
           Stream.suspend(() => (isFruitless ? again(request, progress) : ask(request, progress)))
@@ -113,7 +150,7 @@ export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.Http
     })
 
   return HttpClient.transform(http, (sent, request) =>
-    Effect.map(sent, response =>
+    Effect.flatMap(sent, response =>
       request.method === 'POST' && isEventStream(response)
         ? withBody(
             request,
@@ -125,7 +162,7 @@ export const resumeEventStreams = (http: HttpClient.HttpClient): HttpClient.Http
               fruitless: 0
             }).pipe(Stream.encodeText)
           )
-        : response
+        : Effect.succeed(response)
     )
   )
 }

@@ -1,9 +1,9 @@
-import { Effect, Fiber, Layer, Predicate } from 'effect'
+import { Effect, Fiber, Layer, Option, Predicate } from 'effect'
 import { McpClient } from 'effect/ai'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from '@effect/vitest'
-import { layerMcpHttp } from '../../src/client/index.ts'
+import { layerMcpHttp, type McpConnectOptions } from '../../src/client/index.ts'
 
 const encoder = new TextEncoder()
 
@@ -59,10 +59,12 @@ const server = (
         return call(id)
       case 'GET': {
         const resume = resumes[asked.length]
+
         asked.push(`${headers['last-event-id']} ${headers['mcp-session-id']}`)
 
         return resume?.(calling) ?? new Response(null, { status: 404 })
       }
+
       case 'server/discover':
         return new Response(null, { status: 404 })
       default:
@@ -83,7 +85,10 @@ const server = (
   return { asked, layer: Layer.succeed(HttpClient.HttpClient, client) }
 }
 
-const callOver = (layer: Layer.Layer<HttpClient.HttpClient>) =>
+const callOver = (
+  layer: Layer.Layer<HttpClient.HttpClient>,
+  options: Partial<McpConnectOptions> = {}
+) =>
   Effect.gen(function* () {
     const client = yield* McpClient.McpClient
 
@@ -93,9 +98,14 @@ const callOver = (layer: Layer.Layer<HttpClient.HttpClient>) =>
 
     return content.map(block => ('text' in block ? block.text : block.type))
   }).pipe(
-    Effect.provide(layerMcpHttp({ name: 'yolk', version: '0', url: 'https://mcp.example.test/' })),
-    Effect.provide(layer),
-    Effect.scoped,
+    Effect.provide(
+      layerMcpHttp({
+        name: 'yolk',
+        version: '0',
+        url: 'https://mcp.example.test/',
+        ...options
+      }).pipe(Layer.provide(layer))
+    ),
     Effect.forkChild,
     Effect.tap(() => TestClock.adjust('1 minute')),
     Effect.flatMap(Fiber.join)
@@ -179,6 +189,65 @@ describe('an answer whose connection ended early', () => {
       const { asked, layer } = server(id => stream([event('1', answer(id))]), [])
       expect(yield* callOver(layer)).toEqual(['done'])
       expect(asked).toEqual([])
+    })
+  )
+
+  it.effect('keeps to the bound of a message, also for an event that never ends', () =>
+    Effect.gen(function* () {
+      const chunk = encoder.encode('x'.repeat(1024))
+      let sent = 0
+
+      const endless = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: controller => controller.enqueue(encoder.encode('id: 1\ndata: ')),
+            pull: controller => {
+              sent += chunk.byteLength
+
+              if (sent > 1024 * 1024) controller.close()
+              else controller.enqueue(chunk)
+            }
+          }),
+          { headers: { 'content-type': 'text/event-stream' } }
+        )
+
+      const { asked, layer } = server(endless, [])
+
+      expect(yield* Effect.flip(callOver(layer, { maxMessageBytes: 16 * 1024 }))).toMatchObject({
+        reason: { _tag: 'LimitError' }
+      })
+      expect(sent).toBeLessThan(64 * 1024)
+      expect(asked).toEqual([])
+    })
+  )
+
+  it.effect('is asked for at the same address, query included, and without a body', () =>
+    Effect.gen(function* () {
+      const seen: Array<HttpClientRequest.HttpClientRequest> = []
+
+      const { layer } = server(() => stream([event('1')]), [id => stream([event('2', answer(id))])])
+
+      const watched = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(
+          HttpClient.HttpClient,
+          HttpClient.mapRequest(request => {
+            seen.push(request)
+
+            return request
+          })
+        )
+      ).pipe(Layer.provide(layer))
+
+      yield* callOver(watched, { url: new URL('https://mcp.example.test/mcp?tenant=1') })
+
+      const get = seen.find(({ method }) => method === 'GET')
+
+      expect(get === undefined ? '' : String(Option.getOrNull(HttpClientRequest.toUrl(get)))).toBe(
+        'https://mcp.example.test/mcp?tenant=1'
+      )
+      expect(get?.body._tag).toBe('Empty')
+      expect(get?.headers).not.toHaveProperty('content-type')
     })
   )
 })

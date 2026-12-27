@@ -548,28 +548,22 @@ importers:
       '@cfworker/json-schema':
         specifier: 4.1.1
         version: 4.1.1
-      '@modelcontextprotocol/client':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@modelcontextprotocol/core':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@modelcontextprotocol/server':
-        specifier: 2.4.0
-        version: 2.4.0
       '@yolk-sdk/agent':
         specifier: workspace:^
         version: link:../agent
       '@yolk-sdk/conformance':
         specifier: workspace:^
         version: link:../conformance
-      eventsource-parser:
-        specifier: ^3.0.8
-        version: 3.0.8
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.10.0))
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
       effect:
         specifier: 'catalog:'
         version: 4.2.2

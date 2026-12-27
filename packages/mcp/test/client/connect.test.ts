@@ -2,7 +2,8 @@ import { Effect, Layer, Predicate, Result } from 'effect'
 import { McpClient } from 'effect/ai'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
-import { layerMcpHttp, listRemoteMcpServerTools } from '../../src/client/index.ts'
+import { layerMcpHttp } from '../../src/client/index.ts'
+import { officialListing } from '../official-client.ts'
 
 const url = 'https://mcp.example.test/mcp'
 
@@ -101,9 +102,9 @@ const listIn = (
   options: { readonly capabilities?: McpClient.InputCapabilities } = {}
 ) =>
   listed.pipe(
-    Effect.provide(layerMcpHttp({ name: 'yolk', version: '0', url, ...options })),
-    Effect.provide(layer),
-    Effect.scoped
+    Effect.provide(
+      layerMcpHttp({ name: 'yolk', version: '0', url, ...options }).pipe(Layer.provide(layer))
+    )
   )
 
 describe('connecting in the version a server speaks', () => {
@@ -123,12 +124,49 @@ describe('connecting in the version a server speaks', () => {
         expect(yield* listIn(layer)).toEqual({ version, tools: ['note'] })
         expect(seen).toEqual([
           'server/discover 2026-07-28 -',
-          'initialize 2025-11-25 -',
+          // No version is agreed yet, so none is named.
+          'initialize - -',
           `notifications/initialized ${version} s1`,
           `tools/list ${version} s1`,
           `DELETE ${version} s1`
         ])
       })
+  )
+
+  it.effect.each(['2024-11-05', '2024-10-07'])(
+    'a server that still answers %s is served, as the official client serves it',
+    version =>
+      Effect.gen(function* () {
+        const [theirs, ours] = [server(error(-32_601), version), server(error(-32_601), version)]
+
+        expect(yield* officialListing(url, theirs.layer)).toHaveLength(1)
+        // Effect's client has no version of 2024; the oldest it has is what they speak.
+        expect(yield* listIn(ours.layer)).toEqual({ version: '2025-03-26', tools: ['note'] })
+        // On the wire the session goes on in the version the server named.
+        expect(ours.seen.slice(1)).toEqual([
+          'initialize - -',
+          `notifications/initialized ${version} s1`,
+          `tools/list ${version} s1`,
+          `DELETE ${version} s1`
+        ])
+      })
+  )
+
+  it.effect('a refusal that lists our version is asked about once more', () =>
+    Effect.gen(function* () {
+      let asked = 0
+
+      const { layer, seen } = server(id => {
+        asked += 1
+
+        return asked === 1
+          ? error(-32_022, { supported: ['2026-07-28'] }, 400)(id)
+          : discovery(['2026-07-28'])(id)
+      })
+
+      expect(yield* listIn(layer)).toEqual({ version: '2026-07-28', tools: ['note'] })
+      expect(seen).toHaveLength(3)
+    })
   )
 
   it.effect('a version nobody knows is refused, and its session ended', () =>
@@ -152,6 +190,15 @@ describe('connecting in the version a server speaks', () => {
     ['lists our version', discovery(['2025-11-25', '2026-07-28'])],
     ['lists only older versions', discovery(['2025-11-25'])],
     ['lists only newer versions', discovery(['2027-01-01'])],
+    [
+      'lists our version, says nothing of keeping it',
+      id =>
+        reply({
+          jsonrpc: '2.0',
+          id,
+          result: { supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, ttlMs: -1 }
+        })
+    ],
     ['answers no discovery', id => reply({ jsonrpc: '2.0', id, result: {} })],
     ['method not found', error(-32_601)],
     ['method not found, 404', error(-32_601, undefined, 404)],
@@ -159,6 +206,7 @@ describe('connecting in the version a server speaks', () => {
     ['header mismatch', error(-32_020, undefined, 400)],
     ['version refused, older ones listed', error(-32_022, { supported: ['2025-06-18'] }, 400)],
     ['version refused, newer ones listed', error(-32_022, { supported: ['2027-01-01'] }, 400)],
+    ['version refused, ours listed', error(-32_022, { supported: ['2026-07-28'] }, 400)],
     ['version refused, nothing listed', error(-32_022, undefined, 400)],
     ['400 without a word', () => new Response(null, { status: 400 })],
     ['404 as a page', () => new Response('<h1>No</h1>', { status: 404 })],
@@ -181,15 +229,11 @@ describe('connecting in the version a server speaks', () => {
     })
   )
 
-  // The official client is the referee, for as long as it is here.
   it.effect.each(probes)('falls back as the official client does: %s', ([, discover]) =>
     Effect.gen(function* () {
       const [theirs, ours] = [server(discover), server(discover)]
 
-      const official = yield* listRemoteMcpServerTools({ name: 'x', type: 'remote', url }).pipe(
-        Effect.provide(theirs.layer),
-        Effect.result
-      )
+      const official = yield* Effect.result(officialListing(url, theirs.layer))
 
       const effect = yield* Effect.result(listIn(ours.layer))
       expect(Result.isSuccess(effect)).toBe(Result.isSuccess(official))

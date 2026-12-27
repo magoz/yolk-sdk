@@ -10,13 +10,12 @@ import {
   makeSseScanner,
   ScanAction
 } from '../../src/client/result-scan-internal.ts'
+import { callOnce } from './one-connection.ts'
 
 // Streamed result files (ADR 0021): a remote call's large file blocks leave the response as it
 // arrives, so the response, its base64 and the file are never whole in memory.
 
 const encoder = new TextEncoder()
-
-import { callOnce } from './one-connection.ts'
 
 const completeOnce = (input: Parameters<typeof callOnce>[0]) =>
   Effect.map(callOnce(input), outcome => {
@@ -769,47 +768,28 @@ describe('remote calls with streamed result files', () => {
         fileCapture: makeToolFileCapture({ store: metered.store })
       })
 
-      // The listing's compiled validator (the SDK's, `callRemoteMcpServerTool`) and the resumable
-      // call's own check (`assertStructuredOutput`) both pass the server's value.
-      const direct = meteredSink()
+      const metered = meteredSink()
 
-      const result = yield* completeOnce(input(direct)).pipe(
+      const answered = yield* completeOnce(input(metered)).pipe(
         Effect.provide(remoteLayer(answer(value), tools))
       )
 
-      const resumable = meteredSink()
+      expect(answered.isError).toBeUndefined()
+      expect(answered.structuredContent).toEqual({ value, files: [file] })
+      expect(metered.events).toEqual([
+        `staged file_1 ${160 * 1024}`,
+        'commit file_1 text.txt text/plain',
+        'release file_1'
+      ])
 
-      const outcome = yield* callOnce(input(resumable)).pipe(
-        Effect.provide(remoteLayer(answer(value), tools))
+      // A value the schema refuses still fails, the text block streamed or not.
+      const refused = yield* callOnce(input(meteredSink())).pipe(
+        Effect.provide(remoteLayer(answer({ rows: [{ text: 3 }] }), tools)),
+        Effect.flip
       )
 
-      assert(Predicate.isTagged(outcome, 'Complete'))
-
-      for (const [answered, metered] of [
-        [result, direct],
-        [outcome.result, resumable]
-      ] as const) {
-        expect(answered.isError).toBeUndefined()
-        expect(answered.structuredContent).toEqual({ value, files: [file] })
-        expect(metered.events).toEqual([
-          `staged file_1 ${160 * 1024}`,
-          'commit file_1 text.txt text/plain',
-          'release file_1'
-        ])
-      }
-
-      // A value the schema refuses still fails both, the text block streamed or not.
-      const refusing = remoteLayer(answer({ rows: [{ text: 3 }] }), tools)
-
-      const refused: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
-        yield* completeOnce(input(meteredSink())).pipe(Effect.provide(refusing), Effect.exit),
-        yield* callOnce(input(meteredSink())).pipe(Effect.provide(refusing), Effect.exit)
-      ]
-
-      for (const exit of refused) {
-        expect(Exit.isFailure(exit)).toBe(true)
-        expect(String(exit)).toContain("Structured content does not match the tool's output schema")
-      }
+      expect(refused).toMatchObject({ reason: { _tag: 'ValidationError' } })
+      expect(refused.message).toContain('does not match its output schema')
     })
   )
 
@@ -976,21 +956,18 @@ describe('remote calls with streamed result files', () => {
     })
   )
 
-  it.effect('a bound that is not finite is a host bug: the call dies, nothing sent', () =>
+  it.effect('a bound that is not finite is a host bug: it dies before the call is sent', () =>
     Effect.gen(function* () {
-      let requests = 0
+      let calls = 0
 
-      // Any request at all is counted: the call dies before it connects.
-      const layer = Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make(request =>
-          Effect.sync(() => {
-            requests++
+      const layer = remoteLayer(() => {
+        calls++
 
-            return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }))
-          })
-        )
-      )
+        return {
+          contentType: 'application/json',
+          body: () => pulledBody(0, () => new Uint8Array())
+        }
+      })
 
       for (const overrides of [
         { minStreamedChars: Number.NaN },
@@ -1015,7 +992,7 @@ describe('remote calls with streamed result files', () => {
         expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
       }
 
-      expect(requests).toBe(0)
+      expect(calls).toBe(0)
     })
   )
 
@@ -1088,7 +1065,7 @@ describe('remote calls with streamed result files', () => {
         files: metered.sink
       }).pipe(Effect.provide(layer), Effect.flip)
 
-      expect(error).toMatchObject({ _tag: 'McpError', cause: 'too_large' })
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'LimitError' } })
     })
   )
 
