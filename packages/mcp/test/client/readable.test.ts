@@ -130,6 +130,7 @@ describe('the answer of a tool that has run', () => {
 
   it.effect.each<readonly [string, object]>([
     ['content that is no list', { content: 'done' }],
+    ['a task that has only begun', { task: { taskId: 't1', status: 'working' } }],
     ['data that is no base64', image('not base64!')]
   ])('is refused as the official client refuses it: %s', ([, answer]) =>
     Effect.gen(function* () {
@@ -146,6 +147,35 @@ describe('a listing', () => {
     Effect.gen(function* () {
       return yield* (yield* McpClient.McpClient).listTools()
     }).pipe(Effect.provide(connected(layer)))
+
+  it.effect.each<readonly [string, object, object]>([
+    [
+      'a property that is null',
+      { properties: { a: null, b: { type: 'string' } } },
+      { properties: { a: {}, b: { type: 'string' } } }
+    ],
+    ['a property that is a word', { properties: { a: 'string' } }, { properties: { a: {} } }],
+    ['properties in a list', { properties: ['a'] }, {}],
+    ['one required name, not in a list', { required: 'a' }, {}],
+    ['required as in draft 3', { required: true }, {}],
+    ['a required name that is none', { required: ['a', 1] }, { required: ['a'] }]
+  ])('keeps every tool when one has %s', ([, schema, read]) =>
+    Effect.gen(function* () {
+      for (const version of ['2026-07-28', '2025-11-25'] as const) {
+        const odd = {
+          name: 'odd',
+          inputSchema: { type: 'object', ...schema },
+          outputSchema: { type: 'object', ...schema }
+        }
+
+        const [first, second] = yield* list(server(version, { tools: [odd, note] }))
+
+        expect(first?.inputSchema).toEqual({ type: 'object', ...read })
+        expect(first?.outputSchema).toEqual({ type: 'object', ...read })
+        expect(second?.name).toBe('note')
+      }
+    })
+  )
 
   it.effect.each(['2026-07-28', '2025-11-25'] as const)(
     'keeps every tool when one has null in its schema (%s)',

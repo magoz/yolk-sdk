@@ -1,4 +1,4 @@
-import { Match, Predicate, Struct } from 'effect'
+import { Match, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import type { McpSchema } from 'effect/ai'
 import { type JsonObject, keepSentHints } from './tool-hints.ts'
@@ -18,23 +18,37 @@ const discovery = (result: JsonObject) => ({
   cacheScope: isCacheScope(result['cacheScope']) ? result['cacheScope'] : 'private'
 })
 
-/** `null` for a schema's `properties` or `required` says that it has none. */
-const schemaWithoutNulls = (schema: unknown) =>
-  Predicate.isReadonlyObject(schema)
-    ? Struct.omit(
-        schema,
-        ['properties', 'required'].filter(name => schema[name] === null)
+/**
+ * A listed schema whose `properties` and `required` are what they have to be. Of a property that
+ * has no schema only the name is known, and what is no list requires nothing.
+ */
+const listedSchema = (schema: unknown) => {
+  if (!Predicate.isReadonlyObject(schema)) return schema
+
+  const { properties, required, ...rest } = schema
+
+  return {
+    ...rest,
+    ...(Predicate.isReadonlyObject(properties) && {
+      properties: Object.fromEntries(
+        Object.entries(properties).map(([name, property]) => [
+          name,
+          Predicate.isReadonlyObject(property) || Predicate.isBoolean(property) ? property : {}
+        ])
       )
-    : schema
+    }),
+    ...(Array.isArray(required) && { required: required.filter(Predicate.isString) })
+  }
+}
 
 const listedTool = (tool: unknown) => {
   if (!Predicate.isReadonlyObject(tool)) return tool
 
-  const inputSchema = schemaWithoutNulls(tool['inputSchema'])
+  const inputSchema = listedSchema(tool['inputSchema'])
 
   return keepSentHints(
     'outputSchema' in tool
-      ? { ...tool, inputSchema, outputSchema: schemaWithoutNulls(tool['outputSchema']) }
+      ? { ...tool, inputSchema, outputSchema: listedSchema(tool['outputSchema']) }
       : { ...tool, inputSchema }
   )
 }
@@ -63,9 +77,14 @@ const contentBlock = (block: unknown) => {
     : block
 }
 
-/** A server that has nothing but `structuredContent` to say may leave the content out. */
+/**
+ * A server that has nothing but `structuredContent` to say may leave the content out. A result of
+ * another kind (a pause, a task that has only begun) has none either, and is no finished call.
+ */
 const callResult = (result: JsonObject) => {
-  if (result['resultType'] === 'input_required') return result
+  const { resultType = 'complete' } = result
+
+  if (resultType !== 'complete' || result['task'] !== undefined) return result
 
   const content = result['content'] ?? []
 
