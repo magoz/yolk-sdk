@@ -302,11 +302,7 @@ const resourceFilename = (uri: string) => {
 
   if (segment === undefined || segment.endsWith(':')) return undefined
 
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return segment
-  }
+  return Option.getOrElse(Option.liftThrowable(decodeURIComponent)(segment), () => segment)
 }
 
 // Embedded text stays text; a blob becomes a file part that tool resolution captures (ADR 0009),

@@ -2,9 +2,10 @@
  * The opt-in `mcp.legacy.server-ping` case: replay on the synthetic legacy server (exact
  * requests), disagreement drills, passing variants of real client behaviour, and the default
  * listing cases against a pinging server. It does not run in-process against
- * `handleMcpHttpRequest`: the client negotiates the modern era with that server (no `ping` in `2026-07-28`), and the server
- * never pings. The emulator's cross-checks (`@yolk-sdk/emulators`, `test/mcp-conformance.test.ts`)
- * run it in-process and over loopback against the synthetic legacy profile.
+ * `handleMcpHttpRequest`: the client negotiates the modern era with that server (no `ping` in
+ * `2026-07-28`), and the server never pings. The emulator's cross-checks (`@yolk-sdk/emulators`,
+ * `test/mcp-conformance.test.ts`) run it in-process and over loopback against the synthetic legacy
+ * profile.
  */
 import { isDeepStrictEqual } from 'node:util'
 import { Deferred, Effect, Layer, Predicate, Ref } from 'effect'

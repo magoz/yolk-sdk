@@ -73,8 +73,8 @@ TypeScript's `no-explicit-any` and `consistent-type-assertions` rules enforce th
   block continuation lines, code after `*/` and trailing comments behind long code included. Root
   lint, `tsconfig.json`, Oxfmt and knip leave `test/fixtures/` alone.
 - `no-node-deps-in-agent-tools` applies only to non-test files under
-  `examples/next/lib/agents/tools/*`; it bans Node imports, `@effect/platform-node`,
-  `@yolk-sdk/mcp/client/node`, and raw `fetch()`.
+  `examples/next/lib/agents/tools/*`; it bans Node imports, `@effect/platform-node`, and raw
+  `fetch()`.
 - Dedicated rule tests live in `test/rules.test.js`; run them with
   `vitest run --config tools/tooling/vitest.config.ts` (or `pnpm test:tooling`). The root Vitest
   config's projects include none of this tree, so the tooling gate is the sole runner.

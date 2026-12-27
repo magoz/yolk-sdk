@@ -58,10 +58,6 @@ const isForbiddenImport = source => {
     return true
   }
 
-  if (source === '@yolk-sdk/mcp/client/node' || source === '@yolk-sdk/mcp/client/node.ts') {
-    return true
-  }
-
   return nodeBuiltins.has(source)
 }
 

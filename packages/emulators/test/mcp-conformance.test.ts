@@ -3,17 +3,14 @@
  * replayed synthetic fixtures (and the derived Afloat and synthetic Figma fixtures) satisfy,
  * through the REAL `@yolk-sdk/mcp/client` (the cases run its operations behind their observing
  * client and fail-closed call gate; the Afloat and Figma targets come from the real
- * `afloat.mcp_auth` and `figma.mcp_auth`), per profile,
- * both in-process and over a loopback socket, each case alone and all of them in sequence on one
- * emulator; every case is a read and every legacy operation ends its session with `DELETE`, so
- * each emulator ends exactly at its seed; each drill knob makes exactly its case fail; an SSE
- * answer truncated before
- * its response fails the operation as an `McpClientError` at the client's timeout, never a hang;
- * and the
- * opt-in `mcp.legacy.server-ping` passes on the synthetic legacy profile under its seed, both
- * in-process and over loopback, with its own drill; under that seed every applicable legacy case
- * passes too, the calling cases through the call gate, which understands an accepted ping answer
- * (#382) and refuses when the drill rejects it.
+ * `afloat.mcp_auth` and `figma.mcp_auth`), per profile, both in-process and over a loopback
+ * socket, each case alone and all of them in sequence on one emulator; every case is a read and
+ * every legacy operation ends its session with `DELETE`, so each emulator ends exactly at its
+ * seed; each drill knob makes exactly its case fail; an SSE answer truncated before its response
+ * fails the operation as an `McpClientError` at the client's timeout, never a hang; and the opt-in
+ * `mcp.legacy.server-ping` passes on the synthetic legacy profile under its seed, both in-process
+ * and over loopback, with its own drill; under that seed every applicable legacy case passes too,
+ * the calling cases through the call gate, which understands an accepted ping answer (#382).
  * Tests may import SDK packages; the emulator source never does.
  */
 import { Effect, Layer } from 'effect'
