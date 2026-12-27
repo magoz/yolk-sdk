@@ -1,24 +1,12 @@
 # @yolk-sdk/mcp/server
 
-Full-core MCP v2 server exports plus reusable Yolk tool-server primitives.
+What Effect's MCP server (`effect/ai` `McpServer`) does not have.
 
-## What it provides
+- `mcpServerTools`: a layer that adds Yolk tools to any Effect `McpServer`: tools that run at once,
+  tools that ask the user first (an approval or a form, over `2026-07-28` form elicitation), and
+  tools that forward a remote server's own forms.
+- `handleMcpHttpRequest`: answers one web request with a server built for it, in both protocol eras
+  and without a session.
 
-- Official `McpServer`, `createMcpHandler`, resource and prompt registration, completions, MRTR,
-  subscriptions, caching, and protocol helpers.
-- Dual-era HTTP serving: stateless MCP `2026-07-28` plus initialize-based legacy clients.
-- Official dual-era Node stdio through `@yolk-sdk/mcp/server/node`.
-- `makeMcpToolServer` for exposing Yolk-compatible tools through a minimal API, with tool
-  annotations, approval tools and elicited tools (a typed form: yes/no, one choice, multi-select)
-  that ask the user through MCP form elicitation (`2026-07-28`).
-- Effect-native `runStdioMcpServer` for the minimal Yolk tool adapter.
-
-Use the official server surface when you need resources, prompts, completions, MRTR, or
-subscriptions. Use `makeMcpToolServer` when you only need to expose an approved Yolk tool set.
-
-## Boundaries
-
-- No app authentication implementation, credential storage, deployment, or product policy.
-- Hosts validate HTTP `Origin` and `Host`; the Yolk tool-only handler defaults browser origins to
-  its endpoint hostname.
-- Node stdio entrypoints remain behind `@yolk-sdk/mcp/server/node`.
+Skills, resources, prompts, stdio and shared HTTP servers come from `effect/ai`. Authentication,
+credentials, once-only execution and deployment are the host's. See the package README.

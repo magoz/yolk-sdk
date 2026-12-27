@@ -6,7 +6,9 @@ Patterns for MCP client/server transport boundaries.
 
 - `@yolk-sdk/mcp/client`: official full-core MCP client plus Effect/Yolk tool adapters; app owns
   config, credentials, and policy.
-- `@yolk-sdk/mcp/server`: official full-core MCP server plus reusable Yolk tool-server primitives.
+- `@yolk-sdk/mcp/server`: Yolk tools on Effect's own MCP server (`effect/ai` `McpServer`), and a
+  per-request HTTP host. Skills, resources, prompts and stdio are Effect's, used directly
+  (`docs/adr/0029-effect-mcp.md`).
 - `@yolk-sdk/mcp/core`: official MCP v2 wire schemas.
 - No app auth implementation, credential storage, product permissions, or provider SDKs in MCP
   packages. Generic MCP resources, prompts, completions, MRTR, subscriptions, and OAuth protocol
@@ -38,32 +40,26 @@ Rules:
   request.
 - Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` /
   `Mcp-Param-*` headers.
-- Dual-era servers use `createMcpHandler`; modern stdio servers use `serveStdio`.
+- A dual-era HTTP server that keeps no session uses `handleMcpHttpRequest`; one that serves only
+  `2026-07-28` may use Effect's `McpServer.layerHttpRequestScoped`.
 - An Effect HTTP entrypoint that runs tools with its caller's context lets no tool outlive it: a
   streamed `Response` filled later would run them after the caller's scope closed. Read such streams
-  to their end before returning, and run tool calls as request-scoped fibers; only a stream that
-  runs no tool and ends only on handler close (`subscriptions/listen`) returns unread
-  (`makeMcpToolServer`, `packages/mcp/AGENTS.md`).
+  to their end before returning, and await a cancelled call's finalizers (`handleMcpHttpRequest`,
+  `packages/mcp/AGENTS.md`).
 - Legacy `initialize` support remains available for `2025-11-25` and earlier peers.
 - Modern results use `resultType`; cacheable operations preserve `ttlMs` and `cacheScope`.
 
 ## Stdio Boundaries
 
-MCP stdio code uses Effect platform services:
+A stdio server is Effect's `McpServer.runStdio`, with the platform's `Stdio` provided at the edge:
 
 ```typescript
-export const runStdioMcpServer = (server: McpToolServer) =>
-  Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio
-
-    yield* stdio.stdin.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      Stream.runForEach(line => server.handleLine(line))
-    )
-
-    return yield* Effect.never
-  })
+const server = McpServer.runStdio({
+  name: 'local',
+  version: '1.0.0',
+  protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25],
+  registrations: mcpServerTools({ tools })
+}).pipe(Effect.provide(Layer.mergeAll(McpServer.McpServer.layer, NodeStdio.layer)))
 ```
 
 Rules:
@@ -83,7 +79,7 @@ Keep MCP errors typed and granular enough to map protocol codes:
 ```typescript
 export class McpServerError extends Schema.TaggedError<McpServerError>()('McpServerError', {
   message: Schema.String,
-  cause: Schema.Literals(['parse', 'validation', 'protocol', 'tool_error', 'encoding'])
+  cause: Schema.Literals(['validation', 'tool_error', 'encoding'])
 }) {}
 ```
 
@@ -93,7 +89,8 @@ Rules:
 - Preserve JSON-RPC id exactly in responses/errors.
 - Unknown methods return `-32601`.
 - Unknown tools return `-32602`.
-- Internal encoding/tool failures return `-32000`.
+- A tool that fails, dies or is called with unfit arguments answers a result with `isError`, so the
+  calling model can read it; a defect's cause is logged, never sent.
 
 ## Testing
 

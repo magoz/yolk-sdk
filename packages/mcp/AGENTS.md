@@ -4,15 +4,14 @@
 
 ## Subpaths
 
-| Subpath                     | Source                   | Role                                                       |
-| --------------------------- | ------------------------ | ---------------------------------------------------------- |
-| `@yolk-sdk/mcp/client`      | `src/client`             | Official full-core client plus Effect/Yolk tool adapters   |
-| `@yolk-sdk/mcp/client/node` | `src/client/node.ts`     | Official stdio transport plus NodeServices wrappers        |
-| `@yolk-sdk/mcp/conformance` | `src/conformance`        | Experimental MCP conformance cases, target, and fixtures   |
-| `@yolk-sdk/mcp/core`        | `src/core.ts`            | Official MCP v2 wire schemas                               |
-| `@yolk-sdk/mcp/protocol`    | `src/client/protocol.ts` | Yolk JSON-RPC/MCP adapter helpers                          |
-| `@yolk-sdk/mcp/server`      | `src/server`             | Official full-core server plus Yolk tool-server primitives |
-| `@yolk-sdk/mcp/server/node` | `src/server/node.ts`     | Official dual-era stdio server entrypoint                  |
+| Subpath                     | Source                   | Role                                                      |
+| --------------------------- | ------------------------ | --------------------------------------------------------- |
+| `@yolk-sdk/mcp/client`      | `src/client`             | Official full-core client plus Effect/Yolk tool adapters  |
+| `@yolk-sdk/mcp/client/node` | `src/client/node.ts`     | Official stdio transport plus NodeServices wrappers       |
+| `@yolk-sdk/mcp/conformance` | `src/conformance`        | Experimental MCP conformance cases, target, and fixtures  |
+| `@yolk-sdk/mcp/core`        | `src/core.ts`            | Official MCP v2 wire schemas                              |
+| `@yolk-sdk/mcp/protocol`    | `src/client/protocol.ts` | Yolk JSON-RPC/MCP adapter helpers                         |
+| `@yolk-sdk/mcp/server`      | `src/server`             | Yolk tools on Effect's `McpServer`, per-request HTTP host |
 
 ## Boundaries
 
@@ -33,8 +32,6 @@
   bridge; tests inject fake clients and apps provide runtime layers.
 - Official `Client` defaults remain unchanged; callers must select
   `versionNegotiation: { mode: 'auto' }` or pin `2026-07-28` to use the modern protocol.
-- Full-core server HTTP uses `createMcpHandler`; modern stdio uses `serveStdio` from the Node
-  subpath. Both preserve legacy serving unless explicitly rejected.
 - Remote MCP requires `https:` by default; `http://localhost` is dev-policy gated.
 - Local stdio client core uses Effect platform process/stream APIs, not raw `node:child_process`;
   Node wrappers only provide `NodeServices.layer`.
@@ -54,32 +51,30 @@
   for each answer).
 - Decode wire JSON in two steps: JSON string → unknown (`Schema.fromJsonString(Schema.Unknown)`) →
   protocol schema.
-- Server `handleHttpRequest` maps JSON parse errors to `-32700`; invalid JSON-RPC/request params to
-  `-32600`.
-- Server body bound: `makeMcpToolServer`'s `maxRequestBodySize` goes to `createMcpHandler` (both
-  eras answer `413` over it; default 4 MiB) and to `isLegacyRequest` in `isListenRequest`, so both
-  read under one bound. An unusable value answers 500 (`-32603`, naming the field) on the SDK path
-  instead of the SDK's `RangeError` on every request. The header-less JSON path is unbounded: hosts
-  cap it. Tests: `test/server/body-size.test.ts`.
-- Per-request HTTP servers cannot notify clients across requests. Keep `tools.listChanged` false
-  after tool registration, or clients may reconnect and relist indefinitely.
-  `test/server/server.test.ts` checks modern discovery and legacy HTTP initialization.
-- Server `handleHttpRequest` lets no tool call outlive its Effect: tools run with the caller's
-  context, whose scope (a host's request layer) closes on return, and the SDK fills SSE answers
-  after returning the `Response` (always for 2025-era requests; for `2026-07-28` once a handler
-  sends a related message). So an SSE answer is read to its end and re-answered with the same
-  status, headers and events (a read failure answers 500 `-32603`), and tool calls run as fibers of
-  a request-scoped `FiberSet` that interrupts and awaits any still running (a cancelled call's
-  finalizers) before return. Only `subscriptions/listen` is returned unread: it runs no tool, and
-  its stream ends only when the per-request handler closes, so it answers the acknowledgement plus
-  `complete`. It is identified by `Mcp-Method` plus the SDK's own era routing (`isLegacyRequest` on
-  a body clone, only when that header claims listen): the SDK checks `Mcp-Method` against the body
-  only on requests it routes as modern, and a 2025-era request may carry any. Only the SDK branch is
-  scoped; the header-less JSON path keeps the caller's scope. Tool Effects run with the SDK's
-  `ctx.mcpReq.signal`, so cancelling an SDK-routed request (on Streamable HTTP, a closed response
-  stream) interrupts the tool; the header-less JSON path runs tools inside the caller's Effect,
-  whose interruption the host owns. Tests: `test/server/server.test.ts` (scoped resource incl. a
-  2025-era request claiming listen, cancellation finalizers in both eras, listen, 202 notification).
+- The server is Effect's (`effect/ai` `McpServer`, `docs/adr/0029-effect-mcp.md`). `src/server`
+  holds only what that lacks: never wrap or re-export its skills, resources, prompts, stdio or
+  shared HTTP layers. When Effect gains one of the things below, delete ours.
+- `mcpServerTools` (`src/server/layer.ts`) is one `McpServer.toolSource` over a set of Yolk tools: a
+  value for a server built per request, an Effect (run on every list and call) for a shared one.
+  `McpRequestContext` is all it knows of the request. It lists no `outputSchema`: official clients
+  then require matching `structuredContent` on every result and refuse a pause.
+- Arguments are checked against the listed input schema (`src/server/arguments.ts`) before the host
+  is asked anything, on every round and for every kind of tool. Effect checks none for a tool
+  source. The validator is `@cfworker/json-schema` as `@modelcontextprotocol/server` bundles it (its
+  only use of that package): an interpreter, because workerd allows no code generation. It writes on
+  the schema it reads, so it gets a copy. Tests: `test/server/arguments.test.ts`.
+- `handleMcpHttpRequest` (`src/server/http.ts`) builds a server for one web request and closes it.
+  It exists because Effect serves 2025-era versions only inside a session it holds in memory: a
+  legacy request opens one in its own server, uses it, and its id never leaves. Everything it adds
+  to `McpServer.layerHttp` is a gap in Effect: `413` over `maxRequestBodySize` (Effect: `200` with a
+  parse error), `500` naming an unusable bound, `listChanged: false` at a legacy `initialize`
+  (nothing is ever sent, and a client that believes otherwise may reconnect and relist), and origins
+  allowed by hostname.
+- No tool outlives `handleMcpHttpRequest`'s Effect, whose caller may close a request layer when it
+  returns: an SSE answer (a tool that reports progress) is read to its end first, and a cancelled
+  call (an aborted `request.signal`, or the host's interruption) is interrupted and its finalizers
+  awaited. Tests: `test/server/server.test.ts`, `test/server/interop.test.ts`.
+- A tool that dies answers an error result without the cause, which is logged and reported.
 - Server approvals and elicited tools (`src/server/approval.ts`, forms in `src/server/form.ts`):
   `McpServerTool` is `McpServerDirectTool | McpServerApprovalTool | McpServerElicitedTool`
   (discriminated by `approval` / `prompt`; "asking" tools are the last two). An approval tool is an
@@ -93,32 +88,28 @@
   (`mcpFormFieldBrand`, forms `mcpServerFormBrand`); every form lists `required`. A form built from
   bad data (repeated option values, defaults the field would not accept, `maxItems` out of range, a
   `__proto__` key) carries `problems`, and `elicitedPrompt` fails with them before anything is
-  signed. An asking tool answers its first call with an MRTR `InputRequiredResult` (one form
-  elicitation under `approvalInputKey`) and a `requestState` minted by the SDK's
-  `createRequestStateCodec` (HMAC, TTL, bound to the server `name`, the host's `approvals.principal`
-  and the method; payload: tool, `mcpArgumentsDigest` of the arguments, `formDigest` of the prompt's
-  message and form, a fresh `elicitationId`). The prompt is rebuilt every round (so hosts must build
-  it deterministically, decline and cancel rounds included): an accept whose `formDigest` no longer
-  matches answers `changedPromptMessage`, and a prompt over `mcpServerMaxPromptBytes` answers
-  `oversizedPromptMessage` (never cut). The handler verifies the state itself (no
-  `ServerOptions.requestState.verify` hook), so a state that fails verification, belongs to another
-  tool or arguments, comes without a decision, or accepts an answer that does not fit the form asks
-  again instead of answering the SDK's `-32602`; only a fitting `accept` runs `execute` (approval
-  tools get `{ approvalId }`, the `elicitationId`). Once-only is the host's (key it on that id). A
-  direct tool refuses a call that carries a `requestState` or an `approvalInputKey` answer
-  (`answersApproval`, `staleApprovalMessage`): the host's policy changed since the prompt, and a
-  decline or replayed accept must not run as a plain call. Requests that do not declare form
-  elicitation in their envelope get a tool error result (not `-32021`: the agent reads why nothing
-  ran) before anything is signed. Asking tools are registered only on `modern` factory instances
-  with `approvals`: the stateless legacy fallback builds one instance per request and holds no
-  initialize-declared capabilities, and `completedExchange` buffers SSE answers to their end, so the
-  SDK's legacy shim could never deliver a pushed elicitation. The header-less JSON path neither
-  lists nor runs them. Configuration that cannot be used (a key under 32 bytes, an empty principal,
-  a non-positive or fractional `ttlSeconds`) leaves them listed, answering an error result that
-  names the field. Tool `annotations` (and `title`) are listed on both paths. Tests:
-  `test/server/approval.test.ts` (including SDK-routed 2025-era requests and the real resumable
-  client against this server) and `test/server/elicitation.test.ts` (forms, changed and oversized
-  prompts, a multi-select through the resumable client); shared builders in
+  signed. An asking tool answers its first call with Effect's `InputRequired` (one form elicitation
+  under `approvalInputKey`) and a `requestState` minted by `makeStateCodec` (`src/server/state.ts`:
+  HMAC on Effect's `Mac`, expiry on its `Clock`; bound to `approvals.serverName`,
+  `approvals.principal` and the method; payload: tool, `mcpArgumentsDigest` of the arguments,
+  `formDigest` of the prompt's message and form, a fresh `elicitationId`). The prompt is rebuilt
+  every round (so hosts must build it deterministically, decline and cancel rounds included): an
+  accept whose `formDigest` no longer matches answers `changedPromptMessage`, and a prompt over
+  `mcpServerMaxPromptBytes` answers `oversizedPromptMessage` (never cut). A state that fails
+  verification, belongs to another tool or arguments, comes without a decision, or accepts an answer
+  that does not fit the form asks again instead of answering an error; only a fitting `accept` runs
+  `execute` (approval tools get `{ approvalId }`, the `elicitationId`). Once-only is the host's (key
+  it on that id). A direct tool refuses a call that carries a `requestState` or an
+  `approvalInputKey` answer (`answersApproval`, `staleApprovalMessage`): the host's policy changed
+  since the prompt, and a decline or replayed accept must not run as a plain call. Requests that do
+  not declare form elicitation get a tool error result (not Effect's `-32021`: the agent reads why
+  nothing ran) before anything is signed. Asking tools are listed only on `2026-07-28` requests with
+  `approvals`: an earlier client cannot bring its answer back to the call. Called without being
+  listed, they answer why nothing ran. Configuration that cannot be used (a key under 32 bytes, an
+  empty principal, a non-positive or fractional `ttlSeconds`) leaves them listed, answering an error
+  result that names the field. Tests: `test/server/approval.test.ts` (including 2025-era requests
+  and the real resumable client against this server) and `test/server/elicitation.test.ts` (forms,
+  changed and oversized prompts, a multi-select through the resumable client); shared builders in
   `test/server/mcp-requests.ts`.
 - `toolCallResultToToolResult` keeps a remote error result's structured content that decodes as
   Yolk's input-required marker (ADR 0014) under `remoteStructuredContent`: a remote server never
@@ -129,28 +120,27 @@
   `Resume({ roundId, inputRequired, responses, approvalId })` and answers the remote
   `McpToolCallOutcome`. `clientElicitation` is true only on a modern request declaring form
   elicitation with approvals configured (hosts opt the remote call into elicitation only then). A
-  remote pause is answered as this server's `InputRequiredResult` (the remote forms, typed again
-  with the SDK's `isSpecType.ElicitRequestFormParams`) under a `requestState` signed by
-  `forwardCodec` (the approvals key; binding adds `\0forward`; signed, not encrypted), holding tool,
-  arguments digest, the pause's `roundId` and `expiresAtMs` (`Configured.ttlSeconds` after it was
-  forwarded), the approval id and the pause, bounded by `mcpForwardMaxStateBytes`. A new pause's
-  `roundId` (`newRoundId`) is the digest of its origin (the `approvalId`, or the `roundId` it
-  resumed) and the pause (forms, remote `requestState`, binding; not `tool`), hashed as canonical
-  JSON (keys sorted at every level, so a host's store may reorder them), so a host that answers a
-  retried accept or `Resume` with its stored outcome forwards that pause again in the same round. A
-  replay is accepted only while its origin (the approval or round state) is still valid, and the
-  replayed pause then gets a fresh expiry. A first round without approval has no once-only key and
-  gets a random one. Only a verified, unexpired state for the same call whose answers fit every form
-  (`toMcpInputResponses`) resumes; otherwise the server asks again under the same `roundId` and
-  expiry. Never a fresh round for one remote pause: that would open a second resume of it (issue
-  #297). A state that does not verify answers `forwardStaleMessage` without calling the remote tool;
-  on an `approval` tool it falls to the approval round, which asks again. With `approval`, the
-  approval round runs first and the forward rounds carry its `approvalId`. `Resume` re-derives
-  `clientElicitation` from the request. Legacy and the header-less JSON path run only `Initial` with
-  `clientElicitation: false`. Once-only resumption is the host's (key on `roundId`). Approval
-  `McpServerPrompt.run` and `McpApprovalRound.Run` answer `McpServerCallOutcome` (a result or an
-  `InputRequiredResult`). Tests: `test/server/forward.test.ts`.
-- Server stdio runner uses Effect `Stdio`; hosts provide the platform layer.
+  remote pause is answered as this server's `InputRequired` (the remote forms, checked with Effect's
+  own schema first: it answers a form it cannot encode with a bare internal error) under a
+  `requestState` signed by `forwardCodec` (the approvals key; binding adds `\0forward`; signed, not
+  encrypted), holding tool, arguments digest, the pause's `roundId` and `expiresAtMs`
+  (`Configured.ttlSeconds` after it was forwarded), the approval id and the pause, bounded by
+  `mcpForwardMaxStateBytes`. A new pause's `roundId` (`newRoundId`) is the digest of its origin (the
+  `approvalId`, or the `roundId` it resumed) and the pause (forms, remote `requestState`, binding;
+  not `tool`), hashed as canonical JSON (keys sorted at every level, so a host's store may reorder
+  them), so a host that answers a retried accept or `Resume` with its stored outcome forwards that
+  pause again in the same round. A replay is accepted only while its origin (the approval or round
+  state) is still valid, and the replayed pause then gets a fresh expiry. A first round without
+  approval has no once-only key and gets a random one. Only a verified, unexpired state for the same
+  call whose answers fit every form (`toMcpInputResponses`) resumes; otherwise the server asks again
+  under the same `roundId` and expiry. Never a fresh round for one remote pause: that would open a
+  second resume of it (issue #297). A state that does not verify answers `forwardStaleMessage`
+  without calling the remote tool; on an `approval` tool it falls to the approval round, which asks
+  again. With `approval`, the approval round runs first and the forward rounds carry its
+  `approvalId`. `Resume` re-derives `clientElicitation` from the request. 2025-era requests run only
+  `Initial` with `clientElicitation: false`. Once-only resumption is the host's (key on `roundId`).
+  Approval rounds and forward rounds answer `McpServerCallOutcome` (a result or an `InputRequired`).
+  Tests: `test/server/forward.test.ts`.
 - Preserve discovered MCP `title`, input/output schemas, and annotations when adapting tools.
 - Typed results (ADR 0013): `mcpToolToToolDef` declares `mcpToolOutputSchema` as
   `ToolDef.outputSchema` (never sent to providers): `{ value, files }`, `value` the server's
@@ -243,7 +233,9 @@
   2026-07-28 form-schema subset (see `toMcpInputResponses`). Form mode only; legacy server-initiated
   elicitation is unsupported (`McpInputRequiredError` `unsupported_era`). Tests:
   `test/client/elicitation.test.ts`.
-- Server maps protocol documents to MCP resource blocks with encoded `file:///...` URIs.
+- Server maps protocol documents and files to MCP resource blocks with encoded `file:///...` URIs
+  (`src/server/content.ts`). Effect's blocks hold bytes, so data that is not base64 leaves as its
+  label.
 - Export normal tool results/content; agent loop/providers stay MCP-agnostic.
 
 ## Conformance cases
@@ -395,7 +387,9 @@
 ## Tests
 
 - Client transport/protocol tests live under `test/client`.
-- Server protocol tests and stdio fixtures live under `test/server`.
+- Server protocol tests and stdio fixtures live under `test/server`. `interop.test.ts` runs the
+  official SDK client and Effect's against the per-request host in both eras, beside a skill;
+  `shared.test.ts` runs one server for many callers.
 - Conformance tests live under `test/conformance`. `replay.test.ts` covers every case through the
   real client, request equality with the fixtures, and the SSE truncate fault. `drills.test.ts`
   holds the disagreement drills (at least one per case) and passing variants of real SDK behaviour
@@ -423,7 +417,7 @@
   answer in its session, and every client-sent response answers such a ping (Effect `Arbitrary`,
   3000 runs by default, `PROPERTY_RUNS` to stress; a sampling test keeps it from holding vacuously).
   `observer.test.ts` covers the header allowlist, session evidence and bodies kept as received.
-  `in-process.test.ts` runs the cases against `makeMcpToolServer` and states which cases do not
+  `in-process.test.ts` runs the cases against `handleMcpHttpRequest` and states which cases do not
   apply. `elicitation-declaration.test.ts` replays the opt-in elicitation case on both eras (exact
   requests), drills a rejected listing, and runs it in-process. `server-ping.test.ts` replays the
   opt-in server ping case (exact requests and MCP headers), drills a rejected or bodied 202, a ping
@@ -431,5 +425,5 @@
   never pings and a modern target, pins the timeout when a server holds the ping's stream open for
   the answer (the bridge buffers), passes other ping ids, and runs the default listing cases against
   the pinging server (`mcp.transport.response-encoding` skips client-sent responses). It does not
-  run in-process: `makeMcpToolServer` is modern and never pings; the emulator's cross-checks cover
-  it.
+  run in-process: `handleMcpHttpRequest` is modern and never pings; the emulator's cross-checks
+  cover it.
