@@ -95,6 +95,8 @@ const packages: ReadonlyArray<PackageManifest> = [
       './r2-storage/conformance',
       './telegram',
       './telegram/conformance',
+      './telegram-account',
+      './telegram-account/mtcute',
       './todoist',
       './todoist/conformance'
     ]
@@ -383,6 +385,8 @@ const main = async () => {
         '@modelcontextprotocol/client': '2.0.0',
         '@modelcontextprotocol/core': '2.0.0',
         '@modelcontextprotocol/server': '2.0.0',
+        // Optional peer of @yolk-sdk/connectors, needed only for ./telegram-account/mtcute.
+        '@mtcute/web': '0.32.9',
         // Optional peer of @yolk-sdk/sandbox, needed only for ./vercel.
         '@vercel/sandbox': '3.9.1',
         // Dependency of @yolk-sdk/vercel-workflows (./cloudflare).
