@@ -52,6 +52,30 @@ const send: McpServerTool = {
     Effect.succeed(ToolResult.make({ toolCallId: call.id, content: 'sent' }))
 }
 
+const outputSchema = {
+  type: 'object',
+  properties: { value: { type: 'string' } },
+  required: ['value']
+}
+
+/** Tools that say what they answer, and answer in text alone: an error, or a host's short cut. */
+const promising = (runs: Array<string>): ReadonlyArray<McpServerTool> => {
+  const execute = (call: ToolCall) =>
+    Effect.sync(() => {
+      runs.push(call.name)
+
+      return ToolResult.make({ toolCallId: call.id, content: 'only text' })
+    })
+
+  const def = (name: string) =>
+    ToolDef.make({ name, description: name, parameters: { type: 'object' }, outputSchema })
+
+  return [
+    { def: def('direct'), execute },
+    { def: def('approved'), approval: { message: () => Effect.succeed('Run?') }, execute }
+  ]
+}
+
 const skill = McpServer.skill({
   uri: 'skill://billing/refunds/SKILL.md',
   files: {
@@ -98,6 +122,36 @@ describe('the official SDK client', () => {
       expect(forms).toHaveLength(era === 'modern' ? 1 : 0)
       await client.close()
       expect(exchanges.every(({ session }) => session === null)).toBe(true)
+    })
+
+    it(`${era}: takes a text-only answer of a tool with an output schema`, async () => {
+      const runs: Array<string> = []
+
+      const offered = mcpServerTools({
+        tools: promising(runs),
+        approvals: { serverName: info.name, key, principal: 'token' }
+      })
+
+      const client = await sdkClient(
+        request =>
+          Effect.runPromise(handleMcpHttpRequest({ ...info, registrations: offered }, request)),
+        era,
+        { onForm: () => undefined }
+      )
+
+      const { tools } = await client.listTools()
+      const names = tools.map(({ name }) => name)
+
+      expect(names).toEqual(era === 'modern' ? ['direct', 'approved'] : ['direct'])
+
+      for (const name of names) {
+        expect(await client.callTool({ name, arguments: {} })).toMatchObject({
+          content: [{ type: 'text', text: 'only text' }]
+        })
+      }
+
+      expect(runs).toEqual(names)
+      await client.close()
     })
 
     it(`${era}: does not keep reconnecting when it wants list changes`, async () => {

@@ -73,8 +73,6 @@ export const errorCallToolResult = (message: string) =>
 
 const decodeInputSchema = Schema.decodeUnknownOption(McpSchema.ToolJson)
 
-const decodeOutputSchema = Schema.decodeUnknownOption(McpSchema.ToolOutputJson)
-
 /** The input schema a tool is listed with and its arguments are checked against. */
 export const toolInputSchema = (def: ToolDef): McpSchema.ToolJson =>
   Option.getOrElse(decodeInputSchema(def.parameters), () => ({
@@ -82,11 +80,14 @@ export const toolInputSchema = (def: ToolDef): McpSchema.ToolJson =>
     additionalProperties: true
   }))
 
+/**
+ * `ToolDef.outputSchema` stays unlisted. An official client refuses a result without a matching
+ * `structuredContent`, also when the tool has run, and Yolk tools may answer in text alone.
+ */
 export const listedTool = (def: ToolDef, annotations: McpServerToolAnnotations | undefined) =>
   new McpSchema.Tool({
     name: def.name,
     description: def.description,
     inputSchema: toolInputSchema(def),
-    outputSchema: Option.getOrUndefined(decodeOutputSchema(def.outputSchema)),
     annotations: annotations === undefined ? undefined : McpSchema.ToolAnnotations.make(annotations)
   })
