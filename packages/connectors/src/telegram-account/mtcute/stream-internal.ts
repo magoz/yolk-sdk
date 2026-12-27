@@ -4,8 +4,8 @@ import { type Context, Data, Effect } from 'effect'
 class BodyBroke extends Data.TaggedError('BodyBroke')<Record<never, never>> {}
 
 /**
- * A body a Worker's RPC can carry, which takes only byte streams. It asks for a part when its
- * reader wants one, and runs `close` once it ended, failed or was cancelled.
+ * A byte stream, the only kind a Worker's RPC can carry. It asks for a part when its reader wants
+ * one, and runs `close` once it ended, failed or was cancelled.
  */
 export const partsBody = <E>(
   next: Effect.Effect<Uint8Array<ArrayBuffer> | undefined, E>,
@@ -24,7 +24,12 @@ export const partsBody = <E>(
             part === undefined
               ? Effect.andThen(
                   close,
-                  Effect.sync(() => controller.close())
+                  Effect.sync(() => {
+                    const waiting = 'byobRequest' in controller ? controller.byobRequest : null
+                    controller.close()
+                    // A reader that brought its own buffer hears of the end only so.
+                    waiting?.respond(0)
+                  })
                 )
               : Effect.sync(() => controller.enqueue(part))
           ),

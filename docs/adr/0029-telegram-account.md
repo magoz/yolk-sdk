@@ -19,15 +19,17 @@ encrypted session over a socket that a client library keeps.
 - **`@yolk-sdk/connectors/telegram-account`** is the contract: Schemas of what an engine is asked
   and answers. It imports only `effect`, so a browser, or a process apart from the engine, can use
   it.
-- **`@yolk-sdk/connectors/telegram-account/mtcute`** is the engine (`makeTelegramAccountEngine`) and
-  the client it opens (`mtcuteTelegram`). A named exception in this package: it holds a protocol
-  client and a connection, not a port a host fills. `@mtcute/web` is an optional peer at one exact
-  version, since stored sessions and `instanceof` checks depend on it. A boundary check keeps it out
-  of every other subpath.
+- **`@yolk-sdk/connectors/telegram-account/mtcute`** is the engine (`makeTelegramAccountEngine`).
+  Its connection stays internal: a host cannot bring another client. A named exception in this
+  package: it holds a protocol client and a connection, not a port a host fills. `@mtcute/web` is an
+  optional peer at one exact version, since stored sessions and `instanceof` checks depend on it. A
+  boundary check keeps it out of every other subpath.
 - **The host keeps the secrets.** A session reaches the whole account, and Telegram has no narrower
   one. The engine asks for a `TelegramAccountStorage`; where it is kept and how it is sealed is the
   host's. No storage, encryption or Durable Object class ships here.
-- **The host runs one engine for an account.** Telegram may end a session used from two places.
+- **The host runs one engine for an account.** Telegram may end a session used from two places. The
+  engine lives as long as the scope it is made in, an unfinished sign-in included, so a host closes
+  that before another takes its place.
 - **The host passes the WASM module**, compiled, and the device's name. The package never imports a
   `.wasm` file, which each bundler takes in its own way.
 - **No connector actions and no agent tools.** What an agent may do with an account, and how a
@@ -45,15 +47,16 @@ Hosts store some values and wait on others, so these change only with a migratio
 them:
 
 - every Schema of the contract: a host may run two versions during a deploy
+- `StoredTelegramAccount`, which a host stores: another form would lose every sign-in
 - the random id made of a send's key: another would send a retried message twice
 - a message's `version`, a reply's `fingerprint` and its quoted words: another would refuse every
   review that is open
-- a file's text is its `caption`, never `text`: an engine of before files would send the text alone
+- a file's text is its `caption`, never `text`: code that knows no files would send the text alone
 
 ## Consequences
 
-- A host checks each `mtcute` upgrade on a real account: sign in, read, open a file, send, edit and
-  delete. No automated test here reaches Telegram.
+- A host checks each `mtcute` upgrade on a real account: open a session the version before saved,
+  sign in anew, read, open a file, send, edit and delete. No automated test here reaches Telegram.
 - Telegram's terms restrict using its data with AI. That is for the host and the account's owner to
   weigh.
 - Incoming messages are not covered: the client asks for no updates.

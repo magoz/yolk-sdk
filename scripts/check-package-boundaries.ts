@@ -496,7 +496,7 @@ const rules: ReadonlyArray<BoundaryRule> = [
   {
     // The optional `mtcute` peer: hosts without a Telegram account do not install it.
     packageDir: 'packages/connectors/src',
-    forbiddenImports: ['@mtcute/'],
+    forbiddenImports: ['@mtcute', '@yolk-sdk/connectors/telegram-account/mtcute'],
     excludedDirs: ['packages/connectors/src/telegram-account/mtcute']
   },
   {

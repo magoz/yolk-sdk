@@ -17,46 +17,62 @@ them.
 | `@yolk-sdk/connectors/telegram-account/mtcute` | The engine and its client, over the optional peer `mtcute` |
 
 ```bash
-pnpm add @yolk-sdk/connectors effect @mtcute/web@0.32.9 @mtcute/wasm@0.32.9
+pnpm add @yolk-sdk/connectors effect
+pnpm add --save-exact @mtcute/web@0.32.9 @mtcute/wasm@0.32.9
 ```
 
-Install exactly the version the package names: stored sessions depend on it.
+Install exactly these versions: stored sessions depend on them. `effect` is a peer, at the minor the
+package names.
 
 ## Run an engine
 
-Run one engine for an account. Telegram may end a session used from two places. A Cloudflare Durable
-Object for each person fits well.
+Make one engine for an account and keep it. Telegram may end a session used from two places, so one
+made for each request signs the person out. A Cloudflare Durable Object for each person fits well.
+
+The engine lives in the scope it is made in. Keep that scope as long as the account's engine, and
+close it before another engine takes the same storage: an unfinished sign-in ends with it.
 
 ```ts
-import { Effect, Scope } from 'effect'
+import type { Effect, Scope } from 'effect'
 import {
   makeTelegramAccountEngine,
-  mtcuteTelegram,
+  type TelegramAccountEngine,
   type TelegramAccountStorage
 } from '@yolk-sdk/connectors/telegram-account/mtcute'
 
-export const makeAccount = (host: {
-  readonly storage: TelegramAccountStorage
-  readonly wasm: WebAssembly.Module
-  readonly setAlarm: (at: number) => Effect.Effect<void>
-  readonly deleteAlarm: Effect.Effect<void>
-}) =>
+declare const storage: TelegramAccountStorage
+declare const wasm: WebAssembly.Module
+declare const setAlarm: (at: number) => Effect.Effect<void>
+declare const deleteAlarm: Effect.Effect<void>
+
+// Run once for an account, in a scope the host closes with it.
+export const account: Effect.Effect<TelegramAccountEngine, never, Scope.Scope> =
   makeTelegramAccountEngine({
-    storage: host.storage,
-    setAlarm: host.setAlarm,
-    deleteAlarm: host.deleteAlarm,
-    open: mtcuteTelegram({ wasm: host.wasm, deviceModel: 'My app' })
-  }).pipe(Scope.provide(Scope.makeUnsafe()))
+    storage,
+    setAlarm,
+    deleteAlarm,
+    client: { wasm, deviceModel: 'My app', systemVersion: 'Cloudflare Workers' }
+  })
 ```
 
 The host brings:
 
-- **`storage`**: a synchronous `TelegramAccountStorage`, for one engine only. It holds the session and
-  the people it saw, with names and phone numbers. The package neither stores nor encrypts it.
 - **`setAlarm` and `deleteAlarm`**: one alarm that runs the engine's `alarm`, after a restart too. It
   clears what an unfinished sign-in left behind.
-- **`wasm`**: `@mtcute/wasm/mtcute.wasm` as a compiled `WebAssembly.Module`.
-- **`deviceModel`**: named in the person's list of devices at Telegram.
+- **`client`**: `@mtcute/wasm/mtcute.wasm` as a compiled `WebAssembly.Module`, and what the person
+  sees in their list of devices at Telegram.
+- **`storage`**: a `TelegramAccountStorage`, synchronous, for one engine only.
+
+The storage holds the session and the people it saw, with names and phone numbers. The package
+neither stores nor encrypts it: seal it. Its rules:
+
+- Every session `openSession` gives shares one store. A sign-in writes its keys through one, and the
+  first read opens another that needs them.
+- After `clearSession`, a session opened before reads nothing and writes nothing. Otherwise an answer
+  still under way brings back what was signed out.
+- `openSession` and a session's `current` never throw. The others may.
+- `account` throws when what is stored cannot be opened, and `clear` works even then: it is the
+  person's way out.
 
 ## Sign in
 
@@ -75,6 +91,10 @@ The person registers an app at [my.telegram.org](https://my.telegram.org) for it
 
 Whoever scans the code signs their own account in to your host, so never log `url`.
 
+After `Expired`, `Start` with `app: null` uses the saved app again. `manage` answers `done`, or why
+not. `done_here_only` after a disconnect means that Telegram did not confirm: tell the person to
+remove the device in Telegram's settings themselves.
+
 ## Read
 
 `read` lists chats, searches and pages through a chat. `download` answers a photo or file as a stream.
@@ -87,12 +107,17 @@ wait. Search finds whole words only.
 from another of its name. `send` takes it back unchanged and refuses (`Changed`) when the chat, the
 account or the message it answers is another by then.
 
-- **`key`** names one send for good. Use the same for every retry: Telegram then sends once.
+- **`key`** names one send for good. Use the same for every retry: Telegram then sends once. Never use
+  it for another message: Telegram answers with the first one, so the new one is lost and you read
+  `Sent`.
 - **`Sent`** has the message. **`Refused`** says that nothing was sent, or with `looked` that Telegram
   refused it and it was not found in the chat. **`Unknown`** may have been sent: never send again
   without asking.
-- A file goes as a stream with its `size`. End the stream early, or with an error, and nothing is
-  sent. An image goes as a `photo`, which Telegram makes smaller, or as a file.
+- **A file** goes as a stream of exactly `size` bytes. One that ends short, goes on past them or errors
+  is not sent. An image goes as a `photo`, which Telegram makes smaller, or as a file.
+- **Wait long enough.** A send takes up to 40 seconds, and one with a file up to 45 more
+  (`telegramAnswerSeconds`, `telegramUploadSeconds`). A host that gives up sooner treats it as
+  `Unknown`.
 
 ## Edit and delete
 

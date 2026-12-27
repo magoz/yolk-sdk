@@ -15,8 +15,6 @@ export type TelegramApp = typeof TelegramApp.Type
 const signIn = { id: Schema.NonEmptyString }
 
 export const TelegramAccountState = Schema.TaggedUnion({
-  /** The host keeps no accounts. An engine never answers it. */
-  Disabled: {},
   /** `failed`: the last sign-in ended by itself, unfinished. */
   Disconnected: { failed: Schema.Boolean },
   /** Telegram's app scans `url` as a QR code. It changes about every 30 seconds. */
@@ -72,9 +70,6 @@ export const TelegramAccountReply = Schema.Literals([
 ])
 
 export type TelegramAccountReply = typeof TelegramAccountReply.Type
-
-/** Whether a sign-in waits on the owner or Telegram, so the page keeps reading it. */
-export const isSigningIn = TelegramAccountState.isAnyOf(['Scan', 'Confirming', 'Password'])
 
 export const TelegramChatKind = Schema.Literals(['person', 'bot', 'group', 'channel', 'saved'])
 
@@ -310,15 +305,15 @@ export const TelegramSendFile = Schema.Struct({
   size: Schema.Int,
   photo: Schema.Boolean,
   caption: Schema.String,
-  /** Ends only if it is what the owner accepted; short of its last bytes, it breaks off. */
+  /** Exactly `size` bytes. One that ends short, goes on past them or errors is not sent. */
   body: Schema.instanceOf(ReadableStream<Uint8Array>)
 })
 
 export type TelegramSendFile = typeof TelegramSendFile.Type
 
 /**
- * A file's text is its `caption`, never `text`: an engine of before files, met during a deploy,
- * passes over keys it does not know and would send the text alone. Without one it sends nothing.
+ * A file's text is its `caption`, never `text`: code that knows no files passes over the key it
+ * does not know, and would send the text alone.
  */
 export const TelegramSend = Schema.Union([
   Schema.Struct({ ...send, file: TelegramSendFile }),

@@ -1,6 +1,7 @@
 import {
   BaseTelegramClient,
   type ICorePlatform,
+  type ITelegramStorageProvider,
   type Message,
   MtPeerNotFoundError,
   networkMiddlewares,
@@ -10,7 +11,12 @@ import {
   WebCryptoProvider
 } from '@mtcute/web'
 import { Effect, Predicate, Stream } from 'effect'
-import { TelegramHistoryStart, type TelegramMessage, type TelegramSearchKind } from '../index.ts'
+import {
+  TelegramHistoryStart,
+  type TelegramMessage,
+  type TelegramSearchKind,
+  type TelegramApp
+} from '../index.ts'
 import {
   NoFile,
   type OpenTelegram,
@@ -46,6 +52,8 @@ export type TelegramClientOptions = {
   readonly wasm: WebAssembly.Module
   /** Named in the owner's list of devices at Telegram, after `mtcute`'s own "mtcute on". */
   readonly deviceModel: string
+  /** What Telegram is told the host runs on, `Cloudflare Workers` say. */
+  readonly systemVersion: string
 }
 
 /**
@@ -106,28 +114,35 @@ const versioned =
       )
     )
 
+/** How `mtcute` is set up. Apart, for its test: a client keeps its options to itself. */
+export const clientOptions = (
+  { deviceModel, systemVersion, wasm }: TelegramClientOptions,
+  { apiHash, apiId }: TelegramApp,
+  storage: ITelegramStorageProvider
+): ConstructorParameters<typeof BaseTelegramClient>[0] => ({
+  apiId,
+  apiHash,
+  storage,
+  crypto: new WebCryptoProvider({ wasmInput: wasm }),
+  platform: platformOf(deviceModel),
+  // Reads only what is asked: no stream of the account's news.
+  updates: false,
+  network: {
+    middlewares: [
+      tellLongPauses,
+      ...networkMiddlewares.basic({ floodWaiter: { maxWait: longestWaitMs } })
+    ]
+  },
+  initConnectionOptions: { appVersion: '1', systemVersion }
+})
+
 export const mtcuteTelegram =
-  ({ deviceModel, wasm }: TelegramClientOptions): OpenTelegram =>
+  (options: TelegramClientOptions): OpenTelegram =>
   (app, storage) =>
     Effect.try({
       try: () =>
         new TelegramClient({
-          client: new BaseTelegramClient({
-            apiId: app.apiId,
-            apiHash: app.apiHash,
-            storage,
-            crypto: new WebCryptoProvider({ wasmInput: wasm }),
-            platform: platformOf(deviceModel),
-            // Reads only what is asked: no stream of the account's news.
-            updates: false,
-            network: {
-              middlewares: [
-                tellLongPauses,
-                ...networkMiddlewares.basic({ floodWaiter: { maxWait: longestWaitMs } })
-              ]
-            },
-            initConnectionOptions: { appVersion: '1', systemVersion: 'Cloudflare Workers' }
-          }),
+          client: new BaseTelegramClient(clientOptions(options, app, storage)),
           disableUpdates: true
         }),
       catch: failure

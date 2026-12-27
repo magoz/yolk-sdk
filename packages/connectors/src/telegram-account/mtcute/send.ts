@@ -23,7 +23,7 @@ const randomIdOf = (key: string) =>
  * Asked once: `mtcute` would ask again by itself after Telegram's own trouble or a short pause, and
  * tell only what the last try was refused. Its connection still repeats a request whose answer was
  * lost on the way: the id keeps that from sending twice, but a repeat that is refused (slow mode,
- * say) hides that the first was taken (`mayBeThere`, `account.ts`).
+ * say) hides that the first was taken (`mayBeThere`, `engine.ts`).
  */
 export const once = { floodSleepThreshold: 0, maxRetryCount: 0, throw503: true }
 

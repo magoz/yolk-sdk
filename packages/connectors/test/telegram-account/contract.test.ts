@@ -6,6 +6,7 @@ import {
   TelegramAccountState,
   TelegramChatKind
 } from '../../src/telegram-account/index.ts'
+import { StoredTelegramAccount } from '../../src/telegram-account/mtcute/index.ts'
 import {
   TelegramAddress,
   TelegramAddressReply,
@@ -117,7 +118,6 @@ const wire: ReadonlyArray<readonly [string, Schema.Decoder<unknown>, ReadonlyArr
     'state',
     TelegramAccountState,
     [
-      tagged('Disabled'),
       tagged('Disconnected', { failed: false }),
       tagged('Scan', { id: 'a', url: 'tg://login?token=a' }),
       tagged('Confirming', { id: 'a' }),
@@ -127,6 +127,7 @@ const wire: ReadonlyArray<readonly [string, Schema.Decoder<unknown>, ReadonlyArr
       tagged('Unreadable')
     ]
   ],
+  ['stored account', StoredTelegramAccount, [{ app, name: 'Eva', expired: false }]],
   [
     'action',
     TelegramAccountAction,

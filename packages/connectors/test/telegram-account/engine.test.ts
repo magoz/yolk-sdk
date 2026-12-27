@@ -1,7 +1,7 @@
 import type { ITelegramStorageProvider } from '@mtcute/web'
 import { assert, describe, expect } from '@effect/vitest'
 import { it } from '@effect/vitest'
-import { Deferred, Effect, Exit, Fiber, Option } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Option, Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { TelegramAccountAction, TelegramAccountState } from '../../src/telegram-account/index.ts'
 import {
@@ -17,7 +17,7 @@ import {
   type TelegramSend,
   TelegramSendReply
 } from '../../src/telegram-account/index.ts'
-import { makeTelegramAccountEngine } from '../../src/telegram-account/mtcute/engine.ts'
+import { engineOver } from '../../src/telegram-account/mtcute/engine.ts'
 import {
   NoFile,
   NotAPhoto,
@@ -90,7 +90,7 @@ const makeFixture = Effect.fnUntraced(function* (
     provider: undefined
   }
 
-  const engine = yield* makeTelegramAccountEngine({
+  const engine = yield* engineOver({
     storage,
     setAlarm: at =>
       Effect.sync(() => {
@@ -413,6 +413,35 @@ describe('telegram account sign-in', () => {
 })
 
 describe('a connected telegram account', () => {
+  it.effect('ends its sign-in with its scope, so none writes beside the next engine', () =>
+    Effect.gen(function* () {
+      const lifetime = yield* Scope.make()
+      const store = emptyStore()
+      const old = yield* makeFixture({ store }).pipe(Scope.provide(lifetime))
+      const scanned = yield* Deferred.make<void>()
+
+      old.telegram.signIn = steps =>
+        steps
+          .scan(url('a'))
+          .pipe(Effect.andThen(Deferred.await(scanned)), Effect.as({ name: 'Eva' }))
+
+      expect(yield* old.engine.manage(actions.Start.make({ app }))).toBe('done')
+      yield* Scope.close(lifetime, Exit.void)
+      expect(old.telegram).toMatchObject({ closed: 1, alarm: undefined })
+      expect(keysOf(store)).toBe(0)
+
+      const next = yield* makeFixture({ store })
+      next.telegram.signIn = steps => steps.scan(url('b')).pipe(Effect.andThen(Effect.never))
+      expect(yield* next.engine.manage(actions.Start.make({ app }))).toBe('done')
+
+      yield* Deferred.succeed(scanned, undefined)
+      yield* settle
+      expect(yield* next.engine.state).toMatchObject({ url: url('b') })
+      expect(keysOf(store)).toBe(1)
+      expect(Option.isNone(store.account)).toBe(true)
+    })
+  )
+
   it.effect('keeps its session through a restart and an alarm', () =>
     Effect.gen(function* () {
       const { connect, store } = yield* makeFixture()

@@ -9,7 +9,8 @@ class FileBroke extends Data.TaggedError('FileBroke')<Record<never, never>> {}
 
 /**
  * `body` for `mtcute`, which locks what it reads and never lets go of it: here its reader is let go
- * with the scope. It also takes a short last part for the end, so a short file breaks off instead.
+ * with the scope. It also takes a short last part for the end, and never asks past the size it was
+ * told. So a short or a longer file breaks off instead, and `whole` reads on to the end.
  */
 const readable = Effect.fnUntraced(function* (body: ReadableStream<Uint8Array>, size: number) {
   const reader = yield* Effect.acquireRelease(
@@ -30,12 +31,14 @@ const readable = Effect.fnUntraced(function* (body: ReadableStream<Uint8Array>, 
 
       received += read.value.byteLength
 
+      if (received > size) return yield* Effect.fail(new FileBroke())
+
       // A byte stream takes no empty part.
       if (read.value.byteLength > 0) return new Uint8Array(read.value)
     }
   })
 
-  return partsBody(next, Effect.void, yield* Effect.context<never>())
+  return { file: partsBody(next, Effect.void, yield* Effect.context<never>()), whole: next }
 })
 
 /**
@@ -47,14 +50,14 @@ export const uploadFile = (
   { body, mimeType, name, photo, size }: TelegramSendFile
 ) =>
   Effect.gen(function* () {
-    const file = yield* readable(body, size)
+    const { file, whole } = yield* readable(body, size)
 
     const { signal } = yield* Effect.acquireRelease(
       Effect.sync(() => new AbortController()),
       controller => Effect.sync(() => controller.abort())
     )
 
-    return yield* Effect.tryPromise({
+    const uploaded = yield* Effect.tryPromise({
       try: () =>
         client.uploadFile({
           file,
@@ -65,6 +68,11 @@ export const uploadFile = (
         }),
       catch: failure
     })
+
+    // Before a send may name it.
+    yield* whole.pipe(Effect.mapError(failure))
+
+    return uploaded
   }).pipe(
     Effect.scoped,
     Effect.map(({ inputFile: file }): tl.TypeInputMedia =>

@@ -694,6 +694,38 @@ describe('emulators import rules', () => {
     write(root, 'packages/emulators/src/router.ts', `export const router = 1\n`)
   }
 
+  it('allows mtcute in connectors only in the Telegram account engine', () => {
+    const root = fixtureDirectory()
+    const engine = 'packages/connectors/src/telegram-account/mtcute'
+
+    write(
+      root,
+      'packages/connectors/package.json',
+      JSON.stringify({
+        name: '@yolk-sdk/connectors',
+        exports: {
+          './telegram-account': { default: './src/telegram-account/index.ts' },
+          './telegram-account/mtcute': { default: './src/telegram-account/mtcute/index.ts' }
+        }
+      })
+    )
+    write(root, `${engine}/index.ts`, "export { tl } from '@mtcute/web'")
+    write(
+      root,
+      'packages/connectors/src/telegram-account/index.ts',
+      "import type { tl } from '@mtcute/web'"
+    )
+    write(
+      root,
+      'packages/connectors/src/telegram/index.ts',
+      "export * from '../telegram-account/mtcute/index.ts'"
+    )
+
+    expect(violationsFor(root, `${engine}/index.ts`)).toEqual([])
+    expect(violationsFor(root, 'packages/connectors/src/telegram-account/index.ts')).toHaveLength(1)
+    expect(violationsFor(root, 'packages/connectors/src/telegram/index.ts')).toHaveLength(1)
+  })
+
   it('forbids @yolk-sdk packages, React, and Next in emulator sources but allows relative imports', () => {
     const root = fixtureDirectory()
 

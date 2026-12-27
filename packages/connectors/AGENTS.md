@@ -31,7 +31,8 @@
     client and its connection. The host still keeps and seals the session. `@mtcute/web` is imported
     there only (`scripts/check-package-boundaries.ts`), at one exact version; check an upgrade on a
     real account. It has no conformance cases and no emulator. The tests in `test/telegram-account/`
-    pin the values hosts store or wait on: a changed pin needs a migration.
+    pin the values hosts store or wait on: a changed pin needs a migration. Its connection
+    (`connection.ts`) is internal: a test's fake goes to `engineOver`.
 - Raw secrets may flow through host-provided Effect services at invocation time, but integrations
   store only opaque credential refs.
 - Provider modules may define vendor mechanics and schemas, not host policy.

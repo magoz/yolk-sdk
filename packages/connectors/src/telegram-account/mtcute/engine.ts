@@ -72,8 +72,7 @@ const uploadTime = `${telegramUploadSeconds} seconds` as const
 const idleTime = '30 seconds'
 
 /**
- * How long a download may hold its connection. Its reader gives up sooner
- * ; this is for one that went away without a word.
+ * How long a download may hold its connection, for a reader that went away without a word.
  */
 const fileTime = '3 minutes'
 
@@ -86,8 +85,8 @@ const shownReplyCharacters = 300
 /** How long a login nobody will use may take to end at Telegram. */
 const leaveTime = '5 seconds'
 
-/** What the engine asks of where it runs. */
-export type TelegramAccountHost = {
+/** What the engine asks of where it runs, and how it connects. */
+export type EngineHost = {
   readonly storage: TelegramAccountStorage
   /**
    * One alarm, which calls the engine's `alarm` at `at`, after a restart too: it clears what an
@@ -244,7 +243,10 @@ const maybeLetIn = (state: SignInState | undefined) =>
  * each connection carries its session, which stores nothing more once cleared
  * (`StoredTelegramSession`), and what an answer changes is checked against that session first.
  */
-export const makeTelegramAccountEngine = Effect.fnUntraced(function* (host: TelegramAccountHost) {
+export const engineOver = Effect.fnUntraced(function* (host: EngineHost) {
+  /** A sign-in ends with it too: it must not write beside the engine that comes after. */
+  const lifetime = yield* Effect.scope
+
   let signIn: SignIn | undefined
   let failed = false
   /** The account is being forgotten: nothing may open its session again. */
@@ -514,7 +516,7 @@ export const makeTelegramAccountEngine = Effect.fnUntraced(function* (host: Tele
       yield* host.setAlarm(Date.now() + signInMs)
       signIn = current
       failed = false
-      current.fiber = yield* Effect.forkDetach(signingIn(current, app, first))
+      current.fiber = yield* Effect.forkIn(signingIn(current, app, first), lifetime)
 
       return yield* Deferred.await(first).pipe(
         Effect.timeoutOrElse({
@@ -723,7 +725,7 @@ export const makeTelegramAccountEngine = Effect.fnUntraced(function* (host: Tele
 
       const late = yield* Effect.sleep(fileTime).pipe(
         Effect.andThen(Effect.uninterruptible(close)),
-        Effect.forkDetach
+        Effect.forkIn(lifetime)
       )
 
       // Not waited for: it may be the one closing.
@@ -1128,7 +1130,7 @@ export const makeTelegramAccountEngine = Effect.fnUntraced(function* (host: Tele
 
   /**
    * One at a time: two of one message would both find it as it was, and one undo the other. One
-   * that waited too long is not made: its asker has gone by then (`telegram-changes.server.ts`).
+   * that waited too long is not made: its asker has gone by then.
    */
   const inTurn = (request: TelegramChange): Effect.Effect<TelegramChangeReply> =>
     Effect.acquireUseRelease(
