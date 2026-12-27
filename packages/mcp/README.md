@@ -97,8 +97,8 @@ const search = Effect.gen(function* () {
 ```
 
 The outcome is `Complete`, with a Yolk `ToolResult`, or `InputRequired`, a paused call
-([below](#calls-that-pause-for-a-person)). Without `timeout` a call may take for as long as it
-takes. A tool that reports its own failure is a `Complete` result with `isError`.
+([below](#calls-that-pause-for-a-person)). How long it may take is `timeout`, which every call names
+(`'Infinity'` included). A tool that reports its own failure is a `Complete` result with `isError`.
 
 A failure is Effect's `McpClientError`; its `reason` says which:
 
@@ -523,34 +523,34 @@ it is built on `effect/ai`. An app that wants the official SDK installs it itsel
 
 ### Client
 
-| Before                                                                                                                 | Now                                                                                             |
-| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `listRemoteMcpServerTools(config, options)`                                                                            | `client.listTools()`, then `resolveMcpTools([{ serverName, tools }])`, inside `layerMcpHttp`    |
-| `listMcpTools(configs)`                                                                                                | `resolveMcpTools` with one entry per server                                                     |
-| `callRemoteMcpServerTool({ config, mcpToolName, params, … })`                                                          | `callMcpTool(client, { server, tool, arguments, toolCallId, … })`, whose outcome may be a pause |
-| `callRemoteMcpServerToolResumable(…)`                                                                                  | the same `callMcpTool`                                                                          |
-| `resumeRemoteMcpServerToolCall({ mcpToolName, params, … })`                                                            | `resumeMcpTool(client, { toolName, arguments, … })`                                             |
-| `McpRemoteServerConfig` (`url`, `headers`; `enabled`)                                                                  | options of `layerMcpHttp`; `enabled` is your own filter                                         |
-| `options.clientInfo`, default `yolk`                                                                                   | `name` and `version` of `layerMcpHttp`, required                                                |
-| `options.timeoutMs`, default 30 s for each request                                                                     | `timeout` of `layerMcpHttp` for connecting and listing (60 s), `timeout` of a call (**none**)   |
-| `options.securityPolicy.allowDevHttpLocalhost`                                                                         | `allowHttpLocalhost`                                                                            |
-| `options.elicitation`                                                                                                  | `capabilities: { elicitation: { form: {} } }` on the connection, `elicitation` on the call      |
-| `options.exposure`                                                                                                     | `exposure` in `resolveMcpTools` or `mcpToolToToolDef`                                           |
-| `options.sdk`, `options.configureClient`                                                                               | gone; use Effect's `McpClient` directly                                                         |
-| `resolved.mcpToolName`, `.title`, `.outputSchema`                                                                      | `resolved.tool.name`, `.title`, `.outputSchema`                                                 |
-| `resolved.annotations?.readOnlyHint`                                                                                   | `mcpToolHints(resolved.tool).readOnlyHint`; `tool.annotations` has defaults filled in           |
-| `mcpToolToToolDef({ tool: McpTool })`                                                                                  | takes Effect's `McpSchema.Tool`                                                                 |
-| `McpError` `cause: 'protocol'`                                                                                         | `McpClientError` `ProtocolError`; `HttpError` with a `code` when it came with another status    |
-| `McpError` `'transport'`                                                                                               | `HttpError` (it has the `status` now) or `TransportError`                                       |
-| `McpError` `'timeout'`                                                                                                 | `TimeoutError`                                                                                  |
-| `McpError` `'validation'`, or a result that breaks its schema                                                          | `ValidationError`                                                                               |
-| `McpError` `'too_large'`                                                                                               | `LimitError`                                                                                    |
-| `McpError` `'security'`, duplicate names                                                                               | `ConfigurationError`                                                                            |
-| `McpInputRequiredError` `malformed`, for an answer that is no pause                                                    | `ValidationError`                                                                               |
-| `error.server`                                                                                                         | not on `McpClientError`; you know which client you called                                       |
-| local servers: `listLocalMcpServerTools`, `./client/node`, …                                                           | Effect's `McpClient.layerStdio`                                                                 |
-| `JsonRpc*`, `Initialize*`, `ToolsCallParams`, `ToolsListResult`, `McpTool`, `make*`, `decode*`, `encodeJsonRpcMessage` | gone; `McpSchema` in `effect/ai`                                                                |
-| `./core`, and the SDK exported from `./client`                                                                         | gone; `McpSchema` in `effect/ai`, or your own dependency on the SDK                             |
+| Before                                                                                                                 | Now                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `listRemoteMcpServerTools(config, options)`                                                                            | `client.listTools()`, then `resolveMcpTools([{ serverName, tools }])`, inside `layerMcpHttp`     |
+| `listMcpTools(configs)`                                                                                                | `resolveMcpTools` with one entry per server                                                      |
+| `callRemoteMcpServerTool({ config, mcpToolName, params, … })`                                                          | `callMcpTool(client, { server, tool, arguments, toolCallId, … })`, whose outcome may be a pause  |
+| `callRemoteMcpServerToolResumable(…)`                                                                                  | the same `callMcpTool`                                                                           |
+| `resumeRemoteMcpServerToolCall({ mcpToolName, params, … })`                                                            | `resumeMcpTool(client, { toolName, arguments, … })`                                              |
+| `McpRemoteServerConfig` (`url`, `headers`; `enabled`)                                                                  | options of `layerMcpHttp`; `enabled` is your own filter                                          |
+| `options.clientInfo`, default `yolk`                                                                                   | `name` and `version` of `layerMcpHttp`, required                                                 |
+| `options.timeoutMs`, default 30 s for each request                                                                     | `timeout` of `layerMcpHttp` for connecting and listing (60 s), `timeout` of a call, **required** |
+| `options.securityPolicy.allowDevHttpLocalhost`                                                                         | `allowHttpLocalhost`                                                                             |
+| `options.elicitation`                                                                                                  | `capabilities: { elicitation: { form: {} } }` on the connection, `elicitation` on the call       |
+| `options.exposure`                                                                                                     | `exposure` in `resolveMcpTools` or `mcpToolToToolDef`                                            |
+| `options.sdk`, `options.configureClient`                                                                               | gone; use Effect's `McpClient` directly                                                          |
+| `resolved.mcpToolName`, `.title`, `.outputSchema`                                                                      | `resolved.tool.name`, `.title`, `.outputSchema`                                                  |
+| `resolved.annotations?.readOnlyHint`                                                                                   | `mcpToolHints(resolved.tool).readOnlyHint`; `tool.annotations` has defaults filled in            |
+| `mcpToolToToolDef({ tool: McpTool })`                                                                                  | takes Effect's `McpSchema.Tool`                                                                  |
+| `McpError` `cause: 'protocol'`                                                                                         | `McpClientError` `ProtocolError`; `HttpError` with a `code` when it came with another status     |
+| `McpError` `'transport'`                                                                                               | `HttpError` (it has the `status` now) or `TransportError`                                        |
+| `McpError` `'timeout'`                                                                                                 | `TimeoutError`                                                                                   |
+| `McpError` `'validation'`, or a result that breaks its schema                                                          | `ValidationError`                                                                                |
+| `McpError` `'too_large'`                                                                                               | `LimitError`                                                                                     |
+| `McpError` `'security'`, duplicate names                                                                               | `ConfigurationError`                                                                             |
+| `McpInputRequiredError` `malformed`, for an answer that is no pause                                                    | `ValidationError`                                                                                |
+| `error.server`                                                                                                         | not on `McpClientError`; you know which client you called                                        |
+| local servers: `listLocalMcpServerTools`, `./client/node`, …                                                           | Effect's `McpClient.layerStdio`                                                                  |
+| `JsonRpc*`, `Initialize*`, `ToolsCallParams`, `ToolsListResult`, `McpTool`, `make*`, `decode*`, `encodeJsonRpcMessage` | gone; `McpSchema` in `effect/ai`                                                                 |
+| `./core`, and the SDK exported from `./client`                                                                         | gone; `McpSchema` in `effect/ai`, or your own dependency on the SDK                              |
 
 What behaves differently:
 

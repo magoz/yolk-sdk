@@ -81,7 +81,7 @@ const registration = (resolved: McpResolvedTool): ToolRegistration<HostContext> 
 const mcpModule: ToolModule<HostContext> = { id: 'mcp-docs', tools: mcpTools.map(registration) }
 ```
 
-A call has no deadline unless you pass `timeout`. Each call here opens a connection of its own; a
+Every call names its `timeout`; none is assumed. Each call here opens a connection of its own; a
 process that lives can keep one open instead.
 
 ## What a call returns

@@ -7,7 +7,7 @@ Breaking: `@yolk-sdk/mcp` is built on Effect's own MCP client and server (`effec
 Client:
 
 - `layerMcpHttp` (or `connectMcp`) gives Effect's `McpClient` in the version the server speaks. `callMcpTool` and `resumeMcpTool` take that client. They replace `listRemoteMcpServerTools`, `callRemoteMcpServerTool`, `callRemoteMcpServerToolResumable` and `resumeRemoteMcpServerToolCall`: list with `client.listTools()`, adapt with `resolveMcpTools`, call with the listed tool.
-- Every call answers `Complete` or `InputRequired`. A call has no deadline unless you pass `timeout` (it was 30 s), and one message is bounded at 16 MiB (`maxMessageBytes`).
+- Every call answers `Complete` or `InputRequired`. Every call names its `timeout` (it was 30 s unless you said otherwise), and one message is bounded at 16 MiB (`maxMessageBytes`).
 - Failures are Effect's `McpClientError` with a typed `reason`; `McpError` is gone. An answer that is no valid pause is a `ValidationError`, no longer an `McpInputRequiredError`.
 - `mcpToolHints(tool)` answers the four hints as the server sent them. Effect's `tool.annotations` has defaults filled in: do not read "not said" from it.
 - An output schema that cannot be read is logged and the answer accepted, instead of failing the call before it is sent.

@@ -41,8 +41,8 @@ type CallOptions = {
   readonly files?: McpResultFileSink | undefined
   /** Stores the files that stay in the answer; without it, the ambient `ToolFileCapture`. */
   readonly fileCapture?: ToolFileCapture['Service'] | undefined
-  /** Without it, a call may take for as long as it takes. */
-  readonly timeout?: Duration.Input | undefined
+  /** How long the call may take. Its host says, `'Infinity'` included: none is assumed. */
+  readonly timeout: Duration.Input
 }
 
 export type McpCallInput = CallOptions & { readonly tool: McpSchema.Tool }
