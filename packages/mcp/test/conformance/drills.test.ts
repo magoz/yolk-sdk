@@ -92,6 +92,15 @@ const unsupportedVersion = (data?: object) => {
   })
 }
 
+/** The same exchange as one request later on its connection. */
+const oneIdLater = (exchange: WireExchange): WireExchange =>
+  JSON.parse(
+    JSON.stringify(exchange).replaceAll(
+      /(\\?"id\\?":)(\d+)/g,
+      (_, name: string, id: string) => `${name}${Number(id) + 1}`
+    )
+  )
+
 /** The default absent tool, listed plainly. */
 const plainAbsentTool = { name: 'yolk_conformance_absent', inputSchema: { type: 'object' } }
 
@@ -231,16 +240,14 @@ describe('mcp.negotiation.era (by the rules of the official client)', () => {
       yield* passAgainst(
         mcpNegotiationEraCase,
         drillFixture('mcp.negotiation.era', 'modern', [
-          { ...discover, response: unsupportedVersion({ supported: ['2026-07-28'] }) },
           {
             ...discover,
-            // Asked on a connection of its own, so its ids start again.
-            response: jsonResult(
-              mcpConformanceDiscoverRequestId,
-              mcpConformanceModernDiscoverResult
-            )
+            response: unsupportedVersion({
+              requested: '2026-07-28',
+              supported: ['2026-07-28']
+            })
           },
-          ...rest
+          ...[discover, ...rest].map(oneIdLater)
         ]),
         'modern',
         { ledger }

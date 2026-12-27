@@ -21,8 +21,12 @@ const requestOf = async (request: Request) => {
     : HttpClientRequest.bodyUint8Array(empty, body, 'application/json')
 }
 
-/** Lists the tools of `url` as the official client does, in the version it negotiates. */
-export const officialListing = (url: string, layer: Layer.Layer<HttpClient.HttpClient>) =>
+/** Uses the official client on `url`, in the version it negotiates. */
+const withOfficialClient = <A>(
+  url: string,
+  layer: Layer.Layer<HttpClient.HttpClient>,
+  use: (client: Client) => Promise<A>
+) =>
   Effect.tryPromise(async () => {
     const client = new Client(
       { name: 'official', version: '0' },
@@ -51,9 +55,24 @@ export const officialListing = (url: string, layer: Layer.Layer<HttpClient.HttpC
       { timeout: 5_000 }
     )
 
-    const { tools } = await client.listTools()
+    const used = await use(client)
 
     await client.close()
 
-    return tools
+    return used
+  })
+
+export const officialListing = (url: string, layer: Layer.Layer<HttpClient.HttpClient>) =>
+  withOfficialClient(url, layer, async client => (await client.listTools()).tools)
+
+/** Lists the tools of `url`, then calls `name`. */
+export const officialCall = (
+  url: string,
+  layer: Layer.Layer<HttpClient.HttpClient>,
+  name: string
+) =>
+  withOfficialClient(url, layer, async client => {
+    await client.listTools()
+
+    return client.callTool({ name, arguments: {} })
   })

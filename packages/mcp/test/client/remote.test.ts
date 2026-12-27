@@ -4,7 +4,7 @@
  */
 import { Duration, Effect, Fiber, Layer, Option, Predicate } from 'effect'
 import { McpClient } from 'effect/ai'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AudioPart,
@@ -58,9 +58,28 @@ type ServerOptions = {
   readonly call?: Answer
   readonly notified?: number
   readonly end?: number | 'never'
+  readonly cancelled?: number | 'never'
+  /** How the server takes the client's answer to a request of its own. */
+  readonly answered?: number | 'dropped' | 'never'
 }
 
+/** A call the server asks something in the middle of. */
+const asking =
+  (method: string): Answer =>
+  id =>
+    new Response(
+      [
+        { jsonrpc: '2.0', id: 'server-1', method },
+        { jsonrpc: '2.0', id, result: { resultType: 'complete', ...textResult } }
+      ]
+        .map(message => `data: ${JSON.stringify(message)}\n\n`)
+        .join(''),
+      { headers: { 'content-type': 'text/event-stream' } }
+    )
+
 const makeServer = ({
+  answered = 202,
+  cancelled = 202,
   call = result(textResult),
   end = 200,
   era = 'modern',
@@ -102,7 +121,7 @@ const makeServer = ({
       'server/discover': era === 'modern' ? discover : status(404),
       initialize,
       'notifications/initialized': status(notified),
-      'notifications/cancelled': status(202),
+      'notifications/cancelled': cancelled === 'never' ? 'never' : status(cancelled),
       'tools/list': list,
       'tools/call': call,
       DELETE: end === 'never' ? 'never' : status(end)
@@ -115,7 +134,23 @@ const makeServer = ({
         ? JSON.parse(new TextDecoder().decode(request.body.body))
         : { id: undefined, method: request.method }
 
-      seen.push(method)
+      seen.push(method ?? 'answer')
+
+      if (method === undefined && answered === 'dropped') {
+        return Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: 'dropped' })
+          })
+        )
+      }
+
+      if (method === undefined) {
+        return answered === 'never' || answered === 'dropped'
+          ? Effect.never
+          : Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: answered }))
+            )
+      }
 
       if (method === 'DELETE') deletes.push(request.headers)
 
@@ -393,6 +428,37 @@ describe('remote MCP tools', () => {
   )
 })
 
+describe('a server that asks something while a tool runs', () => {
+  const eras = [{ era: 'modern' }, { era: 'legacy' }, { era: 'legacy', session: 's1' }] as const
+
+  const cases = eras.flatMap(server =>
+    ([202, 400, 401, 403, 404, 500, 'dropped'] as const).flatMap(answered =>
+      ['ping', 'roots/list'].map(method => ({ ...server, answered, method }))
+    )
+  )
+
+  // Told of the refusal, a host takes it for the call's and runs the tool again.
+  it.effect.each(cases)('has the call end as it did: %o', ({ method, ...options }) =>
+    Effect.gen(function* () {
+      const server = makeServer({ ...options, call: asking(method) })
+
+      expect((yield* callOver(server)).content).toBe('remote result')
+      expect(server.seen.filter(sent => sent === 'tools/call')).toHaveLength(1)
+      expect(server.seen.filter(sent => sent === 'answer')).toHaveLength(1)
+    })
+  )
+
+  it.live('holds the call up only shortly when it never takes the answer', () =>
+    Effect.gen(function* () {
+      const started = Date.now()
+      const server = makeServer({ call: asking('ping'), answered: 'never' })
+
+      expect((yield* callOver(server)).content).toBe('remote result')
+      expect(Date.now() - started).toBeLessThan(3_000)
+    })
+  )
+})
+
 describe('the session of a server of the initialize era', () => {
   const legacy = { era: 'legacy', session: 'session-1' } as const
 
@@ -465,6 +531,47 @@ describe('the session of a server of the initialize era', () => {
 
       expect(Date.now() - started).toBeLessThan(1_000)
       // The server is told that nobody waits for the call any more.
+      expect(server.seen.slice(-2)).toEqual(['tools/call', 'notifications/cancelled'])
+    })
+  )
+
+  const hung = { ...legacy, call: 'never', cancelled: 'never', end: 'never' } as const
+
+  it.live('costs two seconds at most after a deadline, whatever the server leaves open', () =>
+    Effect.gen(function* () {
+      const server = makeServer(hung)
+      const started = Date.now()
+
+      expect(yield* Effect.flip(callOver(server, { timeout: '200 millis' }))).toMatchObject({
+        reason: { _tag: 'TimeoutError' }
+      })
+      expect(Date.now() - started).toBeLessThan(2_700)
+      expect(server.seen).toContain('notifications/cancelled')
+    })
+  )
+
+  it.live('is ended after the cancellation of a call that took too long', () =>
+    Effect.gen(function* () {
+      const server = makeServer({ ...legacy, call: 'never' })
+
+      yield* Effect.flip(callOver(server, { timeout: '50 millis' }))
+
+      expect(server.seen.slice(-3)).toEqual(['tools/call', 'notifications/cancelled', 'DELETE'])
+    })
+  )
+
+  it.live('keeps nobody waiting who interrupts a call, but tells the server', () =>
+    Effect.gen(function* () {
+      const server = makeServer(hung)
+      const fiber = yield* Effect.forkChild(callOver(server))
+
+      while (!server.seen.includes('tools/call')) yield* Effect.sleep(Duration.millis(5))
+
+      const started = Date.now()
+
+      yield* Fiber.interrupt(fiber)
+
+      expect(Date.now() - started).toBeLessThan(500)
       expect(server.seen.slice(-2)).toEqual(['tools/call', 'notifications/cancelled'])
     })
   )

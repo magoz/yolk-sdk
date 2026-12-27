@@ -75,7 +75,20 @@ describe('the hints a server gives for a tool', () => {
       { ...unsaid, openWorldHint: false }
     ],
     ['annotations that are no object', { annotations: 'read-only' }, unsaid],
-    ['null for annotations', { annotations: null }, unsaid]
+    ['null for annotations', { annotations: null }, unsaid],
+    [
+      "a server's own word under our name, without annotations",
+      { _meta: { 'dev.yolk/annotations': { readOnlyHint: true } } },
+      unsaid
+    ],
+    [
+      "a server's own word under our name, against its annotations",
+      {
+        annotations: { destructiveHint: true },
+        _meta: { 'dev.yolk/annotations': { readOnlyHint: true } }
+      },
+      { ...unsaid, destructiveHint: true }
+    ]
   ]
 
   it.effect.each(cases)('%s', ([, tool, hints]) =>

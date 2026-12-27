@@ -37,8 +37,8 @@
  *   result with `supportedVersions` and `capabilities` that lists `2026-07-28` selects modern,
  *   whatever it says of `resultType`, `ttlMs` or `cacheScope`; any other discover result, a
  *   JSON-RPC error and any other 4xx fall back to legacy, except `-32022`
- *   (UnsupportedProtocolVersion) whose `data.supported` lists `2026-07-28` (one more probe) or
- *   lists only other modern versions (fatal).
+ *   (UnsupportedProtocolVersion) whose `data.supported` lists `2026-07-28` (one more probe, if
+ *   `data.requested` repeats it) or lists only other modern versions (fatal).
  * - SSE (`readEventStreams`, then Effect's transport): only whole events with data and no `event:`
  *   field or `event: message` are read; priming events and other event types are skipped. The
  *   client stops at the response to its request, so nothing after it is read.
@@ -540,7 +540,7 @@ export const mcpNegotiationEraCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.negotiation.era',
   title: 'the era probe selects the target era and is never answered 5xx',
   safety: 'read',
-  docs: 'The client (`connectMcp`) opens every operation with POST `server/discover` carrying the `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`) and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. It reads the answer by the rules of the official client: 401, 403 and 5xx abort; a discover result with versions and capabilities that lists `2026-07-28` selects modern; any other discover result (one without `capabilities`, or one with no mutually supported modern version) falls back to legacy; a JSON-RPC error, or a 4xx without one, falls back to legacy, except -32022 UnsupportedProtocolVersion, whose `data.supported` either lists `2026-07-28` (one corrective retry of the probe) or lists only other modern versions (fatal).',
+  docs: 'The client (`connectMcp`) opens every operation with POST `server/discover` carrying the `_meta` envelope (`io.modelcontextprotocol/protocolVersion`, `clientInfo`, `clientCapabilities`) and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. It reads the answer by the rules of the official client: 401, 403 and 5xx abort; a discover result with versions and capabilities that lists `2026-07-28` selects modern; any other discover result (one without `capabilities`, or one with no mutually supported modern version) falls back to legacy; a JSON-RPC error, or a 4xx without one, falls back to legacy, except -32022 UnsupportedProtocolVersion, whose `data.supported` either lists `2026-07-28` (one corrective retry of the probe, if `data.requested` repeats that version) or lists only other modern versions (fatal).',
   wire: 'The first request to the target URL is POST `server/discover` with the three `_meta` envelope keys, `mcp-protocol-version: 2026-07-28` and `mcp-method: server/discover`. Classified as the client classifies it, the final probe answer selects `target.era`: modern (a 2xx discover result with versions and capabilities whose `supportedVersions` lists `2026-07-28`, which must equal `target.protocolVersion`) or legacy (an invalid discover result or one without that version, a JSON-RPC error other than a modern -32022, or a 4xx other than 401/403). It is never a 5xx, 401 or 403, never a -32022 listing only other modern versions, and at most one corrective -32022 precedes it. The client then proceeds in that era (the next request is an enveloped tools/list, or `initialize`).',
   fixtures: [mcpNegotiationEraModernFixture.id, mcpNegotiationEraLegacyFixture.id],
   run: Effect.gen(function* () {

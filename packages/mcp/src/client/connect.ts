@@ -1,22 +1,12 @@
-import {
-  ByteSize,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Match,
-  Option,
-  Predicate,
-  Ref,
-  Struct
-} from 'effect'
+import { ByteSize, Effect, Layer, Match, Option, Predicate, Ref, type Scope, Struct } from 'effect'
 import * as Schema from 'effect/Schema'
 import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
-import { HttpClient, HttpClientError, HttpClientRequest } from 'effect/http'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import { withBody } from './response-body.ts'
 import { CallResultFiles } from './result-files.ts'
 import { nameLimit, readEventStreams } from './event-streams.ts'
-import { keepSentAnnotations } from './tool-hints.ts'
+import { readable } from './readable.ts'
+import { unawaited } from './unawaited.ts'
 
 /** What `McpClient.layerHttp` takes, without the protocol: that is what this module finds out. */
 export type McpConnectOptions = Omit<Parameters<typeof McpClient.layerHttp>[0], 'protocol'> & {
@@ -24,68 +14,33 @@ export type McpConnectOptions = Omit<Parameters<typeof McpClient.layerHttp>[0], 
   readonly allowHttpLocalhost?: boolean | undefined
 }
 
-type Protocol = McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>
-
 const modern = McpProtocol.v2026_07_28
 
-/** The newest version offered to a server of the `initialize` era; it may answer an older one. */
-const newestLegacy = McpProtocol.v2025_11_25
+/**
+ * Every server of the `initialize` era is served with this one: its schemas take what the earlier
+ * versions hold, and content those did not have yet (`resource_link`) that servers send anyway.
+ */
+const legacy = McpProtocol.v2025_11_25
 
 /**
- * The protocol to go on in, by the version a server answers. Effect's client has none of 2024.
- * Servers that still name one over Streamable HTTP are common, and what they speak is
- * `2025-03-26`, so they get that, as the official client serves them.
+ * The versions such a server may answer, and the client's name for each. Effect has none of 2024:
+ * servers that still name one over Streamable HTTP are common, and what they speak is
+ * `2025-03-26`, so they are served as that, as the official client does.
  */
-const olderProtocols: ReadonlyMap<string, Protocol> = new Map<string, Protocol>([
-  ['2025-06-18', McpProtocol.v2025_06_18],
-  ['2025-03-26', McpProtocol.v2025_03_26],
-  ['2024-11-05', McpProtocol.v2025_03_26],
-  ['2024-10-07', McpProtocol.v2025_03_26]
+const legacyVersions: ReadonlyMap<string, McpClient.ProtocolVersion> = new Map([
+  ['2025-11-25', '2025-11-25'],
+  ['2025-06-18', '2025-06-18'],
+  ['2025-03-26', '2025-03-26'],
+  ['2024-11-05', '2025-03-26'],
+  ['2024-10-07', '2025-03-26']
 ])
 
 /** Every version a server of the `initialize` era may answer. */
-export const legacyProtocolVersions: ReadonlyArray<string> = [
-  newestLegacy.protocolVersion,
-  ...olderProtocols.keys()
-]
+export const legacyProtocolVersions: ReadonlyArray<string> = [...legacyVersions.keys()]
 
 const versionHeader = 'mcp-protocol-version'
 
 const unsupportedProtocolVersion = -32_022
-
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
-
-const isCacheScope = Schema.is(Schema.Literals(['public', 'private']))
-
-const isMillis = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
-
-/**
- * A discovery whose hints on how long it may be kept are missing or malformed is one that is not
- * kept, and it can be nothing but complete. Effect takes such an answer for no discovery at all,
- * and with it a server of the modern era for an older one. The official client does not.
- */
-const asDiscovery = (response: McpSchema.JsonRpcResponse): McpSchema.JsonRpcResponse => {
-  if (response.error !== undefined || !isObject(response.result)) return response
-
-  const { cacheScope, ttlMs } = response.result
-
-  return {
-    ...response,
-    result: {
-      ...response.result,
-      resultType: 'complete',
-      ttlMs: isMillis(ttlMs) ? ttlMs : 0,
-      cacheScope: isCacheScope(cacheScope) ? cacheScope : 'private'
-    }
-  }
-}
-
-const readable = (method: string) =>
-  Match.value(method).pipe(
-    Match.when('server/discover', () => asDiscovery),
-    Match.when('tools/list', () => keepSentAnnotations),
-    Match.orElse(() => (response: McpSchema.JsonRpcResponse) => response)
-  )
 
 const makeWith = (options: McpConnectOptions, transport: McpClient.Transport) =>
   McpClient.make(options).pipe(
@@ -105,27 +60,8 @@ const decodeInitialized = Schema.decodeUnknownOption(
 const answeredVersion = (response: McpSchema.JsonRpcResponse) =>
   Option.map(decodeInitialized(response), ({ result }) => result.protocolVersion)
 
-/**
- * A server that refuses our version and lists it. The official client asks once more, as the next
- * try may reach another instance. Effect does so only when the refusal also repeats the version.
- */
-const isWorthAnotherTry = ({ reason }: McpClientError.McpClientError) =>
-  Match.value(reason).pipe(
-    Match.tag(
-      'HttpError',
-      'ProtocolError',
-      ({ code, data }) =>
-        code === unsupportedProtocolVersion &&
-        Predicate.hasProperty(data, 'supported') &&
-        Array.isArray(data.supported) &&
-        data.supported.includes(modern.protocolVersion) &&
-        !Predicate.hasProperty(data, 'requested')
-    ),
-    Match.orElse(() => false)
-  )
-
-/** A server of the modern era that lists modern versions, none of them ours. */
-const listsOnlyOtherModernVersions = (data: unknown) =>
+/** A server of the modern era. When it lists our version too, Effect has already asked twice. */
+const listsModernVersions = (data: unknown) =>
   Predicate.hasProperty(data, 'supported') &&
   Array.isArray(data.supported) &&
   data.supported.some(version => Predicate.isString(version) && version >= '2026')
@@ -143,23 +79,22 @@ const isLegacyEraEvidence = ({ reason }: McpClientError.McpClientError) =>
         status !== 401 &&
         status !== 403 &&
         status < 500 &&
-        !(code === unsupportedProtocolVersion && listsOnlyOtherModernVersions(data))
+        !(code === unsupportedProtocolVersion && listsModernVersions(data))
     ),
     Match.tag(
       'ProtocolError',
       ({ code, data }) =>
-        code !== undefined &&
-        !(code === unsupportedProtocolVersion && listsOnlyOtherModernVersions(data))
+        code !== undefined && !(code === unsupportedProtocolVersion && listsModernVersions(data))
     ),
     // An answer that is no valid discovery, or one without a version we share.
     Match.tag('UnsupportedError', 'ValidationError', () => true),
     Match.orElse(() => false)
   )
 
-/** The server's answer to `initialize`, in the version its client is made for. */
-const inVersion = (response: McpSchema.JsonRpcResponse, protocolVersion: string) =>
-  response.error === undefined && isObject(response.result)
-    ? { ...response, result: { ...response.result, protocolVersion } }
+/** The server's answer to `initialize`, in the version Effect's client is made for. */
+const asLegacy = (response: McpSchema.JsonRpcResponse) =>
+  response.error === undefined && Predicate.isReadonlyObject(response.result)
+    ? { ...response, result: { ...response.result, protocolVersion: legacy.protocolVersion } }
     : response
 
 /** Effect's own bound of a message, for when the caller names none. */
@@ -172,108 +107,64 @@ const messageBytes = ({ maxMessageBytes = defaultMaxMessageBytes }: McpConnectOp
     Option.getOrElse(() => 0)
   )
 
-/** How long a closing client waits for the server to end its session. */
-const sessionEndTimeout = Duration.seconds(2)
-
 /**
- * Sends the `DELETE` that ends a session for a short while only, and not at all once the
- * connection is interrupted: that must be over at once, and the server lets the session expire.
- * Effect waits five seconds for it either way.
+ * Connects with `initialize`, in the version the server answers. Effect's client refuses every
+ * answer but the version it asks for, so it is shown that one, and the server the one it named.
  */
-const endSessionsPromptly = (http: HttpClient.HttpClient) =>
+const connectLegacy = (
+  options: McpConnectOptions,
+  closing: Effect.Effect<void, never, Scope.Scope>
+) =>
   Effect.gen(function* () {
-    const interrupted = yield* Ref.make(false)
-
-    const promptly = HttpClient.transform(http, (sent, request) => {
-      if (request.method !== 'DELETE') return sent
-
-      const given = (description: string) =>
-        Effect.fail(
-          new HttpClientError.HttpClientError({
-            reason: new HttpClientError.TransportError({ request, description })
-          })
-        )
-
-      return Effect.flatMap(Ref.get(interrupted), isInterrupted =>
-        isInterrupted
-          ? given('The connection was interrupted')
-          : Effect.timeoutOrElse(sent, {
-              duration: sessionEndTimeout,
-              orElse: () => given('The server did not end the session in time')
-            })
-      )
-    })
-
-    // Finalizers run in reverse, so this one has to be added after the transport's own.
-    const onClose = Effect.addFinalizer(exit => Ref.set(interrupted, Exit.hasInterrupts(exit)))
-
-    return { promptly, onClose }
-  })
-
-/**
- * Connects with `initialize` in the version the server answers. Effect's client takes one version
- * and refuses any other answer, so the first try learns the version, and the second goes on in it
- * with the same answer and session: nothing is sent twice.
- */
-const connectLegacy = (options: McpConnectOptions) =>
-  Effect.gen(function* () {
-    const answer = yield* Ref.make(Option.none<McpSchema.JsonRpcResponse>())
-    const version = Effect.map(Ref.get(answer), Option.flatMap(answeredVersion))
-    const { onClose, promptly } = yield* endSessionsPromptly(yield* HttpClient.HttpClient)
+    const answered = yield* Ref.make(Option.none<string>())
 
     // The transport names the version it was made with. Until one is agreed there is none to
     // name, and a server may refuse one it does not know; from then on it is the one answered.
-    const named = HttpClient.mapRequestEffect(promptly, request =>
+    const named = HttpClient.mapRequestEffect(yield* HttpClient.HttpClient, request =>
       Effect.map(
-        version,
+        Ref.get(answered),
         Option.match({
           onNone: () => HttpClientRequest.removeHeader(request, versionHeader),
-          onSome: answered => HttpClientRequest.setHeader(request, versionHeader, answered)
+          onSome: version => HttpClientRequest.setHeader(request, versionHeader, version)
         })
       )
     )
 
-    const transport = yield* McpClient.http({ ...options, protocol: newestLegacy }).pipe(
+    const transport = yield* McpClient.http({ ...options, protocol: legacy }).pipe(
       Effect.provideService(
         HttpClient.HttpClient,
         readEventStreams(named, { maxEventSize: messageBytes(options), resumes: true })
       )
     )
 
-    yield* onClose
+    yield* closing
 
-    const initialize = (message: McpSchema.JsonRpcRequest, { protocolVersion }: Protocol) =>
-      Effect.flatMap(
-        Ref.get(answer),
-        Option.match({
-          onNone: () =>
-            Effect.tap(transport.request(message), response =>
-              Ref.set(answer, Option.some(response))
-            ),
-          onSome: response => Effect.succeed(inVersion(response, protocolVersion))
-        })
-      )
+    const initialize = (message: McpSchema.JsonRpcRequest) =>
+      Effect.gen(function* () {
+        const response = yield* transport.request(message)
+        const version = answeredVersion(response)
 
-    const connectAs = (protocol: Protocol) =>
-      makeWith(options, {
-        ...transport,
-        protocol,
-        request: (message, tool) =>
-          message.method === 'initialize'
-            ? initialize(message, protocol)
-            : transport.request(message, tool)
+        yield* Ref.set(answered, version)
+
+        return Option.exists(version, name => legacyVersions.has(name))
+          ? asLegacy(response)
+          : response
       })
 
-    return yield* connectAs(newestLegacy).pipe(
-      Effect.catch(error =>
-        Effect.flatMap(version, answered =>
-          Option.match(
-            Option.flatMap(answered, found => Option.fromUndefinedOr(olderProtocols.get(found))),
-            { onNone: () => Effect.fail(error), onSome: connectAs }
-          )
-        )
-      )
+    const client = yield* makeWith(options, {
+      ...transport,
+      request: (message, tool) =>
+        message.method === 'initialize' ? initialize(message) : transport.request(message, tool)
+    })
+
+    const protocolVersion = Option.flatMap(yield* Ref.get(answered), version =>
+      Option.fromUndefinedOr(legacyVersions.get(version))
     )
+
+    return {
+      ...client,
+      protocolVersion: Option.getOrElse(protocolVersion, () => client.protocolVersion)
+    }
   })
 
 const localHosts: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -321,7 +212,7 @@ const streamCallFiles = (http: HttpClient.HttpClient) =>
 export const connectMcp = (options: McpConnectOptions) =>
   Effect.gen(function* () {
     yield* checkUrl(options)
-    const http = yield* HttpClient.HttpClient
+    const { client, onClose } = yield* unawaited(yield* HttpClient.HttpClient)
 
     const connectModern = Effect.gen(function* () {
       const answers = yield* HttpClient.HttpClient
@@ -337,11 +228,10 @@ export const connectMcp = (options: McpConnectOptions) =>
     })
 
     return yield* connectModern.pipe(
-      Effect.catchIf(isWorthAnotherTry, () => connectModern),
       Effect.catchIf(isLegacyEraEvidence, () =>
-        connectLegacy(Struct.omit(options, ['capabilities']))
+        connectLegacy(Struct.omit(options, ['capabilities']), onClose)
       ),
-      Effect.provideService(HttpClient.HttpClient, streamCallFiles(http))
+      Effect.provideService(HttpClient.HttpClient, streamCallFiles(client))
     )
   })
 

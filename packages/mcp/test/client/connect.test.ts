@@ -160,7 +160,7 @@ describe('connecting in the version a server speaks', () => {
         asked += 1
 
         return asked === 1
-          ? error(-32_022, { supported: ['2026-07-28'] }, 400)(id)
+          ? error(-32_022, { requested: '2026-07-28', supported: ['2026-07-28'] }, 400)(id)
           : discovery(['2026-07-28'])(id)
       })
 

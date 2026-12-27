@@ -597,7 +597,7 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
   }
 
   it.effect(
-    'pingAnswerRejected fails every case on the pinging server; none forwards a call',
+    'pingAnswerRejected fails the ping case and every calling case; none forwards a call',
     () =>
       Effect.gen(function* () {
         const knobs: McpEmulatorDrills = { pingAnswerRejected: true }
@@ -623,11 +623,18 @@ describe('the opt-in server ping (seed legacyInitialize: server-ping)', () => {
           'expected the server to accept the answer to ping 1 with 202 and an empty body'
         )
 
-        // Effect's client takes the refusal for an answer to the request the ping came with. The
-        // credential case gets its 401 before anything pings.
-        for (const result of others) {
-          if (result.id === 'mcp.auth.rejected') expect(result.status).toBe('passed')
-          else expect(result.failure?.message, result.id).toContain('MCP HTTP status 400')
+        // What becomes of its answer to a ping changes nothing for the client, so the rest passes,
+        // but the call gate forwards no call after an exchange it cannot account for.
+        const refused = others.filter(({ failure }) => failure !== undefined)
+
+        expect(refused.map(({ id }) => id).toSorted()).toEqual([
+          'mcp.errors.unknown-tool',
+          'mcp.tools.call-read',
+          'mcp.tools.call-tool-error'
+        ])
+
+        for (const { failure, id } of refused) {
+          expect(failure?.message, id).toContain('precondition')
         }
 
         // Without the seed nothing pings, so the knob changes no default legacy case.

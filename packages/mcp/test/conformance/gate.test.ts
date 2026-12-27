@@ -553,13 +553,10 @@ describe('a server ping during initialize (#382)', () => {
     readonly label: string
     readonly callInitialize?: WireResponse
     readonly callAnswer?: ServerAnswer
-    /** The client fails on its own, before the gate is asked. */
-    readonly fails?: 'HttpError' | 'TransportError'
   }> = [
     {
       label: 'the server rejects the answer to its ping (400)',
-      callAnswer: answerWith(400),
-      fails: 'HttpError'
+      callAnswer: answerWith(400)
     },
     {
       label: 'the server answers the ping answer 202 with a body',
@@ -567,8 +564,7 @@ describe('a server ping during initialize (#382)', () => {
     },
     {
       label: 'the answer never reaches the server (no status)',
-      callAnswer: transportFailure,
-      fails: 'TransportError'
+      callAnswer: transportFailure
     },
     {
       label: 'the ping carries params',
@@ -589,7 +585,7 @@ describe('a server ping during initialize (#382)', () => {
     }
   ]
 
-  for (const { label, callInitialize, callAnswer, fails } of refusals) {
+  for (const { label, callInitialize, callAnswer } of refusals) {
     it.effect(`refuses with zero forwarded calls when ${label}`, () =>
       Effect.gen(function* () {
         for (const { testCase, fixture } of legacyCalling) {
@@ -602,11 +598,9 @@ describe('a server ping during initialize (#382)', () => {
           expect(Exit.isFailure(exit), testCase.id).toBe(true)
 
           if (Exit.isFailure(exit)) {
-            expect(Cause.squash(exit.cause), testCase.id).toMatchObject(
-              fails === undefined
-                ? { message: refusedMessage('uncertain-exchange') }
-                : { _tag: 'McpClientError', reason: { _tag: fails } }
-            )
+            expect(Cause.squash(exit.cause), testCase.id).toMatchObject({
+              message: refusedMessage('uncertain-exchange')
+            })
           }
 
           // The client still answered the server request of the call operation.
