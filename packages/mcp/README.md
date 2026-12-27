@@ -554,7 +554,7 @@ it is built on `effect/ai`. An app that wants the official SDK installs it itsel
 
 What behaves differently:
 
-- A call has no deadline unless you give one.
+- A call names its `timeout`. It was 30 s when nothing was said.
 - One message is bounded (16 MiB, `maxMessageBytes`). There was no bound.
 - A call takes the listed `tool` and lists nothing itself. Before, each call listed first.
 - An `outputSchema` that cannot be read used to fail the call before it was sent. Now the call is

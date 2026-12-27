@@ -157,6 +157,7 @@ const callOver = (
       tool,
       toolCallId: 'call_1',
       arguments: {},
+      timeout: 'Infinity',
       ...input
     })
 
