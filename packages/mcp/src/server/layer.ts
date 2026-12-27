@@ -4,6 +4,7 @@
  */
 import { Cause, Effect, ErrorReporter, Option } from 'effect'
 import { McpSchema, McpServer } from 'effect/ai'
+import { HttpEffect, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCall, ToolResult } from '@yolk-sdk/agent/protocol'
 import {
   answersApproval,
@@ -23,6 +24,7 @@ import { checkArguments } from './arguments.ts'
 import { callToolResult, errorCallToolResult, listedTool, toolInputSchema } from './content.ts'
 import type { McpServerError } from './errors.ts'
 import { forwardAnswerRound, forwardInitialRound, forwardStaleMessage } from './forward.ts'
+import { mismatchedParameterHeader } from './parameter-headers.ts'
 import type { McpServerTool } from './tools.ts'
 
 /**
@@ -95,6 +97,27 @@ const runCall = <R>(input: {
     : tool.execute(call)
 }
 
+/**
+ * Refuses the request, not the call: a tool source can fail with neither this code nor this
+ * status, so the answer to the request is replaced as it leaves.
+ */
+const refuseHeader = (ctx: McpRequestContext, header: string) => {
+  const message = `The ${header} header does not match the arguments. Nothing ran.`
+
+  return HttpEffect.appendPreResponseHandler(() =>
+    Effect.succeed(
+      HttpServerResponse.jsonUnsafe(
+        {
+          jsonrpc: '2.0',
+          id: ctx.requestId ?? null,
+          error: { code: McpSchema.HEADER_MISMATCH_ERROR_CODE, message }
+        },
+        { status: 400 }
+      )
+    )
+  ).pipe(Effect.as(errorCallToolResult(message)))
+}
+
 const callTool = <R>(
   { approvals, tools }: McpServerToolSet<R>,
   name: string,
@@ -110,6 +133,21 @@ const callTool = <R>(
     yield* Effect.annotateCurrentSpan('gen_ai.tool.name', name)
 
     const call = ToolCall.make({ id: String(ctx.requestId), name, params })
+    const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest)
+
+    if (Option.isSome(http) && servesRounds(ctx)) {
+      const mismatched = mismatchedParameterHeader(
+        toolInputSchema(tool.def),
+        params,
+        http.value.headers
+      )
+
+      if (Option.isSome(mismatched)) {
+        return yield* refuseHeader(ctx, mismatched.value).pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, http.value)
+        )
+      }
+    }
 
     return yield* checkArguments(call, toolInputSchema(tool.def)).pipe(
       Effect.andThen(runCall({ tool, approvals: makeMcpServerApprovals(approvals), call, ctx })),
