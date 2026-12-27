@@ -27,6 +27,11 @@
     secret capabilities that never appear in errors. `TracerPropagationEnabled=false` still records
     `url.full`/`url.query` on client spans, so session requests and requests without `authorization`
     also set `HttpClient.TracerDisabledWhen` (ORed with the host's predicate, never replacing it).
+  - Named exception: `@yolk-sdk/connectors/telegram-account/mtcute` (ADR 0029) holds a protocol
+    client and its connection. The host still keeps and seals the session. `@mtcute/web` is imported
+    there only (`scripts/check-package-boundaries.ts`), at one exact version; check an upgrade on a
+    real account. It has no conformance cases and no emulator. The tests in `test/telegram-account/`
+    pin the values hosts store or wait on: a changed pin needs a migration.
 - Raw secrets may flow through host-provided Effect services at invocation time, but integrations
   store only opaque credential refs.
 - Provider modules may define vendor mechanics and schemas, not host policy.
@@ -82,6 +87,8 @@
 | `r2-storage/conformance`      | Experimental R2 port conformance cases, `R2ConformanceConfig` seeds, synthetic `PortFixture`s, and a plain-JSON bridge                                                                                 |
 | `telegram`                    | Telegram bot send/validate actions and hosted file byte helper                                                                                                                                         |
 | `telegram/conformance`        | Experimental Telegram conformance cases, `TelegramConformanceConfig` seeds, and synthetic replay fixtures                                                                                              |
+| `telegram-account`            | A person's own Telegram account (ADR 0029): Schemas of what its engine is asked and answers; `effect` only                                                                                             |
+| `telegram-account/mtcute`     | Its engine and client over the optional peer `@mtcute/web`; the host brings sealed storage, an alarm and the WASM module                                                                               |
 | `todoist`                     | Todoist project/task/label/comment actions plus API token slot constants                                                                                                                               |
 | `todoist/conformance`         | Experimental Todoist conformance cases, `TodoistConformanceConfig` seeds, and synthetic replay fixtures                                                                                                |
 

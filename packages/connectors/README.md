@@ -51,6 +51,8 @@ Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. I
 | `@yolk-sdk/connectors/r2-storage/conformance`      | Experimental R2 port conformance cases, seed config, synthetic port fixtures, and a plain-JSON bridge                                                     |
 | `@yolk-sdk/connectors/telegram`                    | Telegram bot send/validate actions                                                                                                                        |
 | `@yolk-sdk/connectors/telegram/conformance`        | Experimental Telegram conformance cases, seed config, and synthetic replay fixtures                                                                       |
+| `@yolk-sdk/connectors/telegram-account`            | A person's own Telegram account over MTProto: Schemas of its state, reads, sends and changes                                                              |
+| `@yolk-sdk/connectors/telegram-account/mtcute`     | Its engine and client, over the optional peer `@mtcute/web` (exactly 0.32.9)                                                                              |
 | `@yolk-sdk/connectors/todoist`                     | Todoist project/task/label/comment actions and API token slot constants                                                                                   |
 | `@yolk-sdk/connectors/todoist/conformance`         | Experimental Todoist conformance cases, seed config, and synthetic replay fixtures                                                                        |
 

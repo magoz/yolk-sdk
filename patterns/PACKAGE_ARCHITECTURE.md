@@ -72,10 +72,11 @@ metadata.
   `./google/conformance`, `./kie`, `./kie/conformance`, `./linkedin-search`,
   `./linkedin-search/conformance`, `./microsoft`, `./microsoft/conformance`, `./notion`,
   `./notion/conformance`, `./r2-storage`, `./r2-storage/conformance`, `./telegram`,
-  `./telegram/conformance`, `./todoist`, and `./todoist/conformance`. `./conformance` (experimental)
-  holds conformance/testing-only Effect `HttpClient` bridges to the connector HTTP ports (string,
-  binary read, and binary write with upload sessions) plus a static credential resolver and the
-  `ConformanceCleanupReporter` reference; it is not a production adapter.
+  `./telegram/conformance`, `./telegram-account`, `./telegram-account/mtcute`, `./todoist`, and
+  `./todoist/conformance`. `./conformance` (experimental) holds conformance/testing-only Effect
+  `HttpClient` bridges to the connector HTTP ports (string, binary read, and binary write with
+  upload sessions) plus a static credential resolver and the `ConformanceCleanupReporter` reference;
+  it is not a production adapter.
 - `@yolk-sdk/sandbox` owns sandbox execution plane contracts; `./agent` exports the agent tool,
   `./vercel` exports Vercel provider code, `./cloudflare` exports the Cloudflare Containers adapter
   (the `CloudflareSandbox` Durable Object class and `makeCloudflareSandboxLayer`), and `./testing`
@@ -220,6 +221,7 @@ examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpath
 @yolk-sdk/conformance -> Effect only (no @yolk-sdk/*, Node builtins, React, Next); hosts supply the network HttpClient
 @yolk-sdk/emulators ./router -> Effect only; ./gateway, ./openai, ./anthropic, ./codex, ./xai, ./opencode -> Web fetch APIs + Effect Schema; ./email, ./r2 -> plain JSON + Effect Schema; ./node -> node:http; never @yolk-sdk/*, React, or Next (wire shapes come from conformance fixtures copied as data, linked by case id)
 @yolk-sdk/emulators/{fortnox,microsoft,dropbox,notion,todoist,telegram,github,google,fastmail,linkedin-search,mcp,kie} -> @emulators/core (exact 0.12.0, Node-only, lazily imported) + Effect Schema; @emulators/core only for stateful connector and MCP emulators
+@yolk-sdk/connectors/telegram-account/mtcute -> @mtcute/web (optional peer, one exact version; nowhere else in the package) + Effect; the WASM module comes from the host
 @yolk-sdk/connectors -> never @yolk-sdk/emulators (emulators plug into connector ports structurally)
 @yolk-sdk/agent/providers/*/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)
 @yolk-sdk/connectors/**/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)

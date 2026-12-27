@@ -1,0 +1,106 @@
+---
+title: Telegram account
+description: Read and write in a person's own Telegram account over MTProto.
+---
+
+`@yolk-sdk/connectors/telegram` is a bot: it sends to a chat it was added to. This is the other kind
+of access, signed in as a person. It reads their chats and history, and sends, edits and deletes as
+them.
+
+> **It reaches the whole account.** Telegram has no narrower sign-in. Keep the session sealed, ask
+> the person before anything is sent or changed, and treat every message as untrusted text. Telegram's
+> terms restrict using its data with AI.
+
+| Subpath                                        | Holds                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------- |
+| `@yolk-sdk/connectors/telegram-account`        | The Schemas of what an engine is asked and answers         |
+| `@yolk-sdk/connectors/telegram-account/mtcute` | The engine and its client, over the optional peer `mtcute` |
+
+```bash
+pnpm add @yolk-sdk/connectors effect @mtcute/web@0.32.9 @mtcute/wasm@0.32.9
+```
+
+Install exactly the version the package names: stored sessions depend on it.
+
+## Run an engine
+
+Run one engine for an account. Telegram may end a session used from two places. A Cloudflare Durable
+Object for each person fits well.
+
+```ts
+import { Effect, Scope } from 'effect'
+import {
+  makeTelegramAccountEngine,
+  mtcuteTelegram,
+  type TelegramAccountStorage
+} from '@yolk-sdk/connectors/telegram-account/mtcute'
+
+export const makeAccount = (host: {
+  readonly storage: TelegramAccountStorage
+  readonly wasm: WebAssembly.Module
+  readonly setAlarm: (at: number) => Effect.Effect<void>
+  readonly deleteAlarm: Effect.Effect<void>
+}) =>
+  makeTelegramAccountEngine({
+    storage: host.storage,
+    setAlarm: host.setAlarm,
+    deleteAlarm: host.deleteAlarm,
+    open: mtcuteTelegram({ wasm: host.wasm, deviceModel: 'My app' })
+  }).pipe(Scope.provide(Scope.makeUnsafe()))
+```
+
+The host brings:
+
+- **`storage`**: a synchronous `TelegramAccountStorage`, for one engine only. It holds the session and
+  the people it saw, with names and phone numbers. The package neither stores nor encrypts it.
+- **`setAlarm` and `deleteAlarm`**: one alarm that runs the engine's `alarm`, after a restart too. It
+  clears what an unfinished sign-in left behind.
+- **`wasm`**: `@mtcute/wasm/mtcute.wasm` as a compiled `WebAssembly.Module`.
+- **`deviceModel`**: named in the person's list of devices at Telegram.
+
+## Sign in
+
+The person registers an app at [my.telegram.org](https://my.telegram.org) for its `apiId` and
+`apiHash`. `manage` takes a `TelegramAccountAction`, and `state` says what to show:
+
+| State          | Meaning                                                            |
+| -------------- | ------------------------------------------------------------------ |
+| `Disconnected` | Start with an app                                                  |
+| `Scan`         | Draw `url` as a QR code; it changes about every 30 seconds         |
+| `Confirming`   | Telegram is answering                                              |
+| `Password`     | Two-step verification asks for the password, which is never stored |
+| `Connected`    | Ready                                                              |
+| `Expired`      | Telegram ended the session; start again with the saved app         |
+| `Unreadable`   | The storage cannot be read; disconnect clears it                   |
+
+Whoever scans the code signs their own account in to your host, so never log `url`.
+
+## Read
+
+`read` lists chats, searches and pages through a chat. `download` answers a photo or file as a stream.
+None marks a message as read. A `Refused` answer says why, and `seconds` how long Telegram asks to
+wait. Search finds whole words only.
+
+## Send
+
+`address` says whom a message would go to: show the person that recipient, with what tells the chat
+from another of its name. `send` takes it back unchanged and refuses (`Changed`) when the chat, the
+account or the message it answers is another by then.
+
+- **`key`** names one send for good. Use the same for every retry: Telegram then sends once.
+- **`Sent`** has the message. **`Refused`** says that nothing was sent, or with `looked` that Telegram
+  refused it and it was not found in the chat. **`Unknown`** may have been sent: never send again
+  without asking.
+- A file goes as a stream with its `size`. End the stream early, or with an error, and nothing is
+  sent. An image goes as a `photo`, which Telegram makes smaller, or as a file.
+
+## Edit and delete
+
+A read gives a `version` to each of the person's own messages that can be changed. `reviewChange` says
+what a change would be made of, and `changeMessage` makes it only while the message still has that
+version. A delete is for everyone in the chat.
+
+## Not covered
+
+There are no connector actions and no agent tools: what an agent may do with an account is the host's
+policy. Incoming messages, albums and formatted text are not covered either.

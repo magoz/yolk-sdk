@@ -494,6 +494,12 @@ const rules: ReadonlyArray<BoundaryRule> = [
     excludedDirs: ['packages/connectors/src/agent.ts']
   },
   {
+    // The optional `mtcute` peer: hosts without a Telegram account do not install it.
+    packageDir: 'packages/connectors/src',
+    forbiddenImports: ['@mtcute/'],
+    excludedDirs: ['packages/connectors/src/telegram-account/mtcute']
+  },
+  {
     // Connectors never depend on emulators: emulators follow connector fixtures, never the reverse.
     packageDir: 'packages/connectors/src',
     forbiddenImports: ['@yolk-sdk/emulators']

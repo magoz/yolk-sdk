@@ -109,6 +109,9 @@ const nonFiniteEnums = (node: Schema.Json, path: string): ReadonlyArray<string> 
   ]
 }
 
+/** `telegram-account` has no connector actions, so no tools (ADR 0029). */
+const withoutTools = ['agent', 'conformance', 'telegram-account']
+
 const subpathOf = /^\.\/([a-z0-9-]+)$/u
 
 describe('connector tool input numbers', () => {
@@ -121,9 +124,7 @@ describe('connector tool input numbers', () => {
       const exported = Object.keys(manifest.exports).flatMap(key => {
         const match = subpathOf.exec(key)
 
-        return match?.[1] === undefined || ['agent', 'conformance'].includes(match[1])
-          ? []
-          : [match[1]]
+        return match?.[1] === undefined || withoutTools.includes(match[1]) ? [] : [match[1]]
       })
 
       expect([...exported].sort()).toEqual(connectors.map(([subpath]) => subpath).sort())
