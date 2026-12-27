@@ -3,6 +3,7 @@ import * as Schema from 'effect/Schema'
 import { describe, expect, it, vi } from '@effect/vitest'
 import { type ToolCall, ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
 import { McpToolCallComplete } from '../../src/client'
+import { jsonSchemaProblem } from '../../src/json-schema.ts'
 import type { McpServerTool } from '../../src/server'
 import {
   CallResult,
@@ -164,6 +165,69 @@ describe('arguments against the listed input schema', () => {
       expect(result.isError).toBe(true)
       expect(result.content[0]?.text).toContain('The input schema of unreadable cannot be checked')
       expect(seen).toEqual([])
+    })
+  )
+})
+
+describe('a property named as one every object has', () => {
+  const names = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']
+
+  it.effect.each(names)('%s is checked like any other', name =>
+    Effect.gen(function* () {
+      // Parsed, as an object literal would set the prototype.
+      const schema = JSON.parse(
+        `{"type":"object","properties":{"to":{"type":"string"},"${name}":{"type":"integer"}},"additionalProperties":false}`
+      )
+
+      const before = JSON.stringify(schema)
+
+      for (const [value, fits] of [
+        ['{"to":"ada"}', true],
+        [`{"to":"ada","${name}":1}`, true],
+        [`{"to":"ada","${name}":"one"}`, false]
+      ] as const) {
+        const given = JSON.parse(value)
+
+        expect((yield* jsonSchemaProblem(schema, given)) === undefined, value).toBe(fits)
+        expect(JSON.stringify(given)).toBe(value)
+        expect(Object.getPrototypeOf(given)).toBe(Object.prototype)
+      }
+
+      expect(JSON.stringify(schema)).toBe(before)
+
+      const required = { type: 'object' as const, required: [name] }
+
+      expect(yield* jsonSchemaProblem(required, {})).toContain(name)
+    })
+  )
+
+  it.effect.each(names)('%s does not keep a served tool from being called', name =>
+    Effect.gen(function* () {
+      const server = toolServer({
+        name: 'names',
+        version: '0',
+        tools: [
+          {
+            def: def(
+              'named',
+              JSON.parse(`{"type":"object","properties":{"${name}":{"type":"integer"}}}`)
+            ),
+            execute: call =>
+              Effect.succeed(ToolResult.make({ toolCallId: call.id, content: 'ran' }))
+          }
+        ]
+      })
+
+      const answer = (value: string) =>
+        respond(server, callOf('named', JSON.parse(`{"${name}":${value}}`))).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(CallResult))
+        )
+
+      expect(yield* respond(server, callOf('named', {}))).toMatchObject({
+        result: { content: [{ text: 'ran' }] }
+      })
+      expect((yield* answer('1')).result.content[0]?.text).toBe('ran')
+      expect((yield* answer('"one"')).result.isError).toBe(true)
     })
   )
 })
