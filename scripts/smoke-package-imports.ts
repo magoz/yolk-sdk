@@ -375,6 +375,8 @@ const main = async () => {
         '@effect/platform-node': '4.2.2',
         // Dependency of @yolk-sdk/emulators (./fortnox); tarballs are extracted, not installed.
         '@emulators/core': '0.12.0',
+        // Optional peer of @yolk-sdk/connectors, needed only for ./telegram-account/mtcute.
+        '@mtcute/web': '0.32.9',
         // Optional peer of @yolk-sdk/sandbox, needed only for ./vercel.
         '@vercel/sandbox': '3.9.1',
         // Dependency of @yolk-sdk/vercel-workflows (./cloudflare).

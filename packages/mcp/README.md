@@ -537,7 +537,7 @@ const proxyDelete: McpServerTool = {
 
 ## Coming from the official SDK
 
-Until `0.1.0-canary.198` this package was built on `@modelcontextprotocol/*` and re-exported it. Now
+Until `0.1.0-canary.199` this package was built on `@modelcontextprotocol/*` and re-exported it. Now
 it is built on `effect/ai`. An app that wants the official SDK installs it itself.
 
 ### Client
