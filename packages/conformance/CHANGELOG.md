@@ -1,5 +1,11 @@
 # @yolk-sdk/conformance
 
+## 0.1.0-canary.200
+
+### Patch Changes
+
+- Advance in lockstep with `@yolk-sdk/mcp`, which is now built on Effect's own MCP client and server. No code changes in this package.
+
 ## 0.1.0-canary.199
 
 ### Patch Changes
