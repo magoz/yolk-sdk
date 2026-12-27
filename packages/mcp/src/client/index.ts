@@ -113,3 +113,7 @@ export {
 } from './protocol.ts'
 
 export type { JsonRpcMessage as JsonRpcMessageType, McpToolExposureResolver } from './protocol.ts'
+
+export { connectMcp, layerMcpHttp } from './negotiate.ts'
+
+export type { McpNegotiateOptions } from './negotiate.ts'
