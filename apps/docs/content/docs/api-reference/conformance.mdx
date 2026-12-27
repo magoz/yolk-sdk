@@ -330,8 +330,8 @@ probe with the same owner-approval and CI rules.
 > **Experimental.** Conformance/testing only.
 
 `@yolk-sdk/mcp/conformance` exports nine `read` cases (`mcpConformanceCases`) that check the wire
-claims `@yolk-sdk/mcp/client` relies on. Each case runs the real client operations
-(`listRemoteMcpServerTools`, `callRemoteMcpServerTool`) and wraps the host's `HttpClient` with the
+claims `@yolk-sdk/mcp/client` relies on. Each case runs the real client (`layerMcpHttp`,
+`callMcpTool`; a connection for each operation) and wraps the host's `HttpClient` with the
 observing client (`makeMcpObservingHttpClient`). The observer never sends a request of its own. It
 keeps the method, the URL, allowlisted MCP headers, the JSON request body, the status, allowlisted
 answer headers, the media type and the answer body. Its guarantees are exactly these:
@@ -350,65 +350,60 @@ gate. The `tools/call` is forwarded only when every exchange of the call operati
 understood, that operation's own listing (made right before the call) is complete, and that
 listing proves the call safe: the absent tool is not listed, or the read tool is marked
 `readOnlyHint: true`. Anything else, including any uncertainty (a 202 answer to a request, a
-message delivered on a GET, an unparseable body, an unterminated stream, two responses for one id,
+message delivered on a GET, an unparseable body, an SSE line that means nothing in SSE, two responses
+for one id,
 an unknown shape, any server request but the one below), refuses to forward. The one server request
 the gate understands is a plain server ping in a POST's answer (`jsonrpc: "2.0"`, a string or
 number id, `method: "ping"`, no other member, params absent or empty) that the client answered
 exactly once, after it, with only the empty result (`{"jsonrpc":"2.0","id":<ping id>,"result":{}}`),
 and that the server accepted with 202 and no body. A ping is side-effect free (MCP `2025-11-25`
-basic/utilities/ping: its only answer is an empty result, and the SDK's handler returns `{}` and
-touches no state); it is a request, so it resolves none of the client's requests and carries no
+basic/utilities/ping: its only answer is an empty result); it is a request, so it resolves none of the client's requests and carries no
 listing, and the accepted answer delivers nothing back. Any other server request, a ping with
 params, a ping not answered exactly once, or an answer with no status yet, rejected, or with a body
 still refuses, as does an answer in another session than the exchange that carried the ping
-(#382). The gate decides from what it has recorded when the call is about to be sent. Pings during
-`initialize` and in the answers of earlier `tools/list` pages are normally settled by then, since
-more round trips follow them (if not, the gate refuses). A ping in the
-last `tools/list` page's answer almost always refuses against a live server: the client buffers the
-whole page, sends the ping's answer and finishes the listing at almost the same moment, and does no
-network I/O before the call, so the call is gated before the answer's 202 returns (fail closed). A refusal before any forwarded call fails the precondition
+(#382). The gate decides from what it has recorded when the call is about to be sent. The client reads on only once
+its answer to a ping was accepted, so every ping is settled by then. The client also stops reading a
+stream at the response to its request, so a stream counts with what arrived of it. A refusal before any forwarded call fails the precondition
 with zero forwarded calls; a refused client retry after a forwarded call is reported as a retry.
-Earlier preflight listings stay as friendly early failures. Answers are read as the SDK reads them:
-JSON with `JSON.parse` semantics, and event streams with the SDK's own parser
-(the same `eventsource-parser` the client resolves, verified in-repo by a parity test; a consumer
-install whose package manager does not dedupe could still resolve two copies), fed the decoder
-chunks the client's `TextDecoderStream` emits.
+Earlier preflight listings stay as friendly early failures. Answers are read as the client reads them:
+JSON with `JSON.parse` semantics, and event streams with Effect's own parser.
 
 Mismatch messages carry only structural facts (methods, statuses, counts, positions, codes), never
 body text or the target URL. A client failure a case re-raises is reported as the client words it
 (it can quote a server body) and is sanitized by the runner (`sanitizeConformanceMessage`). A
 response or listing page delivered on a `last-event-id` GET (SEP-1699 resumption) is not accepted
-(unverified), although the SDK accepts it. Cases name no product: they read the
+(unverified), although the client accepts it. Cases name no product: they read the
 `McpConformanceTarget` service (`name`, `url`, `headers`, `era`, `protocolVersion`, `timeoutMs`, and
 optional `invalidCredentialHeaders`) and the `McpConformanceConfig` seeds (`readTool`,
 `invalidArguments`, `expectedTools`, `notReadOnly`, and `absentToolName`, default
 `yolk_conformance_absent`). A case whose seed is missing fails with a `precondition:` mismatch before
 any request.
 
-| Case                              | Claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mcp.negotiation.era`             | The first request is POST `server/discover` with the `_meta` envelope, `mcp-protocol-version: 2026-07-28` and `mcp-method`. Classified as the SDK classifies it, the answer selects `target.era`: modern when the discover result is valid for the 2026 schema and `supportedVersions` lists `2026-07-28`; legacy for any other discover result (invalid, or without that version), any JSON-RPC error but a modern -32022, or a 4xx other than 401/403. Never 5xx, 401 or 403, and at most one corrective -32022 retry. |
-| `mcp.modern.stateless`            | No answer carries `mcp-session-id`. Every request carries the envelope, `mcp-protocol-version` and `mcp-method` equal to the body method (tools/call: also `mcp-name`, the encoded tool name). Every `result` is an object carrying `resultType: "complete"`. The absent-tool call is forwarded only when no raw wire listing names the tool.                                                                                                                                                                            |
-| `mcp.legacy.session`              | `initialize` answers a supported `protocolVersion` (equal to `target.protocolVersion`) and `capabilities.tools`. Any session id is visible ASCII, echoed and accepted. `notifications/initialized` gets 202 with no body. The standing GET gets 405 or an event stream (unverified). With a session, the client ends it with exactly one `DELETE` after its last POST, answered 2xx, 404 or 405; without one it sends none.                                                                                              |
-| `mcp.transport.response-encoding` | Every 2xx answer to a request is JSON or an SSE stream that ends. Among the events the client reads (completed, non-empty data, no `event:` or `event: message`), every one is JSON and the response appears exactly once. Priming events, other event types and notifications after the response are allowed. A 202 answering a POST has no body (a client-sent response, such as an answer to a server ping, is no request; the session-ending `DELETE` is not constrained).                                           |
-| `mcp.tools.list`                  | The server advertises `capabilities.tools`. Every page lists tools with a `name` and an object `inputSchema` (`type: "object"`); cursors are followed, never repeat, and the last page has none. Listed tools and `McpResolvedTool`s correspond one to one, with `title`, `outputSchema` and the five modeled annotation keys unchanged; adapted names stay unique.                                                                                                                                                      |
-| `mcp.tools.call-read`             | Precondition: the listing, and the call operation's own complete listing (the call gate), mark `readTool` `readOnlyHint: true`. The call answers a `result` object with `isError` absent or false; with an `outputSchema`, `structuredContent` passes SDK validation.                                                                                                                                                                                                                                                    |
-| `mcp.tools.call-tool-error`       | Same precondition. `invalidArguments` answer a `result` object with `isError: true` and text content, not a JSON-RPC error (unverified: some servers answer -32602).                                                                                                                                                                                                                                                                                                                                                     |
-| `mcp.errors.unknown-tool`         | Precondition: no raw wire listing names `absentToolName`, and the call gate forwards the call only when the call operation's own complete listing proves it absent. Its tools/call gets a JSON-RPC error with the request id (HTTP 200, or 400 for modern targets), never a 5xx or a `result`, and fails as `McpError` with `cause: "protocol"`.                                                                                                                                                                         |
-| `mcp.auth.rejected`               | The first request, with the invalid credential merged over the non-credential target headers, gets 401 with a `Bearer` challenge anywhere in `WWW-Authenticate`; no listing follows, and the error is `McpError` with `cause: "transport"`.                                                                                                                                                                                                                                                                              |
+| Case                              | Claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp.negotiation.era`             | The first request is POST `server/discover` with the `_meta` envelope, `mcp-protocol-version: 2026-07-28` and `mcp-method`. Classified as the client classifies it, the answer selects `target.era`: modern when the discover result has `capabilities` and its `supportedVersions` lists `2026-07-28`; legacy for any other discover result, any JSON-RPC error but a modern -32022, or a 4xx other than 401/403. Never 5xx, 401 or 403, and at most one corrective -32022 retry. |
+| `mcp.modern.stateless`            | No answer carries `mcp-session-id`. Every request carries the envelope, `mcp-protocol-version` and `mcp-method` equal to the body method (tools/call: also `mcp-name`, the encoded tool name). Every `result` is an object carrying `resultType: "complete"`. The absent-tool call is forwarded only when no raw wire listing names the tool.                                                                                                                                      |
+| `mcp.legacy.session`              | `initialize` answers a supported `protocolVersion` (equal to `target.protocolVersion`) and `capabilities.tools`. Any session id is visible ASCII, echoed and accepted. `notifications/initialized` gets 202 with no body. With a session, the client ends it with exactly one `DELETE` after its last POST, answered 2xx, 404 or 405; without one it sends none.                                                                                                                   |
+| `mcp.transport.response-encoding` | Every 2xx answer to a request is JSON or an SSE stream that ends. Among the events the client reads (completed, non-empty data, no `event:` or `event: message`), every one is JSON and the response appears exactly once. Priming events, other event types and notifications after the response are allowed. A 202 answering a POST has no body (a client-sent response, such as an answer to a server ping, is no request; the session-ending `DELETE` is not constrained).     |
+| `mcp.tools.list`                  | The server advertises `capabilities.tools`. Every page lists tools with a `name` and an object `inputSchema` (`type: "object"`); cursors are followed, never repeat, and the last page has none. Listed tools and `McpResolvedTool`s correspond one to one, with `title`, `outputSchema` and the five modeled annotation keys unchanged; adapted names stay unique.                                                                                                                |
+| `mcp.tools.call-read`             | Precondition: the listing, and the call operation's own complete listing (the call gate), mark `readTool` `readOnlyHint: true`. The call answers a `result` object with `isError` absent or false; with an `outputSchema`, `structuredContent` fits it.                                                                                                                                                                                                                            |
+| `mcp.tools.call-tool-error`       | Same precondition. `invalidArguments` answer a `result` object with `isError: true` and text content, not a JSON-RPC error (unverified: some servers answer -32602).                                                                                                                                                                                                                                                                                                               |
+| `mcp.errors.unknown-tool`         | Precondition: no raw wire listing names `absentToolName`, and the call gate forwards the call only when the call operation's own complete listing proves it absent. Its tools/call gets a JSON-RPC error with the request id (HTTP 200, or 400 for modern targets), never a 5xx or a `result`, and fails as `McpClientError` with that `code`.                                                                                                                                     |
+| `mcp.auth.rejected`               | The first request, with the invalid credential merged over the non-credential target headers, gets 401 with a `Bearer` challenge anywhere in `WWW-Authenticate`; no listing follows, and the error is `McpClientError` with `HttpError` and `status: 401`.                                                                                                                                                                                                                         |
 
 `mcp.modern.*` and `mcp.legacy.*` cases apply to one era only. `selectMcpConformanceCases(cases,
 era)` returns the `applicable` cases for `runConformance` and the `notApplicable` ones (with a
 reason) for a dry run to list. The synthetic fixtures (`mcpConformanceFixtures`, sixteen,
 `evidence: 'unverified'`) use two synthetic servers on one reserved origin.
 `https://mcp.example.test/modern/mcp` answers JSON statelessly. `https://mcp.example.test/legacy/mcp`
-answers SSE in session `yolk-synthetic-session-0001`. The exchanges are in the order the pinned SDK
-sends them, the request bodies carry its exact ids and `_meta` envelope, and `authorization` is never
+answers SSE in session `yolk-synthetic-session-0001`. The exchanges are in the order
+Effect's client sends them, the request bodies carry its exact ids (from 1 on each connection) and
+`_meta` envelope, and `authorization` is never
 recorded. `mcpConformanceSyntheticTarget(era)` and `mcpConformanceFixtureSeeds` replay them.
 
 `mcpElicitationDeclarationCase` (`mcp.elicitation.declaration`, read, both eras) is opt-in: it is
 not in `mcpConformanceCases`, and its two fixtures are `mcpConformanceElicitationFixtures`, not part
-of `mcpConformanceFixtures`. Run it for a host that sets `McpClientOptions.elicitation`. It only
+of `mcpConformanceFixtures`. Run it for a host that declares form elicitation (`capabilities`). It only
 lists: modern tools/list requests carry `elicitation.form` in their `_meta` client capabilities and
 get an object result; legacy `initialize` declares no elicitation and no request after the era probe
 carries `_meta` client capabilities. It never calls a tool, so it never triggers a confirmation.
@@ -421,14 +416,10 @@ legacy target that pings its clients. MCP `2025-11-25` lets a server ping (basic
 least one `ping` request in an answer (else its precondition fails). For each ping, the client sends
 exactly one POST to the target URL holding `{"jsonrpc":"2.0","id":<ping id>,"result":{}}`, with an
 `accept` listing both media types and the issued session id, and the server accepts it with 202 and
-no body (basic/transports, "Sending Messages to the Server"). The client never surfaces a rejected
-answer (its send error only reaches `onerror`), so only the wire shows it, and an answer with no
-observed status (a transport failure, or the client closing first) fails the case. The Effect fetch
-bridge buffers each whole answer, so the client reads, and answers, a ping only after the SSE stream
-carrying it ends: a server that waits for the answer before ending that stream stalls the operation
-until the client's timeout (unverified: whether live servers do), and a ping on the standing GET is
-unverified. The synthetic fixture
-pings inside the `initialize` answer, before its response; the pinned SDK answers before
+no body (basic/transports, "Sending Messages to the Server"). A rejected
+answer, or one with no status, fails the case (and, in this client, the request the ping came with).
+The client answers a ping as it reads it, so a server may hold the stream until it has the answer. The synthetic fixture
+pings inside the `initialize` answer, before its response; the client answers before
 `notifications/initialized`, without `mcp-protocol-version`. The calling cases run against a pinging
 server: the call gate understands a plain ping whose empty-result answer the server accepted with
 202 and no body, and still refuses when that answer is missing, rejected, or bodied, when the ping
@@ -446,7 +437,7 @@ client's own `ping`, `resources/*`, `prompts/*`, `completion/*`, `logging/setLev
 JSON-RPC batches (removed in `2025-06-18`). Servers' `notifications/message` are ignored (every
 legacy fixture answer carries one).
 
-The cases also run in-process against `makeMcpToolServer().handleHttpRequest`. Five cases apply
+The cases also run in-process against `handleMcpHttpRequest`. Five cases apply
 there: era, stateless, response encoding, listing and unknown tool. The legacy session never happens
 because the client negotiates the modern era. The two call cases stop at their precondition, because
 the tool server publishes no `readOnlyHint`. The auth case does not apply, because the tool server

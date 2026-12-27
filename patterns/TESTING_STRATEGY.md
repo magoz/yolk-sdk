@@ -97,10 +97,10 @@ deterministic fixtures for external processes.
   systems.
 - Use Playwright only when asserting browser-visible UI behavior.
 
-**Example:** MCP client tests use fake `HttpClient` layers for remote JSON/SSE and the reusable
-`@yolk-sdk/mcp/server` fixture in `packages/mcp/test/server/fixtures/fake-stdio-mcp-server.ts` for
-local stdio. MCP server tests cover public JSON-RPC/HTTP entrypoints and behavior errors: unknown
-methods/tools, invalid params, and tool failures.
+**Example:** MCP client tests use fake `HttpClient` layers for remote JSON/SSE. MCP server tests
+drive `packages/mcp/test/server/fixtures/fake-stdio-mcp-server.ts` for stdio and cover public
+JSON-RPC/HTTP entrypoints and behavior errors: unknown methods/tools, invalid params, and tool
+failures.
 
 ### Action and Route Tests
 
@@ -206,5 +206,5 @@ See current test files for working examples:
 - `packages/agent/test/providers/anthropic/claude-provider.test.ts` - provider HTTP/stream fixtures
 - `packages/agent/test/property/*.test.ts` - property tests
 - `packages/agent/test/loop/error.test.ts` - error handling
-- `packages/mcp/test/client/client.test.ts` - protocol/transport fixtures
+- `packages/mcp/test/client/remote.test.ts` - protocol/transport fixtures
 - `examples/next/lib/core/knowledge/*.test.ts` - app-owned domain tests

@@ -93,8 +93,8 @@ remote tool again.
 
 ## MCP server forwarding
 
-A tool of `makeMcpToolServer` that proxies a remote tool (`forward: true`, optional `approval`) runs
-one round per request:
+A tool of `mcpServerTools` ([ADR 0029](0029-effect-mcp.md)) that proxies a remote tool
+(`forward: true`, optional `approval`) runs one round per request:
 
 - `Initial`: call the remote tool. `clientElicitation` is true only on a `2026-07-28` request that
   declares form elicitation, with approvals configured; the host opts the remote call into

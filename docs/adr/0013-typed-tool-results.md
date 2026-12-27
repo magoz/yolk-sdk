@@ -281,6 +281,10 @@ wire change for bookkeeping).
 
 ## MCP
 
+_Since [ADR 0029](0029-effect-mcp.md) the calls are `callMcpTool` and `resumeMcpTool`, local servers
+are Effect's, and an output schema that cannot be read is logged instead of failing the call. The
+shape below is unchanged._
+
 `mcpToolToToolDef` declares `{ value: T, files: Array<FileRef | FileUnavailable> }`: `T` is the
 server's `outputSchema` (its `$defs`/`definitions` hoisted to the root; a schema whose definitions
 collide, that sets `$id`, or that refers to other parts of itself, such as a recursive `#`, is left

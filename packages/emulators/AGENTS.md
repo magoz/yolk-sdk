@@ -1313,8 +1313,8 @@ creates recording only their tasks, no key anywhere; one drill per case failing 
 case on a fresh emulator ending exactly at its seed (every legacy operation ends its session with
 `DELETE`), and all cases twice in sequence on one emulator; the paged listing across a reset; one
 drill per case failing exactly that case on every era it changes; an SSE answer truncated before its
-response failing as `McpError` at the timeout, not a hang; the opt-in `mcp.legacy.server-ping` on
-the synthetic legacy profile under its seed, alone; every applicable legacy case under that seed,
+response failing as `McpClientError` at the timeout, not a hang; the opt-in `mcp.legacy.server-ping`
+on the synthetic legacy profile under its seed, alone; every applicable legacy case under that seed,
 each on a fresh emulator and all beside it twice on one emulator, the calling cases forwarding their
 `tools/call` through the call gate (#382); and its drill failing only it among the listing cases
 while the calling cases refuse with no `tools/call` sent; the session-end drill failing only

@@ -2297,13 +2297,14 @@ writes nothing. In `match`, `method` is the HTTP method (`POST`, `GET`, or `DELE
 `https://mcp.example.test/legacy/mcp#tools/list`); a `route` naming no row is rejected when the
 fault is added. An SSE answer has two chunks (the notification, then the response) and a JSON answer
 one, so truncating an SSE answer after one chunk ends the stream before its response: the client
-fails the operation as an `McpError` at its timeout, never hangs. A truncation sends the prepared
-answer cut short and never runs its commit: a truncated `initialize` holds no session and leaves the
-counter and the session cap where they were, and a truncated first page of the two-page listing
-issues no cursor, so its continuation is refused. A faulted `DELETE` ends no session. A truncation
-that cannot apply (a 202, a 405, or the `DELETE`'s 200 has no chunk) answers 500 and is not used up.
-The ledger, coverage (per row), recovery, and the control plane behave as in the Dropbox emulator;
-`/_emulate/state` also reports `nextSession`, `cursorGeneration`, and `issuedCursor`.
+fails the operation as an `McpClientError` at its timeout, never hangs. A truncation sends the
+prepared answer cut short and never runs its commit: a truncated `initialize` holds no session and
+leaves the counter and the session cap where they were, and a truncated first page of the two-page
+listing issues no cursor, so its continuation is refused. A faulted `DELETE` ends no session. A
+truncation that cannot apply (a 202, a 405, or the `DELETE`'s 200 has no chunk) answers 500 and is
+not used up. The ledger, coverage (per row), recovery, and the control plane behave as in the
+Dropbox emulator; `/_emulate/state` also reports `nextSession`, `cursorGeneration`, and
+`issuedCursor`.
 
 **Drill knobs (tests only).**
 `drills: { discoverCarriesErrorResponse, discoverWithoutResultType, sessionIdNotVisibleAscii, discoverAnsweredTwice, writeToolMarkedReadOnly, readCallAnswersToolError, invalidCallAnswersRpcError, absentCallAnswersResult, unauthorizedWithoutChallenge, pingAnswerRejected, sessionEndRejected }`

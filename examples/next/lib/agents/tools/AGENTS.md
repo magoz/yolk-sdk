@@ -86,7 +86,7 @@ Runtime-portable app tool modules consumed by Next, Workflow, voice, and Cloudfl
   runtime; no host filesystem, JS, or Python.
 - Unavailable remote MCP servers log warning and omit tools; malformed config fails earlier at the
   MCP file-source boundary.
-- Local stdio MCP is package-level only; never import `@yolk-sdk/mcp/client/node` here.
+- No local stdio MCP here (Effect's `McpClient.layerStdio` needs a process).
 
 ## Tests
 

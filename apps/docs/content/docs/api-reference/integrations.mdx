@@ -13,22 +13,21 @@ absent. This does not narrow integration config, credential secrets, error cause
 
 ## MCP
 
-Yolk tool discovery admits object-root plain JSON `inputSchema` documents. Boolean roots fail with
-typed `McpError` validation; omitted schemas retain the permissive object default. This is not
-JSON Schema meta-validation.
+The client and the server are Effect's (`effect/ai`): `McpClient`, `McpServer`, `McpSchema`,
+`McpProtocol`. This package has what those lack.
 
-| Subpath                     | Main exports                                                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@yolk-sdk/mcp/client`      | Official `Client`, Streamable HTTP, full-core client types/helpers, plus Effect/Yolk tool list/call adapters                                     |
-| `@yolk-sdk/mcp/client/node` | Official `StdioClientTransport` plus NodeServices wrappers for Yolk local tool helpers                                                           |
-| `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and synthetic fixtures; see [MCP conformance](./conformance#mcp-conformance)                  |
-| `@yolk-sdk/mcp/core`        | Official MCP v2 Zod wire schemas                                                                                                                 |
-| `@yolk-sdk/mcp/protocol`    | Yolk JSON-RPC/MCP adapter schemas and helpers                                                                                                    |
-| `@yolk-sdk/mcp/server`      | Official `McpServer`, `createMcpHandler`, resources, prompts, completions, MRTR, subscriptions, plus `makeMcpToolServer` and `runStdioMcpServer` |
-| `@yolk-sdk/mcp/server/node` | Official `serveStdio` and `StdioServerTransport`                                                                                                 |
+| Subpath                     | Main exports                                                                                                                                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@yolk-sdk/mcp/client`      | `connectMcp`, `layerMcpHttp`, `callMcpTool`, `resumeMcpTool`, `resolveMcpTools`, `mcpToolHints`, the schemas of a paused call (`McpInputRequired`, `McpElicitationResponses`), `toMcpInputResponses`, and all of `protocol` |
+| `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and synthetic fixtures; see [MCP conformance](./conformance#mcp-conformance)                                                                                             |
+| `@yolk-sdk/mcp/protocol`    | Tool and result adapters alone: `mcpToolToToolDef`, `resolveMcpTools`, `mcpToolResult`, `mcpToolOutputDecoder`                                                                                                              |
+| `@yolk-sdk/mcp/server`      | `mcpServerTools`, `handleMcpHttpRequest`, `makeMcpServerElicitedTool`, `mcpServerForm` and its fields, `McpForwardRound`, `McpServerError`                                                                                  |
 
-`McpClientOptions.exposure` (`McpToolExposureResolver`) sets code mode exposure on listed tool
-definitions. Adapted tools are typed
+`resolveMcpTools` fails (`McpClientError`, `ConfigurationError`) for a tool whose `inputSchema` is no
+plain JSON object, and for two tools with one name. This is not JSON Schema meta-validation.
+
+`exposure` (`McpToolExposureResolver`) of `resolveMcpTools` and `mcpToolToToolDef` sets code mode
+exposure on tool definitions. Adapted tools are typed
 ([ADR 0013](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0013-typed-tool-results.md)):
 `mcpToolToToolDef` declares `ToolDef.outputSchema` `{ value, files }` (`mcpToolOutputSchema`, with
 a plain-object MCP `outputSchema` as `value`), and calls return `mcpToolResult` (`value` the
@@ -37,19 +36,6 @@ also exports `McpToolOutput` (that envelope as a Schema), `mcpToolOutputDecoder`
 `decodeOutput` registrations built from these defs must set), `mcpTextValue`, and the
 `fileCapture` call option. See [Add MCP tools](../integrations/mcp-tools) and
 [Connector and MCP tools](../integrations/code-mode#connector-and-mcp-tools).
-
-Both `@yolk-sdk/mcp/client` and `@yolk-sdk/mcp/protocol` export these Effect Schema owners:
-
-| Schema                    | Fields                                                  |
-| ------------------------- | ------------------------------------------------------- |
-| `InitializeClientInfo`    | `name`, `version`                                       |
-| `InitializeParams`        | `protocolVersion`, `capabilities`, `clientInfo`         |
-| `InitializedNotification` | `jsonrpc: '2.0'`, `method: 'notifications/initialized'` |
-| `ToolsCallParams`         | `name`, optional opaque `arguments`                     |
-
-Use their `.make` constructors for typed values and Effect Schema decoders for raw input.
-Compatibility helpers `makeJsonRpcRequest`, `makeInitializeParams`, and
-`makeInitializedNotification` remain available. Requests omit `params` when it is `undefined`.
 
 ## Knowledge
 

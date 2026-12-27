@@ -8,8 +8,7 @@ Filesystem boundary for app-owned remote MCP server configuration.
 - Duplicate server names are last-wins; `.opencode/mcp.json` overrides `.yolk/mcp.json` by name.
 - Config shape is an array of remote MCP servers: name, type, url, headers, enabled.
 - `enabled: false` configs are accepted and omitted from discovery.
-- App supports remote MCP only; local stdio stays behind `@yolk-sdk/mcp/client/node` package
-  tests/core.
+- App supports remote MCP only.
 
 ## Boundaries
 

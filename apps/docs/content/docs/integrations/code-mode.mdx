@@ -222,18 +222,23 @@ const github = makeConnectorToolModule<HostContext>(GithubConnector, {
 })
 ```
 
-For MCP, pass `exposure` to `mcpToolToToolDef` or in the listing options; each resolved `def`
+For MCP, pass `exposure` to `resolveMcpTools` (per server) or `mcpToolToToolDef`; each resolved `def`
 then carries it:
 
 ```ts
-import { listMcpServerTools } from '@yolk-sdk/mcp/client'
+import { mcpToolHints, resolveMcpTools } from '@yolk-sdk/mcp/client'
 
-const tools = listMcpServerTools(serverConfig, {
-  exposure: tool =>
-    tool.annotations?.['readOnlyHint'] === true
-      ? { callableBy: 'codemode', discovery: 'search' }
-      : { callableBy: 'model' }
-})
+// `listed` is the answer of `client.listTools()`.
+const tools = resolveMcpTools([
+  {
+    serverName: 'docs',
+    tools: listed,
+    exposure: tool =>
+      mcpToolHints(tool).readOnlyHint === true
+        ? { callableBy: 'codemode', discovery: 'search' }
+        : { callableBy: 'model' }
+  }
+])
 ```
 
 The fail-closed rules above still apply: resolution fails when an exposure contradicts the tool

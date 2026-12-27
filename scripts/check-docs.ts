@@ -436,6 +436,84 @@ const allowed = {
 }
 
 export const docsAllowances: ReadonlyArray<DocsAllowance> = [
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'callRemoteMcpServerTool',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'callLocalMcpServerTool',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'compileOutputValidator',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'assertStructuredOutput',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'CallMcpServerToolInput',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'resumeRemoteMcpServerToolCall',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0013-typed-tool-results.md',
+    token: 'callMcpServerTool',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0021-streamed-mcp-result-files.md',
+    token: 'callRemoteMcpServerTool',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0021-streamed-mcp-result-files.md',
+    token: 'callRemoteMcpServerToolResumable',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0021-streamed-mcp-result-files.md',
+    token: 'resumeRemoteMcpServerToolCall',
+    reason: allowed.adrHistory
+  },
+  {
+    doc: 'docs/adr/0021-streamed-mcp-result-files.md',
+    token: 'makeEffectFetch',
+    reason: allowed.adrHistory
+  },
+  { doc: 'docs/adr/0029-effect-mcp.md', token: 'makeMcpToolServer', reason: allowed.adrHistory },
+  { doc: 'docs/adr/0029-effect-mcp.md', token: 'configureClient', reason: allowed.adrHistory },
+  { doc: 'packages/mcp/README.md', token: 'listRemoteMcpServerTools', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'listMcpTools', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'callRemoteMcpServerTool', reason: allowed.migration },
+  {
+    doc: 'packages/mcp/README.md',
+    token: 'callRemoteMcpServerToolResumable',
+    reason: allowed.migration
+  },
+  {
+    doc: 'packages/mcp/README.md',
+    token: 'resumeRemoteMcpServerToolCall',
+    reason: allowed.migration
+  },
+  { doc: 'packages/mcp/README.md', token: 'configureClient', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'listLocalMcpServerTools', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'ToolsCallParams', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'ToolsListResult', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'encodeJsonRpcMessage', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'makeMcpToolServer', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'runStdioMcpServer', reason: allowed.migration },
+  { doc: 'packages/mcp/README.md', token: 'handleLine', reason: allowed.migration },
   { doc: 'docs/adr/0027-step-turn-round.md', token: 'maxTurns', reason: allowed.history },
   {
     doc: 'docs/adr/0028-saved-names-follow-code.md',

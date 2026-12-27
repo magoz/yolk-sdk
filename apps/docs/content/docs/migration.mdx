@@ -30,6 +30,29 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Next canary: MCP on Effect's client and server
+
+`@yolk-sdk/mcp` is built on `effect/ai` and no longer depends on the official MCP SDK or re-exports
+it. Hosts that list, call or serve MCP tools change their code once; nothing stored has to be
+converted, but prompts that were open on your own MCP server during the upgrade are asked again. The
+[package README](https://github.com/magoz/yolk-sdk/blob/main/packages/mcp/README.md#coming-from-the-official-sdk)
+has every old name beside its new one. In short:
+
+- `listRemoteMcpServerTools` → `client.listTools()` inside `layerMcpHttp`, then `resolveMcpTools`.
+- `callRemoteMcpServerTool`, `callRemoteMcpServerToolResumable` → `callMcpTool`, which always answers
+  `Complete` or `InputRequired`. `resumeRemoteMcpServerToolCall` → `resumeMcpTool`.
+- `McpError` → Effect's `McpClientError`, whose `reason` is typed.
+- `makeMcpToolServer` → `mcpServerTools` and `handleMcpHttpRequest`.
+- `./core`, `./client/node` and `./server/node` are gone: Effect has the schemas and both sides of
+  stdio.
+
+Look twice at three things, as nothing fails to compile:
+
+- **A call has no deadline** unless you pass `timeout`. It was 30 s.
+- **Hints**: `tool.annotations` has the protocol's defaults filled in. Read `mcpToolHints(tool)` where
+  a policy depends on what the server said.
+- **Pauses already stored** still decode as `McpInputRequired` and resume with `resumeMcpTool`.
+
 ### Next canary: saved names follow code
 
 What Yolk saves and sends now has the names the code has. Canary.197 renamed the code to step, turn
@@ -1777,7 +1800,7 @@ Use public subpaths only:
 
 ```ts
 import { runRuntime } from '@yolk-sdk/agent/runtime'
-import { listRemoteMcpServerTools } from '@yolk-sdk/mcp/client'
+import { layerMcpHttp } from '@yolk-sdk/mcp/client'
 import { GoogleConnector } from '@yolk-sdk/connectors/google'
 ```
 

@@ -1451,8 +1451,8 @@ tool or arguments, and a missing `Authorization`. Status and `truncate-after-chu
 only after a request is admitted and planned, and a faulted request writes nothing: a truncation
 sends the prepared answer cut short and never runs its commit (a truncated `initialize` mints no
 session; a truncated first page issues no cursor; a faulted `DELETE` ends nothing). Truncating a
-legacy SSE answer after its first chunk ends the stream before the response, so the client fails as
-an `McpError` at its timeout instead of hanging. In `match`, `method` is the HTTP method and `route`
+legacy SSE answer after its first chunk ends the stream before the response, so the client
+fails as an `McpClientError` at its timeout instead of hanging. In `match`, `method` is the HTTP method and `route`
 one manifest row; a `route` naming no row is rejected when the fault is added. `makeMcpEmulator`
 throws when a copied recording is not canonical JSON. The ledger, recovery, and the control plane
 behave as in the Dropbox emulator. The `drills` option (eleven booleans: one per MCP case, the

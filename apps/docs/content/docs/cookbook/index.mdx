@@ -26,10 +26,11 @@ Use this shape when reconnect, resume, HITL, or server-owned transcript state ma
 ## Add remote MCP tools to an agent
 
 1. Load host-owned MCP server config.
-2. Call `listMcpTools` or `listRemoteMcpServerTools`.
+2. Connect with `layerMcpHttp`, call `client.listTools()`, and adapt the answer with
+   `resolveMcpTools`.
 3. Register each returned `def` as a tool with `decodeOutput: mcpToolOutputDecoder` (or pass the
    defs into the loop yourself).
-4. When the model calls one, call `callMcpServerTool`; outside `resolveTools`, pass
+4. When the model calls one, call `callMcpTool` with its `tool`; outside `resolveTools`, pass
    `fileCapture: makeToolFileCapture({ store })` so its blobs are stored, not lost.
 5. Return the resulting Yolk `ToolResult` (`structuredContent` `{ value, files }`) to the loop.
 

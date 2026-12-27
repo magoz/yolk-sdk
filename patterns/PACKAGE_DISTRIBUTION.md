@@ -169,8 +169,6 @@ host with a second `effect` copy gets mismatched tags and types. So every public
   added `ChildProcessHandle.exitStatus`). A published range cannot be narrowed later, so do not
   widen it to `^`. Move the range with the catalog when it moves to a new minor.
 - `devDependencies`: the same name as `catalog:`, for the package's own build and tests.
-- `@yolk-sdk/mcp` peers `@effect/platform-node` as optional (`peerDependenciesMeta`): only the Node
-  subpath `./client/node` imports it.
 - `pnpm packages:exports` (part of `pnpm packages:check`) enforces this for every public package.
   `pnpm pack` and `npm publish` rewrite the `catalog:` dev dependency to the pinned version and keep
   the peer range as written.
@@ -183,8 +181,7 @@ Host-owned singletons/platform deps to revisit before stable releases:
 
 Current exceptions:
 
-- Every public package peers `effect` (above); `@yolk-sdk/mcp` also peers `@effect/platform-node`
-  (optional).
+- Every public package peers `effect` (above).
 - `@yolk-sdk/agent` keeps `react` as an optional peer for the `./react` subpath.
 - `@yolk-sdk/sandbox` keeps `@vercel/sandbox` as an optional peer for `./vercel` only.
 - `@yolk-sdk/vercel-workflows` keeps `vite` (`>=6`) as an optional peer: only `./cloudflare/vite`

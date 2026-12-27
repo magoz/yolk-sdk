@@ -4,15 +4,15 @@ Patterns for MCP client/server transport boundaries.
 
 ## Scope
 
-- `@yolk-sdk/mcp/client`: official full-core MCP client plus Effect/Yolk tool adapters; app owns
-  config, credentials, and policy.
+- `@yolk-sdk/mcp/client`: what Effect's own MCP client (`effect/ai` `McpClient`) lacks: the version
+  a server speaks, calls that pause and resume, checked and streamed results. App owns config,
+  credentials, and policy.
 - `@yolk-sdk/mcp/server`: Yolk tools on Effect's own MCP server (`effect/ai` `McpServer`), and a
   per-request HTTP host. Skills, resources, prompts and stdio are Effect's, used directly
   (`docs/adr/0029-effect-mcp.md`).
-- `@yolk-sdk/mcp/core`: official MCP v2 wire schemas.
+- Wire schemas are Effect's (`McpSchema`).
 - No app auth implementation, credential storage, product permissions, or provider SDKs in MCP
-  packages. Generic MCP resources, prompts, completions, MRTR, subscriptions, and OAuth protocol
-  helpers are allowed through the official SDK surface.
+  packages.
 
 ## JSON Boundaries
 
@@ -35,7 +35,7 @@ Rules:
 
 ## Protocol eras
 
-- HTTP clients use `versionNegotiation: { mode: 'auto' }` when dual-era behavior is required.
+- HTTP clients connect with `connectMcp` or `layerMcpHttp`, which find out the version.
 - MCP `2026-07-28` requests are stateless and carry version, client identity, and capabilities per
   request.
 - Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` /
@@ -69,8 +69,8 @@ Rules:
   package code.
 - Node CLI/test boundaries provide `NodeStdio.layer` explicitly.
 - Do not write internal errors to stderr; return JSON-RPC errors when possible.
-- Local stdio child processes receive explicit env only and use `extendEnv: false`.
-- Match stdio responses by JSON-RPC id; never assume response order.
+- A local server is reached with Effect's `McpClient.layerStdio`; its child process receives
+  explicit env only (`extendEnv: false`).
 
 ## Error Model
 
@@ -96,6 +96,8 @@ Rules:
 
 - Test transports below UI level.
 - Remote: fake `HttpClient` layers.
-- Local stdio: tiny fixture servers, with `NodeStdio.layer` at fixture boundary.
-- Cover malformed JSON, invalid params, JSON-RPC error responses, non-2xx remote responses, local
-  early exit, unknown methods/tools, and tool failures.
+- Stdio servers: tiny fixture servers, with `NodeStdio.layer` at fixture boundary.
+- Cover malformed JSON, invalid params, JSON-RPC error responses, non-2xx remote responses, unknown
+  methods/tools, and tool failures.
+- Where the protocol leaves room, the official SDK (a devDependency) is the referee: run it against
+  the same server or client and compare.

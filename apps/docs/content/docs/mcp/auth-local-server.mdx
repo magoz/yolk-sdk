@@ -1,73 +1,75 @@
 ---
 title: MCP auth, local servers, and server policy
-description: Configure remote auth headers, Node-only local stdio, and tool-only MCP servers safely.
+description: Configure remote auth headers, Node-only local servers, and MCP servers safely.
 ---
 
 MCP is infrastructure. Your app owns server config, credentials, auth, product policy, and enabled tools.
 
 ## Remote auth
 
-Pass host-resolved headers into remote config:
+Pass host-resolved headers to the connection:
 
 ```ts
-import { Effect } from 'effect'
+import { Layer } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { listRemoteMcpServerTools } from '@yolk-sdk/mcp/client'
+import { layerMcpHttp } from '@yolk-sdk/mcp/client'
 
-const tools = await Effect.runPromise(
-  listRemoteMcpServerTools({
-    name: 'figma',
-    type: 'remote',
-    url: 'https://mcp.figma.com/mcp',
-    headers: {
-      authorization: `Bearer ${figmaAccessToken}`
-    }
-  }).pipe(Effect.provide(FetchHttpClient.layer))
-)
+const figma = layerMcpHttp({
+  name: 'my-app',
+  version: '1.0.0',
+  url: 'https://mcp.figma.com/mcp',
+  headers: {
+    authorization: `Bearer ${figmaAccessToken}`
+  }
+}).pipe(Layer.provide(FetchHttpClient.layer))
 ```
 
-Remote MCP requires HTTPS by default. `http://localhost` is only for explicit dev policy.
+A credential the server refuses fails the connection with an `McpClientError` whose `reason` is an
+`HttpError` with the `status` (401 or 403).
+
+Remote MCP requires HTTPS. `allowHttpLocalhost: true` lets `http:` through to this computer, for
+development only.
 
 ## Local stdio
 
-Use `@yolk-sdk/mcp/client/node` only from Node hosts. It imports `@effect/platform-node`, an optional
-peer of `@yolk-sdk/mcp` (`~4.2.0`): install it at the same version as `effect`.
+A local server is a process a Node host starts. Yolk adds nothing to it: use Effect's
+`McpClient.layerStdio`, and `callMcpTool` works over it as over HTTP. Install
+`@effect/platform-node` at the same version as `effect` for the process spawner.
 
 ```ts
 import { execPath } from 'node:process'
-import { Effect } from 'effect'
-import { listLocalMcpServerToolsNode } from '@yolk-sdk/mcp/client/node'
+import { NodeServices } from '@effect/platform-node'
+import { Effect, Layer } from 'effect'
+import { McpClient, McpProtocol } from 'effect/ai'
+import { ChildProcess } from 'effect/process'
+import { resolveMcpTools } from '@yolk-sdk/mcp/client'
+
+const files = McpClient.layerStdio({
+  name: 'my-app',
+  version: '1.0.0',
+  protocol: McpProtocol.v2025_11_25, // the version this server speaks
+  command: ChildProcess.make(execPath, ['./mcp-server.mjs'], {
+    env: { EXAMPLE_TOKEN: token },
+    extendEnv: false
+  })
+}).pipe(Layer.provide(NodeServices.layer))
 
 const tools = await Effect.runPromise(
-  listLocalMcpServerToolsNode(
-    {
-      name: 'local-files',
-      type: 'local',
-      command: [execPath, './mcp-server.mjs'],
-      environment: {
-        EXAMPLE_TOKEN: token
-      }
-    },
-    {
-      securityPolicy: {
-        allowLocalServers: true,
-        allowDevHttpLocalhost: false
-      }
-    }
-  )
+  Effect.gen(function* () {
+    const client = yield* McpClient.McpClient
+    const listed = yield* client.listTools()
+
+    return yield* resolveMcpTools([{ serverName: 'local-files', tools: listed }])
+  }).pipe(Effect.provide(files))
 )
 ```
 
-Local stdio uses explicit environment only; host environment inheritance is disabled. Prefer an
-absolute executable such as `execPath`. If a bare executable or `/usr/bin/env` shebang is required,
-pass an explicitly allowlisted `PATH`; never pass the host process environment wholesale.
+`mcpToolHints` knows only what `layerMcpHttp` or `connectMcp` listed: over stdio it answers `undefined`
+for every hint.
 
-The client keeps the server's stdin open until it has its answers, and reads every stdout line as
-one JSON-RPC message (MCP `2025-11-25`, stdio transport). It answers a server `ping` with an empty
-result, answers any other server request with JSON-RPC error `-32601` (it declares no client
-capability), and ignores notifications such as `notifications/message`. A line that is not a
-JSON-RPC message (including a request or notification whose `params` is not an object) fails the
-operation; write logs to stderr, which the client ignores.
+Keep `extendEnv: false`, so that the server gets the environment you name and nothing of the host's.
+Prefer an absolute executable such as `execPath`. If a bare executable or `/usr/bin/env` shebang is
+required, pass an explicitly allowlisted `PATH`. Only run commands you trust.
 
 ## Tool name mapping
 
@@ -79,41 +81,31 @@ mcp tool: search
 agent tool: docs_search
 ```
 
-When executing a model tool call, map `call.name` back to the resolved MCP tool and call by raw `mcpToolName`.
+When executing a model tool call, map `call.name` back to the resolved MCP tool and call with its
+`tool`.
 
-## Full MCP v2 server policy
+## Server policy
 
-The official `Client`, `McpServer`, `createMcpHandler`, MRTR, subscriptions, and protocol helpers are exported from `@yolk-sdk/mcp/client`, `@yolk-sdk/mcp/server`, and `@yolk-sdk/mcp/core`.
+`handleMcpHttpRequest` does not own routes, authentication, or deployment. For any MCP server:
 
-For HTTP servers:
-
-- Validate `Origin` and `Host` before `createMcpHandler().fetch`.
-- Authenticate every stateless request; do not rely on connection or session identity.
+- Authenticate every request before it reaches the server; do not rely on connection or session
+  identity.
+- Give each caller only their own tools, resources and skills.
+- Let browsers in from named origins only: `allowedOriginHostnames`, or `allowedOrigins` of Effect's
+  own server layers.
 - Partition `cacheScope: 'private'` entries by authorization context.
-- Integrity-protect MRTR `requestState` when it affects authorization, resource access, or business logic.
 - Treat self-reported client/server identity and tool annotations as untrusted.
 
-## Tool-only MCP server
+The `requestState` of approvals, forms and forwarded calls is signed by Yolk with the `approvals` key.
+Integrity-protect one of your own when it affects authorization, resource access, or business logic.
 
-Expose app-approved Yolk tools over MCP:
-
-```ts
-import { makeMcpToolServer } from '@yolk-sdk/mcp/server'
-
-const server = makeMcpToolServer({
-  name: 'yolk-tools',
-  version: '0.1.0',
-  tools: approvedTools
-})
-```
-
-The adapter serves stateless MCP `2026-07-28` and initialize-based legacy HTTP clients for `tools/list` and `tools/call`. Discovery reports `tools.listChanged: false`; a `2026-07-28` `subscriptions/listen` answers its acknowledgement and `complete`. No tool call outlives `handleHttpRequest` (see [Expose Yolk tools through MCP](./index#expose-yolk-tools-through-mcp)). It does not own routes, auth, resources, prompts, or deployment. Use the official `McpServer` exports for the full core protocol.
+See [Serve Yolk tools over MCP](./index#serve-yolk-tools-over-mcp).
 
 ## Policy checklist
 
 - Persist server config outside the SDK.
 - Resolve credentials server-side.
 - Filter enabled tools per user/session.
-- Keep local servers disabled unless a Node host explicitly allows them.
+- Run local servers from a Node host only, and only those the host names.
 - Audit tool calls and preserve MCP `isError` / `structuredContent`.
 - Never let browser clients submit arbitrary MCP server configs directly to execution.
