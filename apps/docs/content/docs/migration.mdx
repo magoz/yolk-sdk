@@ -46,9 +46,9 @@ has every old name beside its new one. In short:
 - `./core`, `./client/node` and `./server/node` are gone: Effect has the schemas and both sides of
   stdio.
 
-Look twice at three things, as nothing fails to compile:
+Every call now names its `timeout` (`'Infinity'` included), which the compiler asks for; it was 30 s
+when nothing was said. Look twice at these, as nothing fails to compile:
 
-- **A call has no deadline** unless you pass `timeout`. It was 30 s.
 - **Hints**: `tool.annotations` has the protocol's defaults filled in. Read `mcpToolHints(tool)` where
   a policy depends on what the server said.
 - **Pauses already stored** still decode as `McpInputRequired` and resume with `resumeMcpTool`.

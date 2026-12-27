@@ -60,10 +60,14 @@ const listing = Effect.gen(function* () {
 - It asks for `2026-07-28` (`server/discover`) and falls back to `initialize` by the rules of the
   official client. A server may then answer `2025-11-25`, `2025-06-18` or `2025-03-26`, or name a
   version of 2024, which is served as `2025-03-26`.
-- A session of an older server is ended with `DELETE` when the layer's scope closes: at most 2 s,
-  and not at all when it is interrupted.
+- A session of an older server is ended with `DELETE` when the layer's scope closes. The
+  cancellation of a call that took too long and this `DELETE` take at most 2 s together, whatever
+  the server does. An interruption waits for neither: the cancellation is sent, and the session left
+  to expire.
 - An answer an older server breaks off, after numbering its events, is asked for again
-  (`last-event-id`).
+  (`last-event-id`), every half second at most.
+- When a server asks something while a tool runs (a `ping`), what it makes of the client's reply
+  never changes the result of the call.
 - The address must be `https:`. `allowHttpLocalhost: true` lets `http:` through to this computer.
 - `timeout` bounds connecting and listing (default 60 s). `maxMessageBytes` bounds one message
   (default 16 MiB).
@@ -145,8 +149,8 @@ Pass `files` (`McpResultFileSink`) to `callMcpTool` or `resumeMcpTool`, and an i
 `data`, an embedded resource's `blob` or `text`, or a text block's `text`, of more than
 `minStreamedChars` bytes, is decoded into your storage as the answer arrives, never whole in memory
 ([ADR 0021](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0021-streamed-mcp-result-files.md)).
-The rest of the answer is bounded by `maxInlineBytes`. It takes a client of `layerMcpHttp` or
-`connectMcp`; with another client the answer is held whole.
+The rest of the answer is bounded by `maxInlineBytes`, over all the streams it comes in. It takes a
+client of `layerMcpHttp` or `connectMcp`; with another client the answer is held whole.
 
 ## Calls that pause for a person
 
@@ -178,6 +182,7 @@ const call = {
   server: 'books',
   toolCallId: 'call_1',
   arguments: params,
+  timeout: '30 seconds',
   elicitation: { form: true },
   // A resume runs outside `resolveTools`: without a capture its files are lost.
   fileCapture: makeToolFileCapture({ store })
@@ -310,8 +315,14 @@ For stdio, pass the same layer to `McpServer.runStdio` or `McpServer.layerStdio`
 A tool's arguments are checked against its input schema before the tool runs and before anyone is
 asked; a call that does not fit answers an error result. A tool may carry `annotations` (`title`,
 `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). A tool that dies answers an
-error result without the cause, which is logged. `ToolDef.outputSchema` is not listed: official
-clients would then refuse a result without matching `structuredContent`, and a call that asks first.
+error result without the cause. The log names the tool alone, as a cause can hold what the tool was
+working with; the cause goes to Effect's `ErrorReporter`, so provide one to see it.
+`ToolDef.outputSchema` is not listed: official clients would then refuse a result without matching
+`structuredContent`, after the tool has run, and a call that asks first.
+
+A parameter marked `x-mcp-header` is compared with its `Mcp-Param-*` header on `2026-07-28`
+requests, as the official server does: a header that is missing or says something else is answered
+`400` (`-32020`), and nothing runs.
 
 ### Ask the user before a tool runs
 
@@ -452,7 +463,12 @@ const proxyDelete: McpServerTool = {
   def,
   forward: true,
   execute: (call, round) => {
-    const remote = { server: 'remote', toolCallId: call.id, arguments: call.params }
+    const remote = {
+      server: 'remote',
+      toolCallId: call.id,
+      arguments: call.params,
+      timeout: '30 seconds'
+    } as const
 
     const books = (asks: boolean) =>
       layerMcpHttp({
@@ -562,8 +578,8 @@ What behaves differently:
 - A batch, or an answer whose id is `"1"` for `1`, is refused.
 - After `HeaderMismatch` (`-32020`) nothing is listed and called again on its own.
 - The client opens no standing `GET` to an older server.
-- A refused answer to a server's `ping` fails the request the ping came with.
-- An interrupted call to an older server waits up to 5 s for it to take the cancellation.
+- A refusal of our version (`-32022`) is asked about once more only if it names the version it
+  refuses (`requested`), as the protocol has it.
 - Clocks, tracers and loggers of the caller reach the whole exchange. A test under `TestClock` that
   relied on real timeouts needs `it.live`.
 
@@ -579,6 +595,14 @@ What behaves differently:
 | `McpServerCallOutcome` with the SDK's pause              | with Effect's `McpSchema.InputRequired`                                       |
 | `McpServerError` `cause: 'parse'`, `'protocol'`          | gone                                                                          |
 | `McpServer`, `createMcpHandler` from `./server`          | `McpServer` from `effect/ai`, or your own dependency on the SDK               |
+
+What stays different for older clients:
+
+- A request that names `MCP-Protocol-Version: 2024-10-07` is answered `400`. Effect's server begins
+  at `2024-11-05`.
+- On `2025-03-26` and `2024-11-05` the root of a listed `inputSchema` keeps `type`, `properties`,
+  `required` and `$defs`. Other keywords there (`additionalProperties`, `oneOf`, `description`, …)
+  are not listed. The arguments are checked against the whole schema all the same.
 
 ## Conformance cases (experimental)
 
@@ -662,6 +686,21 @@ No case is observed live yet. Only code under `src/conformance/` may import `@yo
 - Run local servers from trusted Node hosts only, and control child commands and environments
   explicitly.
 - Treat tool annotations, server identity, icons, and request state as untrusted input.
+- Decide about redirects in the `HttpClient` you provide. This package neither follows nor refuses
+  them; `fetch` follows them on its own. A `307` or `308` to another origin then carries the
+  arguments of the call along, and custom credential headers such as `x-api-key` with them, to an
+  address the server chose (Node leaves out `authorization` and `cookie`). To refuse redirects,
+  provide `FetchHttpClient.RequestInit` with `redirect: 'manual'`; one is then an `HttpError` with
+  its status:
+
+  ```ts
+  import { Layer } from 'effect'
+  import { FetchHttpClient } from 'effect/http'
+
+  const httpWithoutRedirects = FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: 'manual' }))
+  )
+  ```
 
 Remote MCP requires HTTPS by default; localhost HTTP is an explicit development policy.
 

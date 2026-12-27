@@ -212,7 +212,7 @@ const reviewInput = makeInputReviewTool<HostContext, McpPause>({ host: mcpPauses
 ```
 
 `resume` claims the pause for `submissionId` before sending, then calls
-`resumeMcpTool(client, { server, toolName, toolCallId, arguments, inputRequired, responses, elicitation })`
+`resumeMcpTool(client, { server, toolName, toolCallId, arguments, timeout, inputRequired, responses, elicitation })`
 with the stored call and the person's responses, records the resolution, and returns it:
 
 - `Complete` becomes `InputPauseResolution.Completed({ result })`.

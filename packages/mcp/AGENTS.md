@@ -31,17 +31,25 @@
   the version found out. Its rules for the era are the official client's; every one is a row of the
   referee table in `test/client/connect.test.ts`, which runs both clients against one server. Add a
   row before changing a rule. `initialize` names no `mcp-protocol-version` (none is agreed), later
-  requests name the one answered. A server that answers a version of 2024 gets the `2025-03-26`
-  adapter and its own version on the wire.
-- Effect's client takes one version and refuses any other answer, so a legacy connection tries twice
-  over one transport: the second `make` gets the first answer replayed. Nothing is sent twice.
-- A closing legacy connection sends `DELETE` for at most 2 s, and not when its scope closes by
-  interruption (`endSessionsPromptly`): Effect waits 5 s either way.
+  requests name the one answered.
+- Every server of the `initialize` era is served with Effect's `2025-11-25` adapter: its schemas
+  take what the earlier ones hold, and `resource_link`, which older servers send all the same.
+  Effect refuses an answer in another version than it asked for, so `initialize` is shown to it as
+  that one; the wire and `client.protocolVersion` keep the server's (`2025-03-26` for one of 2024).
+- `unawaited` (`src/client/unawaited.ts`) holds the messages whose answer changes nothing. A
+  client's answer to a request of the server counts as taken whatever becomes of it: Effect would
+  fail the call with that status, and a host that reads the 401 as the call's own runs the tool
+  twice. The cancellation is let go of, detached, as the call's scope closes next and would abort
+  it. It and the `DELETE` share 2 s; an interrupted connection sends no `DELETE`.
+- `readable` (`src/client/readable.ts`) is the one place that changes a raw answer before Effect
+  decodes it: what Effect refuses and the official client takes. An answer refused there is lost
+  although the tool has run. Compare with the official client in `test/client/readable.test.ts`.
 - `readEventStreams` (`src/client/event-streams.ts`) stands before Effect's reader in both eras: it
   drops events of another type than `message` and, in the `initialize` era, asks for the rest of a
-  stream that broke off (`last-event-id`). It passes whole events only, so the bound of a message
-  (`maxMessageBytes`) has to be kept there: the reader behind it never sees an event that does not
-  end.
+  stream that broke off (`last-event-id`), never sooner than half a second later. It passes whole
+  events only, so the bound of a message (`maxMessageBytes`) has to be kept there: the reader behind
+  it never sees an event that does not end. A failure of the scan of streamed files is ours, not a
+  connection that broke: it ends the reading.
 - `withBody` hands a rewritten body the services of whoever asked (clock, tracer, logger) and reads
   no faster than it is read. A status without a body (204) keeps none.
 - `callMcpTool` / `resumeMcpTool` (`src/client/call.ts`) take the client as a value, so they work
@@ -53,8 +61,9 @@
   and calling that a failure asks for it a second time.
 - Remote failures stay Effect's `McpClientError`. Yolk's own errors are only for what Effect has no
   word for: `McpInputRequiredError` (a pause we cannot use) and `McpClientCapabilityRequiredError`.
-- `mcpToolHints` reads what `keepSentAnnotations` put in the listed tool's `_meta`. Effect refuses a
-  whole listing for one malformed hint, so such a hint is taken out first.
+- `mcpToolHints` reads what `keepSentHints` put in the listed tool's `_meta`, where a server's own
+  word under that name is dropped. Effect refuses a whole listing for one malformed hint, so such a
+  hint is taken out first.
 - Remote MCP requires `https:`; `allowHttpLocalhost` lets this computer through. A refused address
   is refused before anything is sent to it.
 - Decode wire JSON in two steps: JSON string → unknown (`Schema.fromJsonString(Schema.Unknown)`) →
@@ -67,24 +76,31 @@
   shared HTTP layers. When Effect gains one of the things below, delete ours.
 - `mcpServerTools` (`src/server/layer.ts`) is one `McpServer.toolSource` over a set of Yolk tools: a
   value for a server built per request, an Effect (run on every list and call) for a shared one.
-  `McpRequestContext` is all it knows of the request. It lists no `outputSchema`: official clients
-  then require matching `structuredContent` on every result and refuse a pause.
+  `McpRequestContext` is what it knows of the request, and its headers for the check below. It lists
+  no `outputSchema`: official clients then require matching `structuredContent` on every result and
+  refuse a pause.
 - Arguments are checked against the listed input schema (`src/server/arguments.ts`) before the host
   is asked anything, on every round and for every kind of tool. Effect checks none for a tool
   source. The validator is the client's (`src/json-schema.ts`). Tests:
   `test/server/arguments.test.ts`.
+- `Mcp-Param-*` headers are compared with the arguments (`src/server/parameter-headers.ts`) before
+  anything else of a `2026-07-28` call over HTTP. A source cannot fail with `400` and `-32020`, so
+  the response is replaced as it leaves (`HttpEffect.appendPreResponseHandler`). Every row of
+  `test/server/parameter-headers.test.ts` is put to the official server too.
 - `handleMcpHttpRequest` (`src/server/http.ts`) builds a server for one web request and closes it.
   It exists because Effect serves 2025-era versions only inside a session it holds in memory: a
   legacy request opens one in its own server, uses it, and its id never leaves. Everything it adds
   to `McpServer.layerHttp` is a gap in Effect: `413` over `maxRequestBodySize` (Effect: `200` with a
   parse error), `500` naming an unusable bound, `listChanged: false` at a legacy `initialize`
-  (nothing is ever sent, and a client that believes otherwise may reconnect and relist), and origins
-  allowed by hostname.
+  (nothing is ever sent, and a client that believes otherwise may reconnect and relist), origins
+  allowed by hostname, any `Accept` (Effect: `406` unless both types are named), no notice of an
+  `mcp-session-id` a client brings along (`404`), and `405` for every method but `POST` (no route).
 - No tool outlives `handleMcpHttpRequest`'s Effect, whose caller may close a request layer when it
   returns: an SSE answer (a tool that reports progress) is read to its end first, and a cancelled
   call (an aborted `request.signal`, or the host's interruption) is interrupted and its finalizers
   awaited. Tests: `test/server/server.test.ts`, `test/server/interop.test.ts`.
-- A tool that dies answers an error result without the cause, which is logged and reported.
+- A tool that dies answers an error result without the cause. The log names the tool alone, as the
+  cause can hold secrets; the cause goes to `ErrorReporter`.
 - Server approvals and elicited tools (`src/server/approval.ts`, forms in `src/server/form.ts`):
   `McpServerTool` is `McpServerDirectTool | McpServerApprovalTool | McpServerElicitedTool`
   (discriminated by `approval` / `prompt`; "asking" tools are the last two). An approval tool is an

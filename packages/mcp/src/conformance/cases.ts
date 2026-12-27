@@ -56,8 +56,8 @@
  *   padded or sentinel-shaped names).
  * - `callTool` sends a call once, for any name, and enforces no annotation. The operation lists
  *   again on its own connection right before calling, so only that listing can prove a call safe.
- * - A server's `ping` is answered before the client reads on, and a refused answer fails the
- *   request it came with.
+ * - A server's `ping` is answered before the client reads on. What becomes of the answer changes
+ *   nothing for the client (`unawaited`): only the wire shows a refusal.
  *
  * Opt-in cases (not in `mcpConformanceCases`): `mcp.elicitation.declaration` (a host opt-in) and
  * `mcp.legacy.server-ping` (a server's ping answered by the client: `2025-11-25` lets a server ping
@@ -1459,7 +1459,7 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
   id: 'mcp.legacy.server-ping',
   title: 'a server ping is answered with an empty result on a POST the server accepts with 202',
   safety: 'read',
-  docs: 'MCP `2025-11-25` lets either side ping (basic/utilities/ping: "The receiver MUST respond promptly with an empty response"); a server MAY send requests on a POST\'s SSE stream before its response (basic/transports, "Sending Messages to the Server", item 6), and pings are the requests it may send before `notifications/initialized` (basic/lifecycle). The client answers each ping with `{"jsonrpc":"2.0","id":<ping id>,"result":{}}` on a new POST (with the session id it holds; before the initialize result is read, without `mcp-protocol-version`) as soon as it reads the ping, and reads on once the server took the answer. A server MUST answer an accepted client response 202 with no body (items 3 and 4). A server that refuses the answer fails the request the ping came with. A server that waits for the answer before finishing the stream gets it. The client opens no standing GET, so it gets no ping there. Yolk sends no ping of its own. Its call gate understands a plain ping (no params) only once the client\'s empty-result answer was accepted with 202 and no body, so the calling cases run against a pinging server; any other server request, or a ping whose answer is missing, rejected or bodied, still makes them refuse (#382).',
+  docs: 'MCP `2025-11-25` lets either side ping (basic/utilities/ping: "The receiver MUST respond promptly with an empty response"); a server MAY send requests on a POST\'s SSE stream before its response (basic/transports, "Sending Messages to the Server", item 6), and pings are the requests it may send before `notifications/initialized` (basic/lifecycle). The client answers each ping with `{"jsonrpc":"2.0","id":<ping id>,"result":{}}` on a new POST (with the session id it holds; before the initialize result is read, without `mcp-protocol-version`) as soon as it reads the ping, and reads on. A server MUST answer an accepted client response 202 with no body (items 3 and 4). What a server makes of the answer changes nothing for the client, so only the wire shows a refusal. A server that waits for the answer before finishing the stream gets it. The client opens no standing GET, so it gets no ping there. Yolk sends no ping of its own. Its call gate understands a plain ping (no params) only once the client\'s empty-result answer was accepted with 202 and no body, so the calling cases run against a pinging server; any other server request, or a ping whose answer is missing, rejected or bodied, still makes them refuse (#382).',
   wire: 'Precondition: the target speaks the legacy era, and at least one answer of the listing holds a JSON-RPC `ping` request (an id and `method: "ping"`) among the messages the client reads; otherwise the case fails its precondition (this case needs a server that pings). The listing succeeds. For each server ping, the client sends exactly one JSON-RPC response with that id: a POST to the target URL whose body has `jsonrpc: "2.0"` and `result: {}` (no `error`), an `accept` listing both `application/json` and `text/event-stream`, and the session id `initialize` issued (when one was). Each such POST gets 202 with an empty body; an answer without that evidence (a transport failure, or no answer before the timeout of the client) fails. The ping arrives on a POST\'s SSE stream.',
   fixtures: [mcpServerPingLegacyFixture.id],
   run: Effect.gen(function* () {
@@ -1544,7 +1544,6 @@ export const mcpServerPingCase: McpConformanceCase = defineConformanceCase({
       )
     }
 
-    // A refused answer to a ping fails the listing too; what the wire shows says more.
     if (Exit.isFailure(exit)) {
       return yield* Effect.failCause(exit.cause)
     }

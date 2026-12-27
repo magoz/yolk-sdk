@@ -12,6 +12,7 @@ Client:
 - `mcpToolHints(tool)` answers the four hints as the server sent them. Effect's `tool.annotations` has defaults filled in: do not read "not said" from it.
 - An output schema that cannot be read is logged and the answer accepted, instead of failing the call before it is sent.
 - A call, listing or test under a `TestClock` now follows that clock.
+- When a server asks something while a tool runs (a `ping`), what it makes of the reply no longer matters to the call. After a deadline, an older server that hangs costs 2 s at most, and an interruption nothing.
 - Local servers over stdio are Effect's `McpClient.layerStdio`.
 - `mcpToolToToolDef` and `exposure` take Effect's `McpSchema.Tool`. The `JsonRpc*`, `Initialize*`, `make*` and `decode*` helpers are gone.
 
@@ -21,4 +22,5 @@ Server:
 - `approvals` takes the server's name, which its states are bound to: `{ serverName, key, principal, ttlSeconds }`. Prompts that were open during the upgrade are asked again.
 - `runStdioMcpServer` is gone: use `McpServer.runStdio` or `McpServer.layerStdio` with `mcpServerTools`. So are `handleLine` and `handleJson`.
 - `declaresFormElicitation` is no longer exported, `McpServerCallOutcome` holds Effect's `McpSchema.InputRequired`, and `McpServerError.cause` no longer has `parse` and `protocol`.
-- Arguments are checked against the tool's input schema before anyone is asked and before anything runs. Every request body is bounded by `maxRequestBodySize`, those without `MCP-Protocol-Version` too. A 2025-era `tools/call` of an approval tool says why nothing ran, whatever its headers. A tool that dies answers an error result that says nothing of the cause.
+- Arguments are checked against the tool's input schema before anyone is asked and before anything runs. Every request body is bounded by `maxRequestBodySize`, those without `MCP-Protocol-Version` too. A 2025-era `tools/call` of an approval tool says why nothing ran, whatever its headers. A tool that dies answers an error result that says nothing of the cause; the log names the tool, and the cause goes to Effect's `ErrorReporter`.
+- A request that names version `2024-10-07` is answered `400`. For `2025-03-26` and `2024-11-05`, the root of a listed input schema keeps only `type`, `properties`, `required` and `$defs`.

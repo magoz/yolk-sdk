@@ -13,7 +13,7 @@ import {
   refAttachmentSource
 } from '@yolk-sdk/agent/protocol'
 import { McpServerError } from '../../src/server'
-import { decodeJson, toolServer } from './mcp-requests'
+import { decodeJson, legacyRequest, toolServer } from './mcp-requests'
 
 const server = toolServer({
   name: 'test-server',
@@ -660,6 +660,48 @@ describe('MCP tool server', () => {
         expect(response.status).toBe(200)
         expect(response.headers.get('mcp-session-id')).toBeNull()
       })
+  )
+
+  // What the README says of older clients: Effect's doing, so an upgrade may change it.
+  it.effect('refuses version 2024-10-07, which Effect does not serve', () =>
+    Effect.gen(function* () {
+      const response = yield* server(legacyRequest({ method: 'tools/list', version: '2024-10-07' }))
+
+      expect(response.status).toBe(400)
+    })
+  )
+
+  it.effect.each([
+    ['2024-11-05', false],
+    ['2025-03-26', false],
+    ['2025-06-18', true]
+  ] as const)('lists the root of an input schema to a client of %s', ([version, isWhole]) =>
+    Effect.gen(function* () {
+      const kept = {
+        type: 'object' as const,
+        properties: { to: { $ref: '#/$defs/to' } },
+        required: ['to'],
+        $defs: { to: { type: 'string' } }
+      }
+
+      const inputSchema = { ...kept, additionalProperties: false, definitions: {} }
+
+      const listing = toolServer({
+        name: 'test-server',
+        version: '0',
+        tools: [
+          {
+            def: ToolDef.make({ name: 'send', description: 'Send', parameters: inputSchema }),
+            execute: call => Effect.succeed(ToolResult.make({ toolCallId: call.id, content: '' }))
+          }
+        ]
+      })
+
+      const response = yield* listing(legacyRequest({ method: 'tools/list', version }))
+      const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
+
+      expect(json).toHaveProperty('result.tools.0.inputSchema', isWhole ? inputSchema : kept)
+    })
   )
 
   it.effect.each(['PROPFIND', 'HEAD', 'DELETE'])('answers %s 405', method =>

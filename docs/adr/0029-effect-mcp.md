@@ -31,15 +31,17 @@ better one wins, not the older one.
 
 What Yolk still does, and why:
 
-| Kept                               | What Effect does                                                                    |
-| ---------------------------------- | ----------------------------------------------------------------------------------- |
-| Rounds that ask a person           | Carries `InputRequired` and hands the returned state to the tool, unverified        |
-| A signed, expiring `requestState`  | Nothing; ours is now on its `Mac` and `Clock`                                       |
-| Forms with a decoder               | `McpServer.elicit`, for open sessions only                                          |
-| 2025-era clients without a session | Serves them only in a session held in memory; `layerHttpRequestScoped` refuses them |
-| Arguments against the JSON Schema  | Skips the check for a tool source, by its documentation                             |
-| `413` over the body bound          | Answers `200` with a parse error                                                    |
-| `listChanged: false` in both eras  | Only on `2026-07-28`                                                                |
+| Kept                                                    | What Effect does                                                                    |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Rounds that ask a person                                | Carries `InputRequired` and hands the returned state to the tool, unverified        |
+| A signed, expiring `requestState`                       | Nothing; ours is now on its `Mac` and `Clock`                                       |
+| Forms with a decoder                                    | `McpServer.elicit`, for open sessions only                                          |
+| 2025-era clients without a session                      | Serves them only in a session held in memory; `layerHttpRequestScoped` refuses them |
+| Arguments against the JSON Schema                       | Skips the check for a tool source, by its documentation                             |
+| `Mcp-Param-*` headers against the arguments             | Skips that for a tool source too                                                    |
+| Any `Accept`, a stale session id, `405` for odd methods | Answers `406`, `404`, and fails without a route                                     |
+| `413` over the body bound                               | Answers `200` with a parse error                                                    |
+| `listChanged: false` in both eras                       | Only on `2026-07-28`                                                                |
 
 **A session per request.** A 2025-era request opens a session in a server built for that request,
 uses it, and drops both. The client never sees its id. That uses only Effect's public surface and
@@ -80,19 +82,25 @@ the call, its bounds, the check of the person's decisions), tool names, exposure
 
 **Standing in until Effect has it:**
 
-| Ours                                      | What Effect does                                | What it takes upstream                          |
-| ----------------------------------------- | ----------------------------------------------- | ----------------------------------------------- |
-| The version is found out                  | Takes one from the caller and refuses any other | `protocol` as a list, and the rules of fallback |
-| Servers that name a version of 2024       | Has no such protocol for a client               | The `2025-03-26` adapter for them               |
-| Hints as sent (`mcpToolHints`)            | Fills in the protocol's defaults                | Optional hints                                  |
-| Results against the listed output schema  | Checks only a schema the caller passes          | A validator option in `callTool`                |
-| Streams that break off are resumed        | Ignores event ids and fails                     | A `GET` with `last-event-id`, 2025 era only     |
-| Events of other types are skipped         | Reads each as a message and fails               | One condition                                   |
-| A discovery without cache hints counts    | Refuses it                                      | Two defaults                                    |
-| One more try on `-32022`                  | Only if the refusal repeats the version         | One optional field                              |
-| `DELETE` for 2 s, and not on interruption | Waits 5 s, always                               | A look at the exit of the scope                 |
+| Ours                                                                                                                  | What Effect does                                | What it takes upstream                                             |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
+| The version is found out                                                                                              | Takes one from the caller and refuses any other | `protocol` as a list, and the rules of fallback                    |
+| Servers that name a version of 2024                                                                                   | Has no such protocol for a client               | The versions among those it takes                                  |
+| Hints as sent (`mcpToolHints`)                                                                                        | Fills in the protocol's defaults                | Optional hints                                                     |
+| Results against the listed output schema                                                                              | Checks only a schema the caller passes          | A validator option in `callTool`                                   |
+| Streams that break off are resumed                                                                                    | Ignores event ids and fails                     | A `GET` with `last-event-id`, 2025 era only                        |
+| Events of other types are skipped                                                                                     | Reads each as a message and fails               | One condition                                                      |
+| A discovery without cache hints counts                                                                                | Refuses it                                      | Two defaults                                                       |
+| A server's request answered at best effort                                                                            | Fails the call with the status the answer got   | Ignoring a failed answer                                           |
+| Cancellation and `DELETE` within 2 s, neither on interruption                                                         | Waits 5 s for each, always                      | Sending the first without waiting, a look at the exit of the scope |
+| Results without `content`, unpadded base64, `resource_link` from older servers, `null` for `properties` or `required` | Refuses the answer, or the whole listing        | Lenient decoding, as the official client has it                    |
 
 When Effect gains one, ours goes.
+
+**No answer of a tool that has run is lost.** A call that fails after its tool has run is one a host
+repeats, so what Effect refuses is read here first, as the official client reads it. The worst of
+these was a refused answer to the server's own request: a server that pings in the middle of a call
+and refuses the answer with a 401 made the host renew its token and run the tool again.
 
 **The rules of the era are the official client's.** Which refusals mean "an older server" and which
 mean "no" is nowhere written down as clearly as in its behaviour. So it stays in the tests as the
@@ -132,8 +140,8 @@ client's response cache, `configureClient`, and the debug log of a session that 
 - The conformance fixtures record the wire of Effect's client: ids from 1 on each connection, no
   standing `GET`, `params: {}` on a legacy listing, capabilities on the era probe too, `accept` on
   `DELETE`.
-- Bundled for a Worker (minified, gzip in brackets), the client and the server together are 948 kB
-  (306 kB), against 1131 kB (339 kB) before. The client alone is 788 kB against 898 kB, the server
-  alone 686 kB against 1009 kB.
+- Bundled for a Worker (minified, gzip in brackets), the client and the server together are 950 kB
+  (307 kB), against 1131 kB (339 kB) before. The client alone is 789 kB against 898 kB, the server
+  alone 688 kB against 1009 kB.
 
 - Hosts change their code once. The package README has a table of every name, old and new.

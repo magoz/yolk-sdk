@@ -417,7 +417,7 @@ least one `ping` request in an answer (else its precondition fails). For each pi
 exactly one POST to the target URL holding `{"jsonrpc":"2.0","id":<ping id>,"result":{}}`, with an
 `accept` listing both media types and the issued session id, and the server accepts it with 202 and
 no body (basic/transports, "Sending Messages to the Server"). A rejected
-answer, or one with no status, fails the case (and, in this client, the request the ping came with).
+answer, or one with no status, fails the case, though it changes nothing for the client.
 The client answers a ping as it reads it, so a server may hold the stream until it has the answer. The synthetic fixture
 pings inside the `initialize` answer, before its response; the client answers before
 `notifications/initialized`, without `mcp-protocol-version`. The calling cases run against a pinging

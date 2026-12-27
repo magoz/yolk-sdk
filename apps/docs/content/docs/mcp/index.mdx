@@ -164,6 +164,7 @@ const call = {
   server: 'books',
   toolCallId: 'call_123',
   arguments: params,
+  timeout: '30 seconds',
   elicitation: { form: true },
   fileCapture: makeToolFileCapture({ store })
 } as const
@@ -267,7 +268,8 @@ client cancels (by closing its request) is interrupted, and its finalizers await
 `listChanged: false`: clients list again when they need a fresh catalog.
 
 A tool's arguments are checked against its input schema before the tool runs and before anyone is
-asked. A tool that dies answers an error result without the cause, which is logged.
+asked. A tool that dies answers an error result without the cause, which goes to
+Effect's `ErrorReporter`; the log names only the tool.
 
 When one server answers many callers, pass an Effect of the tools; it runs on every list and call:
 
@@ -323,7 +325,12 @@ const proxyDelete: McpServerTool = {
   def,
   forward: true,
   execute: (call, round) => {
-    const remote = { server: 'remote', toolCallId: call.id, arguments: call.params }
+    const remote = {
+      server: 'remote',
+      toolCallId: call.id,
+      arguments: call.params,
+      timeout: '30 seconds'
+    } as const
 
     const books = (asks: boolean) =>
       layerMcpHttp({
@@ -397,6 +404,11 @@ wire claims the remote client relies on, against any MCP server you point them a
 [MCP conformance](../api-reference/conformance#mcp-conformance).
 
 ## Security defaults
+
+Redirects are the business of the `HttpClient` you provide. `fetch` follows them on its own, and a
+`307` or `308` to another origin carries the arguments and custom credential headers along. The
+[package README](https://github.com/magoz/yolk-sdk/blob/main/packages/mcp/README.md#host-responsibilities)
+shows how to refuse them.
 
 Remote MCP requires HTTPS. `allowHttpLocalhost: true` lets `http:` through to this computer, for
 development. A tool's hints are the server's claims: trust them as far as you trust the server.

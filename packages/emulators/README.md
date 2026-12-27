@@ -2147,8 +2147,8 @@ the session awaits the client's answer to that ping, which the `response:ping` r
 the recorded 202, in either phase. The Figma profile records no ping and ignores the seed. Under
 that seed every applicable legacy case passes too: the call gate understands a plain ping whose
 answer the server accepted with 202 and no body, so the calling cases forward their `tools/call`;
-with the `pingAnswerRejected` drill the client itself fails every operation, as it takes a refused
-answer to a ping for a refusal of the request the ping came with (#382).
+with the `pingAnswerRejected` drill they refuse to, and the other cases pass, as what becomes of its
+answer to a ping changes nothing for the client (#382).
 
 ```ts
 import { makeMcpEmulator, mcpEmulatorOrigin } from '@yolk-sdk/emulators/mcp'
