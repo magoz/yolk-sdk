@@ -414,6 +414,40 @@ describe('forwarding a remote elicitation', () => {
     })
   )
 
+  it.effect('asks for an approval the tool gained while a forwarded pause was open', () =>
+    Effect.gen(function* () {
+      const deleted = yield* Ref.make<ReadonlyArray<string>>([])
+      const rounds: Rounds = []
+
+      const proxied = (askFirst: boolean) =>
+        proxyServer({
+          remote: remoteServer(deleted),
+          rounds,
+          roundIds: [],
+          approvals: { key, principal: 'proxy-token' },
+          askFirst
+        })
+
+      const forwarded = yield* callOnce(proxyCall).pipe(Effect.provide(inProcess(proxied(false))))
+
+      if (!Predicate.isTagged(forwarded, 'InputRequired'))
+        return expect.fail(`Expected InputRequired, got ${forwarded._tag}`)
+
+      const answered = yield* resumeOnce({
+        ...proxyCall,
+        inputRequired: forwarded.inputRequired,
+        responses: approve
+      }).pipe(Effect.provide(inProcess(proxied(true))))
+
+      if (!Predicate.isTagged(answered, 'InputRequired'))
+        return expect.fail(`Expected InputRequired, got ${answered._tag}`)
+
+      expect(answered.inputRequired.elicitations[0]?.message).toBe('Run proxy_delete?')
+      expect(rounds).toEqual(['initial:true:-'])
+      expect(yield* Ref.get(deleted)).toEqual([])
+    })
+  )
+
   it.effect(
     'answers a request carrying a state that does not verify as stale, sending nothing',
     () =>

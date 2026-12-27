@@ -50,7 +50,7 @@ const runCall = <R>(input: {
 
   if (tool.forward === true) {
     const { approval, execute } = tool
-    const request = { approvals, execute, call, ctx }
+    const request = { approvals, execute, call, ctx, needsApproval: approval !== undefined }
 
     return forwardAnswerRound(request).pipe(
       Effect.flatMap(answered => {

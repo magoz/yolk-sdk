@@ -111,6 +111,8 @@ type ForwardRequest = {
   readonly approvals: McpServerApprovals
   readonly call: ToolCall
   readonly ctx: McpRequestContext
+  /** The tool asks this server's approval first. */
+  readonly needsApproval: boolean
 }
 
 type ForwardCall<R> = ForwardRequest & {
@@ -122,7 +124,7 @@ type ForwardCall<R> = ForwardRequest & {
 
 /** The verified forward state of this round, when it belongs to this call. */
 const verifiedForwardState = (
-  { approvals, call, ctx }: ForwardRequest,
+  { approvals, call, ctx, needsApproval }: ForwardRequest,
   argumentsDigest: string
 ): Effect.Effect<Option.Option<ForwardState>> =>
   Predicate.isTagged(approvals, 'Configured')
@@ -135,7 +137,9 @@ const verifiedForwardState = (
           current =>
             current.tool === call.name &&
             current.argumentsDigest === argumentsDigest &&
-            now < current.expiresAtMs
+            now < current.expiresAtMs &&
+            // The tool may have gained its approval while the pause was open.
+            (!needsApproval || current.approvalId !== undefined)
         )
       })
     : Effect.succeed(Option.none())
