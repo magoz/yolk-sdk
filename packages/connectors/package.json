@@ -1,6 +1,6 @@
 {
   "name": "@yolk-sdk/connectors",
-  "version": "0.1.0-canary.198",
+  "version": "0.1.0-canary.199",
   "description": "Effect-native connector primitives and reusable provider actions for Yolk hosts.",
   "license": "MIT",
   "type": "module",
@@ -149,6 +149,14 @@
     "./telegram/conformance": {
       "types": "./src/telegram/conformance/index.ts",
       "default": "./src/telegram/conformance/index.ts"
+    },
+    "./telegram-account": {
+      "types": "./src/telegram-account/index.ts",
+      "default": "./src/telegram-account/index.ts"
+    },
+    "./telegram-account/mtcute": {
+      "types": "./src/telegram-account/mtcute/index.ts",
+      "default": "./src/telegram-account/mtcute/index.ts"
     },
     "./todoist": {
       "types": "./src/todoist/index.ts",
@@ -326,6 +334,16 @@
         "import": "./dist/telegram/conformance/index.mjs",
         "default": "./dist/telegram/conformance/index.mjs"
       },
+      "./telegram-account": {
+        "types": "./dist/telegram-account/index.d.mts",
+        "import": "./dist/telegram-account/index.mjs",
+        "default": "./dist/telegram-account/index.mjs"
+      },
+      "./telegram-account/mtcute": {
+        "types": "./dist/telegram-account/mtcute/index.d.mts",
+        "import": "./dist/telegram-account/mtcute/index.mjs",
+        "default": "./dist/telegram-account/mtcute/index.mjs"
+      },
       "./todoist": {
         "types": "./dist/todoist/index.d.mts",
         "import": "./dist/todoist/index.mjs",
@@ -352,9 +370,16 @@
     "timezones-ical-library": "3.2.0"
   },
   "peerDependencies": {
+    "@mtcute/web": "0.32.9",
     "effect": "~4.2.0"
   },
+  "peerDependenciesMeta": {
+    "@mtcute/web": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@mtcute/web": "0.32.9",
     "@yolk-sdk/mcp": "workspace:^",
     "effect": "catalog:"
   }

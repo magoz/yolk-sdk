@@ -184,6 +184,8 @@ Current exceptions:
 - Every public package peers `effect` (above).
 - `@yolk-sdk/agent` keeps `react` as an optional peer for the `./react` subpath.
 - `@yolk-sdk/sandbox` keeps `@vercel/sandbox` as an optional peer for `./vercel` only.
+- `@yolk-sdk/connectors` keeps `@mtcute/web` as an optional peer for `./telegram-account/mtcute`
+  only, at one exact version: stored sessions and `instanceof` checks depend on it (ADR 0029).
 - `@yolk-sdk/vercel-workflows` keeps `vite` (`>=6`) as an optional peer: only `./cloudflare/vite`
   uses it, for types.
 - `@yolk-sdk/extractors` keeps SheetJS (`xlsx`, `>=0.20.3`) as an optional peer, loaded lazily by

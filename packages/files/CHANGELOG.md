@@ -1,5 +1,13 @@
 # @yolk-sdk/files
 
+## 0.1.0-canary.199
+
+### Patch Changes
+
+- bfd7086: Advance in lockstep with `@yolk-sdk/connectors`, which adds a person's Telegram account. No code changes in this package.
+- Updated dependencies [bfd7086]
+  - @yolk-sdk/agent@0.1.0-canary.199
+
 ## 0.1.0-canary.198
 
 ### Patch Changes

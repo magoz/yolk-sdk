@@ -95,6 +95,8 @@ const packages: ReadonlyArray<PackageManifest> = [
       './r2-storage/conformance',
       './telegram',
       './telegram/conformance',
+      './telegram-account',
+      './telegram-account/mtcute',
       './todoist',
       './todoist/conformance'
     ]

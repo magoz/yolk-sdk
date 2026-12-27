@@ -456,6 +456,9 @@ importers:
         specifier: 3.2.0
         version: 3.2.0
     devDependencies:
+      '@mtcute/web':
+        specifier: 0.32.9
+        version: 0.32.9
       '@yolk-sdk/mcp':
         specifier: workspace:^
         version: link:../mcp
@@ -1974,6 +1977,15 @@ packages:
       tailwindcss:
         optional: true
 
+  '@fuman/io@0.0.24':
+    resolution: {integrity: sha512-z+k7lzQ2XSuAY4kRqpzXRE3SLeRwo+1FQK5S0hKxs44aULFndjOJDdzco3I9dmf1KqMuma+LdWRgJs9TqGothg==}
+
+  '@fuman/net@0.0.24':
+    resolution: {integrity: sha512-g9rUP43+tfT/wiQYFd8IMGjUUZjWg9slGtvcsnT1scmJKIyRGPcDGVqQw8ziFYFSO7CqpIPd2YUqYdbTbKNu1g==}
+
+  '@fuman/utils@0.0.24':
+    resolution: {integrity: sha512-sQxT4Eeg5BjXTEAF7TTynWjpewAZhg/xJRq1w2CvZL7jMFhEaqp+EfGcWQs11gQrvwEG7DnikJjEh/tkMKnA7g==}
+
   '@hono/node-server@1.19.9':
     resolution: {integrity: sha512-vHL6w3ecZsky+8P5MD+eFfaGTyCeOHUIFYMGpQGbrBTSmNNoxv0if69rEZ5giu36weC5saFuznL411gRX7bJDw==}
     engines: {node: '>=18.14.1'}
@@ -2301,6 +2313,21 @@ packages:
   '@mswjs/interceptors@0.40.0':
     resolution: {integrity: sha512-EFd6cVbHsgLa6wa4RljGj6Wk75qoHxUSyc5asLyyPSyuhIcdS2Q3Phw6ImS1q+CkALthJRShiYfKANcQMuMqsQ==}
     engines: {node: '>=18'}
+
+  '@mtcute/core@0.32.9':
+    resolution: {integrity: sha512-YY2YwfFasY6paVtuNP8U9l41+qB9cZgr6EVbjun+CQEzN72qUkrQNKJJVWkpm5o8U75onypUP1XYRaTOI1fkKw==}
+
+  '@mtcute/file-id@0.32.9':
+    resolution: {integrity: sha512-UShN5uJok+8p0Hwa4A+YvXZCpva7KERKzoAO4XPF9q6Ts/3bJ2bmrGGW9fnRNDRQReX+xCok5BG1XtPNZuWLPw==}
+
+  '@mtcute/tl-runtime@0.32.9':
+    resolution: {integrity: sha512-rJDKjYUwT2gH5ats9ckqjb7bTOGMAbrhRPc6IQMkcfx+87lnqFactyobGuDmFvCxC383/OxM+DCrCncd95ffvg==}
+
+  '@mtcute/wasm@0.32.9':
+    resolution: {integrity: sha512-LD1V7Y1H96/S9L8R2sZMUrxhRDPbxFgSZahVszYS817nI/KcXCw//z+mT5wU8dDWcEVpunWlKaSeEct/9LWfKw==}
+
+  '@mtcute/web@0.32.9':
+    resolution: {integrity: sha512-9Fzilfq2QS9CM5Iw6msdtfUSHEZ7zPInjZPSo/Q0pp9rPVh4ulmHy3wUVeEJj0mbr3yG8+5Io031J8AooYaP0g==}
 
   '@napi-rs/nice-android-arm-eabi@1.1.1':
     resolution: {integrity: sha512-kjirL3N6TnRPv5iuHw36wnucNqXAO46dzK9oPb0wj076R5Xm8PfUVA9nAFB5ZNMmfJQJVKACAPd/Z2KYMppthw==}
@@ -4491,6 +4518,9 @@ packages:
 
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
+
+  '@types/events@3.0.0':
+    resolution: {integrity: sha512-EaObqwIvayI5a8dCzhFrjKzVwKLxjoG9T6Ppd5CEo07LRKfQ8Yokw54r5+Wq7FaBQ+yXRvQAYPrHwya1/UFt9g==}
 
   '@types/geojson@7946.0.16':
     resolution: {integrity: sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==}
@@ -11472,6 +11502,17 @@ snapshots:
       '@tailwindcss/oxide': 4.3.1
       tailwindcss: 4.3.1
 
+  '@fuman/io@0.0.24':
+    dependencies:
+      '@fuman/utils': 0.0.24
+
+  '@fuman/net@0.0.24':
+    dependencies:
+      '@fuman/io': 0.0.24
+      '@fuman/utils': 0.0.24
+
+  '@fuman/utils@0.0.24': {}
+
   '@hono/node-server@1.19.9(hono@4.11.4)':
     dependencies:
       hono: 4.11.4
@@ -11824,6 +11865,36 @@ snapshots:
       is-node-process: 1.2.0
       outvariant: 1.4.3
       strict-event-emitter: 0.5.1
+
+  '@mtcute/core@0.32.9':
+    dependencies:
+      '@fuman/io': 0.0.24
+      '@fuman/net': 0.0.24
+      '@fuman/utils': 0.0.24
+      '@mtcute/file-id': 0.32.9
+      '@mtcute/tl-runtime': 0.32.9
+      '@types/events': 3.0.0
+      long: 5.3.2
+
+  '@mtcute/file-id@0.32.9':
+    dependencies:
+      '@fuman/utils': 0.0.24
+      '@mtcute/tl-runtime': 0.32.9
+      long: 5.3.2
+
+  '@mtcute/tl-runtime@0.32.9':
+    dependencies:
+      '@fuman/utils': 0.0.24
+      long: 5.3.2
+
+  '@mtcute/wasm@0.32.9': {}
+
+  '@mtcute/web@0.32.9':
+    dependencies:
+      '@fuman/net': 0.0.24
+      '@fuman/utils': 0.0.24
+      '@mtcute/core': 0.32.9
+      '@mtcute/wasm': 0.32.9
 
   '@napi-rs/nice-android-arm-eabi@1.1.1':
     optional: true
@@ -13487,6 +13558,8 @@ snapshots:
   '@types/estree@1.0.10': {}
 
   '@types/estree@1.0.9': {}
+
+  '@types/events@3.0.0': {}
 
   '@types/geojson@7946.0.16': {}
 

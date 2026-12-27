@@ -217,6 +217,8 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
       './r2-storage/conformance',
       './telegram',
       './telegram/conformance',
+      './telegram-account',
+      './telegram-account/mtcute',
       './todoist',
       './todoist/conformance'
     ],
