@@ -865,6 +865,21 @@ describe('a file of the owner’s telegram chats', () => {
     return { ...fixture, file: reply.file, reader: reply.body.getReader(), seen }
   })
 
+  it.effect('ends with its engine, once, when nobody reads it', () =>
+    Effect.gen(function* () {
+      const lifetime = yield* Scope.make()
+      const { seen, telegram } = yield* downloading().pipe(Scope.provide(lifetime))
+      const { closed } = telegram
+
+      yield* Scope.close(lifetime, Exit.void)
+      expect(seen.ended).toBe(1)
+      expect(telegram.closed).toBe(closed + 1)
+
+      yield* TestClock.adjust('3 minutes')
+      expect(seen.ended).toBe(1)
+    })
+  )
+
   it.effect('comes part by part, over a connection that stays open for it', () =>
     Effect.gen(function* () {
       const { file: named, reader, seen, telegram } = yield* downloading()

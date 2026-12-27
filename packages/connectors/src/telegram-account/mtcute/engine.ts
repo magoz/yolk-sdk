@@ -681,7 +681,8 @@ export const engineOver = Effect.fnUntraced(function* (host: EngineHost) {
   /** Opens a file; its body holds the connection until it ends, fails or is cancelled. */
   const opening = Effect.fnUntraced(function* (request: TelegramDownload) {
     const context = yield* Effect.context()
-    const scope = yield* Scope.make()
+    // The engine's end ends a file nobody reads any more.
+    const scope = yield* Scope.fork(lifetime)
     const close = Scope.close(scope, Exit.void)
 
     return yield* Effect.gen(function* () {

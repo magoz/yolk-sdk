@@ -27,7 +27,7 @@ package names.
 ## Run an engine
 
 Make one engine for an account and keep it. Telegram may end a session used from two places, so one
-made for each request signs the person out. A Cloudflare Durable Object for each person fits well.
+made for each request can sign the person out. A Cloudflare Durable Object for each person fits well.
 
 The engine lives in the scope it is made in. Keep that scope as long as the account's engine, and
 close it before another engine takes the same storage: an unfinished sign-in ends with it.
@@ -64,7 +64,9 @@ The host brings:
 - **`storage`**: a `TelegramAccountStorage`, synchronous, for one engine only.
 
 The storage holds the session and the people it saw, with names and phone numbers. The package
-neither stores nor encrypts it: seal it. Its rules:
+neither stores nor encrypts it: seal it. A session's `provider` is `mtcute`'s
+`ITelegramStorageProvider`, most of what a host writes, and what it holds must survive a restart. The
+rules:
 
 - Every session `openSession` gives shares one store. A sign-in writes its keys through one, and the
   first read opens another that needs them.
@@ -91,7 +93,7 @@ The person registers an app at [my.telegram.org](https://my.telegram.org) for it
 
 Whoever scans the code signs their own account in to your host, so never log `url`.
 
-After `Expired`, `Start` with `app: null` uses the saved app again. `manage` answers `done`, or why
+`SendPassword` and `Cancel` take the `id` the state has. After `Expired`, `Start` with `app: null` uses the saved app again. `manage` answers `done`, or why
 not. `done_here_only` after a disconnect means that Telegram did not confirm: tell the person to
 remove the device in Telegram's settings themselves.
 
@@ -114,16 +116,17 @@ account or the message it answers is another by then.
   refused it and it was not found in the chat. **`Unknown`** may have been sent: never send again
   without asking.
 - **A file** goes as a stream of exactly `size` bytes. One that ends short, goes on past them or errors
-  is not sent. An image goes as a `photo`, which Telegram makes smaller, or as a file.
+  is not sent, nor one that has them all but never closes, which is refused after 45 seconds. An image goes as a `photo`, which Telegram makes smaller, or as a file.
 - **Wait long enough.** A send takes up to 40 seconds, and one with a file up to 45 more
-  (`telegramAnswerSeconds`, `telegramUploadSeconds`). A host that gives up sooner treats it as
-  `Unknown`.
+  (`telegramAnswerSeconds`, `telegramUploadSeconds`). Leave 10 for cleaning up. A host that gives up
+  sooner treats it as `Unknown`.
 
 ## Edit and delete
 
 A read gives a `version` to each of the person's own messages that can be changed. `reviewChange` says
 what a change would be made of, and `changeMessage` makes it only while the message still has that
-version. A delete is for everyone in the chat.
+version. It can take a minute: its turn, the change and a look at what became of it. Giving up sooner is
+`Unknown` here too. A delete is for everyone in the chat.
 
 ## Not covered
 
