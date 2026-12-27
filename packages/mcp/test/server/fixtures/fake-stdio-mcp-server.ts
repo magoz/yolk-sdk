@@ -1,11 +1,10 @@
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
+import { McpProtocol, McpServer } from 'effect/ai'
 import { NodeStdio } from '@effect/platform-node'
 import { ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
-import { makeMcpToolServer, runStdioMcpServer } from '@yolk-sdk/mcp/server'
+import { mcpServerTools } from '@yolk-sdk/mcp/server'
 
-const server = makeMcpToolServer({
-  name: 'local',
-  version: '0',
+const registrations = mcpServerTools({
   tools: [
     {
       def: ToolDef.make({ name: 'echo', description: 'Echo', parameters: { type: 'object' } }),
@@ -15,4 +14,13 @@ const server = makeMcpToolServer({
   ]
 })
 
-void Effect.runPromise(runStdioMcpServer(server).pipe(Effect.provide(NodeStdio.layer)))
+const server = McpServer.runStdio({
+  name: 'local',
+  version: '0',
+  protocols: [McpProtocol.v2025_11_25],
+  registrations
+})
+
+void Effect.runPromise(
+  server.pipe(Effect.provide(Layer.mergeAll(McpServer.McpServer.layer, NodeStdio.layer)))
+)

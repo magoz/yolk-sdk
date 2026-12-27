@@ -413,11 +413,12 @@ add an outer retry loop. Hosts that opt in choose whether to schedule another ph
 
 ### Remote MCP URL rejected
 
-Remote MCP requires HTTPS by default. `http://localhost` is only for development policy.
+Remote MCP requires HTTPS. For `http://localhost` in development, pass `allowHttpLocalhost: true`.
 
 ### Local MCP fails in browser or edge runtime
 
-Stdio MCP is Node-only. Keep it behind `@yolk-sdk/mcp/client/node` and run it from a Node host.
+A local server is a process, so it needs a Node host. See
+[Local stdio](./mcp/auth-local-server#local-stdio).
 
 ### Tool result shape differs from agent results
 

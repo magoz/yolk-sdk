@@ -2,8 +2,8 @@ import { Context, Effect, Layer, Option } from 'effect'
 import * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
 import { type ToolCall, ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
-import { makeMcpToolServer, type McpServerTool } from '../../src/server'
-import { decodeJson, jsonObject, modernRequest } from './mcp-requests'
+import type { McpServerTool } from '../../src/server'
+import { decodeJson, jsonObject, modernRequest, toolServer } from './mcp-requests'
 
 const decodeText = Schema.decodeUnknownOption(Schema.Struct({ text: Schema.String }))
 
@@ -70,13 +70,13 @@ const scopedEcho = {
     })
 }
 
-// Over the SDK's default 4 MiB, under 5 MiB.
+// Over the default 4 MiB, under 5 MiB.
 const text = 'x'.repeat(4.5 * 1024 * 1024)
 
 const server = (maxRequestBodySize?: number) =>
   maxRequestBodySize === undefined
-    ? makeMcpToolServer({ name: 'body-server', version: '0', tools: [echo] })
-    : makeMcpToolServer({ name: 'body-server', version: '0', tools: [echo], maxRequestBodySize })
+    ? toolServer({ name: 'body-server', version: '0', tools: [echo] })
+    : toolServer({ name: 'body-server', version: '0', tools: [echo], maxRequestBodySize })
 
 const modernCall = () =>
   modernRequest({
@@ -104,13 +104,13 @@ const legacyCall = (headers: Readonly<Record<string, string>> = {}) =>
 
 const answer = (tools: ReturnType<typeof server>, request: Request) =>
   Effect.gen(function* () {
-    const response = yield* tools.handleHttpRequest(request)
+    const response = yield* tools(request)
 
     return { status: response.status, body: yield* Effect.promise(() => response.text()) }
   })
 
 describe('MCP server request body bound', () => {
-  it.effect('refuses a body over the SDK default of 4 MiB in both eras', () =>
+  it.effect('refuses a body over the default of 4 MiB in both eras', () =>
     Effect.gen(function* () {
       for (const request of [modernCall(), legacyCall()]) {
         expect((yield* answer(server(), request)).status).toBe(413)
@@ -129,18 +129,18 @@ describe('MCP server request body bound', () => {
     })
   )
 
-  // A 2025-era call may carry any `Mcp-Method`; era routing must read it under the same bound, or
-  // an oversized call would count as listen and its tool would run after the scope closed.
+  // A 2025-era call may carry any `Mcp-Method`; it is still a tool call under the same bound.
   it.live('routes a 2025-era call claiming listen by the raised bound, running it in scope', () =>
     Effect.gen(function* () {
-      const response = yield* makeMcpToolServer({
+      const response = yield* toolServer({
         name: 'body-server',
         version: '0',
         tools: [scopedEcho],
         maxRequestBodySize: 5 * 1024 * 1024
-      })
-        .handleHttpRequest(legacyCall({ 'mcp-method': 'subscriptions/listen' }))
-        .pipe(Effect.provide(ResourceLive), Effect.scoped)
+      })(legacyCall({ 'mcp-method': 'subscriptions/listen' })).pipe(
+        Effect.provide(ResourceLive),
+        Effect.scoped
+      )
 
       expect(response.status).toBe(200)
       expect(yield* Effect.promise(() => response.text())).toContain(`"text":"open ${text.length}"`)
@@ -149,7 +149,7 @@ describe('MCP server request body bound', () => {
 
   it.effect('answers an error naming an unusable `maxRequestBodySize`', () =>
     Effect.gen(function* () {
-      for (const [bound, request] of [0, -1, Number.NaN, Infinity].flatMap(value => [
+      for (const [bound, request] of [0, -1, 1.5, Number.NaN, Infinity].flatMap(value => [
         [value, modernCall()] as const,
         [value, legacyCall()] as const
       ])) {
@@ -160,7 +160,7 @@ describe('MCP server request body bound', () => {
           error: {
             code: -32603,
             message: expect.stringContaining(
-              'maxRequestBodySize must be a positive number of bytes'
+              'maxRequestBodySize must be a positive whole number of bytes'
             )
           }
         })

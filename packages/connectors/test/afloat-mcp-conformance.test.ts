@@ -562,7 +562,7 @@ const drills: ReadonlyArray<Drill> = [
     change: answerOf('tools/call', response =>
       withBody(response, {
         jsonrpc: '2.0',
-        id: 1,
+        id: 3,
         error: { code: -32_602, message: 'Synthetic drill error.' }
       })
     ),
@@ -575,7 +575,7 @@ const drills: ReadonlyArray<Drill> = [
       withBody(response, {
         result: { content: [{ type: 'text', text: 'Synthetic drill.' }], resultType: 'complete' },
         jsonrpc: '2.0',
-        id: 1
+        id: 3
       })
     ),
     message: 'expected tools/call of an absent tool not to answer a result'

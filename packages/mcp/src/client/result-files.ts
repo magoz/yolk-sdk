@@ -1,5 +1,6 @@
 import {
   Cause,
+  Context,
   Data,
   Deferred,
   Effect,
@@ -11,6 +12,7 @@ import {
   Stream
 } from 'effect'
 import * as Schema from 'effect/Schema'
+import { mediaType } from './response-body.ts'
 import {
   makeJsonScanner,
   makeSseScanner,
@@ -23,7 +25,7 @@ import {
  * Streamed result files (ADR 0021): a remote call's large blocks (an image's or audio's `data`, an
  * embedded resource's `blob` or `text`, a text block's `text`) leave the response as they arrive,
  * decoded (base64's bytes, text's UTF-8) into the host's `McpResultFileSink`, so neither the
- * JSON-RPC response nor the string nor the file is ever whole in memory; the SDK parses the rest
+ * JSON-RPC response nor the string nor the file is ever whole in memory; the client parses the rest
  * of the response, each such string replaced by a placeholder, and the adapted result names the
  * stored file (`FileStored`), a text with a bounded preview.
  */
@@ -85,8 +87,9 @@ export type McpResultFileSink = {
   >
   /**
    * The most bytes a response may have once its streamed strings are out (its structure, short
-   * strings, `structuredContent`, SSE framing, placeholders); past it the call fails (`McpError`
-   * `too_large`) before the SDK parses it. A finite number (otherwise the call dies: a host bug).
+   * strings, `structuredContent`, SSE framing, placeholders); past it the call fails
+   * (`McpClientError`, `LimitError`) before it is parsed. A finite number
+   * (otherwise the call dies: a host bug).
    */
   readonly maxInlineBytes: number
   /**
@@ -139,7 +142,7 @@ export type McpStreamedFileOutcome = Data.TaggedEnum<{
 export const McpStreamedFileOutcome = Data.taggedEnum<McpStreamedFileOutcome>()
 
 /**
- * One call's streamed files: `rewrite` scans each response body as the SDK reads it, `outcome`
+ * One call's streamed files: `rewrite` scans the answer as the client reads it, `outcome`
  * answers a placeholder's file once its body ended, `failure` why a rewritten body failed (an
  * oversized response, or a diverted string that is no JSON text).
  */
@@ -153,17 +156,24 @@ export type McpResultFiles = {
   readonly failure: () => McpResultScanFailure | undefined
 }
 
+/** The streamed files of the call being made, which its connection reads the answer with. */
+export const CallResultFiles = Context.Reference<McpResultFiles | undefined>(
+  '@yolk-sdk/mcp/client/CallResultFiles',
+  { defaultValue: () => undefined }
+)
+
 /** Why a rewritten response body failed. */
 export type McpResultScanFailure = 'too_large' | ScanFailure
 
-class McpResultScanError extends Schema.TaggedError<McpResultScanError>()('McpResultScanError', {
-  reason: Schema.Literals(['too_large', 'invalid_json'])
-}) {}
+/** What ends a body that is scanned: the scan itself, never the connection. */
+export class McpResultScanError extends Schema.TaggedError<McpResultScanError>()(
+  'McpResultScanError',
+  {
+    reason: Schema.Literals(['too_large', 'invalid_json'])
+  }
+) {}
 
-const mediaType = (contentType: string | undefined) =>
-  (contentType ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''
-
-/** The placeholder prefix: base64 letters, so the SDK's `atob` check passes it. */
+/** The placeholder prefix: base64 letters, so Effect's client decodes it. */
 const tokenPrefix = 'yolkMcpStreamedFile'
 
 /** Pads to a whole base64 quantum, so `atob` reads it without `=`. */
@@ -175,8 +185,8 @@ type OpenFile = {
   readonly head: { readonly bytes: Uint8Array; length: number } | undefined
 }
 
-/** One body's scan: the file whose string it is in, and the bytes it passed on so far. */
-type ScanState = { file: OpenFile | undefined; inline: number }
+/** One body's scan: the file whose string it is in. */
+type ScanState = { file: OpenFile | undefined }
 
 const outcomeOf = (
   exit: Exit.Exit<McpStagedResultFile, McpResultFileBodyError | McpResultFileStoreError>,
@@ -225,7 +235,7 @@ export const makeMcpResultFiles = (
   Effect.gen(function* () {
     const nonce = (yield* Effect.sync(() => crypto.randomUUID())).replaceAll('-', '')
     // The call's services (its logger, tracer, anything the sink reads): the scan runs where the
-    // SDK reads the body, outside the call's fiber.
+    // client reads the body, outside the call's fiber.
     const context = yield* Effect.context<never>()
     const outcomes = new Map<string, Deferred.Deferred<McpStreamedFileOutcome>>()
 
@@ -246,6 +256,10 @@ export const makeMcpResultFiles = (
     )
 
     let counter = 0
+    // Of the whole call: an answer may come in several streams, one after another.
+    let inline = 0
+    // What of it came in whole events. A server sends an event that was cut again, in full.
+    let settled = 0
     let failed: McpResultScanFailure | undefined
 
     const token = () => {
@@ -294,6 +308,18 @@ export const makeMcpResultFiles = (
         return { queue, head }
       })
 
+    /** Counts bytes that stay in the answer; past the bound the call has failed. */
+    const keep = (bytes: Uint8Array) =>
+      Effect.suspend(() => {
+        inline += bytes.byteLength
+
+        if (inline <= sink.maxInlineBytes) return Effect.succeed(bytes)
+
+        failed = 'too_large'
+
+        return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
+      })
+
     /** Runs a chunk's actions: the rewritten bytes out, each file's bytes into its sink. */
     const run = (
       actions: ReadonlyArray<ScanAction>,
@@ -306,23 +332,17 @@ export const makeMcpResultFiles = (
         for (const action of actions) {
           yield* ScanAction.$match(action, {
             Out: ({ bytes }) =>
-              Effect.suspend(() => {
-                state.inline += bytes.byteLength
-
-                if (state.inline > sink.maxInlineBytes) {
-                  failed = 'too_large'
-
-                  return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
-                }
-
-                out.push(bytes)
-                length += bytes.byteLength
-
-                return Effect.void
+              Effect.map(keep(bytes), kept => {
+                out.push(kept)
+                length += kept.byteLength
               }),
             Open: ({ token, encoding }) =>
               Effect.gen(function* () {
                 state.file = yield* open(token, encoding)
+              }),
+            Whole: () =>
+              Effect.sync(() => {
+                settled = inline
               }),
             Data: ({ bytes }) => {
               const file = state.file
@@ -377,7 +397,9 @@ export const makeMcpResultFiles = (
       }
     ) =>
       Stream.suspend(() => {
-        const state: ScanState = { file: undefined, inline: 0 }
+        const state: ScanState = { file: undefined }
+
+        inline = settled
 
         // A body that ends, fails or stops inside a file's string cuts that file: nothing stored.
         const cut = Effect.suspend(() =>
@@ -411,24 +433,6 @@ export const makeMcpResultFiles = (
         )
       })
 
-    // Bytes of a body that is neither JSON nor SSE count against the bound too.
-    const counted = (body: Stream.Stream<Uint8Array, unknown>) =>
-      Stream.suspend(() => {
-        let inline = 0
-
-        return body.pipe(
-          Stream.mapEffect(chunk => {
-            inline += chunk.byteLength
-
-            if (inline <= sink.maxInlineBytes) return Effect.succeed(chunk)
-
-            failed = 'too_large'
-
-            return Effect.fail(new McpResultScanError({ reason: 'too_large' }))
-          })
-        )
-      })
-
     const rewrite: McpResultFiles['rewrite'] = (contentType, body) => {
       const type = mediaType(contentType)
 
@@ -438,7 +442,8 @@ export const makeMcpResultFiles = (
       if (type === 'text/event-stream')
         return scanned(body, makeSseScanner({ minStreamedChars, minStreamedTextChars, token }))
 
-      return counted(body)
+      // Bytes of a body that is neither count against the bound too.
+      return Stream.mapEffect(body, keep)
     }
 
     return {

@@ -27,12 +27,22 @@
       {
         "name": "@effect/language-service",
         "includeSuggestionsInTsc": false,
+        "allowedExperimentalApis": [
+          "effect/ai/McpClient",
+          "effect/ai/McpClientError",
+          "effect/ai/McpProtocol"
+        ],
         "allowedUnstableApis": [
           "@effect/opentelemetry",
           "@effect/platform-node",
           "@effect/sql-pg",
           "@effect/vitest",
+          "effect/ai",
           "effect/Arbitrary",
+          "effect/ByteSize",
+          "effect/crypto",
+          "effect/encoding",
+          "effect/ErrorReporter",
           "effect/FileSystem",
           "effect/http",
           "effect/Path",

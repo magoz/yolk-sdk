@@ -389,7 +389,7 @@ importers:
         version: 1.0.0-rc.5-ab785fc
       shadcn:
         specifier: ^3.7.0
-        version: 3.7.0(@types/node@25.6.2)(hono@4.11.4)(typescript@7.0.2)
+        version: 3.7.0(@cfworker/json-schema@4.1.1)(@types/node@25.6.2)(hono@4.11.4)(typescript@7.0.2)
       tailwindcss:
         specifier: ^4.1.18
         version: 4.1.18
@@ -548,28 +548,25 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@modelcontextprotocol/client':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@modelcontextprotocol/core':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@modelcontextprotocol/server':
-        specifier: 2.4.0
-        version: 2.4.0
+      '@cfworker/json-schema':
+        specifier: 4.1.1
+        version: 4.1.1
       '@yolk-sdk/agent':
         specifier: workspace:^
         version: link:../agent
       '@yolk-sdk/conformance':
         specifier: workspace:^
         version: link:../conformance
-      eventsource-parser:
-        specifier: ^3.0.8
-        version: 3.0.8
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.10.0))
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
       effect:
         specifier: 'catalog:'
         version: 4.2.2
@@ -1122,6 +1119,9 @@ packages:
     resolution: {integrity: sha512-dI+9P7cfWxkTQ+oE+7Aa6onEn92PHgfWXZivjNheCRmTBDBf2fx6RyTi0cmgpYLnD1KLZK9ZYrMxaPZ4oiXhGA==}
     cpu: [x64]
     os: [win32]
+
+  '@cfworker/json-schema@4.1.1':
+    resolution: {integrity: sha512-gAmrUZSGtKc3AiBL71iNWxDsyUC5uMaKKGdvzYsBoTW/xi42JQHl7eKV2OYzCUqvc+D2RCcf7EXY2iCyFIk6og==}
 
   '@changesets/apply-release-plan@7.1.1':
     resolution: {integrity: sha512-9qPCm/rLx/xoOFXIHGB229+4GOL76S4MC+7tyOuTsR6+1jYlfFDQORdvwR5hDA6y4FL2BPt3qpbcQIS+dW85LA==}
@@ -10818,6 +10818,8 @@ snapshots:
   '@cbor-extract/cbor-extract-win32-x64@2.2.2':
     optional: true
 
+  '@cfworker/json-schema@4.1.1': {}
+
   '@changesets/apply-release-plan@7.1.1':
     dependencies:
       '@changesets/config': 3.1.4
@@ -11820,7 +11822,7 @@ snapshots:
     dependencies:
       zod: 4.6.5
 
-  '@modelcontextprotocol/sdk@1.25.2(hono@4.11.4)(zod@3.25.76)':
+  '@modelcontextprotocol/sdk@1.25.2(@cfworker/json-schema@4.1.1)(hono@4.11.4)(zod@3.25.76)':
     dependencies:
       '@hono/node-server': 1.19.9(hono@4.11.4)
       ajv: 8.17.1
@@ -11838,6 +11840,8 @@ snapshots:
       raw-body: 3.0.2
       zod: 3.25.76
       zod-to-json-schema: 3.25.1(zod@3.25.76)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.1
     transitivePeerDependencies:
       - hono
       - supports-color
@@ -19018,7 +19022,7 @@ snapshots:
 
   setprototypeof@1.2.0: {}
 
-  shadcn@3.7.0(@types/node@25.6.2)(hono@4.11.4)(typescript@7.0.2):
+  shadcn@3.7.0(@cfworker/json-schema@4.1.1)(@types/node@25.6.2)(hono@4.11.4)(typescript@7.0.2):
     dependencies:
       '@antfu/ni': 25.0.0
       '@babel/core': 7.28.6
@@ -19026,7 +19030,7 @@ snapshots:
       '@babel/plugin-transform-typescript': 7.28.6(@babel/core@7.28.6)
       '@babel/preset-typescript': 7.28.5(@babel/core@7.28.6)
       '@dotenvx/dotenvx': 1.51.4
-      '@modelcontextprotocol/sdk': 1.25.2(hono@4.11.4)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.25.2(@cfworker/json-schema@4.1.1)(hono@4.11.4)(zod@3.25.76)
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.28.1
       commander: 14.0.2

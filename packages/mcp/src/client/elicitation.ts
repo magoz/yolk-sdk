@@ -79,11 +79,9 @@ export class McpFormElicitation extends Schema.Class<McpFormElicitation>('McpFor
 const ListedJsonSchema = Schema.Record(Schema.String, Schema.Json)
 
 /**
- * The paused tool's listed definition: name, input and output schemas. A resume calls with it
- * instead of listing again (input schema for `x-mcp-header` mirroring, output schema for the
- * structured-output check). These are the only definition fields the pinned official client reads
- * from `toolDefinition` (`@modelcontextprotocol/client` 2.4.0); `annotations`, `_meta` and
- * `execution` (task support, which its 2026-07-28 codec deletes from listings) are not carried.
+ * The listed tool a pause carries, so the resume lists nothing: its input schema says which headers
+ * the call needs (`x-mcp-header`), and its output schema what the result is held to. `annotations`,
+ * `_meta` and the rest are not carried.
  */
 export class McpPausedTool extends Schema.Class<McpPausedTool>('McpPausedTool')({
   name: Schema.String,
@@ -128,7 +126,7 @@ export const mcpPausedToolBytes = (tool: McpPausedTool): Option.Option<number> =
  */
 export const mcpMaxInputRequiredBytes = (input: {
   readonly server: string
-  readonly elicitation: McpElicitationSupport | undefined
+  readonly elicitation?: McpElicitationSupport | undefined
 }): Effect.Effect<number, McpInputRequiredError> => {
   const maxBytes = input.elicitation?.maxInputRequiredBytes ?? defaultMcpMaxInputRequiredBytes
 

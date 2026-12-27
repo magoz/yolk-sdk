@@ -55,13 +55,10 @@ metadata.
 - `@yolk-sdk/mcp` is a sibling MCP package, not part of agent core.
 - MCP APIs use explicit subpaths:
   - `@yolk-sdk/mcp/client`
-  - `@yolk-sdk/mcp/client/node`
   - `@yolk-sdk/mcp/conformance` (experimental: the generic MCP conformance cases, target, seeds,
     observing `HttpClient`, era filter, and synthetic fixtures)
-  - `@yolk-sdk/mcp/core`
   - `@yolk-sdk/mcp/protocol`
   - `@yolk-sdk/mcp/server`
-  - `@yolk-sdk/mcp/server/node`
 - `@yolk-sdk/knowledge` owns knowledge document/file/context/search contracts. Public subpaths:
   `./documents`, `./files`, `./store`, `./context`, `./chunking`, `./embeddings`, `./extraction`,
   `./ingestion`, `./search`, `./summarization`, `./errors`, and `./agent`.
@@ -208,7 +205,7 @@ metadata.
 ```txt
 examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpaths
 @yolk-sdk/knowledge -> gpt-tokenizer (only src/chunking-tokenizer.ts, loaded lazily by ./chunking) + @yolk-sdk/agent/protocol + @yolk-sdk/agent/tools + @yolk-sdk/agent/loop only for agent adapter
-@yolk-sdk/mcp -> official @modelcontextprotocol v2 packages + Effect + @yolk-sdk/agent/protocol only for tool/content adapters; @effect/platform-node stays behind Node subpaths
+@yolk-sdk/mcp -> Effect (its MCP client and server, `effect/ai`) + @cfworker/json-schema + @yolk-sdk/agent/protocol only for tool/content adapters; the official @modelcontextprotocol packages only in tests, as the referee
 @yolk-sdk/connectors -> @yolk-sdk/agent/{protocol,loop,tools} only in ./agent; no app/storage/auth/UI policy
 @yolk-sdk/sandbox root -> Effect only; ./agent -> sandbox core + @yolk-sdk/agent/{tools,protocol,loop}; ./vercel -> sandbox core/state + Effect + @vercel/sandbox via VercelSandboxClient/layer; ./cloudflare -> sandbox core/state + Effect + cloudflare:workers (Durable Object class only); no Node builtins or Vercel code
 @yolk-sdk/codemode root -> @yolk-sdk/agent/{protocol,loop,tools,classification} + Effect + @earendil-works/pi-codemode/declarations (pure); ./node -> codemode core + @earendil-works/pi-codemode (exact 1.6.0) + node:module; ./cloudflare -> codemode core + cloudflare:workers + sucrase + vendored pi prelude; @yolk-sdk/agent never imports code mode
@@ -225,7 +222,7 @@ examples/next, examples/next/e2e, cloudflare/agent -> @yolk-sdk/* public subpath
 @yolk-sdk/connectors -> never @yolk-sdk/emulators (emulators plug into connector ports structurally)
 @yolk-sdk/agent/providers/*/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)
 @yolk-sdk/connectors/**/conformance -> @yolk-sdk/conformance/* (see conformance import rule below)
-@yolk-sdk/mcp/conformance -> @yolk-sdk/conformance/* + @yolk-sdk/mcp/client + eventsource-parser (the client's own ^3.0.0 range, so one copy resolves; verified in-repo by a parity test) (see conformance import rule below)
+@yolk-sdk/mcp/conformance -> @yolk-sdk/conformance/* + @yolk-sdk/mcp/client (see conformance import rule below)
 @yolk-sdk/agent/client -> @yolk-sdk/agent/protocol + Effect HTTP/Stream + runtime-only browser WebSocket/Blob/File/FileReader APIs
 @yolk-sdk/agent/chat -> @yolk-sdk/agent/client + @yolk-sdk/agent/protocol + Effect; never React
 @yolk-sdk/agent/react -> @yolk-sdk/agent/chat + @yolk-sdk/agent/client + @yolk-sdk/agent/protocol + Effect + React peer
@@ -252,12 +249,11 @@ only code under `src/conformance/` may. Package tests may import it.
 - No top-level env reads, service construction, SDK clients, or network calls in packages.
 - Import types as types; Oxlint enforces `typescript/consistent-type-imports`.
 - Keep Node-specific APIs behind Node subpaths (`@yolk-sdk/codemode/node`,
-  `@yolk-sdk/extractors/node`, `@yolk-sdk/mcp/client/node`, `@yolk-sdk/mcp/server/node`,
-  `@yolk-sdk/emulators/node`, `@yolk-sdk/emulators/fortnox`, `@yolk-sdk/emulators/microsoft`,
-  `@yolk-sdk/emulators/dropbox`, `@yolk-sdk/emulators/notion`, `@yolk-sdk/emulators/todoist`,
-  `@yolk-sdk/emulators/telegram`, `@yolk-sdk/emulators/github`, `@yolk-sdk/emulators/google`,
-  `@yolk-sdk/emulators/fastmail`, `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`,
-  `@yolk-sdk/emulators/kie`).
+  `@yolk-sdk/extractors/node`, `@yolk-sdk/emulators/node`, `@yolk-sdk/emulators/fortnox`,
+  `@yolk-sdk/emulators/microsoft`, `@yolk-sdk/emulators/dropbox`, `@yolk-sdk/emulators/notion`,
+  `@yolk-sdk/emulators/todoist`, `@yolk-sdk/emulators/telegram`, `@yolk-sdk/emulators/github`,
+  `@yolk-sdk/emulators/google`, `@yolk-sdk/emulators/fastmail`,
+  `@yolk-sdk/emulators/linkedin-search`, `@yolk-sdk/emulators/mcp`, `@yolk-sdk/emulators/kie`).
 - Keep Cloudflare Workers APIs (`cloudflare:workers`) behind Workers subpaths
   (`@yolk-sdk/codemode/cloudflare`, `@yolk-sdk/sandbox/cloudflare`,
   `@yolk-sdk/vercel-workflows/cloudflare`, `@yolk-sdk/vercel-workflows/cloudflare/api`); type them

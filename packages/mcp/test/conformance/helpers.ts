@@ -25,6 +25,9 @@ import {
   type McpConformanceTargetSettings
 } from '../../src/conformance/index.ts'
 
+/** The JSON-RPC ids of an operation's requests, as Effect's client counts them. */
+export const ids = { initialize: 1, list: 2, secondPage: 3, call: 3 }
+
 export const eraOf = (fixture: WireFixture): McpConformanceEra =>
   fixture.id.endsWith('.modern.synthetic') ? 'modern' : 'legacy'
 

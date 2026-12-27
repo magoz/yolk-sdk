@@ -4,15 +4,11 @@ import { HttpClient, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import { ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
 import {
-  callRemoteMcpServerToolResumable,
-  resumeRemoteMcpServerToolCall,
   McpFormElicitation,
   McpInputRequired,
   McpToolCallComplete,
   McpToolCallInputRequired,
-  type McpClientOptions,
   type McpElicitationResponses,
-  type McpRemoteServerConfig,
   type McpToolCallOutcome
 } from '../../src/client'
 import {
@@ -20,22 +16,23 @@ import {
   forwardEmptyPauseMessage,
   forwardStaleMessage,
   forwardUnsupportedMessage,
-  makeMcpToolServer,
   McpForwardRound,
   McpServerError,
-  type McpServerApprovalOptions,
   type McpServerForwardingTool
 } from '../../src/server'
 import {
   CallResult,
-  decodeJson,
   InputRequired,
   jsonObject,
   key,
+  legacyRequest,
   modernRequest,
   respond,
+  toolServer,
+  type TestApprovals,
   type ToolServer
 } from './mcp-requests'
+import { callOnce, resumeOnce, type RemoteOptions } from '../client/one-connection.ts'
 
 const inProcess = (server: ToolServer) =>
   Layer.succeed(
@@ -46,7 +43,7 @@ const inProcess = (server: ToolServer) =>
           ? new TextDecoder().decode(request.body.body)
           : undefined
 
-        const response = yield* server.handleHttpRequest(
+        const response = yield* server(
           new Request(request.url, {
             method: request.method,
             headers: request.headers,
@@ -63,7 +60,7 @@ const parameters = { type: 'object', properties: { id: { type: 'string' } } }
 
 /** The remote server: `delete` asks its own approval, like a confirmation-gated tool. */
 const remoteServer = (deleted: Ref.Ref<ReadonlyArray<string>>) =>
-  makeMcpToolServer({
+  toolServer({
     name: 'remote',
     version: '0',
     approvals: { key, principal: 'remote-token' },
@@ -79,9 +76,8 @@ const remoteServer = (deleted: Ref.Ref<ReadonlyArray<string>>) =>
     ]
   })
 
-const remoteConfig: McpRemoteServerConfig = {
+const remoteConfig = {
   name: 'remote',
-  type: 'remote',
   url: 'https://remote.example.com/mcp'
 }
 
@@ -158,7 +154,7 @@ const proxyServer = (input: {
   readonly rounds: Rounds
   /** The `roundId` of each resume, in order. */
   readonly roundIds: Array<string>
-  readonly approvals: McpServerApprovalOptions | undefined
+  readonly approvals: TestApprovals | undefined
   readonly askFirst: boolean
   /** Whether the host answers a duplicate once-only key with its stored outcome (`replaying`). */
   readonly replays?: boolean
@@ -181,7 +177,7 @@ const proxyServer = (input: {
         Initial: ({ clientElicitation, approvalId }) => {
           input.rounds.push(`initial:${clientElicitation}:${approvalId ?? '-'}`)
 
-          return callRemoteMcpServerToolResumable({
+          return callOnce({
             ...base,
             options: clientElicitation ? { elicitation: { form: true } } : {}
           })
@@ -190,7 +186,7 @@ const proxyServer = (input: {
           input.rounds.push(`resume:${roundId.length > 0}:${approvalId ?? '-'}`)
           input.roundIds.push(roundId)
 
-          return resumeRemoteMcpServerToolCall({
+          return resumeOnce({
             ...base,
             inputRequired,
             responses,
@@ -211,8 +207,8 @@ const proxyServer = (input: {
   const forwarding = input.replays === true ? replaying(proxied) : proxied
 
   return input.approvals === undefined
-    ? makeMcpToolServer({ name: 'proxy', version: '0', tools: [forwarding] })
-    : makeMcpToolServer({
+    ? toolServer({ name: 'proxy', version: '0', tools: [forwarding] })
+    : toolServer({
         name: 'proxy',
         version: '0',
         tools: [forwarding],
@@ -257,12 +253,12 @@ const stateRound = (
       ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(InputRequired)))
 
 const proxyCall = {
-  config: { name: 'proxy', type: 'remote', url: 'https://proxy.example.com/mcp' },
+  config: { name: 'proxy', url: 'https://proxy.example.com/mcp' },
   mcpToolName: 'proxy_delete',
   toolCallId: 'call_1',
   params: { id: 'e1' },
   options: { elicitation: { form: true } }
-} satisfies Parameters<typeof callRemoteMcpServerToolResumable>[0]
+} satisfies Parameters<typeof callOnce>[0]
 
 const approve: McpElicitationResponses = {
   [approvalInputKey]: { action: 'accept', content: { decision: 'approve' } }
@@ -300,7 +296,7 @@ describe('forwarding a remote elicitation', () => {
   it.effect('asks the client the remote form, then resumes the remote call once', () =>
     Effect.gen(function* () {
       const { deleted, rounds, layer } = yield* setup()
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
@@ -310,7 +306,7 @@ describe('forwarding a remote elicitation', () => {
       ])
       expect(yield* Ref.get(deleted)).toEqual([])
 
-      const resumed = yield* resumeRemoteMcpServerToolCall({
+      const resumed = yield* resumeOnce({
         ...proxyCall,
         inputRequired: first.inputRequired,
         responses: approve
@@ -328,13 +324,13 @@ describe('forwarding a remote elicitation', () => {
   it.effect('forwards a cancel to the remote server, which runs nothing', () =>
     Effect.gen(function* () {
       const { deleted, rounds, layer } = yield* setup()
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
       // The client checks answers too, so send the unfit answer as a raw retry of the pause.
-      const again = yield* resumeRemoteMcpServerToolCall({
+      const again = yield* resumeOnce({
         ...proxyCall,
         inputRequired: first.inputRequired,
         responses: { [approvalInputKey]: { action: 'cancel' } }
@@ -354,9 +350,7 @@ describe('forwarding a remote elicitation', () => {
     Effect.gen(function* () {
       const { deleted, rounds, layer } = yield* setup()
 
-      const outcome = yield* callRemoteMcpServerToolResumable({ ...proxyCall, options: {} }).pipe(
-        Effect.provide(layer)
-      )
+      const outcome = yield* callOnce({ ...proxyCall, options: {} }).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(outcome, 'Complete'))
         return expect.fail(`Expected Complete, got ${outcome._tag}`)
@@ -371,7 +365,7 @@ describe('forwarding a remote elicitation', () => {
   it.effect('without approvals, a remote pause is answered as unsupported', () =>
     Effect.gen(function* () {
       const { rounds, layer } = yield* setup({ approvals: false })
-      const outcome = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const outcome = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(outcome, 'Complete'))
         return expect.fail(`Expected Complete, got ${outcome._tag}`)
@@ -384,7 +378,7 @@ describe('forwarding a remote elicitation', () => {
   it.effect('asks its own approval first, then forwards under that approval', () =>
     Effect.gen(function* () {
       const { deleted, rounds, layer } = yield* setup({ askFirst: true })
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
@@ -392,7 +386,7 @@ describe('forwarding a remote elicitation', () => {
       expect(first.inputRequired.elicitations[0]?.message).toBe('Run proxy_delete?')
       expect(rounds).toEqual([])
 
-      const forwarded = yield* resumeRemoteMcpServerToolCall({
+      const forwarded = yield* resumeOnce({
         ...proxyCall,
         inputRequired: first.inputRequired,
         responses: approve
@@ -403,7 +397,7 @@ describe('forwarding a remote elicitation', () => {
 
       expect(forwarded.inputRequired.elicitations[0]?.message).toBe('Delete {"id":"e1"}?')
 
-      const done = yield* resumeRemoteMcpServerToolCall({
+      const done = yield* resumeOnce({
         ...proxyCall,
         inputRequired: forwarded.inputRequired,
         responses: approve
@@ -417,6 +411,40 @@ describe('forwarding a remote elicitation', () => {
       expect(rounds[0]).toMatch(/^initial:true:[0-9a-f-]{36}$/u)
       expect(rounds[1]).toMatch(/^resume:true:[0-9a-f-]{36}$/u)
       expect(yield* Ref.get(deleted)).toHaveLength(1)
+    })
+  )
+
+  it.effect('asks for an approval the tool gained while a forwarded pause was open', () =>
+    Effect.gen(function* () {
+      const deleted = yield* Ref.make<ReadonlyArray<string>>([])
+      const rounds: Rounds = []
+
+      const proxied = (askFirst: boolean) =>
+        proxyServer({
+          remote: remoteServer(deleted),
+          rounds,
+          roundIds: [],
+          approvals: { key, principal: 'proxy-token' },
+          askFirst
+        })
+
+      const forwarded = yield* callOnce(proxyCall).pipe(Effect.provide(inProcess(proxied(false))))
+
+      if (!Predicate.isTagged(forwarded, 'InputRequired'))
+        return expect.fail(`Expected InputRequired, got ${forwarded._tag}`)
+
+      const answered = yield* resumeOnce({
+        ...proxyCall,
+        inputRequired: forwarded.inputRequired,
+        responses: approve
+      }).pipe(Effect.provide(inProcess(proxied(true))))
+
+      if (!Predicate.isTagged(answered, 'InputRequired'))
+        return expect.fail(`Expected InputRequired, got ${answered._tag}`)
+
+      expect(answered.inputRequired.elicitations[0]?.message).toBe('Run proxy_delete?')
+      expect(rounds).toEqual(['initial:true:-'])
+      expect(yield* Ref.get(deleted)).toEqual([])
     })
   )
 
@@ -456,15 +484,16 @@ describe('forwarding a remote elicitation', () => {
       })
   )
 
-  it.effect('asks again in the same round: a re-asked pause never opens a second resume', () =>
+  // Real time: the in-process client runs each request on its own runtime clock.
+  it.live('asks again in the same round: a re-asked pause never opens a second resume', () =>
     Effect.gen(function* () {
       const { roundIds, proxy, layer } = yield* setup()
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
-      yield* resumeRemoteMcpServerToolCall({
+      yield* resumeOnce({
         ...proxyCall,
         inputRequired: first.inputRequired,
         responses: approve
@@ -473,7 +502,7 @@ describe('forwarding a remote elicitation', () => {
       // The answered state again, without answers: asked again, under the same round.
       const again = yield* stateRound(proxy, first.inputRequired.requestState, undefined)
 
-      yield* resumeRemoteMcpServerToolCall({
+      yield* resumeOnce({
         ...proxyCall,
         inputRequired: McpInputRequired.make({
           ...first.inputRequired,
@@ -499,12 +528,12 @@ describe('forwarding a remote elicitation', () => {
   it.effect('forwards a replayed remote pause in the same round, so it resumes once', () =>
     Effect.gen(function* () {
       const { deleted, roundIds, layer } = yield* setup({ askFirst: true, replays: true })
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
-      const acceptApproval = resumeRemoteMcpServerToolCall({
+      const acceptApproval = resumeOnce({
         ...proxyCall,
         inputRequired: first.inputRequired,
         responses: approve
@@ -524,7 +553,7 @@ describe('forwarding a remote elicitation', () => {
 
       // Both prompts of the one remote pause are answered (a second tab, the retry's owner).
       for (const prompt of [forwarded, retried])
-        yield* resumeRemoteMcpServerToolCall({
+        yield* resumeOnce({
           ...proxyCall,
           inputRequired: prompt.inputRequired,
           responses: approve
@@ -540,7 +569,7 @@ describe('forwarding a remote elicitation', () => {
   it.live('keeps the first expiry when asking again, then answers stale', () =>
     Effect.gen(function* () {
       const { rounds, proxy, layer } = yield* setup({ ttlSeconds: 2 })
-      const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+      const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
       if (!Predicate.isTagged(first, 'InputRequired'))
         return expect.fail(`Expected InputRequired, got ${first._tag}`)
@@ -571,7 +600,7 @@ describe('forwarding a remote elicitation', () => {
     })
   )
 
-  it.effect('runs only the first round on the header-less JSON path', () =>
+  it.effect('runs only the first round for a 2025-era request', () =>
     Effect.gen(function* () {
       const deleted = yield* Ref.make<ReadonlyArray<string>>([])
       const rounds: Rounds = []
@@ -584,18 +613,13 @@ describe('forwarding a remote elicitation', () => {
         askFirst: false
       })
 
-      const body = yield* proxy.handleJson(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
+      const answer = yield* respond(
+        proxy,
+        legacyRequest({
           method: 'tools/call',
           params: { name: 'proxy_delete', arguments: { id: 'e1' } }
         })
-      )
-
-      const answer = yield* decodeJson(body).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(CallResult))
-      )
+      ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CallResult)))
 
       expect(answer.result.isError).toBe(true)
       expect(rounds).toEqual(['initial:false:-'])
@@ -630,7 +654,7 @@ describe('forwarding a remote elicitation', () => {
 
     /** A forwarding tool whose remote answers `initial`, then `resumed` on every resume. */
     const scripted = (initial: McpInputRequired, resumed: McpInputRequired) =>
-      makeMcpToolServer({
+      toolServer({
         name: 'proxy',
         version: '0',
         approvals: { key, principal: 'proxy-token' },
@@ -652,10 +676,8 @@ describe('forwarding a remote elicitation', () => {
       Effect.gen(function* () {
         const layer = inProcess(scripted(retryLater, retryLater))
 
-        for (const options of [{}, proxyCall.options] satisfies Array<McpClientOptions>) {
-          const outcome = yield* callRemoteMcpServerToolResumable({ ...proxyCall, options }).pipe(
-            Effect.provide(layer)
-          )
+        for (const options of [{}, proxyCall.options] satisfies Array<RemoteOptions>) {
+          const outcome = yield* callOnce({ ...proxyCall, options }).pipe(Effect.provide(layer))
 
           if (!Predicate.isTagged(outcome, 'Complete'))
             return expect.fail(`Expected Complete, got ${outcome._tag}`)
@@ -669,9 +691,7 @@ describe('forwarding a remote elicitation', () => {
       Effect.gen(function* () {
         const proxy = scripted(okForm, okForm)
 
-        const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(
-          Effect.provide(inProcess(proxy))
-        )
+        const first = yield* callOnce(proxyCall).pipe(Effect.provide(inProcess(proxy)))
 
         if (!Predicate.isTagged(first, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${first._tag}`)
@@ -724,7 +744,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },
@@ -733,12 +753,12 @@ describe('forwarding a remote elicitation', () => {
         )
 
         const ok: McpElicitationResponses = { ok: { action: 'accept', content: { ok: true } } }
-        const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+        const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
         if (!Predicate.isTagged(first, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
-        const answerFirst = resumeRemoteMcpServerToolCall({
+        const answerFirst = resumeOnce({
           ...proxyCall,
           inputRequired: first.inputRequired,
           responses: ok
@@ -757,7 +777,7 @@ describe('forwarding a remote elicitation', () => {
         const reasked = yield* statePayload(retried.inputRequired.requestState)
 
         for (const prompt of [next, retried])
-          yield* resumeRemoteMcpServerToolCall({
+          yield* resumeOnce({
             ...proxyCall,
             inputRequired: prompt.inputRequired,
             responses: ok
@@ -816,7 +836,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },
@@ -824,12 +844,12 @@ describe('forwarding a remote elicitation', () => {
           })
         )
 
-        const first = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+        const first = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
         if (!Predicate.isTagged(first, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
-        const answerFirst = resumeRemoteMcpServerToolCall({
+        const answerFirst = resumeOnce({
           ...proxyCall,
           inputRequired: first.inputRequired,
           responses: { ok: { action: 'accept', content: { ok: true } } }
@@ -848,7 +868,7 @@ describe('forwarding a remote elicitation', () => {
         const reasked = yield* statePayload(retried.inputRequired.requestState)
 
         for (const prompt of [next, retried])
-          yield* resumeRemoteMcpServerToolCall({
+          yield* resumeOnce({
             ...proxyCall,
             inputRequired: prompt.inputRequired,
             responses: bothFields
@@ -888,7 +908,7 @@ describe('forwarding a remote elicitation', () => {
         }
 
         const layer = inProcess(
-          makeMcpToolServer({
+          toolServer({
             name: 'proxy',
             version: '0',
             approvals: { key, principal: 'proxy-token' },
@@ -898,14 +918,12 @@ describe('forwarding a remote elicitation', () => {
 
         const ok: McpElicitationResponses = { ok: { action: 'accept', content: { ok: true } } }
 
-        const approval = yield* callRemoteMcpServerToolResumable(proxyCall).pipe(
-          Effect.provide(layer)
-        )
+        const approval = yield* callOnce(proxyCall).pipe(Effect.provide(layer))
 
         if (!Predicate.isTagged(approval, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${approval._tag}`)
 
-        const first = yield* resumeRemoteMcpServerToolCall({
+        const first = yield* resumeOnce({
           ...proxyCall,
           inputRequired: approval.inputRequired,
           responses: approve
@@ -914,7 +932,7 @@ describe('forwarding a remote elicitation', () => {
         if (!Predicate.isTagged(first, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${first._tag}`)
 
-        const again = yield* resumeRemoteMcpServerToolCall({
+        const again = yield* resumeOnce({
           ...proxyCall,
           inputRequired: first.inputRequired,
           responses: ok
@@ -923,7 +941,7 @@ describe('forwarding a remote elicitation', () => {
         if (!Predicate.isTagged(again, 'InputRequired'))
           return expect.fail(`Expected InputRequired, got ${again._tag}`)
 
-        const done = yield* resumeRemoteMcpServerToolCall({
+        const done = yield* resumeOnce({
           ...proxyCall,
           inputRequired: again.inputRequired,
           responses: ok
@@ -944,7 +962,7 @@ describe('forwarding a remote elicitation', () => {
     it.effect('gives two first rounds without approval their own rounds for one pause', () =>
       Effect.gen(function* () {
         const layer = inProcess(scripted(okForm, okForm))
-        const call = callRemoteMcpServerToolResumable(proxyCall).pipe(Effect.provide(layer))
+        const call = callOnce(proxyCall).pipe(Effect.provide(layer))
         const first = yield* call
         const second = yield* call
 

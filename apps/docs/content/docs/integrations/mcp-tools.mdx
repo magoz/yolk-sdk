@@ -3,24 +3,32 @@ title: Add MCP tools
 description: List MCP server tools and feed them into a Yolk agent loop.
 ---
 
-Use this when your app lets users configure remote or local MCP servers.
+Use this when your app lets users configure MCP servers.
 
 ## List tools
 
 ```ts
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
+import { McpClient } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import type { McpRemoteServerConfig } from '@yolk-sdk/mcp/client'
-import { listRemoteMcpServerTools } from '@yolk-sdk/mcp/client'
+import { layerMcpHttp, resolveMcpTools } from '@yolk-sdk/mcp/client'
 
-const server = {
-  name: 'docs',
-  type: 'remote',
-  url: 'https://example.com/mcp'
-} satisfies McpRemoteServerConfig
+const server = { name: 'docs', url: 'https://example.com/mcp' }
+
+const connection = layerMcpHttp({
+  name: 'my-app',
+  version: '1.0.0',
+  url: server.url,
+  timeout: '30 seconds'
+}).pipe(Layer.provide(FetchHttpClient.layer))
 
 const mcpTools = await Effect.runPromise(
-  listRemoteMcpServerTools(server).pipe(Effect.provide(FetchHttpClient.layer))
+  Effect.gen(function* () {
+    const client = yield* McpClient.McpClient
+    const tools = yield* client.listTools()
+
+    return yield* resolveMcpTools([{ serverName: server.name, tools }])
+  }).pipe(Effect.provide(connection))
 )
 
 const toolDefs = mcpTools.map(tool => tool.def)
@@ -37,28 +45,33 @@ its registration sets `decodeOutput: mcpToolOutputDecoder`: `resolveTools` check
 with it (and fails with `output_validation_required` without it).
 
 ```ts
+import { Predicate } from 'effect'
 import { ToolError } from '@yolk-sdk/agent/loop'
 import type { ToolModule, ToolRegistration } from '@yolk-sdk/agent/tools'
-import {
-  callRemoteMcpServerTool,
-  mcpToolOutputDecoder,
-  type McpResolvedTool
-} from '@yolk-sdk/mcp/client'
+import { callMcpTool, mcpToolOutputDecoder, type McpResolvedTool } from '@yolk-sdk/mcp/client'
 
 type HostContext = { readonly userId: string } // your app's context
 
 const registration = (resolved: McpResolvedTool): ToolRegistration<HostContext> => ({
   def: resolved.def,
-  access: 'read', // host policy, for example from `resolved.annotations`
+  access: 'read', // host policy, for example from `mcpToolHints(resolved.tool)`
   decodeOutput: mcpToolOutputDecoder,
   execute: ({ call }) =>
-    callRemoteMcpServerTool({
-      config: server,
-      mcpToolName: resolved.mcpToolName,
-      toolCallId: call.id,
-      params: call.params
+    Effect.gen(function* () {
+      const outcome = yield* callMcpTool(yield* McpClient.McpClient, {
+        server: server.name,
+        tool: resolved.tool,
+        toolCallId: call.id,
+        arguments: call.params,
+        timeout: '30 seconds'
+      })
+
+      // A server may still ask to be called again later; see "Finish calls that ask for input".
+      return Predicate.isTagged(outcome, 'Complete')
+        ? outcome.result
+        : yield* new ToolError({ tool: call.name, message: 'Try again later', cause: 'execution' })
     }).pipe(
-      Effect.provide(FetchHttpClient.layer),
+      Effect.provide(connection),
       Effect.mapError(
         error => new ToolError({ tool: call.name, message: error.message, cause: 'execution' })
       )
@@ -67,6 +80,9 @@ const registration = (resolved: McpResolvedTool): ToolRegistration<HostContext> 
 
 const mcpModule: ToolModule<HostContext> = { id: 'mcp-docs', tools: mcpTools.map(registration) }
 ```
+
+Every call names its `timeout`; none is assumed. Each call here opens a connection of its own; a
+process that lives can keep one open instead.
 
 ## What a call returns
 
@@ -86,14 +102,13 @@ resources become file labels, so a blob's base64 never reaches the model
 ([Move files between tools](./files)).
 
 Files are stored when the call runs. Inside a registration, `resolveTools` stores them through its
-`files` option. A call made anywhere else (your own `ToolExecutor`, a route resuming
-`resumeRemoteMcpServerToolCall`, a direct `callLocalMcpServerTool`) passes
+`files` option. A call made anywhere else (your own `ToolExecutor`, a route
+resuming with `resumeMcpTool`) passes
 `fileCapture: makeToolFileCapture({ store })` from `@yolk-sdk/agent/tools`; without it every file
 is `FileUnavailable` (`no file store`) and the blob is lost (MCP blobs cannot be fetched again).
 
-Local stdio calls list the tools first in the same session and check `structuredContent` against
-the listed `outputSchema` before trusting it; a listing that fails or lacks the tool runs the call
-without that check.
+`structuredContent` that breaks the listed `outputSchema` fails the call (`ValidationError`). A schema
+that cannot be read is logged and the answer accepted: the tool has run, and is not at fault.
 
 ## Finish calls that ask for input
 
@@ -116,7 +131,8 @@ import {
   type InputReviewHost
 } from '@yolk-sdk/agent/tools'
 import {
-  callRemoteMcpServerToolResumable,
+  callMcpTool,
+  layerMcpHttp,
   McpElicitationResponses,
   toMcpInputResponses,
   type McpInputRequired
@@ -129,17 +145,29 @@ type McpPause = InputPause & {
   readonly params: unknown
 }
 
+// As `connection` above, and told that this host can show forms.
+const askingConnection = layerMcpHttp({
+  name: 'my-app',
+  version: '1.0.0',
+  url: server.url,
+  timeout: '30 seconds',
+  capabilities: { elicitation: { form: {} } }
+}).pipe(Layer.provide(FetchHttpClient.layer))
+
 const registration = (resolved: McpResolvedTool): ToolRegistration<HostContext> => ({
   def: resolved.def,
   access: 'write', // host policy
   decodeOutput: mcpToolOutputDecoder,
   execute: ({ call }) =>
-    callRemoteMcpServerToolResumable({
-      config: server,
-      mcpToolName: resolved.mcpToolName,
-      toolCallId: call.id,
-      params: call.params,
-      options: { elicitation: { form: true } }
+    Effect.gen(function* () {
+      return yield* callMcpTool(yield* McpClient.McpClient, {
+        server: server.name,
+        tool: resolved.tool,
+        toolCallId: call.id,
+        arguments: call.params,
+        timeout: '30 seconds',
+        elicitation: { form: true }
+      })
     }).pipe(
       Effect.flatMap(outcome =>
         outcome._tag === 'Complete'
@@ -155,7 +183,7 @@ const registration = (resolved: McpResolvedTool): ToolRegistration<HostContext> 
               )
             )
       ),
-      Effect.provide(FetchHttpClient.layer),
+      Effect.provide(askingConnection),
       Effect.mapError(
         error => new ToolError({ tool: call.name, message: error.message, cause: 'execution' })
       )
@@ -175,7 +203,7 @@ const mcpPauses: InputReviewHost<McpPause> = {
       Effect.asVoid,
       Effect.mapError(error => new InteractionValidationError({ message: error.message }))
     ),
-  // Claim, then resumeRemoteMcpServerToolCall, then record (below).
+  // Claim, then resumeMcpTool, then record (below).
   resume: input => pauseStore.resumeOnce(input),
   recorded: input => pauseStore.recorded(input)
 }
@@ -184,7 +212,7 @@ const reviewInput = makeInputReviewTool<HostContext, McpPause>({ host: mcpPauses
 ```
 
 `resume` claims the pause for `submissionId` before sending, then calls
-`resumeRemoteMcpServerToolCall({ config, mcpToolName, toolCallId, params, options, inputRequired, responses })`
+`resumeMcpTool(client, { server, toolName, toolCallId, arguments, timeout, inputRequired, responses, elicitation })`
 with the stored call and the person's responses, records the resolution, and returns it:
 
 - `Complete` becomes `InputPauseResolution.Completed({ result })`.
@@ -202,4 +230,5 @@ in `resume`'s Effect stores its blobs like a registration's; a resume run elsewh
 
 ## Host responsibilities
 
-Persist server config, credentials, auth headers, and allow/deny policy in your app. Keep local stdio behind Node-only hosts via `@yolk-sdk/mcp/client/node`.
+Persist server config, credentials, auth headers, and allow/deny policy in your app. Run
+[local servers](../mcp/auth-local-server#local-stdio) from Node hosts only.

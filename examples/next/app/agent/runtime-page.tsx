@@ -16,7 +16,7 @@ import {
   skillsetManifestFromMergedSkillset
 } from '@/lib/agents/skillset/project-source'
 import type { SkillsetManifest } from '@yolk-sdk/agent/skillset'
-import type { McpRemoteServerConfig } from '@yolk-sdk/mcp/client'
+import type { McpRemoteServerConfig } from '@/lib/agents/mcp/schema'
 import { AgentPlayground } from './playground'
 import { AgentRuntimeInfo } from './agent-runtime-info'
 

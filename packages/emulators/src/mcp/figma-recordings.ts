@@ -35,7 +35,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -67,7 +67,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -86,7 +86,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -113,22 +113,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -139,8 +123,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -150,7 +135,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -159,6 +144,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -178,7 +164,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
     recordedAt: '2026-11-20',
     account: 'synthetic',
     endpoint: 'https://mcp.figma.com/mcp',
-    note: 'initialize issues a synthetic session id that every later request echoes; initialized gets 202 and GET gets 405. Synthetic placeholder shaped like the MCP wire of a pre-2026 stateful server on the official SDK, on the Figma endpoint; the listing publishes known Figma tool names with synthetic schemas; not recorded from a live service.',
+    note: 'initialize issues a synthetic session id that every later request echoes; initialized gets 202 and the closing DELETE 200. Synthetic placeholder shaped like the MCP wire of a pre-2026 stateful server on the official SDK, on the Figma endpoint; the listing publishes known Figma tool names with synthetic schemas; not recorded from a live service.',
     exchanges: [
       {
         request: {
@@ -192,7 +178,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -224,7 +210,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -243,7 +229,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -270,22 +256,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -296,8 +266,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -307,7 +278,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -316,6 +287,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -349,7 +321,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -381,7 +353,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -400,7 +372,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -427,22 +399,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -453,8 +409,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -464,7 +421,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -473,6 +430,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -506,7 +464,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -538,7 +496,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -557,7 +515,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -584,22 +542,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -610,8 +552,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -621,7 +564,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -630,6 +573,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -663,7 +607,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -695,7 +639,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -714,7 +658,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -741,22 +685,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -767,8 +695,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -778,7 +707,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -787,6 +716,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -809,7 +739,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -841,7 +771,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -860,7 +790,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -887,22 +817,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -913,8 +827,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -924,7 +839,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -940,7 +855,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 2,
+            id: 3,
             method: 'tools/call',
             params: {
               name: 'get_metadata',
@@ -957,7 +872,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Synthetic metadata of node 0:1."}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Synthetic metadata of node 0:1."}]}}\n\n'
           ]
         }
       },
@@ -966,6 +881,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -999,7 +915,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -1031,7 +947,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -1050,7 +966,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -1077,22 +993,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -1103,8 +1003,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -1114,7 +1015,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -1123,6 +1024,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -1145,7 +1047,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -1177,7 +1079,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -1196,7 +1098,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -1223,22 +1125,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -1249,8 +1135,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -1260,7 +1147,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -1276,7 +1163,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 2,
+            id: 3,
             method: 'tools/call',
             params: {
               name: 'get_metadata',
@@ -1293,7 +1180,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Invalid arguments: nodeId must be a string."}],"isError":true}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Invalid arguments: nodeId must be a string."}],"isError":true}}\n\n'
           ]
         }
       },
@@ -1302,6 +1189,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -1335,7 +1223,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -1367,7 +1255,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -1386,7 +1274,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -1413,22 +1301,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -1439,8 +1311,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -1450,7 +1323,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -1459,6 +1332,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -1481,7 +1355,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {
@@ -1513,7 +1387,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 0,
+            id: 1,
             method: 'initialize',
             params: {
               protocolVersion: '2025-11-25',
@@ -1532,7 +1406,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"yolk-synthetic-figma","version":"0.0.0"}}}\n\n'
           ]
         }
       },
@@ -1559,22 +1433,6 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
       },
       {
         request: {
-          method: 'GET',
-          url: 'https://mcp.figma.com/mcp',
-          headers: {
-            accept: 'text/event-stream',
-            'mcp-protocol-version': '2025-11-25',
-            'mcp-session-id': 'yolk-synthetic-figma-session-0001'
-          }
-        },
-        response: {
-          status: 405,
-          headers: {},
-          body: ''
-        }
-      },
-      {
-        request: {
           method: 'POST',
           url: 'https://mcp.figma.com/mcp',
           headers: {
@@ -1585,8 +1443,9 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list'
+            id: 2,
+            method: 'tools/list',
+            params: {}
           }
         },
         response: {
@@ -1596,7 +1455,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_design_context","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_metadata","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"get_screenshot","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"nodeId":{"type":"string"}},"required":["nodeId"],"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"whoami","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"use_figma","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"instructions":{"type":"string"}},"required":["instructions"],"additionalProperties":false},"annotations":{"readOnlyHint":false}},{"name":"create_new_file","description":"Synthetic placeholder description.","inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}]}}\n\n'
           ]
         }
       },
@@ -1612,7 +1471,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 2,
+            id: 3,
             method: 'tools/call',
             params: {
               name: 'yolk_conformance_absent',
@@ -1627,7 +1486,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           },
           chunks: [
-            'event: message\ndata: {"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Tool yolk_conformance_absent not found"}}\n\n'
+            'event: message\ndata: {"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Tool yolk_conformance_absent not found"}}\n\n'
           ]
         }
       },
@@ -1636,6 +1495,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           method: 'DELETE',
           url: 'https://mcp.figma.com/mcp',
           headers: {
+            accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-11-25',
             'mcp-session-id': 'yolk-synthetic-figma-session-0001'
           }
@@ -1669,7 +1529,7 @@ export const mcpEmulatorFigmaFixtures: ReadonlyArray<McpRecordedFixture> = [
           },
           body: {
             jsonrpc: '2.0',
-            id: 'server-discover-probe-1',
+            id: 1,
             method: 'server/discover',
             params: {
               _meta: {

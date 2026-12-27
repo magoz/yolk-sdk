@@ -8,4 +8,7 @@ export const McpRemoteServerConfigSchema = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean)
 })
 
+/** One remote MCP server the app is configured with. */
+export type McpRemoteServerConfig = typeof McpRemoteServerConfigSchema.Type
+
 export const McpRemoteServerConfigsSchema = Schema.Array(McpRemoteServerConfigSchema)

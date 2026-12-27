@@ -1,4 +1,4 @@
-import { Context, Data, Deferred, Effect, Fiber, Layer, Option, Predicate, Result } from 'effect'
+import { Context, Deferred, Effect, Fiber, Layer, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { describe, expect, it } from '@effect/vitest'
 import {
@@ -12,19 +12,10 @@ import {
   inlineBase64Source,
   refAttachmentSource
 } from '@yolk-sdk/agent/protocol'
-import { McpServerError, makeMcpToolServer } from '../../src/server'
+import { McpServerError } from '../../src/server'
+import { decodeJson, legacyRequest, toolServer } from './mcp-requests'
 
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
-
-class MissingMcpResponse extends Data.TaggedError('MissingMcpResponse')<{
-  readonly message: string
-}> {}
-
-class NonFiniteJsonAdmitted extends Data.TaggedError('NonFiniteJsonAdmitted')<{
-  readonly message: string
-}> {}
-
-const server = makeMcpToolServer({
+const server = toolServer({
   name: 'test-server',
   version: '0',
   tools: [
@@ -36,7 +27,7 @@ const server = makeMcpToolServer({
   ]
 })
 
-const failingServer = makeMcpToolServer({
+const failingServer = toolServer({
   name: 'test-server',
   version: '0',
   tools: [
@@ -47,7 +38,7 @@ const failingServer = makeMcpToolServer({
   ]
 })
 
-const richResultServer = makeMcpToolServer({
+const richResultServer = toolServer({
   name: 'test-server',
   version: '0',
   tools: [
@@ -59,13 +50,13 @@ const richResultServer = makeMcpToolServer({
             toolCallId: call.id,
             content: [
               TextPart.make({ text: 'hello' }),
-              ImagePart.make({ source: inlineBase64Source('abc'), mimeType: 'image/png' }),
+              ImagePart.make({ source: inlineBase64Source('aW1n'), mimeType: 'image/png' }),
               DocumentPart.make({
-                source: inlineBase64Source('ghi='),
+                source: inlineBase64Source('cGRm'),
                 mimeType: 'application/pdf',
                 filename: 'brief v1.pdf'
               }),
-              AudioPart.make({ source: inlineBase64Source('def'), mimeType: 'audio/mpeg' }),
+              AudioPart.make({ source: inlineBase64Source('bXAz'), mimeType: 'audio/mpeg' }),
               FilePart.make({
                 source: inlineBase64Source('emlw'),
                 mimeType: 'application/zip',
@@ -97,30 +88,19 @@ const requestLine = (value: Schema.Json) =>
     )
   )
 
+/** A 2025-era POST with no header but its body's, as `initialize` arrives. */
+const plainPost = (target: typeof server, body: string) =>
+  Effect.gen(function* () {
+    const response = yield* target(new Request('https://example.com/mcp', { method: 'POST', body }))
+    const text = yield* Effect.promise(() => response.text())
+
+    return yield* decodeJson(text)
+  })
+
 const handleJson = (value: Schema.Json) =>
-  Effect.gen(function* () {
-    const json = yield* Schema.decodeUnknownEffect(Schema.Json)(value)
-    const response = yield* server.handleLine(JSON.stringify(json))
-
-    if (Option.isNone(response)) {
-      return yield* Effect.fail(new MissingMcpResponse({ message: 'Expected MCP response' }))
-    }
-
-    return yield* decodeJson(response.value)
-  })
-
-const handleHttpJson = (value: Schema.Json) =>
-  Effect.gen(function* () {
-    const json = yield* Schema.decodeUnknownEffect(Schema.Json)(value)
-
-    const response = yield* server.handleHttpRequest(
-      new Request('https://example.com/mcp', { method: 'POST', body: JSON.stringify(json) })
-    )
-
-    const body = yield* Effect.promise(() => response.text())
-
-    return yield* decodeJson(body)
-  })
+  Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+    Effect.flatMap(json => plainPost(server, JSON.stringify(json)))
+  )
 
 const modernMeta = {
   'io.modelcontextprotocol/protocolVersion': '2026-07-28',
@@ -159,7 +139,7 @@ const modernHttpRequest = (input: {
   })
 }
 
-/** A 2025-era Streamable HTTP POST without a session: the SDK answers it with an SSE stream. */
+/** A 2025-era Streamable HTTP POST without a session. */
 const legacyStreamableHttpRequest = (
   body: Schema.Json,
   options?: {
@@ -205,7 +185,7 @@ const ScopedResourceLive = Layer.effect(
   })
 )
 
-const scopedResourceServer = makeMcpToolServer({
+const scopedResourceServer = toolServer({
   name: 'test-server',
   version: '0',
   tools: [
@@ -232,7 +212,7 @@ const scopedResourceServer = makeMcpToolServer({
  * and then reports whether the scoped resource is still open.
  */
 const waitingServer = (started: Deferred.Deferred<void>, finalized: Deferred.Deferred<boolean>) =>
-  makeMcpToolServer({
+  toolServer({
     name: 'test-server',
     version: '0',
     tools: [
@@ -269,9 +249,10 @@ const expectCancelledToolInterrupted = (
     const controller = new AbortController()
 
     const exchange = yield* Effect.forkChild(
-      waitingServer(started, finalized)
-        .handleHttpRequest(request(controller.signal))
-        .pipe(Effect.provide(ScopedResourceLive), Effect.scoped)
+      waitingServer(
+        started,
+        finalized
+      )(request(controller.signal)).pipe(Effect.provide(ScopedResourceLive), Effect.scoped)
     )
 
     yield* Deferred.await(started).pipe(Effect.timeout('1 second'))
@@ -290,12 +271,24 @@ const expectCancelledToolInterrupted = (
 describe('MCP tool server', () => {
   it.effect('handles initialize', () =>
     Effect.gen(function* () {
-      const response = yield* handleJson({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+      const response = yield* handleJson({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' }
+        }
+      })
 
       expect(response).toMatchObject({
         jsonrpc: '2.0',
         id: 1,
-        result: { serverInfo: { name: 'test-server', version: '0' } }
+        result: {
+          protocolVersion: '2025-03-26',
+          serverInfo: { name: 'test-server', version: '0' }
+        }
       })
     })
   )
@@ -370,20 +363,14 @@ describe('MCP tool server', () => {
       expect(response).toMatchObject({
         jsonrpc: '2.0',
         id: 6,
-        error: { code: -32_600 }
+        error: { code: -32_602 }
       })
     })
   )
 
   it.effect('returns JSON-RPC errors for malformed JSON', () =>
     Effect.gen(function* () {
-      const responseOption = yield* server.handleLine('{')
-
-      if (Option.isNone(responseOption)) {
-        return yield* Effect.fail(new MissingMcpResponse({ message: 'Expected MCP response' }))
-      }
-
-      const response = yield* decodeJson(responseOption.value)
+      const response = yield* plainPost(server, '{')
 
       expect(response).toMatchObject({
         jsonrpc: '2.0',
@@ -395,15 +382,10 @@ describe('MCP tool server', () => {
 
   it.effect('returns safe MCP error results for tool failures', () =>
     Effect.gen(function* () {
-      const responseOption = yield* failingServer.handleLine(
+      const response = yield* plainPost(
+        failingServer,
         requestLine({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'fail' } })
       )
-
-      if (Option.isNone(responseOption)) {
-        return yield* Effect.fail(new MissingMcpResponse({ message: 'Expected MCP response' }))
-      }
-
-      const response = yield* decodeJson(responseOption.value)
 
       expect(response).toMatchObject({
         jsonrpc: '2.0',
@@ -415,15 +397,10 @@ describe('MCP tool server', () => {
 
   it.effect('preserves protocol media and structured tool results', () =>
     Effect.gen(function* () {
-      const responseOption = yield* richResultServer.handleLine(
+      const response = yield* plainPost(
+        richResultServer,
         requestLine({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'rich' } })
       )
-
-      if (Option.isNone(responseOption)) {
-        return yield* Effect.fail(new MissingMcpResponse({ message: 'Expected MCP response' }))
-      }
-
-      const response = yield* decodeJson(responseOption.value)
 
       expect(response).toMatchObject({
         jsonrpc: '2.0',
@@ -431,17 +408,16 @@ describe('MCP tool server', () => {
         result: {
           content: [
             { type: 'text', text: 'hello' },
-            { type: 'image', data: 'abc', mimeType: 'image/png' },
+            { type: 'image', data: 'aW1n', mimeType: 'image/png' },
             {
               type: 'resource',
               resource: {
                 uri: 'file:///brief%20v1.pdf',
-                name: 'brief v1.pdf',
                 mimeType: 'application/pdf',
-                blob: 'ghi='
+                blob: 'cGRm'
               }
             },
-            { type: 'audio', data: 'def', mimeType: 'audio/mpeg' },
+            { type: 'audio', data: 'bXAz', mimeType: 'audio/mpeg' },
             {
               type: 'resource',
               resource: { uri: 'file:///out.zip', mimeType: 'application/zip', blob: 'emlw' }
@@ -455,23 +431,9 @@ describe('MCP tool server', () => {
     })
   )
 
-  it.effect('handles HTTP POST requests', () =>
-    Effect.gen(function* () {
-      const response = yield* handleHttpJson({ jsonrpc: '2.0', id: 8, method: 'tools/list' })
-
-      expect(response).toMatchObject({
-        jsonrpc: '2.0',
-        id: 8,
-        result: { tools: [{ name: 'echo' }] }
-      })
-    })
-  )
-
   it.effect('discovers HTTP tools without inviting a list-change subscription', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
-        modernHttpRequest({ method: 'server/discover' })
-      )
+      const response = yield* server(modernHttpRequest({ method: 'server/discover' }))
 
       const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
 
@@ -483,7 +445,7 @@ describe('MCP tool server', () => {
 
   it.effect('does not advertise tool changes at legacy HTTP initialization', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
+      const response = yield* server(
         legacyStreamableHttpRequest({
           jsonrpc: '2.0',
           id: 1,
@@ -496,21 +458,17 @@ describe('MCP tool server', () => {
         })
       )
 
-      const messages = yield* Effect.promise(() => response.text()).pipe(
-        Effect.flatMap(sseMessages)
-      )
+      const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
 
-      expect(messages).toMatchObject([
-        { result: { capabilities: { tools: { listChanged: false } } } }
-      ])
+      expect(json).toMatchObject({
+        result: { capabilities: { tools: { listChanged: false } } }
+      })
     })
   )
 
   it.effect('serves stateless 2026-07-28 HTTP requests', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
-        modernHttpRequest({ method: 'tools/list', id: 10 })
-      )
+      const response = yield* server(modernHttpRequest({ method: 'tools/list', id: 10 }))
 
       const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
 
@@ -530,44 +488,41 @@ describe('MCP tool server', () => {
   )
 
   // The host's scope (here `Effect.scoped`, in a route its request layer) closes when the Effect
-  // returns, so a tool still running on a streamed body would see released resources. The SDK
-  // checks `Mcp-Method` only on modern requests, so a 2025-era one claiming listen is still read.
+  // returns, so a tool still running then would see released resources. Only a `2026-07-28` request
+  // is routed by `Mcp-Method`, so a 2025-era one claiming listen is a tool call.
   for (const [label, headers] of [
-    ['streamed tool calls', {}],
-    ['streamed tool calls claiming subscriptions/listen', { 'mcp-method': 'subscriptions/listen' }]
+    ['tool calls', {}],
+    ['tool calls claiming subscriptions/listen', { 'mcp-method': 'subscriptions/listen' }]
   ] as const) {
-    it.live(`runs ${label} inside the caller scope`, () =>
+    it.live(`runs 2025-era ${label} inside the caller scope`, () =>
       Effect.gen(function* () {
-        const response = yield* scopedResourceServer
-          .handleHttpRequest(
-            legacyStreamableHttpRequest(
-              {
-                jsonrpc: '2.0',
-                id: 11,
-                method: 'tools/call',
-                params: { name: 'scoped', arguments: {} }
-              },
-              { headers }
-            )
+        const response = yield* scopedResourceServer(
+          legacyStreamableHttpRequest(
+            {
+              jsonrpc: '2.0',
+              id: 11,
+              method: 'tools/call',
+              params: { name: 'scoped', arguments: {} }
+            },
+            { headers }
           )
-          .pipe(Effect.provide(ScopedResourceLive), Effect.scoped)
+        ).pipe(Effect.provide(ScopedResourceLive), Effect.scoped)
 
-        const messages = yield* Effect.promise(() => response.text()).pipe(
-          Effect.flatMap(sseMessages)
-        )
+        const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
 
         expect(response.status).toBe(200)
-        expect(response.headers.get('content-type')).toBe('text/event-stream')
-        expect(messages).toMatchObject([
-          { jsonrpc: '2.0', id: 11, result: { content: [{ type: 'text', text: 'resource open' }] } }
-        ])
+        expect(json).toMatchObject({
+          jsonrpc: '2.0',
+          id: 11,
+          result: { content: [{ type: 'text', text: 'resource open' }] }
+        })
       })
     )
   }
 
   it.live('passes accepted 2025-era notifications through as 202', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
+      const response = yield* server(
         legacyStreamableHttpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' })
       )
 
@@ -576,30 +531,23 @@ describe('MCP tool server', () => {
     })
   )
 
-  // A listen stream runs no tool and ends only when the per-request handler closes, after this
-  // returns: it is not read first, and answers the acknowledgement plus a `complete` result.
-  it.live('answers subscriptions/listen without waiting for the stream to end', () =>
+  // Discovery says `listChanged: false`, so no client has a reason to listen; one that does learns
+  // that there is nothing to listen to, instead of a stream that ends at once.
+  it.live('refuses subscriptions/listen', () =>
     Effect.gen(function* () {
-      const response = yield* server
-        .handleHttpRequest(
-          modernHttpRequest({
-            method: 'subscriptions/listen',
-            id: 13,
-            params: { notifications: {} }
-          })
-        )
-        .pipe(Effect.timeout('1 second'))
+      const response = yield* server(
+        modernHttpRequest({
+          method: 'subscriptions/listen',
+          id: 13,
+          params: { notifications: { toolsListChanged: true } }
+        })
+      ).pipe(Effect.timeout('1 second'))
 
       const messages = yield* Effect.promise(() => response.text()).pipe(
-        Effect.timeout('1 second'),
         Effect.flatMap(sseMessages)
       )
 
-      expect(response.headers.get('content-type')).toBe('text/event-stream')
-      expect(messages).toMatchObject([
-        { method: 'notifications/subscriptions/acknowledged' },
-        { id: 13, result: { resultType: 'complete' } }
-      ])
+      expect(messages).toMatchObject([{ id: 13, error: { code: -32_601 } }])
     })
   )
 
@@ -636,7 +584,7 @@ describe('MCP tool server', () => {
 
   it.effect('rejects mismatched modern HTTP routing headers', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
+      const response = yield* server(
         modernHttpRequest({
           method: 'tools/call',
           params: { name: 'echo', arguments: {} },
@@ -653,7 +601,7 @@ describe('MCP tool server', () => {
 
   it.effect('rejects invalid browser origins', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(
+      const response = yield* server(
         new Request('https://example.com/mcp', {
           headers: { origin: 'https://attacker.example' }
         })
@@ -665,16 +613,107 @@ describe('MCP tool server', () => {
 
   it.effect('rejects non-POST HTTP requests', () =>
     Effect.gen(function* () {
-      const response = yield* server.handleHttpRequest(new Request('https://example.com/mcp'))
-      const body = yield* Effect.promise(() => response.text())
-      const json = yield* decodeJson(body)
+      const response = yield* server(new Request('https://example.com/mcp'))
 
       expect(response.status).toBe(405)
-      expect(json).toMatchObject({ error: { code: -32_600 } })
+      expect(response.headers.get('allow')).toBe('POST')
     })
   )
 
-  it.effect('maps consumed HTTP request bodies to JSON-RPC bad request', () =>
+  it.effect.each(['application/json', '*/*', 'text/event-stream'])(
+    'serves a modern request that accepts %s',
+    accept =>
+      Effect.gen(function* () {
+        const response = yield* server(
+          modernHttpRequest({ method: 'tools/list', headers: { accept } })
+        )
+
+        expect(response.status).toBe(200)
+      })
+  )
+
+  it.effect.each(['initialize', 'tools/list'])(
+    'takes no notice of a session a 2025-era client brings along (%s)',
+    method =>
+      Effect.gen(function* () {
+        const response = yield* server(
+          new Request('https://example.com/mcp', {
+            method: 'POST',
+            headers: {
+              accept: 'application/json, text/event-stream',
+              'content-type': 'application/json',
+              'mcp-session-id': 'gone'
+            },
+            body: requestLine({
+              jsonrpc: '2.0',
+              id: 1,
+              method,
+              params: {
+                protocolVersion: '2025-11-25',
+                capabilities: {},
+                clientInfo: { name: 'old', version: '1' }
+              }
+            })
+          })
+        )
+
+        expect(response.status).toBe(200)
+        expect(response.headers.get('mcp-session-id')).toBeNull()
+      })
+  )
+
+  // What the README says of older clients: Effect's doing, so an upgrade may change it.
+  it.effect('refuses version 2024-10-07, which Effect does not serve', () =>
+    Effect.gen(function* () {
+      const response = yield* server(legacyRequest({ method: 'tools/list', version: '2024-10-07' }))
+
+      expect(response.status).toBe(400)
+    })
+  )
+
+  it.effect.each([
+    ['2024-11-05', false],
+    ['2025-03-26', false],
+    ['2025-06-18', true]
+  ] as const)('lists the root of an input schema to a client of %s', ([version, isWhole]) =>
+    Effect.gen(function* () {
+      const kept = {
+        type: 'object' as const,
+        properties: { to: { $ref: '#/$defs/to' } },
+        required: ['to'],
+        $defs: { to: { type: 'string' } }
+      }
+
+      const inputSchema = { ...kept, additionalProperties: false, definitions: {} }
+
+      const listing = toolServer({
+        name: 'test-server',
+        version: '0',
+        tools: [
+          {
+            def: ToolDef.make({ name: 'send', description: 'Send', parameters: inputSchema }),
+            execute: call => Effect.succeed(ToolResult.make({ toolCallId: call.id, content: '' }))
+          }
+        ]
+      })
+
+      const response = yield* listing(legacyRequest({ method: 'tools/list', version }))
+      const json = yield* Effect.promise(() => response.text()).pipe(Effect.flatMap(decodeJson))
+
+      expect(json).toHaveProperty('result.tools.0.inputSchema', isWhole ? inputSchema : kept)
+    })
+  )
+
+  it.effect.each(['PROPFIND', 'HEAD', 'DELETE'])('answers %s 405', method =>
+    Effect.gen(function* () {
+      const response = yield* server(new Request('https://example.com/mcp', { method }))
+
+      expect(response.status).toBe(405)
+      expect(response.headers.get('allow')).toBe('POST')
+    })
+  )
+
+  it.effect('maps consumed HTTP request bodies to a JSON-RPC bad request', () =>
     Effect.gen(function* () {
       const request = new Request('https://example.com/mcp', {
         method: 'POST',
@@ -683,7 +722,7 @@ describe('MCP tool server', () => {
 
       yield* Effect.promise(() => request.text())
 
-      const response = yield* server.handleHttpRequest(request)
+      const response = yield* server(request)
       const body = yield* Effect.promise(() => response.text())
       const json = yield* decodeJson(body)
 
@@ -692,7 +731,7 @@ describe('MCP tool server', () => {
         id: null,
         error: { code: -32_600 }
       })
-      expect(JSON.stringify(json)).toContain('Could not read request body:')
+      expect(JSON.stringify(json)).toContain('Could not read request body')
     })
   )
 
@@ -700,36 +739,4 @@ describe('MCP tool server', () => {
     expect(() => requestLine(Infinity)).toThrow('Expected JSON fixture')
     expect(() => requestLine({ n: Infinity })).toThrow('Expected JSON fixture')
   })
-
-  it.effect('rejects non-finite JSON in Effect fixture helpers', () =>
-    Effect.gen(function* () {
-      const rootLine = yield* handleJson(Infinity).pipe(Effect.result)
-      const nestedLine = yield* handleJson({ n: Infinity }).pipe(Effect.result)
-      const rootHttp = yield* handleHttpJson(Infinity).pipe(Effect.result)
-      const nestedHttp = yield* handleHttpJson({ n: Infinity }).pipe(Effect.result)
-
-      expect(Result.isFailure(rootLine)).toBe(true)
-      expect(Result.isFailure(nestedLine)).toBe(true)
-      expect(Result.isFailure(rootHttp)).toBe(true)
-      expect(Result.isFailure(nestedHttp)).toBe(true)
-
-      if (
-        !Result.isFailure(rootLine) ||
-        !Result.isFailure(nestedLine) ||
-        !Result.isFailure(rootHttp) ||
-        !Result.isFailure(nestedHttp)
-      ) {
-        return yield* Effect.fail(
-          new NonFiniteJsonAdmitted({
-            message: 'expected non-finite JSON fixtures to fail admission'
-          })
-        )
-      }
-
-      expect(Schema.isSchemaError(rootLine.failure)).toBe(true)
-      expect(Schema.isSchemaError(nestedLine.failure)).toBe(true)
-      expect(Schema.isSchemaError(rootHttp.failure)).toBe(true)
-      expect(Schema.isSchemaError(nestedHttp.failure)).toBe(true)
-    })
-  )
 })

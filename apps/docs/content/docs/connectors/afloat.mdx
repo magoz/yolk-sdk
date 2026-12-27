@@ -90,8 +90,7 @@ replaced by a minimal synthetic one before promotion, never scrubbed field by fi
 
 Afloat confirms destructive tools (hard deletes, tax-return generation) with MCP form elicitation
 over multi round-trip requests: a client that declares `elicitation.form` gets an
-`InputRequiredResult` and resumes with `callRemoteMcpServerToolResumable` and
-`resumeRemoteMcpServerToolCall`; a client that does not, including every legacy-era client, gets a
+`InputRequiredResult` and resumes with `resumeMcpTool`; a client that does not, including every legacy-era client, gets a
 `CLIENT_CAPABILITY_REQUIRED` tool error. The conformance cases never call these tools (the call gate
 forwards only read-only calls), and no Afloat fixture covers them. The opt-in
 `mcpElicitationDeclarationCase` only lists; against Afloat it is a dry-run note for now: it has no

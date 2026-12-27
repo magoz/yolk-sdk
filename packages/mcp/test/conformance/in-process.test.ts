@@ -1,9 +1,9 @@
 /**
- * The MCP conformance cases in-process against yolk's own `makeMcpToolServer().handleHttpRequest`
+ * The MCP conformance cases in-process against yolk's own `handleMcpHttpRequest`
  * (target kind `in-process`), through the real `@yolk-sdk/mcp/client`.
  *
- * The client always negotiates the modern era with this server (`createMcpHandler` answers
- * `server/discover`), so the target is modern. Four cases do not apply:
+ * The client always negotiates the modern era with this server (it answers `server/discover`), so
+ * the target is modern. Four cases do not apply:
  *
  * - `mcp.legacy.session`: the era filter leaves it out; the client never runs the legacy handshake
  *   against a server that answers the era probe.
@@ -28,12 +28,12 @@ import {
   type McpConformanceSeeds,
   type McpConformanceTargetSettings
 } from '../../src/conformance/index.ts'
-import { makeMcpToolServer } from '../../src/server/index.ts'
 import { caseServices } from './helpers.ts'
+import { toolServer } from '../server/mcp-requests.ts'
 
 const now = new Date('2026-10-01T12:00:00.000Z')
 
-const server = makeMcpToolServer({
+const server = toolServer({
   name: 'yolk-in-process',
   version: '0.0.0',
   tools: [
@@ -63,7 +63,7 @@ const inProcessHttpClient = Layer.succeed(
         ? new TextDecoder().decode(request.body.body)
         : undefined
 
-      const response = yield* server.handleHttpRequest(
+      const response = yield* server(
         new Request(request.url, {
           method: request.method,
           headers: request.headers,
@@ -101,7 +101,7 @@ const notApplicable = new Set([
   'mcp.auth.rejected'
 ])
 
-describe('MCP conformance cases in-process against makeMcpToolServer', () => {
+describe('MCP conformance cases in-process against handleMcpHttpRequest', () => {
   it.effect('pass where the server supports them', () =>
     Effect.gen(function* () {
       const { applicable, notApplicable: filtered } = selectMcpConformanceCases(

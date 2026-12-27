@@ -12,8 +12,7 @@ pnpm add @yolk-sdk/agent@canary effect@4.2.2
 `effect` is a peer dependency of every package (`~4.2.0`, tested on `4.2.2`), so the host installs
 it and every package shares that one copy. Effect patch releases satisfy the range; a new Effect
 minor needs a new Yolk canary, because Yolk calls Effect's unstable `http`, `process`, and `socket`
-modules. Install `@effect/platform-node` at the same version as `effect` when you use
-`@yolk-sdk/mcp/client/node`. Check both when upgrading canaries.
+modules. Check it when upgrading canaries.
 
 Add sibling packages as needed:
 
@@ -48,7 +47,7 @@ Keep every package on the same lockstep version as the other public packages.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node          | Packages declare `>=22`; `@yolk-sdk/codemode` requires `>=22.19.0`                                                                                          |
 | Module format | ESM only                                                                                                                                                    |
-| Effect        | Peer (`effect ~4.2.0`) of every package; `@yolk-sdk/mcp` also has an optional `@effect/platform-node` peer for `./client/node`                              |
+| Effect        | Peer (`effect ~4.2.0`) of every package                                                                                                                     |
 | React         | Optional peer only for `@yolk-sdk/agent/react`                                                                                                              |
 | Vercel SDK    | Optional peer (`@vercel/sandbox ^3.9.1`, tested on `3.9.1`) only for `@yolk-sdk/sandbox/vercel`                                                             |
 | SheetJS       | Optional peer (`xlsx >=0.20.3`) only for XLSX extraction in `@yolk-sdk/extractors/node`; install the tarball from `cdn.sheetjs.com`                         |

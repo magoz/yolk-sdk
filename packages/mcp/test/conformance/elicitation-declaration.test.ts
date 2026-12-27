@@ -20,15 +20,16 @@ import {
   type McpConformanceEra,
   type McpConformanceRequirements
 } from '../../src/conformance/index.ts'
-import { makeMcpToolServer } from '../../src/server/index.ts'
 import {
   caseServices,
   drillFixture,
   eraOf,
+  ids,
   lastIndexOf,
   replayLayer,
   withResponse
 } from './helpers.ts'
+import { toolServer } from '../server/mcp-requests.ts'
 
 const now = new Date('2026-10-01T12:00:00.000Z')
 
@@ -134,7 +135,7 @@ describe('mcp.elicitation.declaration (opt-in)', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
-          id: 0,
+          id: ids.list,
           error: { code: -32_602, message: 'Invalid client capabilities' }
         })
       })
@@ -145,9 +146,9 @@ describe('mcp.elicitation.declaration (opt-in)', () => {
     })
   )
 
-  it.effect('passes in-process against makeMcpToolServer (modern)', () =>
+  it.effect('passes in-process against handleMcpHttpRequest (modern)', () =>
     Effect.gen(function* () {
-      const server = makeMcpToolServer({
+      const server = toolServer({
         name: 'yolk-in-process',
         version: '0.0.0',
         tools: [
@@ -175,7 +176,7 @@ describe('mcp.elicitation.declaration (opt-in)', () => {
 
             requests.push(body)
 
-            const response = yield* server.handleHttpRequest(
+            const response = yield* server(
               new Request(request.url, {
                 method: request.method,
                 headers: request.headers,

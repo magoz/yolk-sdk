@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import type { McpSchema } from 'effect/ai'
 import { describe, expect, it } from '@effect/vitest'
 import {
   ToolApprovalPolicy,
@@ -15,7 +16,6 @@ import {
 import {
   mcpToolOutputDecoder,
   mcpToolToToolDef,
-  McpTool,
   type McpToolExposureResolver
 } from '../../src/client'
 
@@ -23,22 +23,18 @@ type Context = { readonly tenant: string }
 
 const context: Context = { tenant: 'tenant_1' }
 
-const listedTool = (name: string, readOnly: boolean): McpTool =>
-  McpTool.make({
-    name,
-    inputSchema: { type: 'object', properties: { q: { type: 'string' } } },
-    annotations: { readOnlyHint: readOnly }
-  })
+const listedTool = (name: string): McpSchema.Tool => ({
+  name,
+  inputSchema: { type: 'object', properties: { q: { type: 'string' } } }
+})
 
-const searchTool = listedTool('search', true)
+const searchTool = listedTool('search')
 
-const deleteTool = listedTool('delete', false)
+const deleteTool = listedTool('delete')
 
-/** Read-only MCP tools become codemode-only search tools; others stay model-only. */
-const byReadOnlyHint: McpToolExposureResolver = tool =>
-  tool.annotations?.['readOnlyHint'] === true
-    ? { callableBy: 'codemode', discovery: 'search' }
-    : { callableBy: 'model' }
+/** The search tool becomes a codemode-only search tool; others stay model-only. */
+const searchInCodemode: McpToolExposureResolver = tool =>
+  tool.name === 'search' ? { callableBy: 'codemode', discovery: 'search' } : { callableBy: 'model' }
 
 /** The host-side registration shape: an adapted def plus an executor. */
 const registration = (def: ReturnType<typeof mcpToolToToolDef>): ToolRegistration<Context> => ({
@@ -94,7 +90,7 @@ describe('MCP tool exposure', () => {
     const resolve: McpToolExposureResolver = (tool, serverName) => {
       seen.push(`${serverName}/${tool.name}`)
 
-      return byReadOnlyHint(tool, serverName)
+      return searchInCodemode(tool, serverName)
     }
 
     const search = mcpToolToToolDef({ serverName: 'docs', tool: searchTool, exposure: resolve })
@@ -119,13 +115,13 @@ describe('MCP tool exposure', () => {
       const search = mcpToolToToolDef({
         serverName: 'docs',
         tool: searchTool,
-        exposure: byReadOnlyHint
+        exposure: searchInCodemode
       })
 
       const remove = mcpToolToToolDef({
         serverName: 'docs',
         tool: deleteTool,
-        exposure: byReadOnlyHint
+        exposure: searchInCodemode
       })
 
       const toolSet = yield* resolveTools(

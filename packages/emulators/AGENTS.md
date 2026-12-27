@@ -922,46 +922,45 @@ There is no root export or barrel.
   only as `afloat_<remainder>` with a recognisable remainder (an Afloat key starts with the hex
   digit `a`), and the remainder is the guarded secret and the digest input; a bearer without the
   prefix there, or with it on the synthetic origin, is an unrecognisable `Authorization` header.
-  Five wire routes (`POST /modern/mcp`, `POST /legacy/mcp`, `GET /legacy/mcp`, `DELETE /legacy/mcp`,
-  and `POST /mcp` on the Afloat origin) answer the manifest as route variants: one
-  `RPC <origin><path>#<method>` row per recorded JSON-RPC method of each profile, plus the `GET`
-  row, the `DELETE` row (`<origin><path>#session-end`, the session end below), and the
-  `response:ping` row of the opt-in server ping below, fourteen rows, none a write (no pending
-  entry). Answering the two derived Afloat `tools/call` fixtures (not only recorded calls) is in
-  scope by the owner's decision; they stay unverified until a live call is recorded. Promoting a
-  live Afloat recording updates the connectors fixtures, the connectors and runner tests, and
-  `src/mcp/afloat-recordings.ts` in one change. A JSON-RPC POST is admitted only when it equals a
-  recorded request within the latitude below (methods, `mcp-method`, and `mcp-protocol-version` as
-  recorded; params as recorded except JSON key order and the `_meta` client info's name and
-  version); its answer is the recorded one with only the request id substituted at exactly the
-  recorded place (the top-level `id` of a JSON answer, or the `id` of the SSE response event's
-  payload; notification events and SSE `id:` lines stay byte for byte; an answer without the
-  recorded request id, such as the legacy era probe's `id: null` error or the 401, is unchanged),
-  the session id in the recorded `mcp-session-id` header, and the cursor of the current generation.
-  `initialize` mints `yolk-emu-session-<n>` from a counter that never resets (runtime data; reset,
-  seed, and a ledger clear never rewind it), a form no seed can hold (seeds hold no sessions, only
-  `modernListing`); `notifications/initialized` makes the session ready; with the seed's
-  `legacyInitialize: 'server-ping'` (default `plain`) the synthetic legacy `initialize` answers the
-  opt-in `mcp.legacy.server-ping` fixture's answer (`mcpConformanceServerPingFixtures` of
-  `@yolk-sdk/mcp/conformance`, copied as data in `mcpEmulatorServerPingFixtures`; MCP `2025-11-25`
-  basic/utilities/ping and basic/transports), whose SSE answer sends a `ping` request before its
-  response, and that session (`awaitingPingAnswer`) accepts the client's answer to the ping once,
-  exactly as recorded (the server's ping id included: the request-id latitude does not apply), in
-  either phase (over a socket it may arrive after `notifications/initialized`), with the recorded
-  202 on the `RPC https://mcp.example.test/legacy/mcp#response:ping` row, whose commit clears the
-  mark (the Figma profile records no ping and ignores the seed); `tools/list`, `tools/call`, and the
-  standing `GET` (the recorded 405) answer only on a ready session; the `DELETE` that ends a session
-  (MCP `2025-11-25` basic/transports, "Session Management" item 5; every legacy fixture with a
-  session records it after its last POST) answers the recorded 200 (no body) only on a ready
-  session, and its commit drops the session, so every later request on it is refused; at most 256
-  sessions are held and another `initialize` is refused before any fault; `reset` and `seed` clear
-  the sessions (every legacy operation ends its own, so the cross-checks end exactly at the seed).
-  The seed's `modernListing` picks the recorded modern listing (`one-page`, the default, or
-  `two-pages`); the two-page listing's cursor is the fixture's value in the generation that first
-  issues it and `<cursor>.g<generation>` afterwards (every reset and seed starts a generation),
-  accepted only as issued in the current generation. The bearer is never stored, ledgered, or
-  echoed: routes see only its `bearerDigest` (SHA-256 of the origin, a space, and the bearer),
-  compared only with the digest of the public reserved invalid credential
+  Four wire routes (`POST /modern/mcp`, `POST /legacy/mcp`, `DELETE /legacy/mcp`, and `POST /mcp` on
+  the Afloat origin) answer the manifest as route variants: one `RPC <origin><path>#<method>` row
+  per recorded JSON-RPC method of each profile, plus the `DELETE` row (`<origin><path>#session-end`,
+  the session end below) and the `response:ping` row of the opt-in server ping below, thirteen rows,
+  none a write (no pending entry). Answering the two derived Afloat `tools/call` fixtures (not only
+  recorded calls) is in scope by the owner's decision; they stay unverified until a live call is
+  recorded. Promoting a live Afloat recording updates the connectors fixtures, the connectors and
+  runner tests, and `src/mcp/afloat-recordings.ts` in one change. A JSON-RPC POST is admitted only
+  when it equals a recorded request within the latitude below (methods, `mcp-method`, and
+  `mcp-protocol-version` as recorded; params as recorded except JSON key order and the `_meta`
+  client info's name and version); its answer is the recorded one with only the request id
+  substituted at exactly the recorded place (the top-level `id` of a JSON answer, or the `id` of the
+  SSE response event's payload; notification events and SSE `id:` lines stay byte for byte; an
+  answer without the recorded request id, such as the legacy era probe's `id: null` error or the
+  401, is unchanged), the session id in the recorded `mcp-session-id` header, and the cursor of the
+  current generation. `initialize` mints `yolk-emu-session-<n>` from a counter that never resets
+  (runtime data; reset, seed, and a ledger clear never rewind it), a form no seed can hold (seeds
+  hold no sessions, only `modernListing`); `notifications/initialized` makes the session ready; with
+  the seed's `legacyInitialize: 'server-ping'` (default `plain`) the synthetic legacy `initialize`
+  answers the opt-in `mcp.legacy.server-ping` fixture's answer (`mcpConformanceServerPingFixtures`
+  of `@yolk-sdk/mcp/conformance`, copied as data in `mcpEmulatorServerPingFixtures`; MCP
+  `2025-11-25` basic/utilities/ping and basic/transports), whose SSE answer sends a `ping` request
+  before its response, and that session (`awaitingPingAnswer`) accepts the client's answer to the
+  ping once, exactly as recorded (the server's ping id included: the request-id latitude does not
+  apply), in either phase, with the recorded 202 on the
+  `RPC https://mcp.example.test/legacy/mcp#response:ping` row, whose commit clears the mark (the
+  Figma profile records no ping and ignores the seed); `tools/list` and `tools/call` answer only on
+  a ready session (the client opens no standing `GET`, so none is recorded or answered); the
+  `DELETE` that ends a session (MCP `2025-11-25` basic/transports, "Session Management" item 5;
+  every legacy fixture with a session records it after its last POST) answers the recorded 200 (no
+  body) only on a ready session, and its commit drops the session, so every later request on it is
+  refused; at most 256 sessions are held and another `initialize` is refused before any fault;
+  `reset` and `seed` clear the sessions (every legacy operation ends its own, so the cross-checks
+  end exactly at the seed). The seed's `modernListing` picks the recorded modern listing
+  (`one-page`, the default, or `two-pages`); the two-page listing's cursor is the fixture's value in
+  the generation that first issues it and `<cursor>.g<generation>` afterwards (every reset and seed
+  starts a generation), accepted only as issued in the current generation. The bearer is never
+  stored, ledgered, or echoed: routes see only its `bearerDigest` (SHA-256 of the origin, a space,
+  and the bearer), compared only with the digest of the public reserved invalid credential
   `yolk-conformance-invalid-credential-0000` (a recognisable bearer, checked at build), or on the
   Afloat profile of the remainder of `afloat_yolkconformanceinvalid0000` (recognisable, checked at
   build), which answers the recorded 401 byte for byte on its profile's era probe and is refused
@@ -1003,22 +1002,22 @@ There is no root export or barrel.
   fixtures (placeholders, not recorded live and not derived from provider source; copied as data in
   `src/mcp/figma-recordings.ts`; `test/mcp.test.ts` fails on drift) in the legacy era exactly as
   `synthetic-legacy` does (the session-less era probe answered 400, `initialize` minting a session
-  over SSE, `notifications/initialized` 202, the standing `GET` 405, the closing `DELETE` 200, one
-  listing page, the read call, its tool error, the absent tool, and the 401), as seven more
-  unverified read rows (twenty-one in all; no pending entry). Every legacy session is bound to the
-  profile that minted it (`profile: 'figma'` on Figma sessions; absent on the synthetic legacy
-  profile's), and each legacy profile answers only its own sessions. Its bearer follows the plain
-  recognisable-bearer rule (a token starting with a hex digit is refused), and its reserved invalid
-  credential is the public `yolk-conformance-invalid-credential-0000`, compared through its digest
-  for the Figma origin. The Afloat and Figma POST routes share the template `/mcp` on their own
-  origins, so the shared wrapper's route matcher (`routeMatcher`) allows one method and template on
-  two recorded origins and picks the route recorded on the arrival origin, falling back to the first
-  route of the table (whose origin check refuses the request); a table without such a pair matches
-  exactly as before, and the same template twice on one origin, or a shared template with a route on
-  no recorded origin, is refused at build. The legacy-era drills fail exactly their case on the
-  Figma profile too; no knob can break only `mcp.negotiation.era` or
-  `mcp.transport.response-encoding` on a legacy profile (every case starts with the probe and a
-  listing), so the connectors tests drill those two on the replayed fixtures.
+  over SSE, `notifications/initialized` 202, the closing `DELETE` 200, one listing page, the read
+  call, its tool error, the absent tool, and the 401), as six more unverified read rows (nineteen in
+  all; no pending entry). Every legacy session is bound to the profile that minted it
+  (`profile: 'figma'` on Figma sessions; absent on the synthetic legacy profile's), and each legacy
+  profile answers only its own sessions. Its bearer follows the plain recognisable-bearer rule (a
+  token starting with a hex digit is refused), and its reserved invalid credential is the public
+  `yolk-conformance-invalid-credential-0000`, compared through its digest for the Figma origin. The
+  Afloat and Figma POST routes share the template `/mcp` on their own origins, so the shared
+  wrapper's route matcher (`routeMatcher`) allows one method and template on two recorded origins
+  and picks the route recorded on the arrival origin, falling back to the first route of the table
+  (whose origin check refuses the request); a table without such a pair matches exactly as before,
+  and the same template twice on one origin, or a shared template with a route on no recorded
+  origin, is refused at build. The legacy-era drills fail exactly their case on the Figma profile
+  too; no knob can break only `mcp.negotiation.era` or `mcp.transport.response-encoding` on a legacy
+  profile (every case starts with the probe and a listing), so the connectors tests drill those two
+  on the replayed fixtures.
 - Request-shape latitude (`/mcp`, the only accepted deviations): any bearer value in the RFC 6750
   `b64token` syntax (`[A-Za-z0-9\-._~+/]+=*`) of at least 8 characters, starting with a character in
   `[G-Zg-z\-._~+/]` other than `n`, `r`, `t`, `u`, with at least one outside `[0-9.eE+-]` (on the
@@ -1036,28 +1035,27 @@ There is no root export or barrel.
   (`io.modelcontextprotocol/clientInfo`) of a modern request; a session id this emulator minted on
   the same profile since the last reset or seed, and that no `DELETE` has ended, where the recording
   sends `mcp-session-id` (initializing for `notifications/initialized`, either phase for the answer
-  to the server ping, ready otherwise); on the `DELETE` that ends a session, an `accept` of any
-  media type (the Fetch default an HTTP layer adds where the recording sends none); and, with the
-  seed's `two-pages` listing, the cursor this emulator issued in the current generation on the
-  second page. `Authorization` must be exactly `Bearer <token>` (that spelling, one space).
-  Everything else (another origin or path, any query, other HTTP methods, a `GET` or `DELETE` on the
-  modern or Afloat profile, a bearer without `afloat_` on the Afloat profile or with it on the
-  synthetic profiles, an Afloat key whose remainder fails the rule above (such as one starting with
-  a hex digit), JSON-RPC methods no fixture of the profile records such as `ping`, `resources/*`, or
-  `prompts/*`, batches, client-sent responses other than the answer to the recorded server ping
-  (exactly as recorded, the server's ping id included, on a session awaiting it), other members, a
-  JSON body repeating a key (compared after unescaping), a `null`, negative, or fractional id, other
-  params (other tools, arguments, protocol versions, or capabilities, extra client-info keys, a
-  cursor on the Afloat listing, and a legacy `initialize` client info other than the recorded one),
-  the MCP headers `accept`, `content-type`, `mcp-method`, `mcp-protocol-version`, `mcp-name`, and
-  `last-event-id` other than the recorded values or present where none is recorded, any other
-  `mcp-*` header (such as `mcp-param-*`), `mcp-session-id` missing where recorded or present where
-  not, an unknown session or one in the wrong phase, a cursor not issued in the current generation,
-  a reserved invalid credential on anything but its profile's era probe, a bearer repeated anywhere
-  in the request, and a bearer an answer or a minted session id or cursor would repeat) is not
-  emulated. The bullet has four copies that change together with `test/mcp.test.ts`: this one, the
-  `src/mcp.ts` header, `README.md` (MCP emulator), and
-  `apps/docs/content/docs/api-reference/emulators.mdx` (MCP emulator).
+  to the server ping, ready otherwise); and, with the seed's `two-pages` listing, the cursor this
+  emulator issued in the current generation on the second page. `Authorization` must be exactly
+  `Bearer <token>` (that spelling, one space). Everything else (another origin or path, any query,
+  other HTTP methods, any `GET`, a `DELETE` on the modern or Afloat profile, a bearer without
+  `afloat_` on the Afloat profile or with it on the synthetic profiles, an Afloat key whose
+  remainder fails the rule above (such as one starting with a hex digit), JSON-RPC methods no
+  fixture of the profile records such as `ping`, `resources/*`, or `prompts/*`, batches, client-sent
+  responses other than the answer to the recorded server ping (exactly as recorded, the server's
+  ping id included, on a session awaiting it), other members, a JSON body repeating a key (compared
+  after unescaping), a `null`, negative, or fractional id, other params (other tools, arguments,
+  protocol versions, or capabilities, extra client-info keys, a cursor on the Afloat listing, and a
+  legacy `initialize` client info other than the recorded one), the MCP headers `accept`,
+  `content-type`, `mcp-method`, `mcp-protocol-version`, `mcp-name`, and `last-event-id` other than
+  the recorded values or present where none is recorded, any other `mcp-*` header (such as
+  `mcp-param-*`), `mcp-session-id` missing where recorded or present where not, an unknown session
+  or one in the wrong phase, a cursor not issued in the current generation, a reserved invalid
+  credential on anything but its profile's era probe, a bearer repeated anywhere in the request, and
+  a bearer an answer or a minted session id or cursor would repeat) is not emulated. The bullet has
+  four copies that change together with `test/mcp.test.ts`: this one, the `src/mcp.ts` header,
+  `README.md` (MCP emulator), and `apps/docs/content/docs/api-reference/emulators.mdx` (MCP
+  emulator).
 - Kie (`src/kie.ts` + `src/kie/{state,api}.ts`) is stateful AND fixture-only, without exceptions, on
   `src/stateful-emulator.ts` in its opt-in fail-closed mode with the opt-in `bearerDigest`, and
   follows the shared fail-closed rule stated for GitHub above, unchanged (no route has a path
@@ -1315,8 +1313,8 @@ creates recording only their tasks, no key anywhere; one drill per case failing 
 case on a fresh emulator ending exactly at its seed (every legacy operation ends its session with
 `DELETE`), and all cases twice in sequence on one emulator; the paged listing across a reset; one
 drill per case failing exactly that case on every era it changes; an SSE answer truncated before its
-response failing as `McpError` at the timeout, not a hang; the opt-in `mcp.legacy.server-ping` on
-the synthetic legacy profile under its seed, alone; every applicable legacy case under that seed,
+response failing as `McpClientError` at the timeout, not a hang; the opt-in `mcp.legacy.server-ping`
+on the synthetic legacy profile under its seed, alone; every applicable legacy case under that seed,
 each on a fresh emulator and all beside it twice on one emulator, the calling cases forwarding their
 `tools/call` through the call gate (#382); and its drill failing only it among the listing cases
 while the calling cases refuse with no `tools/call` sent; the session-end drill failing only

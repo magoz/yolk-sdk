@@ -8,18 +8,18 @@ import {
 
 const caseId = 'mcp.elicitation.declaration'
 
-/** The modern listing of a host that opted into form elicitation: the page declares it. */
+/** The modern listing of a host that declares form elicitation: every request says so. */
 export const mcpElicitationDeclarationModernFixture: WireFixture = mcpSyntheticFixture({
   caseId,
   era: 'modern',
-  note: 'An opted-in listing: the probe keeps the plain envelope, tools/list declares elicitation.form in its _meta client capabilities, and the server lists normally.',
+  note: 'An opted-in listing: the probe and tools/list declare elicitation.form in their _meta client capabilities, and the server lists normally.',
   exchanges: modernListingExchanges(undefined, mcpConformanceSyntheticElicitationEnvelope)
 })
 
-/** The legacy listing of the same host: nothing declares elicitation. */
+/** The legacy listing of the same host: nothing after the era probe declares elicitation. */
 export const mcpElicitationDeclarationLegacyFixture: WireFixture = mcpSyntheticFixture({
   caseId,
   era: 'legacy',
-  note: 'An opted-in listing in a session: initialize declares no elicitation capability and no request carries _meta client capabilities.',
-  exchanges: legacyListingExchanges()
+  note: 'An opted-in listing in a session: the era probe declares elicitation.form, initialize declares no elicitation capability, and no later request carries _meta client capabilities.',
+  exchanges: legacyListingExchanges(mcpConformanceSyntheticElicitationEnvelope)
 })

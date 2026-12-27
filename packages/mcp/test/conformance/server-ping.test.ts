@@ -1,13 +1,14 @@
 /**
  * The opt-in `mcp.legacy.server-ping` case: replay on the synthetic legacy server (exact
- * requests), disagreement drills, passing variants of real SDK behaviour, and the default listing
- * cases against a pinging server. It does not run in-process against `makeMcpToolServer`: the
- * client negotiates the modern era with that server (no `ping` in `2026-07-28`), and the server
- * never pings. The emulator's cross-checks (`@yolk-sdk/emulators`, `test/mcp-conformance.test.ts`)
- * run it in-process and over loopback against the synthetic legacy profile.
+ * requests), disagreement drills, passing variants of real client behaviour, and the default
+ * listing cases against a pinging server. It does not run in-process against
+ * `handleMcpHttpRequest`: the client negotiates the modern era with that server (no `ping` in
+ * `2026-07-28`), and the server never pings. The emulator's cross-checks (`@yolk-sdk/emulators`,
+ * `test/mcp-conformance.test.ts`) run it in-process and over loopback against the synthetic legacy
+ * profile.
  */
 import { isDeepStrictEqual } from 'node:util'
-import { Effect, Layer, Predicate, Ref } from 'effect'
+import { Deferred, Effect, Layer, Predicate, Ref } from 'effect'
 import {
   HttpClient,
   HttpClientError,
@@ -23,7 +24,6 @@ import {
   type WireFixture
 } from '@yolk-sdk/conformance/fixture'
 import { WireFault, makeReplayHttpClient, type ReplayLedgerApi } from '@yolk-sdk/conformance/replay'
-import { McpError } from '../../src/client/index.ts'
 import { formatConformanceReport, runConformance } from '@yolk-sdk/conformance/runner'
 import {
   legacyListingExchanges,
@@ -84,10 +84,8 @@ const isPingAnswer = (request: HttpClientRequest.HttpClientRequest): boolean => 
 /**
  * The fixture's replay, except that the client's answer to the ping, once the replay has consumed
  * its recorded exchange (replay matches per method and URL in order), is answered by `pingAnswer`
- * (with `faults` on the replay and the synthetic legacy target with `timeoutMs`). The client sends
- * the answer concurrently with `notifications/initialized`, and either may reach the replay first
- * (both recorded answers are 202 with no body), so drills of the answer go through this layer,
- * which picks the answer by its body, never by position.
+ * (with `faults` on the replay and the synthetic legacy target with `timeoutMs`). It picks the
+ * answer by its body.
  */
 const pingAnswerLayer = (
   pingAnswer: (
@@ -135,7 +133,7 @@ const withPingId = (id: string | number): WireFixture => {
       if (index === pingAnswerIndex) {
         return {
           ...exchange,
-          request: { ...exchange.request, body: { result: {}, jsonrpc: '2.0', id } }
+          request: { ...exchange.request, body: { jsonrpc: '2.0', id, result: {} } }
         }
       }
 
@@ -208,47 +206,11 @@ describe('mcp.legacy.server-ping (opt-in)', () => {
 
       const entries = yield* api.entries
 
-      const recordedPosts = fixture.exchanges.filter(exchange => exchange.request.method === 'POST')
-      const posts = entries.filter(entry => entry.method === 'POST')
-
-      // The client's POSTs, in the fixture's order, except that its answer to the ping is sent
-      // concurrently with notifications/initialized and may arrive before or after it.
-      expect(
-        posts.filter(entry => !isClientResponse(entry.bodyJson)).map(entry => entry.bodyJson)
-      ).toEqual(
-        recordedPosts
-          .filter(exchange => !isClientResponse(exchange.request.body))
-          .map(exchange => exchange.request.body)
+      // Every request in the fixture's order: the client reads on once its answer to the ping was
+      // taken, so that answer comes before notifications/initialized.
+      expect(entries.map(entry => [entry.method, entry.bodyJson])).toEqual(
+        fixture.exchanges.map(({ request }) => [request.method, request.body])
       )
-      expect(
-        posts.filter(entry => isClientResponse(entry.bodyJson)).map(entry => entry.bodyJson)
-      ).toEqual(
-        recordedPosts
-          .filter(exchange => isClientResponse(exchange.request.body))
-          .map(exchange => exchange.request.body)
-      )
-
-      // The standing GET is fire-and-forget and may arrive after a later POST (#387): it is
-      // checked once, without fixing its position.
-      expect(
-        entries.flatMap(entry =>
-          entry.method === 'GET' && entry.match.outcome === 'matched'
-            ? [entry.match.exchangeIndex]
-            : []
-        )
-      ).toEqual(
-        fixture.exchanges.flatMap((exchange, index) =>
-          exchange.request.method === 'GET' ? [index] : []
-        )
-      )
-      expect(entries).toHaveLength(fixture.exchanges.length)
-
-      // The listing ends its session with one DELETE, after its last POST (the ping's answer
-      // included), wherever the standing GET arrived.
-      const methods = entries.map(entry => entry.method)
-
-      expect(methods.filter(method => method === 'DELETE')).toEqual(['DELETE'])
-      expect(methods.indexOf('DELETE')).toBeGreaterThan(methods.lastIndexOf('POST'))
 
       for (const entry of entries) {
         if (entry.match.outcome !== 'matched') {
@@ -299,8 +261,8 @@ describe('mcp.legacy.server-ping (opt-in)', () => {
     })
   )
 
-  // The observer records a request before the transport answers it, and the client only logs a
-  // failed answer, so the listing succeeds either way: missing acceptance evidence must fail.
+  // The observer records a request before the transport answers it: missing acceptance evidence
+  // must fail.
   it.effect('fails when the answer to the ping never reaches the server (transport failure)', () =>
     Effect.gen(function* () {
       const report = yield* run(
@@ -314,13 +276,12 @@ describe('mcp.legacy.server-ping (opt-in)', () => {
     })
   )
 
-  it.effect('fails when the client closes before the server answers the ping answer', () =>
+  it.live('fails when the server never answers the ping answer', () =>
     Effect.gen(function* () {
-      // The answer is never answered: the listing ends and the client's close aborts it.
       const report = yield* run(
         [mcpServerPingCase],
         [mcpServerPingLegacyFixture],
-        pingAnswerLayer(() => Effect.never)
+        pingAnswerLayer(() => Effect.never, { timeoutMs: 300 })
       )
 
       expect(report.summary.failed, formatConformanceReport(report)).toBe(1)
@@ -328,44 +289,38 @@ describe('mcp.legacy.server-ping (opt-in)', () => {
     })
   )
 
-  it.effect(
-    'a server that waits for the ping answer before ending the stream stalls until the timeout',
-    () =>
-      Effect.gen(function* () {
-        // `makeEffectFetch` buffers the whole answer, so the client reads the ping only after the
-        // stream ends; a server holding the `initialize` stream open after the ping (POST attempt
-        // 2) until the answer arrives never gets it, and the operation fails at the timeout.
-        let answered = false
+  it.effect('serves a server that waits for the ping answer before it goes on', () =>
+    Effect.gen(function* () {
+      // The `initialize` stream (POST attempt 2) is held after the ping until the answer arrives.
+      const answered = yield* Deferred.make<void>()
 
-        const error = yield* mcpServerPingCase.run.pipe(
-          Effect.provide(
-            pingAnswerLayer(
-              request => {
-                answered = true
-
-                return transportFailure(request)
-              },
-              {
-                faults: [
-                  WireFault.HoldAfterChunks({
-                    match: { method: 'POST' },
-                    attempt: 2,
-                    chunks: 1,
-                    release: Effect.never
-                  })
-                ],
-                timeoutMs: 300
-              }
-            )
-          ),
-          Effect.flip
+      const report = yield* run(
+        [mcpServerPingCase],
+        [mcpServerPingLegacyFixture],
+        pingAnswerLayer(
+          request =>
+            Deferred.succeed(answered, undefined).pipe(
+              Effect.andThen(answerWith(202, null)(request))
+            ),
+          {
+            faults: [
+              WireFault.HoldAfterChunks({
+                match: { method: 'POST' },
+                attempt: 2,
+                chunks: 1,
+                release: Deferred.await(answered)
+              })
+            ]
+          }
         )
+      )
 
-        expect(error).toBeInstanceOf(McpError)
-        expect(error).toMatchObject({ cause: 'timeout' })
-        expect(answered).toBe(false)
-      }),
-    10_000
+      expect(report.summary, formatConformanceReport(report)).toEqual({
+        passed: 1,
+        failed: 0,
+        skipped: 0
+      })
+    })
   )
 
   it.effect('fails its precondition on a server that never pings', () =>
@@ -411,9 +366,9 @@ describe('mcp.legacy.server-ping (opt-in)', () => {
         'mcp-session-id': 'yolk-synthetic-session-0001'
       })
       expect(answer?.request.body).toEqual({
-        result: {},
         jsonrpc: '2.0',
-        id: mcpConformanceServerPingRequestId
+        id: mcpConformanceServerPingRequestId,
+        result: {}
       })
     })
   )

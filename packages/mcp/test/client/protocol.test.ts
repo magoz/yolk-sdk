@@ -1,5 +1,4 @@
-import { Effect, Option, Predicate, Result } from 'effect'
-import * as Schema from 'effect/Schema'
+import { Effect, Option } from 'effect'
 import { describe, expect, it } from '@effect/vitest'
 import {
   AudioPart,
@@ -12,143 +11,14 @@ import {
   toolFileJsonSchemaDefinitions
 } from '@yolk-sdk/agent/protocol'
 import {
-  defaultMcpSecurityPolicy,
-  InitializeClientInfo,
-  InitializeParams,
-  InitializedNotification,
-  JsonRpcRequest,
-  legacyMcpProtocolVersion,
-  makeInitializeParams,
-  makeInitializedNotification,
-  makeJsonRpcRequest,
   mcpToolOutputSchema,
   mcpToolToToolDef,
-  McpTool,
+  resolveMcpTools,
   sanitizeMcpName,
-  toolCallResultToToolResult,
-  ToolsCallParams,
-  ToolsListResult
+  toolCallResultToToolResult
 } from '../../src/client'
-import { callLocalMcpServerToolNode } from '../../src/client/node.ts'
 
 describe('MCP protocol helpers', () => {
-  it('constructs initialize and JSON-RPC messages through protocol schemas', () => {
-    const clientInfo = InitializeClientInfo.make({ name: 'yolk', version: '0.1.0' })
-
-    const params = InitializeParams.make({
-      protocolVersion: legacyMcpProtocolVersion,
-      capabilities: {},
-      clientInfo
-    })
-
-    const hostInfo = { name: 'yolk', version: '0.1.0', privateNote: 'not-on-the-wire' }
-
-    expect(params).toEqual(makeInitializeParams(hostInfo))
-    expect(Object.keys(params)).toEqual(['protocolVersion', 'capabilities', 'clientInfo'])
-    expect(JSON.stringify(params)).toBe(
-      '{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"yolk","version":"0.1.0"}}'
-    )
-
-    const initialized = InitializedNotification.make({
-      jsonrpc: '2.0',
-      method: 'notifications/initialized'
-    })
-
-    expect(initialized).toEqual(makeInitializedNotification())
-    expect('id' in initialized).toBe(false)
-    expect('params' in initialized).toBe(false)
-    expect(JSON.stringify(initialized)).toBe(
-      '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    )
-
-    const listed = JsonRpcRequest.make({
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/list'
-    })
-
-    expect('params' in listed).toBe(false)
-    expect(Object.keys(listed)).toEqual(['jsonrpc', 'id', 'method'])
-    expect(JSON.stringify(listed)).toBe('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-
-    const call = JsonRpcRequest.make({
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'tools/call',
-      params: ToolsCallParams.make({ name: 'echo', arguments: { text: 'hello' } })
-    })
-
-    expect(call.params).toEqual({ name: 'echo', arguments: { text: 'hello' } })
-  })
-
-  it('preserves constructor getter order, omitted params, and opaque argument identity', () => {
-    const reads: string[] = []
-    let nestedReads = 0
-
-    const opaque = {
-      get value() {
-        nestedReads += 1
-
-        return 'opaque'
-      }
-    }
-
-    const params = ToolsCallParams.make({ name: 'echo', arguments: opaque })
-
-    const request = makeJsonRpcRequest({
-      get id() {
-        reads.push('id')
-
-        return 3
-      },
-      get method() {
-        reads.push('method')
-
-        return 'tools/call'
-      },
-      get params() {
-        reads.push('params')
-
-        return params
-      }
-    })
-
-    expect(reads).toEqual(['id', 'method', 'params', 'params'])
-    expect(request.params).toBe(params)
-    expect(params.arguments).toBe(opaque)
-    expect(nestedReads).toBe(0)
-    expect(Object.keys(request)).toEqual(['jsonrpc', 'id', 'method', 'params'])
-    expect(JSON.stringify(request)).toBe(
-      '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"value":"opaque"}}}'
-    )
-    expect(nestedReads).toBe(1)
-
-    const absentReads: string[] = []
-
-    const absent = makeJsonRpcRequest({
-      get id() {
-        absentReads.push('id')
-
-        return 2
-      },
-      get method() {
-        absentReads.push('method')
-
-        return 'tools/list'
-      },
-      get params() {
-        absentReads.push('params')
-
-        return undefined
-      }
-    })
-
-    expect(absentReads).toEqual(['id', 'method', 'params'])
-    expect(Object.hasOwn(absent, 'params')).toBe(false)
-    expect(Object.keys(absent)).toEqual(['jsonrpc', 'id', 'method'])
-    expect(JSON.stringify(absent)).toBe('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-  })
-
   it('sanitizes server and tool names for protocol tool defs', () => {
     const def = mcpToolToToolDef({
       serverName: 'docs.server',
@@ -164,101 +34,86 @@ describe('MCP protocol helpers', () => {
     expect(def.parameters).toEqual({ type: 'object', properties: {} })
     expect(sanitizeMcpName('***')).toBe('___')
 
-    const omitted = mcpToolToToolDef({
+    const undescribed = mcpToolToToolDef({
       serverName: 'docs',
-      tool: { name: 'echo' }
+      tool: { name: 'echo', inputSchema: { type: 'object' } }
     })
 
-    expect(omitted.parameters).toEqual({ type: 'object', additionalProperties: true })
-    expect(omitted.outputSchema).toEqual(mcpToolOutputSchema(undefined))
+    expect(undescribed.description).toBe('MCP tool docs/echo')
+    expect(undescribed.outputSchema).toEqual(mcpToolOutputSchema(undefined))
   })
 
-  it('declares a present MCP outputSchema as the value of { value, files }', () => {
+  it('declares a listed outputSchema as the value of { value, files }', () => {
     const outputSchema = { type: 'object', properties: { total: { type: 'number' } } }
+    const count = { name: 'count', inputSchema: { type: 'object' as const } }
 
-    const listed = Schema.decodeUnknownResult(ToolsListResult)({
-      tools: [{ name: 'count', outputSchema }]
+    const def = mcpToolToToolDef({ serverName: 'docs', tool: { ...count, outputSchema } })
+
+    expect(def.outputSchema).toEqual({
+      type: 'object',
+      properties: {
+        value: outputSchema,
+        files: { type: 'array', items: toolFileJsonSchema }
+      },
+      required: ['value', 'files'],
+      additionalProperties: false,
+      $defs: toolFileJsonSchemaDefinitions
+    })
+    expect(def.callableBy).toBeUndefined()
+
+    const unplain = mcpToolToToolDef({
+      serverName: 'docs',
+      tool: { ...count, outputSchema: { n: Infinity } }
     })
 
-    expect(Result.isSuccess(listed)).toBe(true)
-
-    if (Result.isSuccess(listed)) {
-      const def = mcpToolToToolDef({
-        serverName: 'docs',
-        tool: listed.success.tools[0] ?? { name: 'count', outputSchema }
-      })
-
-      expect(def.outputSchema).toEqual({
-        type: 'object',
-        properties: {
-          value: outputSchema,
-          files: { type: 'array', items: toolFileJsonSchema }
-        },
-        required: ['value', 'files'],
-        additionalProperties: false,
-        $defs: toolFileJsonSchemaDefinitions
-      })
-      expect(def.callableBy).toBeUndefined()
-    }
-
-    for (const invalid of [true, 'object', [{ type: 'object' }], { n: Infinity }]) {
-      const def = mcpToolToToolDef({
-        serverName: 'docs',
-        tool: { name: 'count', outputSchema: invalid }
-      })
-
-      expect(def.outputSchema).toEqual(mcpToolOutputSchema(undefined))
-    }
+    expect(unplain.outputSchema).toEqual(mcpToolOutputSchema(undefined))
   })
 
-  it('admits MCP inputSchema as a plain JSON object at tools/list decode, not ToolDef.make', () => {
-    const inputSchema = { type: 'object', properties: { q: { type: 'string' } } }
+  it.effect('takes an input schema as listed, and refuses one that is no plain JSON', () =>
+    Effect.gen(function* () {
+      const inputSchema = { type: 'object' as const, properties: { q: { type: 'string' } } }
 
-    const listed = Schema.decodeUnknownResult(ToolsListResult)({
-      tools: [{ name: 'search', inputSchema }]
+      const [resolved] = yield* resolveMcpTools([
+        { serverName: 'docs', tools: [{ name: 'search', inputSchema }] }
+      ])
+
+      expect(resolved?.def.parameters).toBe(inputSchema)
+
+      const unplain = { type: 'object' as const, maximum: Infinity, note: 'private-marker' }
+      const listing = { serverName: 'docs', tools: [{ name: 'echo', inputSchema: unplain }] }
+      const refused = yield* Effect.flip(resolveMcpTools([listing]))
+
+      expect(refused.reason._tag).toBe('ConfigurationError')
+      expect(refused.message).toContain('docs_echo')
+      expect(refused.message).not.toContain('private-marker')
+
+      // On its own it has nobody to tell, and takes any object.
+      expect(
+        mcpToolToToolDef({ serverName: 'docs', tool: { name: 'echo', inputSchema: unplain } })
+      ).toMatchObject({ parameters: { type: 'object', additionalProperties: true } })
     })
+  )
 
-    expect(Result.isSuccess(listed)).toBe(true)
+  it.effect('refuses two tools that end up with one name, of one server or of two', () =>
+    Effect.gen(function* () {
+      const tool = (name: string) => ({ name, inputSchema: { type: 'object' as const } })
 
-    if (Result.isSuccess(listed)) {
-      expect(listed.success.tools[0]?.inputSchema).toBe(inputSchema)
+      const servers = [
+        [{ serverName: 'docs', tools: [tool('a.b'), tool('a b')] }],
+        [
+          { serverName: 'docs', tools: [tool('a_b')] },
+          { serverName: 'docs_a', tools: [tool('b')] }
+        ]
+      ]
 
-      const def = mcpToolToToolDef({
-        serverName: 'docs',
-        tool: listed.success.tools[0] ?? { name: 'search', inputSchema }
-      })
+      for (const listings of servers) {
+        const refused = yield* Effect.flip(resolveMcpTools(listings))
 
-      expect(def.parameters).toBe(inputSchema)
-    }
-
-    const rejected = [
-      true,
-      false,
-      [{ type: 'object' }],
-      { n: Infinity },
-      { extra: () => undefined },
-      { default: new Date('2020-01-01T00:00:00.000Z') }
-    ]
-
-    for (const inputSchema of rejected) {
-      const tool = Schema.decodeUnknownResult(McpTool)({ name: 'echo', inputSchema })
-
-      const list = Schema.decodeUnknownResult(ToolsListResult)({
-        tools: [{ name: 'echo', inputSchema }]
-      })
-
-      expect(Result.isFailure(tool)).toBe(true)
-      expect(Result.isFailure(list)).toBe(true)
-
-      if (Result.isFailure(tool) && Result.isFailure(list)) {
-        expect(Schema.isSchemaError(tool.failure)).toBe(true)
-        expect(Schema.isSchemaError(list.failure)).toBe(true)
-        expect(tool.failure.message).toContain('JSON Schema')
-        expect(list.failure.message).toContain('JSON Schema')
-        expect(list.failure.message).not.toContain('2020-01-01')
+        expect(refused.reason._tag).toBe('ConfigurationError')
+        expect(refused.message).toContain('docs_a_b')
       }
-    }
-  })
+    })
+  )
 
   it('converts text content blocks to tool result content', () => {
     const result = toolCallResultToToolResult({
@@ -365,26 +220,4 @@ describe('MCP protocol helpers', () => {
     expect(result.content).toBe('Structured MCP tool result.')
     expect(result.structuredContent).toEqual({ ok: true })
   })
-
-  it.effect('rejects local MCP when disabled by policy', () =>
-    Effect.gen(function* () {
-      const result = yield* callLocalMcpServerToolNode({
-        config: {
-          name: 'local',
-          type: 'local',
-          command: ['node', 'server.js']
-        },
-        mcpToolName: 'search',
-        toolCallId: 'call_1',
-        params: {},
-        options: { securityPolicy: defaultMcpSecurityPolicy }
-      }).pipe(Effect.result)
-
-      expect(result._tag).toBe('Failure')
-
-      if (Predicate.isTagged(result, 'Failure')) {
-        expect(result.failure.cause).toBe('security')
-      }
-    })
-  )
 })

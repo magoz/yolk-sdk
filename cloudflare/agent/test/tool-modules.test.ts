@@ -1,7 +1,7 @@
 import { Effect, Layer, Predicate } from 'effect'
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
-import type { McpRemoteServerConfig } from '@yolk-sdk/mcp/client'
+import type { McpRemoteServerConfig } from '../../../examples/next/lib/agents/mcp/schema.ts'
 import {
   resolveAgentToolSet,
   makeTextToolModules

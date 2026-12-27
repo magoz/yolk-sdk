@@ -4,22 +4,25 @@ import { HttpClient, type HttpClientRequest, HttpClientResponse } from 'effect/h
 import { assert, describe, expect, it } from '@effect/vitest'
 import { FileDescriptor, refAttachmentSource } from '@yolk-sdk/agent/protocol'
 import { makeToolFileCapture, type FileStoreApi } from '@yolk-sdk/agent/tools'
-import {
-  callRemoteMcpServerTool,
-  callRemoteMcpServerToolResumable,
-  McpResultFileStoreError,
-  type McpResultFileSink
-} from '../../src/client'
+import { McpResultFileStoreError, type McpResultFileSink } from '../../src/client'
 import {
   makeJsonScanner,
   makeSseScanner,
   ScanAction
 } from '../../src/client/result-scan-internal.ts'
+import { callOnce } from './one-connection.ts'
 
 // Streamed result files (ADR 0021): a remote call's large file blocks leave the response as it
 // arrives, so the response, its base64 and the file are never whole in memory.
 
 const encoder = new TextEncoder()
+
+const completeOnce = (input: Parameters<typeof callOnce>[0]) =>
+  Effect.map(callOnce(input), outcome => {
+    assert(Predicate.isTagged(outcome, 'Complete'))
+
+    return outcome.result
+  })
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
@@ -55,6 +58,7 @@ const scanInChunks = (
         Out: ({ bytes }) => {
           out.push(bytes.slice())
         },
+        Whole: () => {},
         Open: ({ token }) => {
           files.push({ token, bytes: [] })
         },
@@ -566,7 +570,7 @@ describe('remote calls with streamed result files', () => {
             })
         }))
 
-        const outcome = yield* callRemoteMcpServerToolResumable({
+        const outcome = yield* callOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -647,7 +651,7 @@ describe('remote calls with streamed result files', () => {
             })
         }))
 
-        const outcome = yield* callRemoteMcpServerToolResumable({
+        const outcome = yield* callOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -695,7 +699,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -765,53 +769,28 @@ describe('remote calls with streamed result files', () => {
         fileCapture: makeToolFileCapture({ store: metered.store })
       })
 
-      // The listing's compiled validator (the SDK's, `callRemoteMcpServerTool`) and the resumable
-      // call's own check (`assertStructuredOutput`) both pass the server's value.
-      const direct = meteredSink()
+      const metered = meteredSink()
 
-      const result = yield* callRemoteMcpServerTool(input(direct)).pipe(
+      const answered = yield* completeOnce(input(metered)).pipe(
         Effect.provide(remoteLayer(answer(value), tools))
       )
 
-      const resumable = meteredSink()
+      expect(answered.isError).toBeUndefined()
+      expect(answered.structuredContent).toEqual({ value, files: [file] })
+      expect(metered.events).toEqual([
+        `staged file_1 ${160 * 1024}`,
+        'commit file_1 text.txt text/plain',
+        'release file_1'
+      ])
 
-      const outcome = yield* callRemoteMcpServerToolResumable(input(resumable)).pipe(
-        Effect.provide(remoteLayer(answer(value), tools))
+      // A value the schema refuses still fails, the text block streamed or not.
+      const refused = yield* callOnce(input(meteredSink())).pipe(
+        Effect.provide(remoteLayer(answer({ rows: [{ text: 3 }] }), tools)),
+        Effect.flip
       )
 
-      assert(Predicate.isTagged(outcome, 'Complete'))
-
-      for (const [answered, metered] of [
-        [result, direct],
-        [outcome.result, resumable]
-      ] as const) {
-        expect(answered.isError).toBeUndefined()
-        expect(answered.structuredContent).toEqual({ value, files: [file] })
-        expect(metered.events).toEqual([
-          `staged file_1 ${160 * 1024}`,
-          'commit file_1 text.txt text/plain',
-          'release file_1'
-        ])
-      }
-
-      // A value the schema refuses still fails both, the text block streamed or not.
-      const refusing = remoteLayer(answer({ rows: [{ text: 3 }] }), tools)
-
-      const refused: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
-        yield* callRemoteMcpServerTool(input(meteredSink())).pipe(
-          Effect.provide(refusing),
-          Effect.exit
-        ),
-        yield* callRemoteMcpServerToolResumable(input(meteredSink())).pipe(
-          Effect.provide(refusing),
-          Effect.exit
-        )
-      ]
-
-      for (const exit of refused) {
-        expect(Exit.isFailure(exit)).toBe(true)
-        expect(String(exit)).toContain("Structured content does not match the tool's output schema")
-      }
+      expect(refused).toMatchObject({ reason: { _tag: 'ValidationError' } })
+      expect(refused.message).toContain('does not match its output schema')
     })
   )
 
@@ -832,7 +811,7 @@ describe('remote calls with streamed result files', () => {
           )
       }))
 
-      const outcome = yield* callRemoteMcpServerToolResumable({
+      const outcome = yield* callOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -859,7 +838,7 @@ describe('remote calls with streamed result files', () => {
         body: () => pulledBody(fileChunks + 2, imageResponseChunks(id, fileChunks), 30)
       }))
 
-      const exit = yield* callRemoteMcpServerTool({
+      const exit = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -894,7 +873,7 @@ describe('remote calls with streamed result files', () => {
           ).body ?? pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -928,7 +907,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -962,7 +941,7 @@ describe('remote calls with streamed result files', () => {
           pulledBody(0, () => new Uint8Array())
       }))
 
-      const result = yield* callRemoteMcpServerTool({
+      const result = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -978,21 +957,18 @@ describe('remote calls with streamed result files', () => {
     })
   )
 
-  it.effect('a bound that is not finite is a host bug: the call dies, nothing sent', () =>
+  it.effect('a bound that is not finite is a host bug: it dies before the call is sent', () =>
     Effect.gen(function* () {
-      let requests = 0
+      let calls = 0
 
-      // Any request at all is counted: the call dies before it connects.
-      const layer = Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make(request =>
-          Effect.sync(() => {
-            requests++
+      const layer = remoteLayer(() => {
+        calls++
 
-            return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }))
-          })
-        )
-      )
+        return {
+          contentType: 'application/json',
+          body: () => pulledBody(0, () => new Uint8Array())
+        }
+      })
 
       for (const overrides of [
         { minStreamedChars: Number.NaN },
@@ -1004,7 +980,7 @@ describe('remote calls with streamed result files', () => {
       ]) {
         const metered = meteredSink(overrides)
 
-        const exit = yield* callRemoteMcpServerTool({
+        const exit = yield* completeOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',
@@ -1017,7 +993,7 @@ describe('remote calls with streamed result files', () => {
         expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
       }
 
-      expect(requests).toBe(0)
+      expect(calls).toBe(0)
     })
   )
 
@@ -1048,11 +1024,11 @@ describe('remote calls with streamed result files', () => {
         fileCapture: makeToolFileCapture({ store: metered.store })
       }
 
-      const streamed = yield* callRemoteMcpServerTool({ ...input, files: metered.sink }).pipe(
+      const streamed = yield* completeOnce({ ...input, files: metered.sink }).pipe(
         Effect.provide(layer)
       )
 
-      const held = yield* callRemoteMcpServerTool(input).pipe(Effect.provide(layer))
+      const held = yield* completeOnce(input).pipe(Effect.provide(layer))
 
       expect(streamed).toEqual(held)
       expect(metered.events).toEqual([])
@@ -1081,7 +1057,7 @@ describe('remote calls with streamed result files', () => {
           ).body ?? pulledBody(0, () => new Uint8Array())
       }))
 
-      const error = yield* callRemoteMcpServerTool({
+      const error = yield* completeOnce({
         config,
         mcpToolName: 'render',
         toolCallId: 'call_1',
@@ -1090,7 +1066,159 @@ describe('remote calls with streamed result files', () => {
         files: metered.sink
       }).pipe(Effect.provide(layer), Effect.flip)
 
-      expect(error).toMatchObject({ _tag: 'McpError', cause: 'too_large' })
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'LimitError' } })
+    })
+  )
+
+  /** An older server that closes the stream of a call, and has the next pieces for each `GET`. */
+  const resumingLayer = (pieces: (id: unknown) => ReadonlyArray<string>, asked: Array<string>) => {
+    let calling: unknown
+
+    return Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(request =>
+        Effect.sync(() => {
+          const message = Option.getOrUndefined(requestMessage(request.body))
+
+          const answers = (result: object) =>
+            new Response(JSON.stringify({ jsonrpc: '2.0', id: message?.id, result }), {
+              headers: { 'content-type': 'application/json' }
+            })
+
+          const respond = () => {
+            switch (message?.method ?? request.method) {
+              case 'initialize':
+                return answers({
+                  protocolVersion: '2025-11-25',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'older', version: '1' }
+                })
+              case 'tools/list':
+                return answers({ tools: [{ name: 'render', inputSchema: { type: 'object' } }] })
+              case 'tools/call':
+              case 'GET': {
+                asked.push(request.method)
+                calling = message?.id ?? calling
+
+                return new Response(pieces(calling)[asked.length - 1] ?? '', {
+                  headers: { 'content-type': 'text/event-stream' }
+                })
+              }
+
+              case 'server/discover':
+                return new Response(null, { status: 404 })
+              default:
+                return new Response(null, { status: 202 })
+            }
+          }
+
+          return HttpClientResponse.fromWeb(request, respond())
+        })
+      )
+    )
+  }
+
+  const note = (id: number, length: number) =>
+    `id: ${id}\nretry: 1\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x'.repeat(length) } })}\n\n`
+
+  const last = (id: unknown) =>
+    `id: 9\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: { content: [] } })}\n\n`
+
+  const resumed: ReadonlyArray<readonly [string, ReadonlyArray<number>, number]> = [
+    ['one stream over the bound is not asked for again', [100, 8192], 2],
+    ['the bound is of the call, not of each stream', [2048, 2048, 2048, 2048], 2]
+  ]
+
+  // An older server whose connection breaks inside the answer, which it then sends again in full.
+  const redelivered = (
+    { content, cutAt }: { readonly content: ReadonlyArray<object>; readonly cutAt: number },
+    metered: ReturnType<typeof meteredSink>
+  ) => {
+    const answer = (id: unknown) =>
+      `id: 2\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: { content } })}\n\n`
+
+    return completeOnce({
+      config,
+      mcpToolName: 'render',
+      toolCallId: 'call_1',
+      params: {},
+      options,
+      files: metered.sink,
+      fileCapture: makeToolFileCapture({ store: metered.store })
+    }).pipe(
+      Effect.provide(
+        resumingLayer(id => [`id: 1\ndata: \n\n${answer(id).slice(0, cutAt)}`, answer(id)], [])
+      )
+    )
+  }
+
+  it.live('resumed: an event that was cut counts once against the bound', () =>
+    Effect.gen(function* () {
+      const text = 'x'.repeat(40 * 1024)
+      const metered = meteredSink({ maxInlineBytes: 64 * 1024, minStreamedChars: 64 * 1024 })
+
+      const result = yield* redelivered(
+        // Just before the event is whole.
+        { content: [{ type: 'text', text }], cutAt: -4 },
+        metered
+      )
+
+      expect(JSON.stringify(result.content)).toContain(text)
+      expect(metered.events).toEqual([])
+    })
+  )
+
+  const imageData = base64(new Uint8Array(96 * 1024).fill(9))
+
+  it.live.each([
+    ['inside the file', 100 * 1024, ['body cut']],
+    ['after the file', imageData.length + 200, [`staged file_1 ${96 * 1024}`]]
+  ] as const)(
+    'resumed: a file cut %s is stored once, and the first try let go',
+    ([, cutAt, first]) =>
+      Effect.gen(function* () {
+        const metered = meteredSink()
+        const note = { type: 'text', text: 'n'.repeat(4096) }
+
+        const result = yield* redelivered(
+          { content: [{ type: 'image', data: imageData, mimeType: 'image/png' }, note], cutAt },
+          metered
+        )
+
+        expect([...metered.committed.keys()]).toEqual(['file_2'])
+        expect(result.structuredContent).toMatchObject({ files: [{ fileId: 'file_2' }] })
+        expect(metered.events.toSorted()).toEqual(
+          [
+            ...first,
+            `staged file_2 ${96 * 1024}`,
+            'commit file_2 image image/png',
+            'release file_1',
+            'release file_2'
+          ].toSorted()
+        )
+      })
+  )
+
+  it.live.each(resumed)('resumed: %s', ([, sizes, streams]) =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+
+      const layer = resumingLayer(
+        id => [...sizes.map((size, index) => note(index + 1, size)), last(id)],
+        asked
+      )
+
+      const error = yield* completeOnce({
+        config,
+        mcpToolName: 'render',
+        toolCallId: 'call_1',
+        params: {},
+        options,
+        files: meteredSink({ maxInlineBytes: 4096 }).sink
+      }).pipe(Effect.provide(layer), Effect.flip)
+
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'LimitError' } })
+      expect(asked).toHaveLength(streams)
     })
   )
 
@@ -1107,7 +1235,7 @@ describe('remote calls with streamed result files', () => {
         }))
 
       const call = (sink: McpResultFileSink, layer: Layer.Layer<HttpClient.HttpClient>) =>
-        callRemoteMcpServerTool({
+        completeOnce({
           config,
           mcpToolName: 'render',
           toolCallId: 'call_1',

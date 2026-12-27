@@ -5,6 +5,9 @@ Status: accepted.
 Builds on [ADR 0013](0013-typed-tool-results.md) (an MCP call's blobs, images and audio are file
 fields, `FileStored` a file the host already stored) and [ADR 0009](0009-file-claim-check.md).
 
+_Since [ADR 0029](0029-effect-mcp.md) the client is Effect's: `files` is an input of `callMcpTool`
+and `resumeMcpTool`, and a passed bound is a `LimitError`. The scan and the sink are unchanged._
+
 ## Context
 
 A remote call answered a file block as base64 inside its JSON-RPC response (an image's or audio's

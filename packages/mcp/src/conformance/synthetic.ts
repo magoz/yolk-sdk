@@ -5,16 +5,18 @@
  *
  * Each builder returns exchanges in the order `@yolk-sdk/mcp/client` sends the requests (replay
  * consumes per method and URL in that order, so the order is the fixture). Request bodies carry the
- * exact JSON-RPC ids and `_meta` envelope the pinned official SDK sends; request headers are the
- * MCP routing and session headers only (never `authorization`). Every value is synthetic.
+ * exact JSON-RPC ids and `_meta` envelope Effect's client sends (ids count from 1 on each
+ * connection, and the era probe is a connection of its own when the server turns out to be of the
+ * `initialize` era); request headers are the MCP routing and session headers only (never
+ * `authorization`). Every value is synthetic.
  *
  * @experimental
  */
 import { Predicate } from 'effect'
 import type * as Schema from 'effect/Schema'
 import type { WireExchange, WireFixture, WireResponse } from '@yolk-sdk/conformance/fixture'
-import { defaultMcpClientInfo } from '../client/config.ts'
 import { latestMcpProtocolVersion } from '../client/protocol.ts'
+import { mcpConformanceClientInfo } from './operations.ts'
 import { encodeMcpParamValue } from './param-value.ts'
 import type {
   McpConformanceEra,
@@ -33,14 +35,20 @@ export const mcpConformanceSyntheticLegacyUrl = `${mcpConformanceSyntheticOrigin
 /** The session id the synthetic legacy server issues (`yolk-synthetic-session-NNNN`). */
 export const mcpConformanceSyntheticSessionId = 'yolk-synthetic-session-0001'
 
-/** The legacy protocol version the pinned SDK asks for in `initialize` and the server answers. */
+/** The legacy protocol version the client asks for in `initialize` and the server answers. */
 export const mcpConformanceSyntheticLegacyProtocolVersion = '2025-11-25'
 
 /** Calendar date of the synthetic fixtures. */
 export const mcpConformanceSyntheticRecordedAt = '2026-10-01'
 
-/** The JSON-RPC id the pinned SDK gives its era probe (`server/discover`). */
-export const mcpConformanceDiscoverRequestId = 'server-discover-probe-1'
+/** The JSON-RPC id of the era probe (`server/discover`): the first of its connection. */
+export const mcpConformanceDiscoverRequestId = 1
+
+/** The id of the listing's first page, the second request of either era's connection. */
+const listRequestId = 2
+
+/** The id of the call that follows a listing of one page. */
+const callRequestId = 3
 
 const serverInfo = { name: 'yolk-synthetic-mcp', version: '0.0.0' }
 
@@ -54,14 +62,13 @@ const metaKeys = {
 /** The `_meta` envelope every modern request carries (the default `yolk` client info). */
 export const mcpConformanceSyntheticEnvelope: Schema.JsonObject = {
   [metaKeys.protocolVersion]: latestMcpProtocolVersion,
-  [metaKeys.clientInfo]: { name: defaultMcpClientInfo.name, version: defaultMcpClientInfo.version },
+  [metaKeys.clientInfo]: mcpConformanceClientInfo,
   [metaKeys.clientCapabilities]: {}
 }
 
 /**
- * The envelope of a modern listing or call when the host opts into form elicitation
- * (`McpClientOptions.elicitation`): the client capabilities declare `elicitation.form`. The era
- * probe keeps `mcpConformanceSyntheticEnvelope` (the SDK's own capabilities).
+ * The envelope of every modern request, the era probe included, when the host declares form
+ * elicitation (`capabilities` of `connectMcp`).
  */
 export const mcpConformanceSyntheticElicitationEnvelope: Schema.JsonObject = {
   ...mcpConformanceSyntheticEnvelope,
@@ -214,8 +221,12 @@ export const mcpConformanceModernDiscoverResult: Schema.JsonObject = {
   _meta: { [metaKeys.serverInfo]: serverInfo }
 }
 
-const modernDiscover = (url: string): WireExchange => ({
-  request: modernRequest(url, { id: mcpConformanceDiscoverRequestId, method: 'server/discover' }),
+const modernDiscover = (url: string, envelope?: Schema.JsonObject): WireExchange => ({
+  request: modernRequest(
+    url,
+    { id: mcpConformanceDiscoverRequestId, method: 'server/discover' },
+    envelope
+  ),
   response: jsonAnswer(
     200,
     success(mcpConformanceDiscoverRequestId, mcpConformanceModernDiscoverResult)
@@ -240,30 +251,30 @@ export type McpSyntheticToolsPage = {
 const singlePage: ReadonlyArray<McpSyntheticToolsPage> = [{ tools: mcpConformanceSyntheticTools }]
 
 /**
- * `listRemoteMcpServerTools` against the modern server: `server/discover`, then one tools/list per
- * page (ids from 0; each page after the first sends the previous page's `nextCursor`). The pages
- * carry `listEnvelope` (default: the plain envelope); the probe always carries the plain one.
+ * A listing against the modern server: `server/discover`, then one tools/list per page (ids from 2;
+ * each page after the first sends the previous page's `nextCursor`), all with `envelope`.
  */
 export const modernListingExchanges = (
   pages: ReadonlyArray<McpSyntheticToolsPage> = singlePage,
-  listEnvelope: Schema.JsonObject = mcpConformanceSyntheticEnvelope
+  envelope: Schema.JsonObject = mcpConformanceSyntheticEnvelope
 ): ReadonlyArray<WireExchange> => {
   const url = mcpConformanceSyntheticModernUrl
 
   return [
-    modernDiscover(url),
+    modernDiscover(url, envelope),
     ...pages.map((page, index) => {
       const cursor = index === 0 ? undefined : pages[index - 1]?.nextCursor
+      const id = listRequestId + index
 
       return {
         request: modernRequest(
           url,
           cursor === undefined
-            ? { id: index, method: 'tools/list' }
-            : { id: index, method: 'tools/list', params: { cursor } },
-          listEnvelope
+            ? { id, method: 'tools/list' }
+            : { id, method: 'tools/list', params: { cursor } },
+          envelope
         ),
-        response: jsonAnswer(200, success(index, toolsPage(page.tools, page.nextCursor)))
+        response: jsonAnswer(200, success(id, toolsPage(page.tools, page.nextCursor)))
       }
     })
   ]
@@ -280,8 +291,8 @@ export type McpSyntheticCallAnswer =
     }
 
 /**
- * `callRemoteMcpServerTool` against the modern server: `server/discover`, tools/list (id 0), and
- * tools/call (id 1). A modern result carries `resultType: 'complete'`.
+ * A listing and a call against the modern server: `server/discover`, tools/list (id 2), and
+ * tools/call (id 3). A modern result carries `resultType: 'complete'`.
  */
 export const modernCallExchanges = (
   call: { readonly name: string; readonly arguments: Schema.JsonObject },
@@ -293,14 +304,14 @@ export const modernCallExchanges = (
     ...modernListingExchanges(),
     {
       request: modernRequest(url, {
-        id: 1,
+        id: callRequestId,
         method: 'tools/call',
         params: { name: call.name, arguments: call.arguments }
       }),
       response:
         answer.kind === 'result'
-          ? jsonAnswer(200, success(1, { ...answer.result, resultType: 'complete' }))
-          : jsonAnswer(answer.status, failure(1, answer.code, answer.message))
+          ? jsonAnswer(200, success(callRequestId, { ...answer.result, resultType: 'complete' }))
+          : jsonAnswer(answer.status, failure(callRequestId, answer.code, answer.message))
     }
   ]
 }
@@ -339,6 +350,9 @@ export const legacySseAnswer = (message: Schema.JsonObject): WireResponse => ({
   ]
 })
 
+/** The JSON-RPC id of `initialize`: the first of its connection. */
+export const mcpConformanceInitializeRequestId = 1
+
 /** The legacy initialize answer. */
 export const mcpConformanceLegacyInitializeResult: Schema.JsonObject = {
   protocolVersion: mcpConformanceSyntheticLegacyProtocolVersion,
@@ -348,18 +362,22 @@ export const mcpConformanceLegacyInitializeResult: Schema.JsonObject = {
 
 /**
  * The legacy handshake: the era probe answered 400 with a JSON-RPC error (the session-less
- * rejection a pre-2026 stateful server sends), `initialize` (id 0) answered over SSE with a session
- * id, `notifications/initialized` answered 202, and the client's standing `GET` answered 405.
+ * rejection a pre-2026 stateful server sends), `initialize` (id 1, on a connection of its own; it
+ * names no `mcp-protocol-version`, as none is agreed yet) answered over SSE with a session id, and
+ * `notifications/initialized` answered 202. The probe carries `probeEnvelope`.
  */
-export const legacyHandshakeExchanges = (): ReadonlyArray<WireExchange> => {
+export const legacyHandshakeExchanges = (
+  probeEnvelope: Schema.JsonObject = mcpConformanceSyntheticEnvelope
+): ReadonlyArray<WireExchange> => {
   const url = mcpConformanceSyntheticLegacyUrl
 
   return [
     {
-      request: modernRequest(url, {
-        id: mcpConformanceDiscoverRequestId,
-        method: 'server/discover'
-      }),
+      request: modernRequest(
+        url,
+        { id: mcpConformanceDiscoverRequestId, method: 'server/discover' },
+        probeEnvelope
+      ),
       response: jsonAnswer(400, failure(null, -32_000, 'Bad Request: Server not initialized'))
     },
     {
@@ -369,16 +387,18 @@ export const legacyHandshakeExchanges = (): ReadonlyArray<WireExchange> => {
         headers: legacyHeaders(true),
         body: {
           jsonrpc: '2.0',
-          id: 0,
+          id: mcpConformanceInitializeRequestId,
           method: 'initialize',
           params: {
             protocolVersion: mcpConformanceSyntheticLegacyProtocolVersion,
             capabilities: {},
-            clientInfo: { name: defaultMcpClientInfo.name, version: defaultMcpClientInfo.version }
+            clientInfo: mcpConformanceClientInfo
           }
         }
       },
-      response: legacySseAnswer(success(0, mcpConformanceLegacyInitializeResult))
+      response: legacySseAnswer(
+        success(mcpConformanceInitializeRequestId, mcpConformanceLegacyInitializeResult)
+      )
     },
     {
       request: {
@@ -388,18 +408,6 @@ export const legacyHandshakeExchanges = (): ReadonlyArray<WireExchange> => {
         body: { jsonrpc: '2.0', method: 'notifications/initialized' }
       },
       response: { status: 202, headers: {}, body: '' }
-    },
-    {
-      request: {
-        method: 'GET',
-        url,
-        headers: {
-          accept: 'text/event-stream',
-          'mcp-protocol-version': mcpConformanceSyntheticLegacyProtocolVersion,
-          'mcp-session-id': mcpConformanceSyntheticSessionId
-        }
-      },
-      response: { status: 405, headers: {}, body: '' }
     }
   ]
 }
@@ -407,15 +415,16 @@ export const legacyHandshakeExchanges = (): ReadonlyArray<WireExchange> => {
 /**
  * The client ending its session as it closes (MCP `2025-11-25` basic/transports, "Session
  * Management" item 5: a client that no longer needs a session SHOULD send `DELETE` with its
- * `MCP-Session-Id`): no body, only the session and `mcp-protocol-version` headers, answered 200
- * with no body as the official server SDK answers it (a server MAY answer 405 instead). Every
- * legacy operation ends with it, after its last POST.
+ * `MCP-Session-Id`): no body, the session and `mcp-protocol-version` headers and the `accept` of
+ * every request, answered 200 with no body as the official server SDK answers it (a server MAY
+ * answer 405 instead). Every legacy operation ends with it, after its last POST.
  */
 export const legacySessionEndExchange = (): WireExchange => ({
   request: {
     method: 'DELETE',
     url: mcpConformanceSyntheticLegacyUrl,
     headers: {
+      accept,
       'mcp-protocol-version': mcpConformanceSyntheticLegacyProtocolVersion,
       'mcp-session-id': mcpConformanceSyntheticSessionId
     }
@@ -428,17 +437,19 @@ const legacyToolsList = (): WireExchange => ({
     method: 'POST',
     url: mcpConformanceSyntheticLegacyUrl,
     headers: legacyHeaders(false),
-    body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+    body: { jsonrpc: '2.0', id: listRequestId, method: 'tools/list', params: {} }
   },
-  response: legacySseAnswer(success(1, { tools: [...mcpConformanceSyntheticTools] }))
+  response: legacySseAnswer(success(listRequestId, { tools: [...mcpConformanceSyntheticTools] }))
 })
 
 /**
- * `listRemoteMcpServerTools` against the legacy server: the handshake, tools/list (id 1), and the
- * `DELETE` that ends the session.
+ * A listing against the legacy server: the handshake, tools/list (id 2), and the `DELETE` that ends
+ * the session.
  */
-export const legacyListingExchanges = (): ReadonlyArray<WireExchange> => [
-  ...legacyHandshakeExchanges(),
+export const legacyListingExchanges = (
+  probeEnvelope?: Schema.JsonObject
+): ReadonlyArray<WireExchange> => [
+  ...legacyHandshakeExchanges(probeEnvelope),
   legacyToolsList(),
   legacySessionEndExchange()
 ]
@@ -451,13 +462,10 @@ export const mcpConformanceServerPingRequestId = 'server-ping-1'
  * and basic/transports "Sending Messages to the Server": the server MAY send requests before the
  * response on a POST's SSE stream; basic/lifecycle: pings are the requests a server may send
  * before `notifications/initialized`). The `initialize` answer carries a `ping` request
- * (`mcpConformanceServerPingRequestId`) before the response; the pinned SDK answers it with an
- * empty result (`{"result":{},"jsonrpc":"2.0","id":"server-ping-1"}`, its member order) on a new
- * POST carrying the session but no `mcp-protocol-version` (the initialize result is not processed
- * yet); the server accepts it with 202 and no body. The fixture lists the answer before
- * `notifications/initialized`, but the client sends the two concurrently, so either may arrive
- * first (replay matches per method and URL in order, and both recorded answers are 202 with no
- * body).
+ * (`mcpConformanceServerPingRequestId`) before the response; the client answers it with an empty
+ * result on a new POST carrying the session but no `mcp-protocol-version` (it has not read the
+ * version yet), and reads on once the server accepted that with 202 and no body. So the answer
+ * always comes before `notifications/initialized`.
  */
 export const legacyServerPingListingExchanges = (): ReadonlyArray<WireExchange> => {
   const url = mcpConformanceSyntheticLegacyUrl
@@ -482,7 +490,7 @@ export const legacyServerPingListingExchanges = (): ReadonlyArray<WireExchange> 
         chunks: [
           `event: message\nid: evt-1\ndata: ${JSON.stringify(ping)}\n\n`,
           `event: message\nid: evt-2\ndata: ${JSON.stringify(
-            success(0, mcpConformanceLegacyInitializeResult)
+            success(mcpConformanceInitializeRequestId, mcpConformanceLegacyInitializeResult)
           )}\n\n`
         ]
       }
@@ -496,7 +504,7 @@ export const legacyServerPingListingExchanges = (): ReadonlyArray<WireExchange> 
           'content-type': 'application/json',
           'mcp-session-id': mcpConformanceSyntheticSessionId
         },
-        body: { result: {}, jsonrpc: '2.0', id: mcpConformanceServerPingRequestId }
+        body: { jsonrpc: '2.0', id: mcpConformanceServerPingRequestId, result: {} }
       },
       response: { status: 202, headers: {}, body: '' }
     },
@@ -505,8 +513,8 @@ export const legacyServerPingListingExchanges = (): ReadonlyArray<WireExchange> 
 }
 
 /**
- * `callRemoteMcpServerTool` against the legacy server: the handshake, tools/list (id 1),
- * tools/call (id 2), and the `DELETE` that ends the session. The answer is SSE with HTTP 200 (a
+ * A listing and a call against the legacy server: the handshake, tools/list (id 2), tools/call
+ * (id 3), and the `DELETE` that ends the session. The answer is SSE with HTTP 200 (a
  * legacy server answers a JSON-RPC error inside the stream too); `status` of an error answer is
  * ignored.
  */
@@ -523,13 +531,15 @@ export const legacyCallExchanges = (
       headers: legacyHeaders(false),
       body: {
         jsonrpc: '2.0',
-        id: 2,
+        id: callRequestId,
         method: 'tools/call',
         params: { name: call.name, arguments: call.arguments }
       }
     },
     response: legacySseAnswer(
-      answer.kind === 'result' ? success(2, answer.result) : failure(2, answer.code, answer.message)
+      answer.kind === 'result'
+        ? success(callRequestId, answer.result)
+        : failure(callRequestId, answer.code, answer.message)
     )
   },
   legacySessionEndExchange()
@@ -592,7 +602,7 @@ export const mcpSyntheticFixture = (input: {
     account: 'synthetic',
     endpoint:
       input.era === 'modern' ? mcpConformanceSyntheticModernUrl : mcpConformanceSyntheticLegacyUrl,
-    note: `${input.note} Synthetic placeholder shaped like the MCP wire the pinned SDK speaks; not recorded from a live service.`,
+    note: `${input.note} Synthetic placeholder shaped like the MCP wire the client speaks; not recorded from a live service.`,
     exchanges: [first, ...rest]
   }
 }

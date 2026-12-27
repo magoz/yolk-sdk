@@ -1,12 +1,9 @@
 /**
  * The fail-closed call gate: every calling case forwards a `tools/call` only on positive evidence
  * from the call operation's own listing, and refuses (with zero forwarded calls) on anything else.
- * Also the parsing edge cases the SDK reads with `JSON.parse` and `eventsource-parser`.
+ * Also the parsing edge cases of `JSON.parse` and of the client's event-stream parser.
  */
-import { readFileSync, realpathSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-import { Cause, Deferred, Effect, Exit, Layer, Predicate, Ref } from 'effect'
+import { Cause, Effect, Exit, Layer, Predicate, Ref } from 'effect'
 import * as Schema from 'effect/Schema'
 import {
   HttpClient,
@@ -17,7 +14,7 @@ import {
 import { describe, expect, it } from '@effect/vitest'
 import type { WireExchange, WireFixture, WireResponse } from '@yolk-sdk/conformance/fixture'
 import { makeReplayHttpClient, type ReplayLedgerApi } from '@yolk-sdk/conformance/replay'
-import { EventSourceParserStream } from 'eventsource-parser/stream'
+import { Sse } from 'effect/encoding'
 import {
   legacyServerPingListingExchanges,
   mcpCallReadCase,
@@ -30,7 +27,6 @@ import {
   mcpConformanceLegacyInitializeResult,
   mcpConformanceModernDiscoverResult,
   mcpConformanceSyntheticLegacyUrl,
-  mcpConformanceSyntheticModernUrl,
   mcpConformanceSyntheticReadCall,
   mcpConformanceSyntheticReadTool,
   mcpConformanceSyntheticTarget,
@@ -50,15 +46,12 @@ import {
 } from '../../src/conformance/index.ts'
 import { gateVerdict, type McpCallGate } from '../../src/conformance/call-gate.ts'
 import type { McpObservedExchange, McpObservedSession } from '../../src/conformance/observe.ts'
-import {
-  decodeAsTextDecoderStream,
-  sseAllPayloads,
-  sseMessagePayloads
-} from '../../src/conformance/sse.ts'
+import { sseAllPayloads, sseMessagePayloads } from '../../src/conformance/sse.ts'
 import {
   caseServices,
   drillFixture,
   eraOf,
+  ids,
   lastIndexOf,
   ledgerMethods,
   replayLayer,
@@ -104,127 +97,29 @@ const passAgainst = (testCase: McpConformanceCase, fixture: WireFixture) =>
 
 const parseBody = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
-const sse = (message: object) => `event: message\ndata: ${JSON.stringify(message)}\n\n`
-
-const sseResponse = (request: Parameters<typeof HttpClientResponse.fromWeb>[0], text: string) =>
-  HttpClientResponse.fromWeb(
-    request,
-    new Response(text, {
-      status: 200,
-      headers: {
-        'content-type': 'text/event-stream',
-        'mcp-session-id': 'yolk-synthetic-session-0001'
-      }
-    })
-  )
-
-/**
- * A scripted legacy server for the standing-GET drill. The precondition operation lists cleanly.
- * On the call operation, tools/list is answered 202 and its response (listing the absent tool) is
- * delivered on the standing GET once tools/list was sent. Counts every tools/call that arrives.
- */
-const standingGetServer = Effect.gen(function* () {
-  const listSent = yield* Deferred.make<void>()
-  const initializes = yield* Ref.make(0)
-  const calls = yield* Ref.make(0)
-
-  const client = HttpClient.make(request =>
-    Effect.gen(function* () {
-      const operation = yield* Ref.get(initializes)
-
-      if (request.method === 'GET') {
-        if (operation < 2) {
-          return HttpClientResponse.fromWeb(request, new Response(null, { status: 405 }))
-        }
-
-        yield* Deferred.await(listSent)
-
-        return sseResponse(
-          request,
-          sse({
-            jsonrpc: '2.0',
-            id: 1,
-            result: { tools: [...mcpConformanceSyntheticTools, absentTool] }
-          })
-        )
-      }
-
-      const text = Predicate.isTagged(request.body, 'Uint8Array')
-        ? new TextDecoder().decode(request.body.body)
-        : '{}'
-
-      const body = yield* parseBody(text).pipe(Effect.orDie)
-      const method = Predicate.hasProperty(body, 'method') ? body.method : undefined
-      const id = Predicate.hasProperty(body, 'id') ? body.id : undefined
-
-      switch (method) {
-        case 'server/discover':
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(
-              '{"jsonrpc":"2.0","error":{"code":-32000,"message":"Bad Request: Server not initialized"},"id":null}',
-              { status: 400, headers: { 'content-type': 'application/json' } }
-            )
-          )
-        case 'initialize':
-          yield* Ref.update(initializes, count => count + 1)
-
-          return sseResponse(
-            request,
-            sse({ jsonrpc: '2.0', id, result: mcpConformanceLegacyInitializeResult })
-          )
-        case 'tools/list':
-          if (operation < 2) {
-            return sseResponse(
-              request,
-              sse({ jsonrpc: '2.0', id, result: { tools: [...mcpConformanceSyntheticTools] } })
-            )
-          }
-
-          yield* Deferred.succeed(listSent, undefined)
-
-          return HttpClientResponse.fromWeb(request, new Response(null, { status: 202 }))
-        case 'tools/call':
-          yield* Ref.update(calls, count => count + 1)
-
-          return sseResponse(
-            request,
-            sse({ jsonrpc: '2.0', id, error: { code: -32_602, message: 'Unknown tool' } })
-          )
-        default:
-          return HttpClientResponse.fromWeb(request, new Response(null, { status: 202 }))
-      }
-    })
-  )
-
-  return { client, calls }
-})
-
 describe('the fail-closed call gate refuses, with zero forwarded tools/call', () => {
-  it.effect('a listing delivered on the standing GET after a 202 (legacy)', () =>
+  it.effect('a listing answered 202, for which the client waits nowhere else (legacy)', () =>
     Effect.gen(function* () {
-      const server = yield* standingGetServer
-
-      const error = yield* mcpUnknownToolCase.run.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(HttpClient.HttpClient, server.client),
-            caseServices(mcpConformanceSyntheticTarget('legacy'))
-          )
-        ),
-        Effect.flip
+      const accepted = withResponse(
+        mcpUnknownToolLegacyFixture,
+        lastIndexOf(mcpUnknownToolLegacyFixture, 'tools/list'),
+        { status: 202, headers: {}, body: '' }
       )
 
-      expect(error.message).toBe(refusedMessage('uncertain-exchange'))
-      expect(yield* Ref.get(server.calls)).toBe(0)
+      const { error, methods } = yield* refusedAgainst(mcpUnknownToolCase, accepted)
+
+      // The client fails before the gate is asked.
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'ProtocolError' } })
+      expect(methods).not.toContain('tools/call')
+      expect(methods).not.toContain('GET')
     })
   )
 
-  it.effect('a priming event, a closed stream, then the listing replayed on a GET', () =>
+  it.live('a priming event, a closed stream, then the listing replayed on a GET (legacy)', () =>
     Effect.gen(function* () {
       const primed = withResponse(
-        mcpUnknownToolModernFixture,
-        lastIndexOf(mcpUnknownToolModernFixture, 'tools/list'),
+        mcpUnknownToolLegacyFixture,
+        lastIndexOf(mcpUnknownToolLegacyFixture, 'tools/list'),
         {
           status: 200,
           headers: { 'content-type': 'text/event-stream' },
@@ -233,14 +128,14 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
       )
 
       const replayed: WireExchange = {
-        request: { method: 'GET', url: mcpConformanceSyntheticModernUrl },
+        request: { method: 'GET', url: mcpConformanceSyntheticLegacyUrl },
         response: {
           status: 200,
           headers: { 'content-type': 'text/event-stream' },
           chunks: [
             `id: evt-2\ndata: ${JSON.stringify({
               jsonrpc: '2.0',
-              id: 0,
+              id: ids.list,
               result: page([...mcpConformanceSyntheticTools, absentTool])
             })}\n\n`
           ]
@@ -249,7 +144,7 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
 
       const { error, methods } = yield* refusedAgainst(
         mcpUnknownToolCase,
-        drillFixture('mcp.errors.unknown-tool', 'modern', [...primed.exchanges, replayed])
+        drillFixture('mcp.errors.unknown-tool', 'legacy', [...primed.exchanges, replayed])
       )
 
       expect(error.message).toBe(refusedMessage('uncertain-exchange'))
@@ -262,7 +157,7 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
     Effect.gen(function* () {
       const body = JSON.stringify({
         jsonrpc: '2.0',
-        id: 0,
+        id: ids.list,
         result: { ...page([...mcpConformanceSyntheticTools, absentTool]), x: 0 }
       }).replace('"x":0', '"x":1e400')
 
@@ -280,9 +175,7 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
     })
   )
 
-  // Since client 2.2.0 the SDK follows a repeated cursor and stops only on a repeated page: the
-  // same items under the same `nextCursor` (#2886). The listing still ends with a cursor.
-  it.effect('an incomplete multi-page listing (a repeated page stops the SDK early)', () =>
+  it.effect('a listing whose second page repeats the cursor of the first', () =>
     Effect.gen(function* () {
       const [discover, firstList, callExchange] = modernCallExchanges(
         { name: 'yolk_conformance_absent', arguments: {} },
@@ -293,17 +186,20 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
         return expect.fail('fixture too short')
       }
 
+      const repeated = [mcpConformanceSyntheticReadTool]
+
       const fixture = drillFixture('mcp.errors.unknown-tool', 'modern', [
         ...modernListingExchanges(),
         discover,
-        { ...firstList, response: listAnswer(0, [mcpConformanceSyntheticReadTool], 'cursor-1') },
-        { ...firstList, response: listAnswer(1, [mcpConformanceSyntheticReadTool], 'cursor-1') },
+        { ...firstList, response: listAnswer(ids.list, repeated, 'cursor-1') },
+        { ...firstList, response: listAnswer(ids.secondPage, repeated, 'cursor-1') },
         callExchange
       ])
 
       const { error, methods } = yield* refusedAgainst(mcpUnknownToolCase, fixture)
 
-      expect(error.message).toBe(refusedMessage('incomplete-listing'))
+      // The client fails before the gate is asked; the gate itself is asked below.
+      expect(error).toMatchObject({ _tag: 'McpClientError', reason: { _tag: 'LimitError' } })
       expect(methods).not.toContain('tools/call')
     })
   )
@@ -340,7 +236,7 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
             withResponse(
               fixture,
               lastIndexOf(fixture, 'tools/list'),
-              listAnswer(0, [readTool, mcpConformanceSyntheticWriteTool])
+              listAnswer(ids.list, [readTool, mcpConformanceSyntheticWriteTool])
             )
           )
 
@@ -352,7 +248,7 @@ describe('the fail-closed call gate refuses, with zero forwarded tools/call', ()
   }
 })
 
-/** The three literal characters `eventsource-parser` strips from the first chunk (`ï»¿`). */
+/** A byte order mark encoded twice: some parsers drop it, Effect's skips the line it is on. */
 const firstChunkMarker = '\u00EF\u00BB\u00BF'
 
 const sseAnswer = (chunks: ReadonlyArray<string>): WireResponse => ({
@@ -363,7 +259,7 @@ const sseAnswer = (chunks: ReadonlyArray<string>): WireResponse => ({
 
 const dataEvent = (message: object) => `data: ${JSON.stringify(message)}\n\n`
 
-describe('the gate reads SSE with the SDK parser (first-chunk marker)', () => {
+describe('the gate refuses a stream another parser could read differently (first-chunk marker)', () => {
   it.effect('absent: a marker-prefixed unsafe listing, then a safe one with the same id', () =>
     Effect.gen(function* () {
       const { error, methods } = yield* refusedAgainst(
@@ -374,10 +270,14 @@ describe('the gate reads SSE with the SDK parser (first-chunk marker)', () => {
           sseAnswer([
             `${firstChunkMarker}${dataEvent({
               jsonrpc: '2.0',
-              id: 0,
+              id: ids.list,
               result: page([...mcpConformanceSyntheticTools, absentTool])
             })}`,
-            dataEvent({ jsonrpc: '2.0', id: 0, result: page([...mcpConformanceSyntheticTools]) })
+            dataEvent({
+              jsonrpc: '2.0',
+              id: ids.list,
+              result: page([...mcpConformanceSyntheticTools])
+            })
           ])
         )
       )
@@ -403,12 +303,12 @@ describe('the gate reads SSE with the SDK parser (first-chunk marker)', () => {
             sseAnswer([
               `${firstChunkMarker}${dataEvent({
                 jsonrpc: '2.0',
-                id: 0,
+                id: ids.list,
                 result: page([unsafe, mcpConformanceSyntheticWriteTool])
               })}`,
               dataEvent({
                 jsonrpc: '2.0',
-                id: 0,
+                id: ids.list,
                 result: page([mcpConformanceSyntheticReadTool, mcpConformanceSyntheticWriteTool])
               })
             ])
@@ -432,7 +332,8 @@ describe('the gate reads SSE with the SDK parser (first-chunk marker)', () => {
 })
 
 describe('the gate understands the era probe only when its answer is fully accounted for', () => {
-  it.effect('a probe stream whose tail carries a tools/list-shaped response for id 0', () =>
+  // What arrived with the probe's own response counts, though the client reads no further.
+  it.effect('a probe stream that also carries a tools/list-shaped response', () =>
     Effect.gen(function* () {
       const probeIndex = 2
 
@@ -446,12 +347,12 @@ describe('the gate understands the era probe only when its answer is fully accou
               jsonrpc: '2.0',
               id: mcpConformanceDiscoverRequestId,
               result: mcpConformanceModernDiscoverResult
-            }),
-            dataEvent({
-              jsonrpc: '2.0',
-              id: 0,
-              result: page([...mcpConformanceSyntheticTools, absentTool])
-            })
+            }) +
+              dataEvent({
+                jsonrpc: '2.0',
+                id: ids.list,
+                result: page([...mcpConformanceSyntheticTools, absentTool])
+              })
           ])
         )
       )
@@ -463,34 +364,33 @@ describe('the gate understands the era probe only when its answer is fully accou
   )
 })
 
-describe('a refused client retry is reported as a retry, not as zero forwarded calls', () => {
-  it.effect('HeaderMismatch on the first call, a re-list, then a refused second call', () =>
-    Effect.gen(function* () {
-      const [discover, list, call] = modernCallExchanges(
-        { name: 'yolk_conformance_absent', arguments: {} },
-        { kind: 'error', status: 400, code: -32_020, message: 'Header mismatch' }
-      )
+describe('a call goes out once', () => {
+  it.effect(
+    'also when the server answers HeaderMismatch: the client neither lists nor calls again',
+    () =>
+      Effect.gen(function* () {
+        const fixture = drillFixture('mcp.errors.unknown-tool', 'modern', [
+          ...modernListingExchanges(),
+          ...modernCallExchanges(
+            { name: 'yolk_conformance_absent', arguments: {} },
+            { kind: 'error', status: 400, code: -32_020, message: 'Header mismatch' }
+          )
+        ])
 
-      if (discover === undefined || list === undefined || call === undefined) {
-        return expect.fail('fixture too short')
-      }
+        const ledger = yield* Ref.make<ReplayLedgerApi | undefined>(undefined)
 
-      const fixture = drillFixture('mcp.errors.unknown-tool', 'modern', [
-        ...modernListingExchanges(),
-        discover,
-        list,
-        call,
-        { ...list, response: listAnswer(2, [...mcpConformanceSyntheticTools]) },
-        call
-      ])
+        yield* mcpUnknownToolCase.run.pipe(
+          Effect.provide(replayLayer([fixture], 'modern', { ledger }))
+        )
 
-      const { error, methods } = yield* refusedAgainst(mcpUnknownToolCase, fixture)
-
-      expect(error.message).toBe(
-        'expected one tools/call per operation: the client retried tools/call after a forwarded call, and the observer refused the retry (unexpected-call)'
-      )
-      expect(methods.filter(method => method === 'tools/call')).toHaveLength(1)
-    })
+        expect(yield* ledgerMethods(ledger)).toEqual([
+          'server/discover',
+          'tools/list',
+          'server/discover',
+          'tools/list',
+          'tools/call'
+        ])
+      })
   )
 })
 
@@ -510,8 +410,7 @@ const isClientResponse = (body: unknown) =>
 
 /**
  * The listing of a server that pings during `initialize`, without the client's answer: the test
- * client answers it (replay matches per method and URL in order, and the client sends the answer
- * concurrently with `notifications/initialized`, so a recorded answer could go to either).
+ * client answers it.
  */
 const pingListing = legacyServerPingListingExchanges().filter(
   exchange => !isClientResponse(exchange.request.body)
@@ -557,7 +456,7 @@ const initializeSending = (serverRequest: object): WireResponse => ({
     `event: message\nid: evt-1\ndata: ${JSON.stringify(serverRequest)}\n\n`,
     `event: message\nid: evt-2\ndata: ${JSON.stringify({
       jsonrpc: '2.0',
-      id: 0,
+      id: ids.initialize,
       result: mcpConformanceLegacyInitializeResult
     })}\n\n`
   ]
@@ -655,12 +554,18 @@ describe('a server ping during initialize (#382)', () => {
     readonly callInitialize?: WireResponse
     readonly callAnswer?: ServerAnswer
   }> = [
-    { label: 'the server rejects the answer to its ping (400)', callAnswer: answerWith(400) },
+    {
+      label: 'the server rejects the answer to its ping (400)',
+      callAnswer: answerWith(400)
+    },
     {
       label: 'the server answers the ping answer 202 with a body',
       callAnswer: answerWith(202, '{}', { 'content-type': 'application/json' })
     },
-    { label: 'the answer never reaches the server (no status)', callAnswer: transportFailure },
+    {
+      label: 'the answer never reaches the server (no status)',
+      callAnswer: transportFailure
+    },
     {
       label: 'the ping carries params',
       callInitialize: initializeSending({
@@ -756,13 +661,13 @@ const probe = observedPost(
   }
 )
 
-/** `initialize` (id 0) answered over SSE: `before` (server requests), then its response. */
+/** `initialize` answered over SSE: `before` (server requests), then its response. */
 const initialize = (before: ReadonlyArray<object>) =>
   observedPost(
-    { jsonrpc: '2.0', id: 0, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: ids.initialize, method: 'initialize', params: {} },
     sseAnswered([
       ...before,
-      { jsonrpc: '2.0', id: 0, result: mcpConformanceLegacyInitializeResult }
+      { jsonrpc: '2.0', id: ids.initialize, result: mcpConformanceLegacyInitializeResult }
     ])
   )
 
@@ -770,18 +675,18 @@ const initialize = (before: ReadonlyArray<object>) =>
 const pingAnswer = (
   id: string | number,
   answer: { readonly status: number; readonly body: string } = { status: 202, body: '' }
-) => observedPost({ result: {}, jsonrpc: '2.0', id }, answer)
+) => observedPost({ jsonrpc: '2.0', id, result: {} }, answer)
 
 /** The same answer while the server has not answered it yet (no status, no body). */
-const pingAnswerInFlight = (id: string | number) => observedPost({ result: {}, jsonrpc: '2.0', id })
+const pingAnswerInFlight = (id: string | number) => observedPost({ jsonrpc: '2.0', id, result: {} })
 
 const initialized = observedPost(
   { jsonrpc: '2.0', method: 'notifications/initialized' },
   { status: 202, body: '' }
 )
 
-/** The standing GET answered 405, or 200 with an event stream carrying `body`. */
-const standingGet = (body = ''): McpObservedExchange => {
+/** A GET for the rest of a stream: answered 405, or 200 with an event stream carrying `body`. */
+const resumingGet = (body = ''): McpObservedExchange => {
   const sent = { method: 'GET', url: legacyUrl, requestHeaders: {} }
 
   return body === ''
@@ -791,16 +696,16 @@ const standingGet = (body = ''): McpObservedExchange => {
 
 const listing = (before: ReadonlyArray<object> = []) =>
   observedPost(
-    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { jsonrpc: '2.0', id: ids.list, method: 'tools/list' },
     sseAnswered([
       ...before,
-      { jsonrpc: '2.0', id: 1, result: { tools: [...mcpConformanceSyntheticTools] } }
+      { jsonrpc: '2.0', id: ids.list, result: { tools: [...mcpConformanceSyntheticTools] } }
     ])
   )
 
 const call = observedPost({
   jsonrpc: '2.0',
-  id: 2,
+  id: ids.call,
   method: 'tools/call',
   params: { ...mcpConformanceSyntheticReadCall }
 })
@@ -811,7 +716,7 @@ const pingedOperation: ReadonlyArray<McpObservedExchange> = [
   initialize([serverPing()]),
   pingAnswer('server-ping-1'),
   initialized,
-  standingGet(),
+  resumingGet(),
   listing()
 ]
 
@@ -839,7 +744,7 @@ const sessionedOperation = (answerSession?: McpObservedSession) =>
   })
 
 const verdictOf = (earlier: ReadonlyArray<McpObservedExchange>) =>
-  gateVerdict(readGate, call, earlier, () => undefined)
+  gateVerdict(readGate, call, earlier)
 
 describe('the gate understands only an accepted answer to a plain server ping (#382)', () => {
   const forwarded: ReadonlyArray<{
@@ -848,7 +753,7 @@ describe('the gate understands only an accepted answer to a plain server ping (#
   }> = [
     {
       label: 'no ping at all',
-      earlier: [probe, initialize([]), initialized, standingGet(), listing()]
+      earlier: [probe, initialize([]), initialized, resumingGet(), listing()]
     },
     { label: 'a ping answered and accepted', earlier: pingedOperation },
     {
@@ -858,7 +763,7 @@ describe('the gate understands only an accepted answer to a plain server ping (#
         initialize([{ ...serverPing(7), params: {} }]),
         pingAnswer(7),
         initialized,
-        standingGet(),
+        resumingGet(),
         listing()
       ]
     },
@@ -870,7 +775,7 @@ describe('the gate understands only an accepted answer to a plain server ping (#
         pingAnswer('b'),
         pingAnswer('a'),
         initialized,
-        standingGet(),
+        resumingGet(),
         listing()
       ]
     },
@@ -884,7 +789,7 @@ describe('the gate understands only an accepted answer to a plain server ping (#
         probe,
         initialize([]),
         initialized,
-        standingGet(),
+        resumingGet(),
         listing([serverPing()]),
         pingAnswer('server-ping-1')
       ]
@@ -986,13 +891,13 @@ describe('the gate understands only an accepted answer to a plain server ping (#
         pingAnswer('server-ping-1'),
         initialize([serverPing()]),
         initialized,
-        standingGet(),
+        resumingGet(),
         listing()
       ]
     },
     {
       label: 'an answer with no ping at all',
-      earlier: [probe, initialize([]), pingAnswer('x'), initialized, standingGet(), listing()]
+      earlier: [probe, initialize([]), pingAnswer('x'), initialized, resumingGet(), listing()]
     },
     {
       label: 'a ping with params',
@@ -1015,8 +920,8 @@ describe('the gate understands only an accepted answer to a plain server ping (#
       earlier: replaced(1, initialize([{ id: 'server-ping-1', method: 'ping' }]))
     },
     {
-      label: 'a ping on the standing GET',
-      earlier: replaced(4, standingGet(ssePayloads([serverPing()])))
+      label: 'a ping on a GET',
+      earlier: replaced(4, resumingGet(ssePayloads([serverPing()])))
     },
     ...otherRequests.map(request => ({
       label: `a ${String(request['method'])} request answered with an accepted empty result`,
@@ -1031,64 +936,50 @@ describe('the gate understands only an accepted answer to a plain server ping (#
   }
 })
 
-describe('eventsource-parser is the copy the client parses with', () => {
-  it("declares the client's range and resolves the same copy and version in this repository", () => {
-    const own = createRequire(import.meta.url)
-    const clientEntry = own.resolve('@modelcontextprotocol/client')
-    const fromClient = createRequire(clientEntry)
+describe('the gate itself, asked of what this client never sends', () => {
+  const plain = [probe, initialize([]), initialized]
 
-    const manifest = JSON.parse(
-      readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  it('refuses a second call, and a listing that still has a cursor', () => {
+    expect(verdictOf([...plain, listing(), call])).toBe('unexpected-call')
+
+    const unfinished = observedPost(
+      { jsonrpc: '2.0', id: ids.list, method: 'tools/list' },
+      sseAnswered([
+        {
+          jsonrpc: '2.0',
+          id: ids.list,
+          result: { tools: [...mcpConformanceSyntheticTools], nextCursor: 'cursor-1' }
+        }
+      ])
     )
 
-    const clientManifest = JSON.parse(
-      readFileSync(new URL('../package.json', pathToFileURL(clientEntry)), 'utf8')
-    )
+    expect(verdictOf([...plain, unfinished])).toBe('incomplete-listing')
+  })
 
-    const clientParser = realpathSync(fromClient.resolve('eventsource-parser/package.json'))
-    const ownParser = realpathSync(own.resolve('eventsource-parser/package.json'))
+  it('takes a stream that is still open for what arrived of it', () => {
+    const open = (exchange: McpObservedExchange): McpObservedExchange => ({
+      ...exchange,
+      responseOpen: true
+    })
 
-    expect(manifest.dependencies['eventsource-parser']).toBe(
-      clientManifest.dependencies['eventsource-parser']
-    )
-    expect(ownParser).toBe(clientParser)
-    expect(JSON.parse(readFileSync(ownParser, 'utf8')).version).toBe('3.0.8')
+    expect(verdictOf([...plain, open(listing())])).toBeUndefined()
+
+    const { responseBody: _nothingYet, ...waiting } = listing()
+
+    expect(verdictOf([...plain, open(waiting)])).toBe('uncertain-exchange')
   })
 })
-
-/** The events the client's real pipeline dispatches for `bytes` (one byte chunk, as buffered). */
-const pipelineEvents = (bytes: Uint8Array<ArrayBuffer>) =>
-  Effect.promise(async () => {
-    const events: Array<{ readonly event: string | undefined; readonly data: string }> = []
-    const body = new Response(bytes).body
-
-    if (body === null) {
-      return events
-    }
-
-    const reader = body
-      .pipeThrough(new TextDecoderStream())
-      .pipeThrough(new EventSourceParserStream())
-      .getReader()
-
-    for (;;) {
-      const { value, done } = await reader.read()
-
-      if (done) {
-        return events
-      }
-
-      events.push({ event: value.event, data: value.data })
-    }
-  })
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 
 const withBytes = (text: string, ...trailing: ReadonlyArray<number>) =>
   new Uint8Array([...utf8(text), ...trailing])
 
-const safeListing = (id: number) =>
-  JSON.stringify({ jsonrpc: '2.0', id, result: page([...mcpConformanceSyntheticTools]) })
+const safeListing = JSON.stringify({
+  jsonrpc: '2.0',
+  id: ids.list,
+  result: page([...mcpConformanceSyntheticTools])
+})
 
 const byteAnswer = (bytes: Uint8Array): WireResponse => ({
   status: 200,
@@ -1096,135 +987,122 @@ const byteAnswer = (bytes: Uint8Array): WireResponse => ({
   chunks: [{ base64: Buffer.from(bytes).toString('base64') }]
 })
 
-describe('SSE bytes are decoded and parsed as the client does (decoder flush included)', () => {
+/** The payloads a reader gets that is handed the bytes one by one, as a slow network does. */
+const payloadsByteByByte = (bytes: Uint8Array) => {
+  const payloads: Array<string> = []
+  const decoder = new TextDecoder()
+
+  const parser = Sse.makeParser(event => {
+    if (Predicate.isTagged(event, 'Event') && event.data !== '') payloads.push(event.data)
+  })
+
+  for (const byte of bytes) parser.feed(decoder.decode(Uint8Array.of(byte), { stream: true }))
+
+  return payloads
+}
+
+describe('SSE bytes are read as the client reads them, however they were cut', () => {
   const samples: ReadonlyArray<{
     readonly label: string
-    readonly bytes: Uint8Array<ArrayBuffer>
+    readonly bytes: Uint8Array
+    readonly messages: ReadonlyArray<string>
+    readonly all?: ReadonlyArray<string>
   }> = [
     {
-      label: 'an incomplete sequence after a pending CR (two responses, one dispatched)',
-      bytes: withBytes(`data: ${safeListing(0)}\n\ndata: ${safeListing(0)}\n\r`, 0xc2)
+      label: 'a bare CR ends a line, before an incomplete sequence too',
+      bytes: withBytes('data: X\n\ndata: Y\n\r', 0xc2),
+      messages: ['X', 'Y']
     },
     {
-      label: 'a lone CR then an incomplete sequence (nothing dispatched)',
-      bytes: withBytes('data: X\n\r', 0xe2)
+      label: 'the first-chunk marker',
+      bytes: withBytes(`${firstChunkMarker}data: X\n\n`),
+      messages: []
     },
-    { label: 'the first-chunk marker', bytes: withBytes(`${firstChunkMarker}data: X\n\n`) },
-    { label: 'a real BOM', bytes: withBytes('\uFEFFdata: X\n\n') },
-    { label: 'a terminal bare CR', bytes: withBytes('data: X\n\ndata: not json\r\r') },
-    { label: 'an unterminated final event', bytes: withBytes('data: X\n\ndata: Y') },
+    { label: 'a real BOM', bytes: withBytes('\uFEFFdata: X\n\n'), messages: ['X'] },
+    {
+      label: 'a terminal bare CR',
+      bytes: withBytes('data: X\n\ndata: Y\r\r'),
+      messages: ['X', 'Y']
+    },
+    {
+      label: 'an unterminated final event',
+      bytes: withBytes('data: X\n\ndata: Y'),
+      messages: ['X']
+    },
     {
       label: 'priming and other event types',
-      bytes: withBytes('id: 1\ndata: \n\nevent: ping\ndata: p\n\nevent: message\ndata: X\n\n')
+      bytes: withBytes('id: 1\ndata: \n\nevent: ping\ndata: p\n\nevent: message\ndata: X\n\n'),
+      messages: ['X'],
+      all: ['p', 'X']
     }
   ]
 
-  for (const { label, bytes } of samples) {
-    it.effect(`matches the real pipeline: ${label}`, () =>
-      Effect.gen(function* () {
-        const events = yield* pipelineEvents(bytes)
-        const feeds = decodeAsTextDecoderStream(bytes, true)
+  for (const { label, bytes, messages, all = messages } of samples) {
+    it(label, () => {
+      const text = new TextDecoder().decode(bytes)
 
-        expect(sseAllPayloads(feeds)).toEqual(
-          events.filter(event => event.data.length > 0).map(event => event.data)
-        )
-        expect(sseMessagePayloads(feeds)).toEqual(
-          events
-            .filter(
-              event =>
-                event.data.length > 0 && (event.event === undefined || event.event === 'message')
-            )
-            .map(event => event.data)
-        )
-      })
-    )
+      expect(sseMessagePayloads(text)).toEqual(messages)
+      expect(sseAllPayloads(text)).toEqual(all)
+      expect(payloadsByteByByte(bytes)).toEqual(all)
+    })
   }
 
-  it.effect(
-    'forwards a safe call when a duplicate response is held back by the decoder flush',
-    () =>
-      Effect.gen(function* () {
-        const ledger = yield* Ref.make<ReplayLedgerApi | undefined>(undefined)
+  /** The response twice in what arrives at once, the second ended by a bare CR. */
+  const twice = byteAnswer(withBytes(`data: ${safeListing}\n\ndata: ${safeListing}\n\r`, 0xc2))
 
-        yield* mcpUnknownToolCase.run.pipe(
-          Effect.provide(
-            replayLayer(
-              [
-                withResponse(
-                  mcpUnknownToolModernFixture,
-                  lastIndexOf(mcpUnknownToolModernFixture, 'tools/list'),
-                  byteAnswer(
-                    withBytes(`data: ${safeListing(0)}\n\ndata: ${safeListing(0)}\n\r`, 0xc2)
-                  )
-                )
-              ],
-              'modern',
-              { ledger }
-            )
-          )
-        )
-
-        expect(yield* ledgerMethods(ledger)).toContain('tools/call')
-      })
-  )
-
-  it.effect('response-encoding sees one response where the client dispatches one', () =>
-    passAgainst(
-      mcpResponseEncodingCase,
-      withResponse(
-        mcpResponseEncodingModernFixture,
-        lastIndexOf(mcpResponseEncodingModernFixture, 'tools/list'),
-        byteAnswer(withBytes(`data: ${safeListing(0)}\n\ndata: ${safeListing(0)}\n\r`, 0xc2))
-      )
-    )
-  )
-
-  it.effect('response-encoding sees no response where the client dispatches none', () =>
+  it.effect('refuses the call when the listing arrives twice', () =>
     Effect.gen(function* () {
-      const error = yield* mcpResponseEncodingCase.run.pipe(
-        Effect.provide(
-          replayLayer(
-            [
-              withResponse(
-                mcpResponseEncodingModernFixture,
-                lastIndexOf(mcpResponseEncodingModernFixture, 'tools/list'),
-                byteAnswer(withBytes(`data: ${safeListing(0)}\n\r`, 0xe2))
-              )
-            ],
-            'modern',
-            { target: { timeoutMs: 300 } }
-          )
-        ),
-        Effect.flip
+      const { error, methods } = yield* refusedAgainst(
+        mcpUnknownToolCase,
+        withResponse(
+          mcpUnknownToolModernFixture,
+          lastIndexOf(mcpUnknownToolModernFixture, 'tools/list'),
+          twice
+        )
       )
 
-      expect(error.message).toBe(
-        'expected the event stream answering POST tools/list to hold its response once'
+      expect(error.message).toBe(refusedMessage('uncertain-exchange'))
+      expect(methods).not.toContain('tools/call')
+    })
+  )
+
+  const heldResponseOnce =
+    'expected the event stream answering POST tools/list to hold its response once'
+
+  it.effect('response-encoding fails a response that arrives twice', () =>
+    Effect.gen(function* () {
+      const { error } = yield* refusedAgainst(
+        mcpResponseEncodingCase,
+        withResponse(
+          mcpResponseEncodingModernFixture,
+          lastIndexOf(mcpResponseEncodingModernFixture, 'tools/list'),
+          twice
+        )
       )
+
+      expect(error.message).toBe(heldResponseOnce)
+    })
+  )
+
+  it.effect('response-encoding sees no response where the stream ends inside its event', () =>
+    Effect.gen(function* () {
+      const { error } = yield* refusedAgainst(
+        mcpResponseEncodingCase,
+        withResponse(
+          mcpResponseEncodingModernFixture,
+          lastIndexOf(mcpResponseEncodingModernFixture, 'tools/list'),
+          byteAnswer(withBytes(`data: ${safeListing}\n`, 0xe2))
+        )
+      )
+
+      expect(error.message).toBe(heldResponseOnce)
     })
   )
 })
 
-describe('answers read as the SDK reads them', () => {
-  it.effect('a discover result with ttlMs: 1e400 stays modern (the client catches ttlMs)', () =>
-    passAgainst(
-      mcpNegotiationEraCase,
-      withResponse(
-        mcpNegotiationEraModernFixture,
-        0,
-        jsonAnswer(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: mcpConformanceDiscoverRequestId,
-            result: mcpConformanceModernDiscoverResult
-          }).replace('"ttlMs":0', '"ttlMs":1e400')
-        )
-      )
-    )
-  )
-
+describe('answers read as the client reads them', () => {
   it.effect(
-    'a discover result with resultType: 42 stays modern (the dispatch schema ignores it)',
+    'a discover result with ttlMs: 1e400 stays modern (the client does without ttlMs)',
     () =>
       passAgainst(
         mcpNegotiationEraCase,
@@ -1235,14 +1113,31 @@ describe('answers read as the SDK reads them', () => {
             JSON.stringify({
               jsonrpc: '2.0',
               id: mcpConformanceDiscoverRequestId,
-              result: { ...mcpConformanceModernDiscoverResult, resultType: 42 }
-            })
+              result: mcpConformanceModernDiscoverResult
+            }).replace('"ttlMs":0', '"ttlMs":1e400')
           )
         )
       )
   )
 
-  it.effect('a final bare CR after a data line ends no event (the parser keeps it pending)', () =>
+  it.effect('a discover result with resultType: 42 stays modern (the client ignores it)', () =>
+    passAgainst(
+      mcpNegotiationEraCase,
+      withResponse(
+        mcpNegotiationEraModernFixture,
+        0,
+        jsonAnswer(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: mcpConformanceDiscoverRequestId,
+            result: { ...mcpConformanceModernDiscoverResult, resultType: 42 }
+          })
+        )
+      )
+    )
+  )
+
+  it.effect('what follows the response is not read, so it need not be JSON', () =>
     passAgainst(
       mcpResponseEncodingCase,
       withStreams(mcpResponseEncodingLegacyFixture, chunks => [...chunks, 'data: not json\r\r'])

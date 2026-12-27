@@ -121,16 +121,7 @@ const packages: ReadonlyArray<PackageManifest> = [
   },
   {
     name: '@yolk-sdk/mcp',
-    exports: [
-      '.',
-      './client',
-      './client/node',
-      './conformance',
-      './core',
-      './protocol',
-      './server',
-      './server/node'
-    ]
+    exports: ['.', './client', './conformance', './protocol', './server']
   },
   { name: '@yolk-sdk/sandbox', exports: ['.', './agent', './cloudflare', './testing', './vercel'] },
   { name: '@yolk-sdk/files', exports: ['.'] },
@@ -379,12 +370,11 @@ const main = async () => {
       dependencies: {
         // Dependency of @yolk-sdk/codemode; tarballs are extracted, not installed.
         '@earendil-works/pi-codemode': '1.6.0',
+        // Dependency of @yolk-sdk/mcp.
+        '@cfworker/json-schema': '4.1.1',
         '@effect/platform-node': '4.2.2',
         // Dependency of @yolk-sdk/emulators (./fortnox); tarballs are extracted, not installed.
         '@emulators/core': '0.12.0',
-        '@modelcontextprotocol/client': '2.0.0',
-        '@modelcontextprotocol/core': '2.0.0',
-        '@modelcontextprotocol/server': '2.0.0',
         // Optional peer of @yolk-sdk/connectors, needed only for ./telegram-account/mtcute.
         '@mtcute/web': '0.32.9',
         // Optional peer of @yolk-sdk/sandbox, needed only for ./vercel.
@@ -392,8 +382,6 @@ const main = async () => {
         // Dependency of @yolk-sdk/vercel-workflows (./cloudflare).
         devalue: '^6.0.3',
         effect: '4.2.2',
-        // Dependency of @yolk-sdk/mcp (./conformance), with the MCP client's own range.
-        'eventsource-parser': '^3.0.0',
         // Dependencies of @yolk-sdk/extractors (./node); SheetJS is its optional peer, installed
         // from the SheetJS CDN like consumers do (npm `xlsx` stops at the vulnerable 0.18.5).
         fflate: '^0.8.3',
@@ -548,7 +536,7 @@ const main = async () => {
           'if (googleConformance.googleConformanceCases.length !== 19 || googleConformance.googleConformanceFixtures.length !== 19 || typeof googleConformance.findGoogleConformanceLeftovers !== "object") throw new Error("Missing Google conformance cases/fixtures")',
           'if (googleConformance.googleConformanceCases.filter(testCase => testCase.safety === "read").length !== 12 || googleConformance.googleConformanceCases.filter(testCase => testCase.safety === "write-irreversible").map(testCase => testCase.id).join() !== "google.gmail.send-practice-address") throw new Error("Google conformance safety mismatch")',
           'const mcpClient = await import("@yolk-sdk/mcp/client")',
-          'if (typeof mcpClient.callRemoteMcpServerToolResumable !== "function" || typeof mcpClient.resumeRemoteMcpServerToolCall !== "function" || typeof mcpClient.mcpArgumentsDigest !== "function") throw new Error("Missing MCP resumable call exports")',
+          'if (typeof mcpClient.layerMcpHttp !== "function" || typeof mcpClient.callMcpTool !== "function" || typeof mcpClient.resumeMcpTool !== "function" || typeof mcpClient.mcpArgumentsDigest !== "function") throw new Error("Missing MCP resumable call exports")',
           'const mcpDigestEffect = await import("effect").then(effect => effect.Effect.runPromise(mcpClient.mcpArgumentsDigest({ b: 1, a: [true, null] })))',
           'if (mcpDigestEffect !== "sha256:" + (await import("node:crypto")).createHash("sha256").update(\'{"a":[true,null],"b":1}\').digest("hex")) throw new Error("MCP argument digest mismatch")',
           'const mcpConformance = await import("@yolk-sdk/mcp/conformance")',
@@ -793,7 +781,7 @@ const main = async () => {
           'if (linkedInRefused.status !== 400 || (await linkedInRefused.text()).includes("synthetic-smoke-token") || JSON.stringify(linkedInEmulator.ledger.entries()).includes("synthetic-smoke-token")) throw new Error("LinkedIn search emulator must fail closed without echoing the key")',
           'await linkedInEmulator.close()',
           'const mcpEmulatorModule = await import("@yolk-sdk/emulators/mcp")',
-          'if (mcpEmulatorModule.mcpEmulatorRoutes.length !== 21 || !mcpEmulatorModule.mcpEmulatorRoutes.some(route => route.method === "DELETE" && route.path === "https://mcp.example.test/legacy/mcp#session-end" && route.caseIds.includes("mcp.legacy.session")) || !mcpEmulatorModule.mcpEmulatorRoutes.some(route => route.path === "https://mcp.example.test/legacy/mcp#response:ping" && route.caseIds.join() === "mcp.legacy.server-ping") || mcpEmulatorModule.mcpEmulatorServerPingFixtures.length !== 1 || !mcpEmulatorModule.mcpEmulatorRoutes.every(route => route.evidence === "unverified" && !route.write)) throw new Error("MCP emulator manifest mismatch")',
+          'if (mcpEmulatorModule.mcpEmulatorRoutes.length !== 19 || !mcpEmulatorModule.mcpEmulatorRoutes.some(route => route.method === "DELETE" && route.path === "https://mcp.example.test/legacy/mcp#session-end" && route.caseIds.includes("mcp.legacy.session")) || !mcpEmulatorModule.mcpEmulatorRoutes.some(route => route.path === "https://mcp.example.test/legacy/mcp#response:ping" && route.caseIds.join() === "mcp.legacy.server-ping") || mcpEmulatorModule.mcpEmulatorServerPingFixtures.length !== 1 || !mcpEmulatorModule.mcpEmulatorRoutes.every(route => route.evidence === "unverified" && !route.write)) throw new Error("MCP emulator manifest mismatch")',
           'const mcpEmulator = await mcpEmulatorModule.makeMcpEmulator()',
           'const mcpProbe = (bearer, url = "https://mcp.example.test/modern/mcp") => new Request(url, { method: "POST", headers: { authorization: `Bearer ${bearer}`, accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-method": "server/discover", "mcp-protocol-version": "2026-07-28" }, body: JSON.stringify({ jsonrpc: "2.0", id: "smoke-probe", method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "yolk", version: "0.1.0" }, "io.modelcontextprotocol/clientCapabilities": {} } } }) })',
           'const mcpDiscovered = await mcpEmulator.fetch(mcpProbe("synthetic-smoke-token"))',

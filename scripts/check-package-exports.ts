@@ -157,17 +157,7 @@ const packageExportContracts: ReadonlyArray<PackageExportContract> = [
   {
     packageDir: 'packages/mcp',
     packageName: '@yolk-sdk/mcp',
-    expectedExports: [
-      './package.json',
-      '.',
-      './client',
-      './client/node',
-      './conformance',
-      './core',
-      './protocol',
-      './server',
-      './server/node'
-    ],
+    expectedExports: ['./package.json', '.', './client', './conformance', './protocol', './server'],
     root: 'tiny'
   },
   {

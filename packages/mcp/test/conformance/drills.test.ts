@@ -1,6 +1,6 @@
 /**
  * Disagreement drills (each case fails for its intended reason) and passing variants that pin the
- * pinned SDK's real behaviour, all through the real `@yolk-sdk/mcp/client` over replay.
+ * client's real behaviour, all through the real `@yolk-sdk/mcp/client` over replay.
  */
 import { Effect, Layer, Predicate, Ref } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
@@ -13,7 +13,6 @@ import {
 } from '@yolk-sdk/conformance/fixture'
 import type { ReplayLedgerApi } from '@yolk-sdk/conformance/replay'
 import { formatConformanceReport, runConformance } from '@yolk-sdk/conformance/runner'
-import { McpError } from '../../src/client/index.ts'
 import {
   legacyListingExchanges,
   legacySseAnswer,
@@ -57,6 +56,7 @@ import {
   drillFixture,
   eraOf,
   fixturesFor,
+  ids,
   lastIndexOf,
   ledgerMethods,
   replayLayer,
@@ -92,10 +92,19 @@ const unsupportedVersion = (data?: object) => {
   })
 }
 
+/** The same exchange as one request later on its connection. */
+const oneIdLater = (exchange: WireExchange): WireExchange =>
+  JSON.parse(
+    JSON.stringify(exchange).replaceAll(
+      /(\\?"id\\?":)(\d+)/g,
+      (_, name: string, id: string) => `${name}${Number(id) + 1}`
+    )
+  )
+
 /** The default absent tool, listed plainly. */
 const plainAbsentTool = { name: 'yolk_conformance_absent', inputSchema: { type: 'object' } }
 
-/** The default absent tool with an invalid `x-mcp-header`: the modern SDK filters it out. */
+/** The default absent tool with an invalid `x-mcp-header`: the modern client filters it out. */
 const filteredAbsentTool = {
   name: 'yolk_conformance_absent',
   inputSchema: {
@@ -129,7 +138,7 @@ const legacyAfterProbe = (response: WireResponse): ReadonlyArray<WireExchange> =
     index === 0 ? { ...exchange, response } : exchange
   )
 
-describe('mcp.negotiation.era (the SDK auto negotiation)', () => {
+describe('mcp.negotiation.era (by the rules of the official client)', () => {
   it.effect('fails a modern target whose discover result does not list 2026-07-28', () =>
     Effect.gen(function* () {
       const drill = withResponse(
@@ -191,7 +200,7 @@ describe('mcp.negotiation.era (the SDK auto negotiation)', () => {
     )
   )
 
-  it.effect('passes a legacy fallback from a discover result invalid for the 2026 schema', () =>
+  it.effect('passes a legacy fallback from a discover result without capabilities', () =>
     passAgainst(
       mcpNegotiationEraCase,
       drillFixture(
@@ -226,19 +235,19 @@ describe('mcp.negotiation.era (the SDK auto negotiation)', () => {
         return expect.fail('no discover exchange')
       }
 
-      const retryId = 'server-discover-probe-2'
-
       const ledger = yield* Ref.make<ReplayLedgerApi | undefined>(undefined)
 
       yield* passAgainst(
         mcpNegotiationEraCase,
         drillFixture('mcp.negotiation.era', 'modern', [
-          { ...discover, response: unsupportedVersion({ supported: ['2026-07-28'] }) },
           {
             ...discover,
-            response: jsonResult(retryId, mcpConformanceModernDiscoverResult)
+            response: unsupportedVersion({
+              requested: '2026-07-28',
+              supported: ['2026-07-28']
+            })
           },
-          ...rest
+          ...[discover, ...rest].map(oneIdLater)
         ]),
         'modern',
         { ledger }
@@ -297,7 +306,7 @@ describe('mcp.modern.stateless', () => {
           withResponse(
             mcpModernStatelessFixture,
             1,
-            jsonResult(0, toolsPage([...mcpConformanceSyntheticTools, filteredAbsentTool]))
+            jsonResult(ids.list, toolsPage([...mcpConformanceSyntheticTools, filteredAbsentTool]))
           ),
           { ledger }
         )
@@ -317,7 +326,7 @@ describe('mcp.modern.stateless', () => {
           withResponse(
             mcpModernStatelessFixture,
             lastIndexOf(mcpModernStatelessFixture, 'tools/list'),
-            jsonResult(0, toolsPage([...mcpConformanceSyntheticTools, absent]))
+            jsonResult(ids.list, toolsPage([...mcpConformanceSyntheticTools, absent]))
           ),
           { ledger }
         )
@@ -338,7 +347,7 @@ describe('mcp.modern.stateless', () => {
       const drill = withResponse(
         mcpModernStatelessFixture,
         lastIndexOf(mcpModernStatelessFixture, 'tools/call'),
-        jsonAnswer(200, { jsonrpc: '2.0', id: 1, result: null })
+        jsonAnswer(200, { jsonrpc: '2.0', id: ids.call, result: null })
       )
 
       const error = yield* failureAgainst(mcpModernStatelessCase, drill)
@@ -403,6 +412,7 @@ describe('mcp.legacy.session', () => {
   it('the fixture ends the session with DELETE after the last POST', () => {
     expect(deleteIndex).toBe(mcpLegacySessionFixture.exchanges.length - 1)
     expect(mcpLegacySessionFixture.exchanges[deleteIndex]?.request.headers).toEqual({
+      accept: 'application/json, text/event-stream',
       'mcp-protocol-version': '2025-11-25',
       'mcp-session-id': 'yolk-synthetic-session-0001'
     })
@@ -476,7 +486,6 @@ describe('mcp.legacy.session', () => {
         'server/discover',
         'initialize',
         'notifications/initialized',
-        'GET',
         'tools/list'
       ])
     })
@@ -486,7 +495,7 @@ describe('mcp.legacy.session', () => {
 /** The priming event the official server's `writePrimingEvent` sends first (empty data). */
 const primingEvent = 'id: evt-0\ndata: \n\n'
 
-describe('mcp.transport.response-encoding (the SDK SSE event selection)', () => {
+describe('mcp.transport.response-encoding (which SSE events the client reads)', () => {
   it.effect('fails when a message event the client reads is not JSON', () =>
     Effect.gen(function* () {
       const drill = withStreams(mcpResponseEncodingLegacyFixture, (chunks, index) =>
@@ -598,12 +607,15 @@ describe('mcp.tools.list', () => {
     ).toHaveLength(2)
   })
 
-  it.effect('fails on a repeated cursor (the SDK pages on past it)', () =>
+  it.effect('fails on a repeated cursor (the client fails on it too)', () =>
     Effect.gen(function* () {
       const drill = withResponse(
         mcpToolsListModernFixture,
         2,
-        jsonResult(1, toolsPage([mcpConformanceSyntheticWriteTool], mcpConformanceSyntheticCursor))
+        jsonResult(
+          ids.secondPage,
+          toolsPage([mcpConformanceSyntheticWriteTool], mcpConformanceSyntheticCursor)
+        )
       )
 
       const error = yield* failureAgainst(mcpToolsListCase, drill)
@@ -622,18 +634,18 @@ describe('mcp.tools.list', () => {
     }
   }
 
-  it.effect('fails when the SDK silently drops a tool with an invalid x-mcp-header', () =>
+  it.effect('fails when the client silently drops a tool with an invalid x-mcp-header', () =>
     Effect.gen(function* () {
       const drill = withResponse(
         mcpToolsListModernFixture,
         2,
-        jsonResult(1, toolsPage([invalidHeaderTool]))
+        jsonResult(ids.secondPage, toolsPage([invalidHeaderTool]))
       )
 
       const error = yield* failureAgainst(mcpToolsListCase, drill)
 
       expect(error.message).toBe(
-        'expected listed tools and McpResolvedTools to correspond one to one (listed 2, resolved 1; silently dropped: page 2 tool 1)'
+        'expected the tools on the wire and the tools the client lists to correspond one to one (sent 2, listed 1; silently dropped: page 2 tool 1)'
       )
     })
   )
@@ -643,13 +655,13 @@ describe('mcp.tools.list', () => {
       const drill = withResponse(
         mcpToolsListModernFixture,
         2,
-        jsonResult(1, toolsPage([mcpConformanceSyntheticWriteTool, invalidHeaderTool]))
+        jsonResult(ids.secondPage, toolsPage([mcpConformanceSyntheticWriteTool, invalidHeaderTool]))
       )
 
       const error = yield* failureAgainst(mcpToolsListCase, drill)
 
       expect(error.message).toBe(
-        'expected listed tools and McpResolvedTools to correspond one to one (listed 3, resolved 2; silently dropped: page 2 tool 2)'
+        'expected the tools on the wire and the tools the client lists to correspond one to one (sent 3, listed 2; silently dropped: page 2 tool 2)'
       )
     })
   )
@@ -679,19 +691,21 @@ describe('mcp.tools.list', () => {
         withResponse(mcpToolsListModernFixture, 0, mcpConformanceUnauthorizedAnswer)
       )
 
-      expect(error).toBeInstanceOf(McpError)
-      expect(error).toMatchObject({ cause: 'transport' })
+      expect(error).toMatchObject({
+        _tag: 'McpClientError',
+        reason: { _tag: 'HttpError', status: 401 }
+      })
     })
   )
 
-  it.effect('passes an annotation key the SDK does not model (it strips it)', () =>
+  it.effect('passes an annotation key the client does not model', () =>
     passAgainst(
       mcpToolsListCase,
       withResponse(
         mcpToolsListModernFixture,
         1,
         jsonResult(
-          0,
+          ids.list,
           toolsPage(
             [
               {
@@ -713,7 +727,7 @@ describe('mcp.tools.call-read and mcp.tools.call-tool-error', () => {
       const drill = withResponse(
         mcpCallReadModernFixture,
         lastIndexOf(mcpCallReadModernFixture, 'tools/call'),
-        jsonResult(1, {
+        jsonResult(ids.call, {
           content: [{ type: 'text', text: 'Synthetic note note-0001.' }],
           structuredContent: { noteId: 1 },
           resultType: 'complete'
@@ -722,8 +736,11 @@ describe('mcp.tools.call-read and mcp.tools.call-tool-error', () => {
 
       const error = yield* failureAgainst(mcpCallReadCase, drill)
 
-      expect(error).toBeInstanceOf(McpError)
-      expect(error.message).toMatch(/Structured content does not match the tool's output schema/)
+      expect(error).toMatchObject({
+        _tag: 'McpClientError',
+        reason: { _tag: 'ValidationError' }
+      })
+      expect(error.message).toMatch(/does not match its output schema/)
     })
   )
 
@@ -741,7 +758,7 @@ describe('mcp.tools.call-read and mcp.tools.call-tool-error', () => {
         withResponse(
           mcpCallReadModernFixture,
           1,
-          jsonResult(0, toolsPage([notReadOnly, mcpConformanceSyntheticWriteTool]))
+          jsonResult(ids.list, toolsPage([notReadOnly, mcpConformanceSyntheticWriteTool]))
         ),
         { ledger }
       )
@@ -760,7 +777,7 @@ describe('mcp.tools.call-read and mcp.tools.call-tool-error', () => {
         lastIndexOf(mcpCallToolErrorLegacyFixture, 'tools/call'),
         legacySseAnswer({
           jsonrpc: '2.0',
-          id: 2,
+          id: ids.call,
           error: { code: -32_602, message: 'Invalid params' }
         })
       )
@@ -780,7 +797,7 @@ describe('mcp.errors.unknown-tool', () => {
       const drill = withResponse(
         mcpUnknownToolModernFixture,
         lastIndexOf(mcpUnknownToolModernFixture, 'tools/call'),
-        jsonResult(1, {
+        jsonResult(ids.call, {
           content: [{ type: 'text', text: 'No such tool.' }],
           isError: true,
           resultType: 'complete'
@@ -820,7 +837,7 @@ describe('mcp.errors.unknown-tool at the wire', () => {
           withResponse(
             mcpUnknownToolModernFixture,
             1,
-            jsonResult(0, toolsPage([...mcpConformanceSyntheticTools, filteredAbsentTool]))
+            jsonResult(ids.list, toolsPage([...mcpConformanceSyntheticTools, filteredAbsentTool]))
           ),
           { ledger }
         )
@@ -840,7 +857,7 @@ describe('mcp.errors.unknown-tool at the wire', () => {
           withResponse(
             mcpUnknownToolModernFixture,
             lastIndexOf(mcpUnknownToolModernFixture, 'tools/list'),
-            jsonResult(0, toolsPage([...mcpConformanceSyntheticTools, absent]))
+            jsonResult(ids.list, toolsPage([...mcpConformanceSyntheticTools, absent]))
           ),
           { ledger }
         )
@@ -862,7 +879,7 @@ describe('mcp.errors.unknown-tool at the wire', () => {
           lastIndexOf(mcpUnknownToolLegacyFixture, 'tools/list'),
           legacySseAnswer({
             jsonrpc: '2.0',
-            id: 1,
+            id: ids.list,
             result: { tools: [...mcpConformanceSyntheticTools, plainAbsentTool] }
           })
         ),

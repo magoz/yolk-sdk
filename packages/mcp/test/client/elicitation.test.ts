@@ -6,30 +6,24 @@
  * first call with an `InputRequiredResult` (one form elicitation plus `requestState`), and acts
  * only on a retry that echoes the state with an accepted confirmation.
  */
-import { Effect, Exit, Layer, Option, Predicate } from 'effect'
+import { Effect, Exit, Layer, Logger, Option, Predicate } from 'effect'
 import * as Schema from 'effect/Schema'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import { FileDescriptor } from '@yolk-sdk/agent/protocol'
+import { callOnce, listOnce, resumeOnce, type RemoteOptions } from './one-connection.ts'
 import { makeToolFileCapture, type FileStoreApi } from '@yolk-sdk/agent/tools'
 import {
-  callRemoteMcpServerTool,
-  callRemoteMcpServerToolResumable,
-  CLIENT_CAPABILITIES_META_KEY,
-  InMemoryResponseCacheStore,
   mcpArgumentsDigest,
   McpFormElicitation,
   McpPausedTool,
   toMcpInputResponses,
-  listRemoteMcpServerTools,
   McpInputRequired,
   McpToolCallOutcome,
-  resumeRemoteMcpServerToolCall,
-  type McpClientOptions,
-  type McpElicitationResponses,
-  type McpRemoteServerConfig
+  type McpElicitationResponses
 } from '../../src/client'
 import {
+  CLIENT_CAPABILITIES_META_KEY,
   createMcpHandler,
   inputRequired,
   inputResponse,
@@ -37,20 +31,14 @@ import {
   MissingRequiredClientCapabilityError,
   type ServerContext,
   type Tool
-} from '../../src/server'
+} from '@modelcontextprotocol/server'
 
-const config: McpRemoteServerConfig = {
+const config = {
   name: 'books',
-  type: 'remote',
   url: 'https://mcp.example.test/mcp'
 }
 
-const optedIn: McpClientOptions = { elicitation: { form: true } }
-
-const legacyOptions = (options: McpClientOptions): McpClientOptions => ({
-  ...options,
-  sdk: { versionNegotiation: { mode: 'legacy' } }
-})
+const optedIn: RemoteOptions = { elicitation: { form: true } }
 
 /**
  * Shaped like Afloat's confirmation form: `const` and `additionalProperties` sit outside the spec
@@ -324,7 +312,20 @@ const makeHarness = (
   }
 }
 
-const callInput = (options: McpClientOptions = optedIn) => ({
+/** The same server, but it knows no `server/discover`: the client goes on with `initialize`. */
+const beforeDiscovery = (layer: Harness['layer']) =>
+  Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(HttpClient.HttpClient, http =>
+      HttpClient.transform(http, (sent, request) =>
+        request.headers['mcp-method'] === 'server/discover'
+          ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 })))
+          : sent
+      )
+    )
+  ).pipe(Layer.provide(layer))
+
+const callInput = (options: RemoteOptions = optedIn) => ({
   config,
   mcpToolName: deleteTool.name,
   toolCallId: 'call_1',
@@ -368,10 +369,8 @@ describe('MCP form elicitation (MRTR)', () => {
     Effect.gen(function* () {
       const optedInHarness = makeHarness()
 
-      yield* listRemoteMcpServerTools(config, optedIn).pipe(Effect.provide(optedInHarness.layer))
-      yield* callRemoteMcpServerToolResumable(callInput()).pipe(
-        Effect.provide(optedInHarness.layer)
-      )
+      yield* listOnce(config, optedIn).pipe(Effect.provide(optedInHarness.layer))
+      yield* callOnce(callInput()).pipe(Effect.provide(optedInHarness.layer))
 
       const declared = optedInHarness.wire.filter(
         message => message.method === 'tools/list' || message.method === 'tools/call'
@@ -388,11 +387,9 @@ describe('MCP form elicitation (MRTR)', () => {
 
       const plainHarness = makeHarness()
 
-      yield* listRemoteMcpServerTools(config).pipe(Effect.provide(plainHarness.layer))
+      yield* listOnce(config).pipe(Effect.provide(plainHarness.layer))
 
-      const plainOutcome = yield* callRemoteMcpServerToolResumable(callInput({})).pipe(
-        Effect.provide(plainHarness.layer)
-      )
+      const plainOutcome = yield* callOnce(callInput({})).pipe(Effect.provide(plainHarness.layer))
 
       expect(
         plainHarness.wire
@@ -408,22 +405,15 @@ describe('MCP form elicitation (MRTR)', () => {
     })
   )
 
-  it.effect('never declares it through callRemoteMcpServerTool or a legacy initialize', () =>
+  it.effect('never declares it to a server of the initialize era', () =>
     Effect.gen(function* () {
       const harness = makeHarness()
 
-      const result = yield* callRemoteMcpServerTool(callInput()).pipe(Effect.provide(harness.layer))
+      const outcome = yield* callOnce(callInput()).pipe(
+        Effect.provide(beforeDiscovery(harness.layer))
+      )
 
-      expect(result.isError).toBe(true)
-      expect(harness.calls().map(metaCapabilities)).toEqual([{}])
-
-      const legacy = makeHarness()
-
-      const outcome = yield* callRemoteMcpServerToolResumable(
-        callInput(legacyOptions(optedIn))
-      ).pipe(Effect.provide(legacy.layer))
-
-      const initialize = legacy.wire.find(message => message.method === 'initialize')
+      const initialize = harness.wire.find(message => message.method === 'initialize')
 
       expect(
         Schema.decodeUnknownOption(InitializeParams)(initialize?.params).pipe(
@@ -431,7 +421,7 @@ describe('MCP form elicitation (MRTR)', () => {
           Option.getOrUndefined
         )
       ).toEqual({})
-      expect(legacy.calls().map(metaCapabilities)).toEqual([undefined])
+      expect(harness.calls().map(metaCapabilities)).toEqual([undefined])
       expect(expectComplete(outcome).content).toContain('CLIENT_CAPABILITY_REQUIRED')
     })
   )
@@ -440,9 +430,7 @@ describe('MCP form elicitation (MRTR)', () => {
     Effect.gen(function* () {
       const harness = makeHarness()
 
-      const outcome = yield* callRemoteMcpServerToolResumable(callInput()).pipe(
-        Effect.provide(harness.layer)
-      )
+      const outcome = yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
 
       const pending = expectInputRequired(outcome)
 
@@ -491,10 +479,10 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
-      const outcome = yield* resumeRemoteMcpServerToolCall({
+      const outcome = yield* resumeOnce({
         ...callInput(),
         inputRequired: pending,
         responses: confirmed
@@ -539,11 +527,11 @@ describe('MCP form elicitation (MRTR)', () => {
         const harness = makeHarness()
 
         const pending = expectInputRequired(
-          yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+          yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
         )
 
         const result = expectComplete(
-          yield* resumeRemoteMcpServerToolCall({
+          yield* resumeOnce({
             ...callInput(),
             inputRequired: pending,
             responses: { confirmation: { action } }
@@ -576,11 +564,11 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const first = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       const second = expectInputRequired(
-        yield* resumeRemoteMcpServerToolCall({
+        yield* resumeOnce({
           ...callInput(),
           inputRequired: first,
           responses: confirmed
@@ -605,13 +593,14 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput({})).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput({})).pipe(Effect.provide(harness.layer))
       )
 
       expect(pending.elicitations).toEqual([])
+      expect(pending.tool?.name).toBe('delete_invoice')
 
       const result = expectComplete(
-        yield* resumeRemoteMcpServerToolCall({
+        yield* resumeOnce({
           ...callInput({}),
           inputRequired: pending,
           responses: {}
@@ -624,6 +613,8 @@ describe('MCP form elicitation (MRTR)', () => {
         arguments: { invoiceId: 'INV-1' },
         requestState: 'retry-later'
       })
+      // The pause carries the tool without a declared form too, so the resume still routes.
+      expect(harness.invoiceHeaders).toEqual(['INV-1', 'INV-1'])
     })
   )
 
@@ -674,11 +665,11 @@ describe('MCP form elicitation (MRTR)', () => {
               fileCapture === undefined ? callInput({}) : { ...callInput({}), fileCapture }
 
             const pending = expectInputRequired(
-              yield* callRemoteMcpServerToolResumable(input).pipe(Effect.provide(harness.layer))
+              yield* callOnce(input).pipe(Effect.provide(harness.layer))
             )
 
             return expectComplete(
-              yield* resumeRemoteMcpServerToolCall({
+              yield* resumeOnce({
                 ...input,
                 inputRequired: pending,
                 responses: {}
@@ -716,15 +707,24 @@ describe('MCP form elicitation (MRTR)', () => {
       })
   )
 
+  /** An answer that does not hold to the protocol, or to the schema of its tool. */
+  const invalidAnswer = { _tag: 'McpClientError', reason: { _tag: 'ValidationError' } }
+
+  const refusedForm = (reason: string) => ({
+    _tag: 'McpInputRequiredError',
+    server: 'books',
+    reason
+  })
+
   it.effect('fails malformed InputRequired results with a typed error', () =>
     Effect.gen(function* () {
-      const malformed: ReadonlyArray<readonly [unknown, string]> = [
-        [inputRequiredResult({ confirmation: { params: {} } }), 'malformed'],
+      const malformed: ReadonlyArray<readonly [unknown, object]> = [
+        [inputRequiredResult({ confirmation: { params: {} } }), invalidAnswer],
         [
           inputRequiredResult({
             confirmation: formRequest({ requestedSchema: confirmationSchema })
           }),
-          'malformed'
+          invalidAnswer
         ],
         [
           inputRequiredResult({
@@ -736,7 +736,7 @@ describe('MCP form elicitation (MRTR)', () => {
               }
             })
           }),
-          'malformed'
+          invalidAnswer
         ],
         [
           inputRequiredResult({
@@ -745,9 +745,9 @@ describe('MCP form elicitation (MRTR)', () => {
               requestedSchema: { type: 'object', properties: {}, required: ['confirm'] }
             })
           }),
-          'malformed'
+          refusedForm('malformed')
         ],
-        [{ resultType: 'input_required' }, 'malformed'],
+        [{ resultType: 'input_required' }, invalidAnswer],
         [
           inputRequiredResult({
             confirmation: formRequest({
@@ -756,7 +756,7 @@ describe('MCP form elicitation (MRTR)', () => {
               url: 'https://mcp.example.test/confirm'
             })
           }),
-          'unsupported_request'
+          refusedForm('unsupported_request')
         ],
         [
           inputRequiredResult({
@@ -765,22 +765,16 @@ describe('MCP form elicitation (MRTR)', () => {
               params: { messages: [], maxTokens: 1 }
             }
           }),
-          'unsupported_request'
+          refusedForm('unsupported_request')
         ]
       ]
 
-      for (const [result, reason] of malformed) {
+      for (const [result, expected] of malformed) {
         const harness = makeHarness(() => result)
 
-        const exit = yield* Effect.exit(
-          callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
-        )
+        const exit = yield* Effect.exit(callOnce(callInput()).pipe(Effect.provide(harness.layer)))
 
-        expect(failure(exit)).toMatchObject({
-          _tag: 'McpInputRequiredError',
-          server: 'books',
-          reason
-        })
+        expect(failure(exit), JSON.stringify(result)).toMatchObject(expected)
       }
     })
   )
@@ -795,11 +789,9 @@ describe('MCP form elicitation (MRTR)', () => {
       for (const result of invalid) {
         const harness = makeHarness(() => result)
 
-        const exit = yield* Effect.exit(
-          callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
-        )
+        const exit = yield* Effect.exit(callOnce(callInput()).pipe(Effect.provide(harness.layer)))
 
-        expect(failure(exit)).toMatchObject({ _tag: 'McpError', cause: 'protocol' })
+        expect(failure(exit)).toMatchObject(invalidAnswer)
       }
 
       const toolError = makeHarness(() => ({
@@ -809,9 +801,7 @@ describe('MCP form elicitation (MRTR)', () => {
       }))
 
       expect(
-        expectComplete(
-          yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(toolError.layer))
-        ).isError
+        expectComplete(yield* callOnce(callInput()).pipe(Effect.provide(toolError.layer))).isError
       ).toBe(true)
     })
   )
@@ -827,126 +817,65 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       const exit = yield* Effect.exit(
-        resumeRemoteMcpServerToolCall({
+        resumeOnce({
           ...callInput(),
           inputRequired: pending,
           responses: confirmed
         }).pipe(Effect.provide(harness.layer))
       )
 
-      expect(failure(exit)).toMatchObject({ _tag: 'McpError', cause: 'protocol' })
-      expect(failure(exit)?.message).toContain("does not match the tool's output schema")
+      expect(failure(exit)).toMatchObject(invalidAnswer)
+      expect(failure(exit)?.message).toContain('does not match its output schema')
     })
   )
 
-  it.effect('pauses again with a host responseCacheStore that holds the outputSchema', () =>
-    Effect.gen(function* () {
-      const options: McpClientOptions = {
-        elicitation: { form: true },
-        sdk: { responseCacheStore: new InMemoryResponseCacheStore() }
-      }
-
-      const harness = makeHarness(attempt =>
-        inputRequiredResult(
-          {
-            confirmation: formRequest({
-              message: `Round ${attempt}`,
-              requestedSchema: confirmationSchema
-            })
-          },
-          `state-${attempt}`
-        )
-      )
-
-      const first = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput(options)).pipe(
-          Effect.provide(harness.layer)
-        )
-      )
-
-      const second = expectInputRequired(
-        yield* resumeRemoteMcpServerToolCall({
-          ...callInput(options),
-          inputRequired: first,
-          responses: confirmed
-        }).pipe(Effect.provide(harness.layer))
-      )
-
-      expect(second.requestState).toBe('state-2')
-      expect(second.tool).toEqual(first.tool)
-    })
-  )
-
-  it.effect('compiles the outputSchema before calling', () =>
-    Effect.gen(function* () {
-      const harness = makeHarness()
-
-      const exit = yield* Effect.exit(
-        callRemoteMcpServerToolResumable({
-          ...callInput(),
-          mcpToolName: brokenOutputTool.name,
-          params: {}
-        }).pipe(Effect.provide(harness.layer))
-      )
-
-      expect(failure(exit)).toMatchObject({ _tag: 'McpError', cause: 'protocol' })
-      expect(failure(exit)?.message).toContain("Tool 'broken_output' has an invalid outputSchema")
-      expect(harness.calls()).toHaveLength(0)
-    })
-  )
-
-  it.effect('reports a throwing output validator as a validation failure', () =>
+  it.effect('accepts an answer whose outputSchema cannot be read, and says so in the log', () =>
     Effect.gen(function* () {
       const harness = makeHarness(() => ({
         resultType: 'complete',
-        content: [],
-        structuredContent: { deleted: true }
+        content: [{ type: 'text', text: 'done' }],
+        structuredContent: { a: 'b' }
       }))
 
-      const exit = yield* Effect.exit(
-        callRemoteMcpServerToolResumable(
-          callInput({
-            elicitation: { form: true },
-            sdk: {
-              jsonSchemaValidator: {
-                getValidator: () => () => {
-                  throw new Error('validator exploded')
-                }
-              }
-            }
-          })
-        ).pipe(Effect.provide(harness.layer))
+      const logged: Array<unknown> = []
+
+      const outcome = yield* callOnce({
+        ...callInput(),
+        mcpToolName: brokenOutputTool.name,
+        params: {}
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            harness.layer,
+            Logger.layer([Logger.make(({ message }) => logged.push(message))])
+          )
+        )
       )
 
-      expect(failure(exit)).toMatchObject({ _tag: 'McpError', cause: 'protocol' })
-      expect(failure(exit)?.message).toContain(
-        'Failed to validate structured content: validator exploded'
-      )
+      expect(expectComplete(outcome).structuredContent).toEqual({ value: { a: 'b' }, files: [] })
+      expect(harness.calls()).toHaveLength(1)
+      expect(logged).toMatchObject([[expect.any(String), { tool: 'broken_output' }]])
     })
   )
 
-  it.effect('needs a positive integer maxInputRequiredBytes before connecting', () =>
+  it.effect('needs a positive integer maxInputRequiredBytes before calling', () =>
     Effect.gen(function* () {
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(
-          Effect.provide(makeHarness().layer)
-        )
+        yield* callOnce(callInput()).pipe(Effect.provide(makeHarness().layer))
       )
 
       for (const maxInputRequiredBytes of [0, -1, 1.5, Number.NaN]) {
         const harness = makeHarness()
-        const options: McpClientOptions = { elicitation: { form: true, maxInputRequiredBytes } }
+        const options: RemoteOptions = { elicitation: { form: true, maxInputRequiredBytes } }
 
         const exits = [
+          yield* Effect.exit(callOnce(callInput(options)).pipe(Effect.provide(harness.layer))),
           yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput(options)).pipe(Effect.provide(harness.layer))
-          ),
-          yield* Effect.exit(
-            resumeRemoteMcpServerToolCall({
+            resumeOnce({
               ...callInput(options),
               inputRequired: pending,
               responses: confirmed
@@ -961,8 +890,7 @@ describe('MCP form elicitation (MRTR)', () => {
           })
         }
 
-        // Refused before connecting: nothing reached the server.
-        expect(harness.wire).toEqual([])
+        expect(harness.calls()).toEqual([])
       }
     })
   )
@@ -972,7 +900,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const tight = makeHarness()
 
       const tooLarge = yield* Effect.exit(
-        callRemoteMcpServerToolResumable({
+        callOnce({
           ...callInput({ elicitation: { form: true, maxInputRequiredBytes: 2_048 } }),
           mcpToolName: bigSchemaTool.name,
           params: {}
@@ -983,7 +911,7 @@ describe('MCP form elicitation (MRTR)', () => {
         _tag: 'McpInputRequiredError',
         reason: 'too_large'
       })
-      expect(failure(tooLarge)?.message).toContain('The listed definition of big_schema')
+      expect(failure(tooLarge)?.message).toContain('The definition of big_schema')
       // The call was never sent, so no pause exists that could not be persisted.
       expect(tight.calls()).toHaveLength(0)
 
@@ -991,7 +919,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const measured = makeHarness()
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(measured.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(measured.layer))
       )
 
       const answer = yield* Schema.decodeUnknownEffect(
@@ -1013,7 +941,7 @@ describe('MCP form elicitation (MRTR)', () => {
       expect(totalBytes).toBeGreaterThan(bound)
 
       const fits = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(
+        yield* callOnce(
           callInput({ elicitation: { form: true, maxInputRequiredBytes: bound } })
         ).pipe(Effect.provide(makeHarness().layer))
       )
@@ -1027,7 +955,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       const corrupted = McpInputRequired.make({
@@ -1039,7 +967,7 @@ describe('MCP form elicitation (MRTR)', () => {
       })
 
       const exit = yield* Effect.exit(
-        resumeRemoteMcpServerToolCall({
+        resumeOnce({
           ...callInput(),
           inputRequired: corrupted,
           responses: confirmed
@@ -1057,7 +985,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable({
+        yield* callOnce({
           ...callInput(),
           params: { invoiceId: 'INV-1', note: { b: 1, a: 2 } }
         }).pipe(Effect.provide(harness.layer))
@@ -1070,7 +998,7 @@ describe('MCP form elicitation (MRTR)', () => {
 
       for (const call of mismatched) {
         const exit = yield* Effect.exit(
-          resumeRemoteMcpServerToolCall({
+          resumeOnce({
             ...callInput(),
             ...call,
             inputRequired: pending,
@@ -1088,7 +1016,7 @@ describe('MCP form elicitation (MRTR)', () => {
 
       // Key order does not matter: the digest is over canonical JSON.
       const result = expectComplete(
-        yield* resumeRemoteMcpServerToolCall({
+        yield* resumeOnce({
           ...callInput(),
           params: { note: { a: 2, b: 1 }, invoiceId: 'INV-1' },
           inputRequired: pending,
@@ -1323,11 +1251,11 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       const exit = yield* Effect.exit(
-        resumeRemoteMcpServerToolCall({
+        resumeOnce({
           ...callInput(),
           inputRequired: pending,
           responses: { form: { action: 'accept', content: { copies: 4 } } }
@@ -1339,61 +1267,57 @@ describe('MCP form elicitation (MRTR)', () => {
     })
   )
 
-  it.effect('validates the raw input_required envelope, not the SDK normalised one', () =>
-    Effect.gen(function* () {
-      const form = formRequest({ message: 'Sure?', requestedSchema: confirmationSchema })
+  it.effect(
+    'refuses an input_required envelope that is not one, whatever part of it is right',
+    () =>
+      Effect.gen(function* () {
+        const form = formRequest({ message: 'Sure?', requestedSchema: confirmationSchema })
 
-      const corrupted: ReadonlyArray<unknown> = [
-        // The SDK would drop the state: the resume would lose it.
-        { resultType: 'input_required', inputRequests: { confirmation: form }, requestState: 123 },
-        // The SDK would turn the requests into {}: a load-shedding pause.
-        { resultType: 'input_required', inputRequests: 'garbage', requestState: 'opaque' },
-        { resultType: 'input_required', inputRequests: [form], requestState: 'opaque' },
-        { resultType: 'input_required', inputRequests: null, requestState: 'opaque' }
-      ]
+        const corrupted: ReadonlyArray<unknown> = [
+          {
+            resultType: 'input_required',
+            inputRequests: { confirmation: form },
+            requestState: 123
+          },
+          { resultType: 'input_required', inputRequests: 'garbage', requestState: 'opaque' },
+          { resultType: 'input_required', inputRequests: [form], requestState: 'opaque' },
+          { resultType: 'input_required', inputRequests: null, requestState: 'opaque' }
+        ]
 
-      for (const raw of corrupted) {
-        const harness = makeHarness(() => raw)
+        for (const raw of corrupted) {
+          const harness = makeHarness(() => raw)
 
-        const exit = yield* Effect.exit(
-          callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
-        )
+          const exit = yield* Effect.exit(callOnce(callInput()).pipe(Effect.provide(harness.layer)))
 
-        expect(failure(exit), JSON.stringify(raw)).toMatchObject({
-          _tag: 'McpInputRequiredError',
-          reason: 'malformed'
-        })
-      }
+          expect(failure(exit), JSON.stringify(raw)).toMatchObject(invalidAnswer)
+        }
 
-      // A well-formed raw pause still decodes, with its state.
-      const harness = makeHarness(() => ({
-        resultType: 'input_required',
-        inputRequests: { confirmation: form },
-        requestState: 'opaque'
-      }))
+        // A well-formed raw pause still decodes, with its state.
+        const harness = makeHarness(() => ({
+          resultType: 'input_required',
+          inputRequests: { confirmation: form },
+          requestState: 'opaque'
+        }))
 
-      expect(
-        expectInputRequired(
-          yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
-        ).requestState
-      ).toBe('opaque')
-    })
+        expect(
+          expectInputRequired(yield* callOnce(callInput()).pipe(Effect.provide(harness.layer)))
+            .requestState
+        ).toBe('opaque')
+      })
   )
 
-  it.effect('keeps only the response with the call id (SSE and JSON batches)', () =>
+  it.effect('takes the answer to its own request and no other', () =>
     Effect.gen(function* () {
       const form = formRequest({ message: 'Sure?', requestedSchema: confirmationSchema })
 
-      const pause = (requestState: unknown) => ({
-        resultType: 'input_required',
-        inputRequests: { confirmation: form },
-        requestState
-      })
-
-      const response = (id: string | number | undefined, result: unknown) => ({
+      const response = (id: string | number | undefined, requestState: unknown) => ({
         jsonrpc: '2.0',
         id,
-        result
+        result: {
+          resultType: 'input_required',
+          inputRequests: { confirmation: form },
+          requestState
+        }
       })
 
       const notification = {
@@ -1408,109 +1332,31 @@ describe('MCP form elicitation (MRTR)', () => {
           { headers: { 'content-type': 'text/event-stream' } }
         )
 
-      // Around the matching response: a notification, an unrelated id, the listing's id (0),
-      // a duplicate of the call id, and a late unrelated response. Each holds a malformed
-      // pause that would fail the call if it were taken.
-      const answers: ReadonlyArray<CallAnswer> = [
-        id =>
-          sse([
-            notification,
-            response('unrelated', pause(1)),
-            response(0, pause(2)),
-            response(id, pause('right')),
-            response(id, pause(3)),
-            response('late', pause(4))
-          ]),
-        id =>
-          Response.json([
-            response('unrelated', pause(1)),
-            response(id, pause('right')),
-            response('late', pause(4))
-          ])
-      ]
+      const answered = (answer: CallAnswer) =>
+        callOnce(callInput()).pipe(Effect.provide(makeHarness(undefined, answer).layer))
 
-      for (const answer of answers) {
-        const harness = makeHarness(undefined, answer)
-
-        const pending = expectInputRequired(
-          yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
-        )
-
-        expect(pending.requestState).toBe('right')
-      }
-
-      // Nothing with the call id: fails closed.
-      const unanswered = makeHarness(undefined, id =>
-        sse([response('unrelated', pause('wrong')), response(id, pause(5))])
-      )
-
-      expect(
-        failure(
-          yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(unanswered.layer))
-          )
-        )
-      ).toMatchObject({ _tag: 'McpInputRequiredError', reason: 'malformed' })
-    })
-  )
-
-  it.effect('takes the response the SDK matches by coerced id, refusing a different id type', () =>
-    Effect.gen(function* () {
-      const form = formRequest({ message: 'Sure?', requestedSchema: confirmationSchema })
-
-      const pause = (requestState: unknown) => ({
-        resultType: 'input_required',
-        inputRequests: { confirmation: form },
-        requestState
-      })
-
-      const batchAnswer =
-        (first: (id: string | number | undefined) => unknown): CallAnswer =>
-        id =>
-          Response.json([
-            { jsonrpc: '2.0', id: first(id), result: pause(1) },
-            { jsonrpc: '2.0', id, result: pause('valid') }
-          ])
-
-      // The SDK dispatches by Number(id): it resolves the call with the first entry ("1" for 1),
-      // whose pause is malformed. Taking the second entry would decode a pause the SDK never used.
-      const stringId = makeHarness(
-        undefined,
-        batchAnswer(id => String(id))
-      )
-
-      expect(
-        failure(
-          yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(stringId.layer))
-          )
-        )
-      ).toMatchObject({ _tag: 'McpInputRequiredError', reason: 'malformed' })
-
-      // A matched id of another type, even with a valid pause, is refused.
-      const onlyString = makeHarness(undefined, id =>
-        Response.json({ jsonrpc: '2.0', id: String(id), result: pause('valid') })
-      )
-
-      expect(
-        failure(
-          yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(onlyString.layer))
-          )
-        )
-      ).toMatchObject({ _tag: 'McpInputRequiredError', reason: 'malformed' })
-
-      // An exact id after an unrelated one still works.
-      const exact = makeHarness(
-        undefined,
-        batchAnswer(() => 'unrelated')
-      )
-
+      // What comes before the answer is no answer, and what comes after it is not read.
       expect(
         expectInputRequired(
-          yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(exact.layer))
+          yield* answered(id =>
+            sse([notification, response(id, 'right'), response(id, 3), response('late', 4)])
+          )
         ).requestState
-      ).toBe('valid')
+      ).toBe('right')
+
+      // The answer to another request, an id of another type, and a batch (removed in 2025-06-18).
+      const refused: ReadonlyArray<CallAnswer> = [
+        id => sse([response('unrelated', 'wrong'), response(id, 'right')]),
+        id => Response.json(response(String(id), 'right')),
+        id => Response.json([response(id, 'right')])
+      ]
+
+      for (const answer of refused) {
+        expect(failure(yield* Effect.exit(answered(answer)))).toMatchObject({
+          _tag: 'McpClientError',
+          reason: { _tag: 'ProtocolError' }
+        })
+      }
     })
   )
 
@@ -1534,7 +1380,7 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       expect(pending.elicitations.map(form => form.key)).toEqual(['__proto__'])
@@ -1546,7 +1392,7 @@ describe('MCP form elicitation (MRTR)', () => {
         ])
       )
 
-      yield* resumeRemoteMcpServerToolCall({
+      yield* resumeOnce({
         ...callInput(),
         inputRequired: pending,
         responses
@@ -1567,9 +1413,7 @@ describe('MCP form elicitation (MRTR)', () => {
         })
       )
 
-      const exit = yield* Effect.exit(
-        callRemoteMcpServerToolResumable(callInput({})).pipe(Effect.provide(harness.layer))
-      )
+      const exit = yield* Effect.exit(callOnce(callInput({})).pipe(Effect.provide(harness.layer)))
 
       expect(failure(exit)).toMatchObject({
         _tag: 'McpInputRequiredError',
@@ -1590,9 +1434,9 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       const tooLarge = yield* Effect.exit(
-        callRemoteMcpServerToolResumable(
-          callInput({ elicitation: { form: true, maxInputRequiredBytes: 1_024 } })
-        ).pipe(Effect.provide(oversized.layer))
+        callOnce(callInput({ elicitation: { form: true, maxInputRequiredBytes: 1_024 } })).pipe(
+          Effect.provide(oversized.layer)
+        )
       )
 
       expect(failure(tooLarge)).toMatchObject({
@@ -1610,11 +1454,7 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       expect(
-        failure(
-          yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(defaultBound.layer))
-          )
-        )
+        failure(yield* Effect.exit(callOnce(callInput()).pipe(Effect.provide(defaultBound.layer))))
       ).toMatchObject({ reason: 'too_large' })
 
       const crowded = makeHarness(() =>
@@ -1629,11 +1469,7 @@ describe('MCP form elicitation (MRTR)', () => {
       )
 
       expect(
-        failure(
-          yield* Effect.exit(
-            callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(crowded.layer))
-          )
-        )
+        failure(yield* Effect.exit(callOnce(callInput()).pipe(Effect.provide(crowded.layer))))
       ).toMatchObject({ reason: 'too_large' })
     })
   )
@@ -1643,7 +1479,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const exit = yield* Effect.exit(
-        callRemoteMcpServerToolResumable({
+        callOnce({
           ...callInput({}),
           mcpToolName: capabilityTool.name,
           params: {}
@@ -1663,7 +1499,7 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const pending = expectInputRequired(
-        yield* callRemoteMcpServerToolResumable(callInput()).pipe(Effect.provide(harness.layer))
+        yield* callOnce(callInput()).pipe(Effect.provide(harness.layer))
       )
 
       const invalid: ReadonlyArray<McpElicitationResponses> = [
@@ -1679,7 +1515,7 @@ describe('MCP form elicitation (MRTR)', () => {
 
       for (const responses of invalid) {
         const exit = yield* Effect.exit(
-          resumeRemoteMcpServerToolCall({ ...callInput(), inputRequired: pending, responses }).pipe(
+          resumeOnce({ ...callInput(), inputRequired: pending, responses }).pipe(
             Effect.provide(harness.layer)
           )
         )
@@ -1697,8 +1533,8 @@ describe('MCP form elicitation (MRTR)', () => {
       const harness = makeHarness()
 
       const exit = yield* Effect.exit(
-        resumeRemoteMcpServerToolCall({
-          ...callInput(legacyOptions(optedIn)),
+        resumeOnce({
+          ...callInput(),
           inputRequired: McpInputRequired.make({
             elicitations: [],
             requestState: 'opaque',
@@ -1706,7 +1542,7 @@ describe('MCP form elicitation (MRTR)', () => {
             argumentsDigest: yield* mcpArgumentsDigest(callInput().params)
           }),
           responses: {}
-        }).pipe(Effect.provide(harness.layer))
+        }).pipe(Effect.provide(beforeDiscovery(harness.layer)))
       )
 
       expect(failure(exit)).toMatchObject({

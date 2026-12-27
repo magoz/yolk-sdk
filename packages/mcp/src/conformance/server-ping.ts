@@ -12,6 +12,6 @@ import { legacyServerPingListingExchanges, mcpSyntheticFixture } from './synthet
 export const mcpServerPingLegacyFixture: WireFixture = mcpSyntheticFixture({
   caseId: 'mcp.legacy.server-ping',
   era: 'legacy',
-  note: 'MCP 2025-11-25 basic/utilities/ping, basic/transports (Sending Messages to the Server, items 3, 4 and 6), basic/lifecycle (Initialization): the initialize SSE answer carries a ping request before its response; the client answers it with an empty result on a POST carrying the session, accepted with 202 and no body, then completes the handshake and the listing.',
+  note: 'MCP 2025-11-25 basic/utilities/ping, basic/transports (Sending Messages to the Server, items 3, 4 and 6), basic/lifecycle (Initialization): the initialize SSE answer carries a ping request before its response; the client answers it with an empty result on a POST carrying the session, accepted with 202 and no body, then reads on, completes the handshake and the listing.',
   exchanges: legacyServerPingListingExchanges()
 })

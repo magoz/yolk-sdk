@@ -120,8 +120,7 @@ const recorded = {
   legacyDiscover: exchangeOf(legacyEra, 0),
   legacyInitialize: exchangeOf(legacyEra, 1),
   legacyInitialized: exchangeOf(legacyEra, 2),
-  legacyGet: exchangeOf(legacyEra, 3),
-  legacyList: exchangeOf(legacyEra, 4),
+  legacyList: exchangeOf(legacyEra, 3),
   // The last exchange is the DELETE that ends the session.
   legacyCallRead: exchangeOf('mcp.tools.call-read.legacy.synthetic', -2),
   legacyEnd: exchangeOf('mcp.legacy.session.legacy.synthetic', -1),
@@ -133,8 +132,7 @@ const recorded = {
   figmaDiscover: exchangeOf('mcp.negotiation.era.figma.synthetic', 0),
   figmaInitialize: exchangeOf('mcp.negotiation.era.figma.synthetic', 1),
   figmaInitialized: exchangeOf('mcp.negotiation.era.figma.synthetic', 2),
-  figmaGet: exchangeOf('mcp.negotiation.era.figma.synthetic', 3),
-  figmaList: exchangeOf('mcp.negotiation.era.figma.synthetic', 4),
+  figmaList: exchangeOf('mcp.negotiation.era.figma.synthetic', 3),
   figmaEnd: exchangeOf('mcp.legacy.session.figma.synthetic', -1)
 }
 
@@ -273,7 +271,7 @@ const controlPlaneText = async (emulator: McpEmulator) => {
 }
 
 describe('manifest', () => {
-  it('one RPC row per recorded method of each profile, plus the GET and DELETE rows; no writes', () => {
+  it('one RPC row per recorded method of each profile, plus the DELETE rows; no writes', () => {
     expect(mcpEmulatorRoutes.map(route => `${route.method} ${route.path}`)).toEqual([
       `RPC ${row(modernUrl, 'server/discover')}`,
       `RPC ${row(modernUrl, 'tools/list')}`,
@@ -284,7 +282,6 @@ describe('manifest', () => {
       `RPC ${row(legacyUrl, 'tools/list')}`,
       `RPC ${row(legacyUrl, 'tools/call')}`,
       `RPC ${row(legacyUrl, 'response:ping')}`,
-      `GET ${legacyUrl}`,
       `DELETE ${row(legacyUrl, 'session-end')}`,
       `RPC ${row(afloatUrl, 'server/discover')}`,
       `RPC ${row(afloatUrl, 'tools/list')}`,
@@ -294,7 +291,6 @@ describe('manifest', () => {
       `RPC ${row(figmaUrl, 'notifications/initialized')}`,
       `RPC ${row(figmaUrl, 'tools/list')}`,
       `RPC ${row(figmaUrl, 'tools/call')}`,
-      `GET ${figmaUrl}`,
       `DELETE ${row(figmaUrl, 'session-end')}`
     ])
 
@@ -326,7 +322,6 @@ describe('manifest', () => {
       ...ids.filter(id => id !== 'mcp.modern.stateless'),
       'mcp.legacy.server-ping'
     ])
-    expect(caseIdsOf(`${legacyUrl}`)).toEqual([...listingCases, 'mcp.legacy.server-ping'])
     // Every legacy operation that holds a session ends it, so every case with a handshake.
     expect(caseIdsOf(row(legacyUrl, 'session-end'))).toEqual([
       ...listingCases,
@@ -355,7 +350,6 @@ describe('manifest', () => {
     expect(caseIdsOf(row(figmaUrl, 'server/discover'))).toEqual(
       ids.filter(id => id !== 'mcp.modern.stateless')
     )
-    expect(caseIdsOf(figmaUrl)).toEqual(listingCases)
     expect(caseIdsOf(row(figmaUrl, 'session-end'))).toEqual(listingCases)
     expect(caseIdsOf(row(figmaUrl, 'tools/call'))).toEqual([
       'mcp.tools.call-read',
@@ -371,7 +365,7 @@ describe('manifest', () => {
 
       const counts = emulator.coverage().routes.map(route => route.requests)
 
-      expect(counts).toEqual([1, 1, ...Array<number>(19).fill(0)])
+      expect(counts).toEqual([1, 1, ...Array<number>(17).fill(0)])
 
       const served = await emulator
         .fetch(new Request(`${mcpEmulatorOrigin}/_emulate/coverage`))
@@ -668,10 +662,7 @@ describe('latitude', () => {
 
       expect(answer.status).toBe(200)
       expect(await answer.text()).toBe(
-        recordedText(recorded.modernDiscover).replace(
-          '"id":"server-discover-probe-1"',
-          '"id":"synthetic-probe"'
-        )
+        recordedText(recorded.modernDiscover).replace('"id":1', '"id":"synthetic-probe"')
       )
     })
   })
@@ -747,12 +738,12 @@ const refusals: ReadonlyArray<Refusal> = [
     reason: 'the mcp-protocol-version header must be the recorded value, or absent where none is'
   },
   {
-    name: 'a DELETE accepting a media type (neither absent nor the fetch default */*)',
+    name: 'a DELETE accepting other media types than recorded',
     request: async emulator =>
       onSession(recorded.legacyEnd, await handshake(emulator), {
         headers: { accept: 'application/json' }
       }),
-    reason: 'the accept header must be absent, as recorded, or the fetch default */*'
+    reason: 'the accept header must be the recorded value, or absent where none is'
   },
   {
     name: 'a DELETE with a body',
@@ -762,7 +753,7 @@ const refusals: ReadonlyArray<Refusal> = [
   },
   {
     name: 'a GET on the modern profile',
-    request: () => requestFor(recorded.legacyGet, { url: modernUrl }),
+    request: () => requestFor(recorded.modernDiscover, { method: 'GET', body: undefined }),
     reason: noRoute
   },
   {
@@ -801,11 +792,10 @@ const refusals: ReadonlyArray<Refusal> = [
     reason: 'an unrecognisable Authorization header is not emulated'
   },
   {
-    // The Figma profile records `GET /mcp` on its own origin only.
     name: 'a GET on the Afloat profile',
     request: () =>
       requestFor(recorded.afloatDiscover, { method: 'GET', body: undefined, bearer: afloatToken }),
-    reason: 'this route is recorded on https://mcp.figma.com only'
+    reason: noRoute
   },
   {
     name: 'a cursor on the Afloat listing',
@@ -976,14 +966,6 @@ const refusals: ReadonlyArray<Refusal> = [
       requestFor(recorded.modernCallRead, { headers: { 'mcp-param-note-id': 'note-0001' } }),
     reason: 'an mcp-* header no recording carries is not emulated'
   },
-  {
-    name: 'another mcp-* header on the standing GET',
-    request: async emulator =>
-      onSession(recorded.legacyGet, await handshake(emulator), {
-        headers: { 'mcp-extra': '1' }
-      }),
-    reason: 'an mcp-* header no recording carries is not emulated'
-  },
   ...[
     `{"jsonrpc":"2.0","id":1,"id":2,"method":"tools/list","params":${JSON.stringify(bodyWith(recorded.modernList, {})['params'])}}`,
     `{"jsonrpc":"2.0","\\u0069d":1,"id":2,"method":"tools/list","params":${JSON.stringify(bodyWith(recorded.modernList, {})['params'])}}`
@@ -1133,24 +1115,17 @@ const refusals: ReadonlyArray<Refusal> = [
     reason: 'notifications/initialized on no initializing session of this emulator is not emulated'
   },
   {
-    name: 'a GET before notifications/initialized',
+    // No recording holds one: the client opens no standing stream.
+    name: 'a GET on a ready legacy session',
     request: async emulator =>
-      onSession(recorded.legacyGet, await handshake(emulator, 'initializing')),
-    reason: 'a request on no ready session of this emulator is not emulated'
+      onSession(recorded.legacyList, await handshake(emulator), { method: 'GET', body: undefined }),
+    reason: noRoute
   },
   {
-    name: 'a GET with last-event-id (resumption)',
+    name: 'another mcp-* header on the DELETE',
     request: async emulator =>
-      onSession(recorded.legacyGet, await handshake(emulator), {
-        headers: { 'last-event-id': 'evt-1' }
-      }),
-    reason: 'the last-event-id header must be the recorded value, or absent where none is'
-  },
-  {
-    name: 'a GET with a body-less query',
-    request: async emulator =>
-      onSession(recorded.legacyGet, await handshake(emulator), { url: `${legacyUrl}?resume=1` }),
-    reason: 'query parameters are not emulated'
+      onSession(recorded.legacyEnd, await handshake(emulator), { headers: { 'mcp-extra': '1' } }),
+    reason: 'an mcp-* header no recording carries is not emulated'
   },
   {
     name: 'a client-sent response on a legacy session awaiting no server ping',
@@ -1709,13 +1684,13 @@ describe('legacy sessions', () => {
     })
   })
 
-  it('a ready session answers tools/list, tools/call, and the standing GET with its own id', async () => {
+  it('a ready session answers tools/list and tools/call with its own id', async () => {
     await withEmulator({}, async emulator => {
       const first = await handshake(emulator)
       const second = await handshake(emulator)
 
       for (const session of [first, second]) {
-        for (const exchange of [recorded.legacyList, recorded.legacyCallRead, recorded.legacyGet]) {
+        for (const exchange of [recorded.legacyList, recorded.legacyCallRead]) {
           const answer = await emulator.fetch(onSession(exchange, session))
 
           expect(answer.status).toBe(exchange.response.status)
@@ -1729,33 +1704,29 @@ describe('legacy sessions', () => {
   })
 
   it('a DELETE ends a ready session with the recorded 200: later requests on it are refused', async () => {
-    for (const accept of [undefined, '*/*']) {
-      await withEmulator({}, async emulator => {
-        const ended = await handshake(emulator)
-        const kept = await handshake(emulator)
+    await withEmulator({}, async emulator => {
+      const ended = await handshake(emulator)
+      const kept = await handshake(emulator)
 
-        const answer = await emulator.fetch(
-          onSession(recorded.legacyEnd, ended, { headers: { accept } })
-        )
+      const answer = await emulator.fetch(onSession(recorded.legacyEnd, ended))
 
-        expect(answer.status).toBe(200)
-        expect(responseHeaders(answer)).toEqual(recorded.legacyEnd.response.headers)
-        expect(await answer.text()).toBe('')
-        expect(emulator.ledger.entries().at(-1)).toMatchObject({
-          method: 'DELETE',
-          route: row(legacyUrl, 'session-end'),
-          headers: { 'mcp-session-id': ended },
-          status: 200
-        })
-        expect(emulator.snapshot().sessions).toEqual([{ id: kept, phase: 'ready' }])
-
-        for (const exchange of [recorded.legacyList, recorded.legacyGet, recorded.legacyEnd]) {
-          expect((await emulator.fetch(onSession(exchange, ended))).status).toBe(400)
-        }
-
-        expect((await emulator.fetch(onSession(recorded.legacyList, kept))).status).toBe(200)
+      expect(answer.status).toBe(200)
+      expect(responseHeaders(answer)).toEqual(recorded.legacyEnd.response.headers)
+      expect(await answer.text()).toBe('')
+      expect(emulator.ledger.entries().at(-1)).toMatchObject({
+        method: 'DELETE',
+        route: row(legacyUrl, 'session-end'),
+        headers: { 'mcp-session-id': ended },
+        status: 200
       })
-    }
+      expect(emulator.snapshot().sessions).toEqual([{ id: kept, phase: 'ready' }])
+
+      for (const exchange of [recorded.legacyList, recorded.legacyEnd]) {
+        expect((await emulator.fetch(onSession(exchange, ended))).status).toBe(400)
+      }
+
+      expect((await emulator.fetch(onSession(recorded.legacyList, kept))).status).toBe(200)
+    })
   })
 
   it('a faulted or truncated DELETE ends nothing; the drill answers 500 and ends nothing', async () => {
@@ -2233,7 +2204,7 @@ describe('the Figma profile: legacy sessions bound to their profile', () => {
     return session
   }
 
-  it('mints sessions marked figma that answer the listing and the standing GET', async () => {
+  it('mints sessions marked figma that answer the listing', async () => {
     await withEmulator({}, async emulator => {
       const session = await figmaHandshake(emulator)
 
@@ -2245,7 +2216,6 @@ describe('the Figma profile: legacy sessions bound to their profile', () => {
 
       expect(listed.status).toBe(200)
       expect(await listed.text()).toContain('"use_figma"')
-      expect((await emulator.fetch(onSession(recorded.figmaGet, session))).status).toBe(405)
     })
   })
 
@@ -2256,8 +2226,7 @@ describe('the Figma profile: legacy sessions bound to their profile', () => {
 
       for (const request of [
         onSession(recorded.legacyList, figmaSession),
-        onSession(recorded.figmaList, legacySession),
-        onSession(recorded.figmaGet, legacySession)
+        onSession(recorded.figmaList, legacySession)
       ]) {
         const answer = await emulator.fetch(request)
 

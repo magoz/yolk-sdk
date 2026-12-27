@@ -59,8 +59,8 @@ Fix:
 - Do not rely on root dev dependencies.
 - Re-run `pnpm install`, build, smoke, and checks.
 
-Example found during setup: `@yolk-sdk/mcp/client/node` needed `@effect/platform-node` as a
-dependency.
+Example found during setup: a Node subpath of `@yolk-sdk/mcp` (since removed) needed
+`@effect/platform-node` as a dependency.
 
 ## `pnpm tsc` sees stale `.next` errors
 

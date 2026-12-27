@@ -1,17 +1,9 @@
 # @yolk-sdk/mcp
 
-MCP v2 (`2026-07-28`) client/server/protocol APIs, Effect/Yolk adapters, legacy compatibility, and
-experimental conformance cases.
+MCP tools for Yolk agents, over Effect's own MCP client and server (`effect/ai`): what Yolk adds to
+those two, and nothing they already do. Speaks `2026-07-28` and the versions before it.
 
 The root export is intentionally empty. Import APIs from explicit subpaths.
-
-## Tool schema admission
-
-Yolk's `tools/list` adapter admits `inputSchema` as the object arm of `@yolk-sdk/agent/protocol`'s
-`ToolJsonSchema`. This is plain finite JSON-data representation admission, not JSON Schema
-meta-validation. Boolean roots fail in the typed `McpError` validation channel; omitted schemas
-still default to `{ type: 'object', additionalProperties: true }`. Tool arguments/results remain
-opaque until their execution/provider boundary.
 
 ## Install
 
@@ -23,145 +15,184 @@ Running the experimental `@yolk-sdk/mcp/conformance` cases? Also add `@yolk-sdk/
 (usually as a dev dependency); the examples import `@yolk-sdk/conformance/*` subpaths directly.
 
 Canary APIs are unstable. Keep all `@yolk-sdk/*` packages on the same version. Install the peer
-`effect` `~4.2.0` (tested on 4.2.2) in host code. Published package metadata requires Node.js 22+;
-`client/node` and `server/node` are Node-only. `client/node` imports `@effect/platform-node`, an
-optional peer (`~4.2.0`): add it at the same version as `effect` when you use it.
+`effect` `~4.2.0` (tested on 4.2.2) in host code. Effect marks its MCP client experimental, so a
+minor of Effect can change what this package builds on. Published package metadata requires Node.js
+22+.
 
 ## Subpaths
 
-| Subpath                     | Purpose                                                                |
-| --------------------------- | ---------------------------------------------------------------------- |
-| `@yolk-sdk/mcp/client`      | Official full-core client plus Effect/Yolk list and call helpers       |
-| `@yolk-sdk/mcp/client/node` | Official stdio client transport plus NodeServices convenience wrappers |
-| `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and fixtures        |
-| `@yolk-sdk/mcp/core`        | Official MCP v2 wire schemas                                           |
-| `@yolk-sdk/mcp/protocol`    | Yolk JSON-RPC/MCP adapter helpers                                      |
-| `@yolk-sdk/mcp/server`      | Official full-core server plus Yolk tool-only server primitives        |
-| `@yolk-sdk/mcp/server/node` | Official dual-era stdio server entrypoint                              |
+| Subpath                     | Purpose                                                         |
+| --------------------------- | --------------------------------------------------------------- |
+| `@yolk-sdk/mcp/client`      | Connect to remote servers, call their tools, pause and resume   |
+| `@yolk-sdk/mcp/server`      | Yolk tools on Effect's MCP server, and an HTTP host per request |
+| `@yolk-sdk/mcp/protocol`    | Tool and result adapters alone, for a client of your own        |
+| `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and fixtures |
 
-Use `core` for the official full MCP wire-schema surface. Use `protocol` only for Yolk adapters and
-legacy JSON-RPC helpers; it is not a replacement for the full-core APIs.
+Everything else of MCP comes from `effect/ai`: resources, prompts, skills, stdio.
 
-Yolk JSON-RPC initialize and tools/call construction uses Schema owners on both
-`@yolk-sdk/mcp/client` and `@yolk-sdk/mcp/protocol` (same `protocol.ts`; no new export subpath):
+## Connect and list
 
-| Symbol                    | Role                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `InitializeClientInfo`    | `{ name, version }`                                                            |
-| `InitializeParams`        | `{ protocolVersion, capabilities, clientInfo }`                                |
-| `InitializedNotification` | `{ jsonrpc: '2.0', method: 'notifications/initialized' }` (no `id` / `params`) |
-| `ToolsCallParams`         | `{ name, arguments? }`                                                         |
-
-Prefer those Schema owners for new construction. Compatibility constructors `makeJsonRpcRequest`,
-`makeInitializeParams`, and `makeInitializedNotification` remain and build through the schemas.
-`makeJsonRpcRequest` still omits `params` when `undefined`.
-
-## Imports
+`layerMcpHttp` (or `connectMcp`, the same as an Effect) gives Effect's `McpClient` over Streamable
+HTTP, in the version the server speaks:
 
 ```ts
-import { Client } from '@yolk-sdk/mcp/client'
-import { listLocalMcpServerToolsNode } from '@yolk-sdk/mcp/client/node'
-import * as McpCore from '@yolk-sdk/mcp/core'
-import { McpServer } from '@yolk-sdk/mcp/server'
-import { serveStdio } from '@yolk-sdk/mcp/server/node'
-```
-
-## Use the full MCP v2 client
-
-The official client surface supports tools, resources, prompts, completions, MRTR, response caching,
-subscriptions, OAuth helpers, and legacy negotiation.
-
-```ts
-import { Client, StreamableHTTPClientTransport } from '@yolk-sdk/mcp/client'
-
-const client = new Client(
-  { name: 'my-app', version: '1.0.0' },
-  { versionNegotiation: { mode: 'auto' } }
-)
-
-await client.connect(new StreamableHTTPClientTransport(new URL('https://example.com/mcp')))
-
-const { tools } = await client.listTools()
-```
-
-`mode: 'auto'` prefers stateless MCP `2026-07-28` and falls back to an initialize-based server. Pin
-`{ pin: '2026-07-28' }` for modern-only behavior. The upstream `Client` default remains legacy for
-compatibility.
-
-## Use Effect/Yolk tool adapters
-
-The high-level remote helpers use the official v2 client over an Effect `HttpClient` bridge. They
-negotiate modern MCP automatically, aggregate paginated tool lists, honor v2 routing headers and
-cache hints, and fall back to legacy servers. Discovered tools preserve provider `title`,
-`inputSchema`, `outputSchema`, and `annotations` metadata. Adapted tools are typed
-([ADR 0013](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0013-typed-tool-results.md)):
-`ToolDef.outputSchema` is `{ value, files }` (`value` the server's `outputSchema`, unknown without
-one) and a successful call's `structuredContent` is `{ value, files }`: `value` is the server's
-`structuredContent` (checked against the listed `outputSchema`, remote and local), else the text of
-its text blocks and embedded text resources parsed once when it is one JSON object or array, else
-the text (`resource_link` blocks never enter it); blobs, images and audio become file fields
-(`FileRef`, or `FileUnavailable` without a file store). The model still sees the server's content,
-unchanged for results without file blocks. Registrations of adapted tools set
-`decodeOutput: mcpToolOutputDecoder` (`resolveTools` checks every result with it and fails
-`output_validation_required` without it). Files are stored when the call runs, through the
-`ToolFileCapture` `resolveTools` provides to its registrations; a call outside one (a HITL route
-calling `resumeRemoteMcpServerToolCall`, a direct `callLocalMcpServerTool`) passes
-`fileCapture: makeToolFileCapture({ store })` from `@yolk-sdk/agent/tools` on its input, or every
-file is `FileUnavailable` (`no file store`) and the blob is lost. Pass `exposure` in the options (a
-`ToolExposure` value or `(tool, serverName) => ToolExposure`) to set code mode
-`callableBy`/`discovery` on the adapted definitions; `mcpToolToToolDef` takes the same option.
-
-```ts
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
+import { McpClient } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { listRemoteMcpServerTools } from '@yolk-sdk/mcp/client'
+import { layerMcpHttp, mcpToolHints, resolveMcpTools } from '@yolk-sdk/mcp/client'
 
-const tools = await Effect.runPromise(
-  listRemoteMcpServerTools({
-    name: 'docs',
-    type: 'remote',
-    url: 'https://example.com/mcp'
-  }).pipe(Effect.provide(FetchHttpClient.layer))
-)
+const docs = layerMcpHttp({
+  name: 'my-app',
+  version: '1.0.0',
+  url: 'https://example.com/mcp',
+  headers: { authorization: `Bearer ${token}` },
+  timeout: '30 seconds'
+}).pipe(Layer.provide(FetchHttpClient.layer))
+
+const listing = Effect.gen(function* () {
+  const client = yield* McpClient.McpClient
+  const tools = yield* client.listTools()
+
+  return yield* resolveMcpTools([{ serverName: 'docs', tools }])
+}).pipe(Effect.provide(docs))
 ```
 
-Use `McpClientOptions.sdk` for official client options such as capabilities, MRTR, and shared
-response caching. Set `McpClientOptions.configureClient` to register elicitation or sampling
-handlers before connection. Use a persistent official `Client` directly for long-lived subscriptions
-and progress streams.
+- It asks for `2026-07-28` (`server/discover`) and falls back to `initialize` by the rules of the
+  official client. A server may then answer `2025-11-25`, `2025-06-18` or `2025-03-26`, or name a
+  version of 2024, which is served as `2025-03-26`.
+- A session of an older server is ended with `DELETE` when the layer's scope closes. The
+  cancellation of a call that took too long and this `DELETE` take at most 2 s together, whatever
+  the server does. An interrupted call is over at once, and the server told of it meanwhile. Only
+  when the connection closes with it does closing wait for that message, 250 ms at most, as the HTTP
+  client may close next and drop it. The session is then left to expire.
+- An answer an older server breaks off, after numbering its events, is asked for again
+  (`last-event-id`), every half second at most.
+- When a server asks something while a tool runs (a `ping`), what it makes of the client's reply
+  never changes the result of the call.
+- The address must be `https:`. `allowHttpLocalhost: true` lets `http:` through to this computer.
+- `timeout` bounds connecting and listing (default 60 s). `maxMessageBytes` bounds one message
+  (default 16 MiB).
+- `resolveMcpTools` answers `{ serverName, tool, def }` per tool: `tool` is what calls take, `def`
+  what the agent gets. It fails when two tools end up with one name. `exposure` sets code mode's
+  `callableBy`, `discovery` and `loading`: a value, or a function of the tool.
+- `mcpToolHints(tool)` answers `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+  `openWorldHint` as the server sent them, `undefined` where it said nothing (or nothing valid).
+  Effect's own `tool.annotations` has the protocol's defaults in those places. Hints are the
+  server's claims: trust them as far as you trust the server.
 
-## Form elicitation for durable hosts (MRTR)
+A process that lives can keep one connection for many calls. A host that does not (a Worker, a
+workflow step) provides the layer around each operation.
+
+## Call a tool
+
+```ts
+import { callMcpTool } from '@yolk-sdk/mcp/client'
+
+const search = Effect.gen(function* () {
+  const client = yield* McpClient.McpClient
+
+  return yield* callMcpTool(client, {
+    server: 'docs',
+    tool: resolved.tool,
+    toolCallId: call.id,
+    arguments: call.params,
+    timeout: '30 seconds'
+  })
+}).pipe(Effect.provide(docs))
+```
+
+The outcome is `Complete`, with a Yolk `ToolResult`, or `InputRequired`, a paused call
+([below](#calls-that-pause-for-a-person)). How long it may take is `timeout`, which every call names
+(`'Infinity'` included). A tool that reports its own failure is a `Complete` result with `isError`.
+
+A failure is Effect's `McpClientError`; its `reason` says which:
+
+| Reason               | When                                                                              |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `HttpError`          | A status that is no success; `code` when the body was a JSON-RPC error            |
+| `ProtocolError`      | A JSON-RPC error, or an answer that is no JSON-RPC                                |
+| `ValidationError`    | An answer that breaks the protocol, or `structuredContent` that breaks its schema |
+| `TimeoutError`       | Over `timeout`                                                                    |
+| `TransportError`     | The connection failed, or ended before the answer                                 |
+| `LimitError`         | Over `maxMessageBytes`, or over the bound of streamed files                       |
+| `ClosedError`        | The connection is closed, or the session has expired                              |
+| `ConfigurationError` | An address that is refused, or two tools with one name                            |
+
+A pause Yolk cannot use is an `McpInputRequiredError`. A capability the server asks for (`-32021`)
+is an `McpClientCapabilityRequiredError`.
+
+### What a result holds
+
+A successful call's `structuredContent` is `{ value, files }`
+([ADR 0013](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0013-typed-tool-results.md)), which
+`ToolDef.outputSchema` declares:
+
+- `value` is the server's `structuredContent`, checked against the listed `outputSchema`; else the
+  text of its text blocks and embedded text resources, parsed once when it is one JSON object or
+  array; else the text. `resource_link` blocks never enter it. An `outputSchema` that cannot be read
+  is logged and the answer accepted: the tool has run.
+- `files` are its blobs, images and audio, each a `FileRef` `{ fileId, name, mimeType, size }` (blob
+  names come from the URI) or a `FileUnavailable` `{ unavailable, name, mimeType }`.
+
+The model sees the server's content: blob resources as file labels (never base64), images and audio
+as the server sent them, followed by their label once stored. Registrations of these tools set
+`decodeOutput: mcpToolOutputDecoder` (`resolveTools` fails `output_validation_required` without it).
+
+Files are stored while the call runs. Inside a `resolveTools` registration they go to the
+resolution's `files` store. A call made anywhere else (a route that resumes a call, a direct one)
+passes `fileCapture: makeToolFileCapture({ store })` (`@yolk-sdk/agent/tools`); without it every
+file is `FileUnavailable` (`no file store`), and the blob cannot be fetched again later. See
+[Move files between tools](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/integrations/files.mdx).
+
+### Large files
+
+Pass `files` (`McpResultFileSink`) to `callMcpTool` or `resumeMcpTool`, and an image's or audio's
+`data`, an embedded resource's `blob` or `text`, or a text block's `text`, of more than
+`minStreamedChars` bytes, is decoded into your storage as the answer arrives, never whole in memory
+([ADR 0021](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0021-streamed-mcp-result-files.md)).
+The rest of the answer is bounded by `maxInlineBytes`, over all the streams it comes in; an event
+that was cut and is sent again counts once. It takes a client of `layerMcpHttp` or `connectMcp`;
+with another client the answer is held whole.
+
+## Calls that pause for a person
 
 A server can pause a `tools/call` with an MCP `2026-07-28` `InputRequiredResult` (for example to
 confirm a destructive tool with a form). A durable host cannot block on a person inside a tool step,
 so Yolk returns the pause as data and resumes later, possibly in another process:
 
 ```ts
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
+import { McpClient } from 'effect/ai'
 import { makeToolFileCapture } from '@yolk-sdk/agent/tools'
 import {
-  callRemoteMcpServerToolResumable,
-  resumeRemoteMcpServerToolCall,
-  type McpClientOptions,
+  callMcpTool,
+  layerMcpHttp,
+  resumeMcpTool,
   type McpElicitationResponse,
   type McpElicitationResponses
 } from '@yolk-sdk/mcp/client'
 
-const options: McpClientOptions = { elicitation: { form: true } }
+// Declared to the server: it may ask with a form.
+const books = layerMcpHttp({
+  name: 'my-app',
+  version: '1.0.0',
+  url,
+  capabilities: { elicitation: { form: {} } }
+}).pipe(Layer.provide(httpClientLayer))
 
-// A resume runs outside `resolveTools`: pass a capture (`makeToolFileCapture({ store })` from
-// `@yolk-sdk/agent/tools`) or the resumed result's blobs are `FileUnavailable` and lost.
 const call = {
-  config,
-  mcpToolName: 'delete-invoice',
+  server: 'books',
   toolCallId: 'call_1',
-  params,
-  options,
+  arguments: params,
+  timeout: '30 seconds',
+  elicitation: { form: true },
+  // A resume runs outside `resolveTools`: without a capture its files are lost.
   fileCapture: makeToolFileCapture({ store })
-}
+} as const
 
 const step = Effect.gen(function* () {
-  const outcome = yield* callRemoteMcpServerToolResumable(call)
+  const client = yield* McpClient.McpClient
+  const outcome = yield* callMcpTool(client, { ...call, tool })
 
   if (outcome._tag === 'Complete') return outcome.result
 
@@ -174,167 +205,137 @@ const step = Effect.gen(function* () {
     outcome.inputRequired.elicitations.map(form => [form.key, decline])
   )
 
-  return yield* resumeRemoteMcpServerToolCall({
+  return yield* resumeMcpTool(client, {
     ...call,
+    toolName: tool.name,
     inputRequired: outcome.inputRequired,
     responses
   })
-})
+}).pipe(Effect.provide(books))
 ```
 
-- `elicitation: { form: true }` is the opt-in. Only then do the listing and the resumable call
-  functions declare `elicitation.form`, in the per-request `_meta` client capabilities of a modern
-  connection. Nothing declares it in a legacy `initialize`, and `callRemoteMcpServerTool` (which
-  cannot represent a pause) never declares it.
-- The outcome is `Complete` (a `ToolResult`) or `InputRequired` (`McpInputRequired`: Schema-decoded
-  form elicitations with `key`, `message` and `requestedSchema`, the opaque `requestState`, the
-  binding `mcpToolName` and `argumentsDigest`, and the listed tool definition `tool`).
-- The bound is 256 KiB of JSON by default (`elicitation.maxInputRequiredBytes`, a positive integer,
-  checked before connecting) plus 16 requests, applied to two parts separately. The server-provided
-  pause (the `InputRequiredResult` and the decoded pause without its tool definition) is checked
-  after the response body is buffered, so it bounds what is decoded and persisted, not what is
-  received. The listed tool definition is checked before the call: a tool whose definition alone
-  exceeds the bound fails `too_large` with nothing sent, so a pause the server already made is never
-  lost to the bound. A persisted pause is at most about twice the bound.
-- The resume is re-sent as a new request on a new connection with the same tool call (checked
-  against the pause's binding), the exact `requestState`, and the decisions (`accept` with
-  `content`, `decline`, `cancel`) as `inputResponses`. It lists nothing: it calls with the pause's
-  tool definition (for `x-mcp-header` mirroring) and checks the result against its `outputSchema`. A
-  carried definition that is not a valid MCP tool fails `malformed` before sending. Because the
-  definition is passed as `toolDefinition`, the official client does not re-list and retry after a
-  `HEADER_MISMATCH` (`-32020`): a server that changed the tool's `x-mcp-header` declarations since
-  the pause answers `McpError` (`cause: 'protocol'`). Decisions are checked before anything is sent
-  (type (integer vs number), `required`, `const`, `enum`, titled `oneOf`, `minLength`/`maxLength`,
-  `format` (email, uri, date, date-time), `minimum`/`maximum`, `items.enum`, titled `items.anyOf`,
-  `minItems`/`maxItems`); the server validates them again. The server may pause again.
-- The carried definition is `name`, `inputSchema` and `outputSchema`: the only `toolDefinition`
-  fields the pinned official client reads. `annotations`, `_meta` and `execution` (task support,
-  which its `2026-07-28` codec removes from listings) are not carried.
-- The pause is decoded from the raw `input_required` response as the server sent it: the response
-  the official client resolves the call with (the first whose id matches under the client's own
-  `Number(id)` coercion), captured at the transport before the client normalises it (it would drop a
-  non-string `requestState` and turn non-object `inputRequests` into `{}`). Such a response, or a
-  matched one whose id is not identical to the call's (`"1"` for `1`), fails `malformed`; other ids,
-  notifications and later duplicates are ignored.
+- A host opts in twice, for two things: `capabilities` on the connection tells the server that forms
+  can be shown, and `elicitation: { form: true }` on the call bounds the pause. An older server is
+  told nothing: its elicitation is a request to answer while the call is open, which a durable host
+  cannot do.
+- `InputRequired` holds `McpInputRequired`: the decoded forms with `key`, `message` and
+  `requestedSchema`, the opaque `requestState`, the binding `mcpToolName` and `argumentsDigest`, and
+  the listed tool (`name`, `inputSchema`, `outputSchema`).
+- The bound is 256 KiB of JSON by default (`elicitation.maxInputRequiredBytes`, a positive integer)
+  plus 16 requests, applied separately to what the server sent and to the listed tool. The tool is
+  checked before the call, so a pause is never lost to its bound: a tool that does not fit fails
+  `too_large` with nothing sent.
+- The resume sends the same call again, checked against the pause's binding, with the exact
+  `requestState` and the decisions (`accept` with `content`, `decline`, `cancel`). It lists nothing:
+  it calls with the pause's tool and checks the result against its `outputSchema`. A server that
+  changed the tool's `x-mcp-header` declarations since then answers an error; list and call anew.
+- Decisions are checked before anything is sent (type (integer vs number), `required`, `const`,
+  `enum`, titled `oneOf`, `minLength`/`maxLength`, `format` (email, uri, date, date-time),
+  `minimum`/`maximum`, `items.enum`, titled `items.anyOf`, `minItems`/`maxItems`); the server
+  validates them again. It may pause again.
 - Formats are syntax checks, all linear: `date`/`date-time` per RFC 3339 on the proleptic Gregorian
   calendar (years 0000-9999; second `60` only at `23:59:60` UTC after the offset); `uri` an absolute
-  RFC 3986 URI (scheme, then unreserved, sub-delims and the delimiters, other characters
-  percent-encoded; IP literals per the `IPv6address` grammar or `IPvFuture`; no WHATWG
-  normalisation); `email` a pragmatic mailbox: a dot-atom local part (RFC 5322 `atext` runs joined
-  by single dots, at most 64 characters; no quoted strings), `@`, and a hostname of at least two LDH
-  labels.
-- Typed failures: `McpInputRequiredError` (`malformed`, `too_large`, `unsupported_request` for URL
-  mode, sampling, roots or input without the opt-in, `invalid_responses`, `mismatched_resume`,
-  `unsupported_era`) and `McpClientCapabilityRequiredError` for MCP `-32021`.
-- Legacy-era elicitation (a server-initiated request answered while the call's stream is open) is
-  not supported; resuming against a legacy connection fails with `unsupported_era`.
+  RFC 3986 URI (no WHATWG normalisation); `email` a dot-atom local part, `@`, and a hostname of at
+  least two labels.
+- An answer that is no valid pause is a `ValidationError`. A valid one Yolk cannot use is an
+  `McpInputRequiredError`: `malformed` (a form that requires a field it does not have, a pause whose
+  tool is none), `too_large`, `unsupported_request` (URL mode, sampling, roots, or input without the
+  opt-in), `invalid_responses`, `mismatched_resume` (another tool or other arguments) and
+  `unsupported_era` (the server speaks `2026-07-28` no more).
 - In an agent session, a registration stores the pause and returns `makeInputRequiredToolResult`
   (`@yolk-sdk/agent/protocol`); a person answers through `makeInputReviewTool`
   (`@yolk-sdk/agent/tools`), whose host checks each answer with `toMcpInputResponses` and resumes
-  the pause once with `resumeRemoteMcpServerToolCall`. See
+  the pause once with `resumeMcpTool`. See
   [Finish calls that ask for input](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/integrations/mcp-tools.mdx#finish-calls-that-ask-for-input).
 
-### Files in tool results
+## Local servers over stdio
 
-A successful call's `structuredContent` is `{ value, files }`
-([ADR 0013](https://github.com/magoz/yolk-sdk/blob/main/docs/adr/0013-typed-tool-results.md)):
-embedded text resources go into `value` with the text blocks, and blobs, images and audio become
-`files`, each a `FileRef` `{ fileId, name, mimeType, size }` (blob names come from the URI) or a
-`FileUnavailable` `{ unavailable, name, mimeType }`. The model sees blob resources as file labels
-(never base64) and images and audio as the server sent them, followed by their label once stored.
+Yolk adds nothing to them. Use Effect's `McpClient.layerStdio` with the platform's process spawner,
+then `callMcpTool` as above. `layerStdio` takes the one version the server speaks (`protocol`), and
+`mcpToolHints` knows only what `layerMcpHttp` or `connectMcp` listed: over stdio it answers
+`undefined` for every hint. Give the child process its environment explicitly, and only run commands
+you trust.
 
-Files are stored while the call runs. Inside a `resolveTools` registration they go to the
-resolution's `files` store. A call made anywhere else (a HITL route resuming
-`resumeRemoteMcpServerToolCall`, a direct `callRemoteMcpServerTool` or `callLocalMcpServerTool`)
-passes `fileCapture: makeToolFileCapture({ store })` (`@yolk-sdk/agent/tools`); without it every
-file is `FileUnavailable` (`no file store`), and the blob cannot be fetched again later. See
-[Move files between tools](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/integrations/files.mdx).
+## Serve Yolk tools over MCP
 
-When adapting Yolk tools into an MCP server (`makeMcpToolServer`), an inline `FilePart` leaves as an
-embedded resource blob and a stored (or omitted) one as its label.
-
-## Connect to a local stdio server
-
-Node hosts can use the convenience wrappers from `client/node`:
+The server is Effect's: `McpServer` from `effect/ai` serves tools, skills, resources, prompts, stdio
+and HTTP. This package adds Yolk tools to it, and a host for one request at a time.
 
 ```ts
-import { Effect } from 'effect'
-import { listLocalMcpServerToolsNode } from '@yolk-sdk/mcp/client/node'
+import { Layer } from 'effect'
+import { McpServer } from 'effect/ai'
+import { handleMcpHttpRequest, mcpServerTools } from '@yolk-sdk/mcp/server'
 
-const tools = await Effect.runPromise(
-  listLocalMcpServerToolsNode(
+const respond = (request: Request) =>
+  handleMcpHttpRequest(
     {
-      name: 'local-tools',
-      type: 'local',
-      command: [process.execPath, './mcp-server.mjs'],
-      environment: {}
+      name: 'my-server',
+      version: '1.0.0',
+      registrations: Layer.mergeAll(
+        mcpServerTools({ tools }),
+        McpServer.skill({ uri: 'skill://refunds/SKILL.md', files }).pipe(Layer.orDie)
+      )
     },
-    { securityPolicy: { allowLocalServers: true, allowDevHttpLocalhost: false } }
+    request
   )
-)
 ```
 
-Local servers are disabled by default. The host must explicitly allow them, choose a trusted
-command, and provide the complete child environment; configured environment values do not extend the
-host environment.
+`handleMcpHttpRequest` is an Effect of a web `Response`, for hosts such as a Cloudflare Worker,
+where nothing may outlive a request and the tools depend on who asks:
 
-## Build a full MCP server
+- It answers `2026-07-28` and 2025-era clients, and keeps no session for either. Effect's own
+  `McpServer.layerHttpRequestScoped` serves `2026-07-28` only; this host stands in until it serves
+  the others too.
+- No tool outlives the Effect, so its requirements may come from a scoped request layer. An SSE
+  answer is read to its end first. A call that the client cancels (by closing its request) or the
+  host interrupts is interrupted, and its finalizers awaited.
+- A body over `maxRequestBodySize` (default 4 MiB) is answered `413`. A value that is no positive
+  whole number answers `500` and names itself.
+- A browser is let in from the request's own hostname, or from `allowedOriginHostnames`.
+- Discovery says `listChanged: false`: a client lists again when it needs a fresh catalog.
+- Authentication is the host's. Do it first, and pass the tools of whoever asked.
 
-Use the official server surface for tools, resources, prompts, completions, MRTR, and subscriptions:
+`mcpServerTools` works on any Effect `McpServer`. When one server answers many callers, pass an
+Effect of the tools: it runs on every list and call, and may read what an `HttpRouter` middleware
+provides.
 
 ```ts
-import { McpServer, createMcpHandler } from '@yolk-sdk/mcp/server'
+import { McpProtocol, McpServer } from 'effect/ai'
+import { mcpServerTools } from '@yolk-sdk/mcp/server'
 
-const handler = createMcpHandler(() => {
-  const server = new McpServer({ name: 'my-server', version: '1.0.0' })
-  // Register tools, resources, and prompts here.
-  return server
+const routes = McpServer.layerHttpRequestScoped({
+  name: 'my-server',
+  version: '1.0.0',
+  path: '/mcp',
+  protocols: [McpProtocol.v2026_07_28],
+  registrations: mcpServerTools(CallerTools)
 })
-
-export default { fetch: handler.fetch }
 ```
 
-`createMcpHandler` serves stateless `2026-07-28` and legacy initialize-based HTTP clients from one
-endpoint. Validate `Origin` and `Host` before calling `handler.fetch`.
+For stdio, pass the same layer to `McpServer.runStdio` or `McpServer.layerStdio`.
 
-For dual-era Node stdio, import `serveStdio` from `@yolk-sdk/mcp/server/node`. This subpath owns the
-Node stdio transport only; the host owns authorization, process lifecycle, logging, and deployment
-policy.
+A tool's arguments are checked against its input schema before the tool runs and before anyone is
+asked; a call that does not fit answers an error result. A tool may carry `annotations` (`title`,
+`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). A tool that dies answers an
+error result without the cause. The log names the tool alone, as a cause can hold what the tool was
+working with; the cause goes to Effect's `ErrorReporter`, so provide one to see it.
+`ToolDef.outputSchema` is not listed: official clients would then refuse a result without matching
+`structuredContent`, after the tool has run, and a call that asks first.
 
-## Adapt Yolk tools into MCP
-
-```ts
-import { makeMcpToolServer, runStdioMcpServer } from '@yolk-sdk/mcp/server'
-```
-
-`makeMcpToolServer` exposes approved Yolk tools. Its HTTP handler accepts both stateless v2 and
-legacy requests, validates browser origins against the endpoint hostname by default, and preserves
-MCP content and structured results. No tool call outlives `handleHttpRequest` (an SSE answer is read
-to its end, and a read failure answers 500 with `-32603`; a call still running is interrupted and
-awaited), so its requirements may come from a scoped request layer; a cancelled request that carries
-`MCP-Protocol-Version` interrupts the tool. `subscriptions/listen` answers its acknowledgement plus
-a `complete` result. Discovery reports `tools.listChanged: false` because this server cannot send
-notifications across requests. A request with `MCP-Protocol-Version` (either era) whose body is over
-`maxRequestBodySize` (default the SDK's 4 MiB) is answered `413`: a host that caps bodies itself
-passes its own cap, and an unusable value (not a positive finite number) answers 500 naming it. The
-header-less JSON path reads the body unbounded, so the host caps it. `runStdioMcpServer` remains the
-Effect-native minimal stdio adapter; use `serveStdio` for the full modern stdio surface.
-
-For legacy HTTP requests, an unreadable or already consumed body produces a JSON-RPC invalid-request
-error (`-32600`) rather than an Effect defect. Malformed JSON remains a parse error (`-32700`).
-
-A tool may carry `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`,
-`openWorldHint`), listed as the MCP tool annotations.
+A parameter marked `x-mcp-header` is compared with its `Mcp-Param-*` header on `2026-07-28`
+requests, as the official server does: a header that is missing or says something else is answered
+`400` (`-32020`), and nothing runs. A mark without a valid header name, or on a parameter without
+one primitive `type`, is ignored.
 
 ### Ask the user before a tool runs
 
 An approval tool (`McpServerApprovalTool`) runs only after the user accepts the call through MCP
-form elicitation over multi round-trip requests (`2026-07-28`). Give the server `approvals`:
+form elicitation over multi round-trip requests (`2026-07-28`). Give the tool set `approvals`:
 
 ```ts
 import { Effect } from 'effect'
 import { ToolDef, ToolResult } from '@yolk-sdk/agent/protocol'
-import { makeMcpToolServer, type McpServerTool } from '@yolk-sdk/mcp/server'
+import { mcpServerTools, type McpServerTool } from '@yolk-sdk/mcp/server'
 
 declare const signingKey: string // at least 32 bytes, the same on every instance
 declare const tokenId: string // the authenticated principal of this request
@@ -352,20 +353,18 @@ const send: McpServerTool = {
     Effect.succeed(ToolResult.make({ toolCallId: call.id, content: 'sent' }))
 }
 
-const server = makeMcpToolServer({
-  name: 'my-server',
-  version: '1.0.0',
+const registrations = mcpServerTools({
   tools: [send],
-  approvals: { key: signingKey, principal: tokenId }
+  approvals: { serverName: 'my-server', key: signingKey, principal: tokenId }
 })
 ```
 
 - The first call answers an `input_required` result: one form elicitation under `approvalInputKey`
   (`'approval'`, one required choice, `approvalForm`: approve or deny) with the policy's `message`,
-  and a `requestState` signed by the SDK's `createRequestStateCodec` (HMAC-SHA256, `ttlSeconds`
-  default 600) and bound to `principal` and `tools/call`. Its payload names the tool, the digest of
-  the arguments (`mcpArgumentsDigest`), the digest of the prompt (message and form) and a fresh
-  `elicitationId`, which `execute` receives as `approvalId`.
+  and a signed `requestState` (HMAC-SHA256, `ttlSeconds` default 600) bound to `serverName`,
+  `principal` and `tools/call`. Its payload names the tool, the digest of the arguments
+  (`mcpArgumentsDigest`), the digest of the prompt (message and form) and a fresh `elicitationId`,
+  which `execute` receives as `approvalId`.
 - Only a retry that answers `accept` with a state that verifies for the same principal, tool,
   arguments and prompt runs the tool, with `{ approvalId }`. The prompt is built again on that
   retry: if the message changed since the user saw it, the call answers `changedPromptMessage` and
@@ -374,8 +373,7 @@ const server = makeMcpToolServer({
   result. The form is never empty: some clients accept an empty form without showing it, so an
   accept without the choice is no approval and asks again. A state that fails verification, belongs
   to another call, or arrives without a decision asks again with a new state.
-- Build the server per request: `principal` is fixed when it is built. The state is also bound to
-  the server's `name`.
+- `principal` is the caller of this request, so the tool set is made per request.
 - The server keeps no state, so an accepted retry replays until the state expires: key once-only
   execution on `approvalId`.
 - A direct tool refuses a call that answers an approval prompt (a `requestState` or an answer under
@@ -383,10 +381,10 @@ const server = makeMcpToolServer({
   direct one between the prompt and the answer, neither a decline nor a replayed accept becomes a
   plain call.
 - A request that does not declare form elicitation gets an error result and nothing runs. Approval
-  tools are not offered on 2025-era requests (stateless serving cannot route the client's answer
-  back to the open call) or on the header-less JSON path, and not at all without `approvals`.
-  Unusable `approvals` (a key under 32 bytes, an empty `principal`, a `ttlSeconds` that is not a
-  positive integer) leave them listed but answering an error result that names the problem.
+  tools are not listed on 2025-era requests (such a client cannot bring the answer back to its call)
+  or without `approvals`; called anyway, they answer why nothing ran. Unusable `approvals` (a key
+  under 32 bytes, an empty `principal`, a `ttlSeconds` that is not a positive integer) leave them
+  listed but answering an error result that names the problem.
 - A prompt larger than `mcpServerMaxPromptBytes` (64 KiB of message plus form JSON) answers
   `oversizedPromptMessage`: it is refused, never cut.
 
@@ -459,37 +457,48 @@ one round (`McpForwardRound`) and answers the remote `McpToolCallOutcome`:
 
 ```ts
 import { Effect } from 'effect'
-import {
-  callRemoteMcpServerToolResumable,
-  resumeRemoteMcpServerToolCall
-} from '@yolk-sdk/mcp/client'
+import { McpClient } from 'effect/ai'
+import { callMcpTool, layerMcpHttp, resumeMcpTool } from '@yolk-sdk/mcp/client'
 import { McpForwardRound, McpServerError, type McpServerTool } from '@yolk-sdk/mcp/server'
 
+// `remoteTool` is the tool as the remote server lists it.
 const proxyDelete: McpServerTool = {
   def,
   forward: true,
   execute: (call, round) => {
     const remote = {
-      config: remoteConfig,
-      mcpToolName: 'delete',
+      server: 'remote',
       toolCallId: call.id,
-      params: call.params
-    }
+      arguments: call.params,
+      timeout: '30 seconds'
+    } as const
+
+    const books = (asks: boolean) =>
+      layerMcpHttp({
+        ...remoteConnection,
+        capabilities: asks ? { elicitation: { form: {} } } : {}
+      })
 
     return McpForwardRound.$match(round, {
       Initial: ({ clientElicitation }) =>
-        callRemoteMcpServerToolResumable({
-          ...remote,
-          options: clientElicitation ? { elicitation: { form: true } } : {}
-        }),
+        Effect.gen(function* () {
+          return yield* callMcpTool(yield* McpClient.McpClient, {
+            ...remote,
+            tool: remoteTool,
+            elicitation: clientElicitation ? { form: true } : undefined
+          })
+        }).pipe(Effect.provide(books(clientElicitation))),
       // Resume at most once per `roundId`.
       Resume: ({ inputRequired, responses }) =>
-        resumeRemoteMcpServerToolCall({
-          ...remote,
-          inputRequired,
-          responses,
-          options: { elicitation: { form: true } }
-        })
+        Effect.gen(function* () {
+          return yield* resumeMcpTool(yield* McpClient.McpClient, {
+            ...remote,
+            toolName: remoteTool.name,
+            inputRequired,
+            responses,
+            elicitation: { form: true }
+          })
+        }).pipe(Effect.provide(books(true)))
     }).pipe(
       Effect.provide(httpClientLayer),
       Effect.mapError(error => new McpServerError({ message: error.message, cause: 'tool_error' }))
@@ -502,7 +511,7 @@ const proxyDelete: McpServerTool = {
   only on a `2026-07-28` request that declares form elicitation, with `approvals` configured; opt
   the remote call into elicitation only then, so a remote server that needs input refuses to run
   instead of pausing a call nobody can answer.
-- A remote pause is answered as this server's `InputRequiredResult` (the remote forms under their
+- A remote pause is answered as this server's `input_required` result (the remote forms under their
   keys) with a `requestState` signed by the approvals key under its own binding (server name,
   principal, method, forward purpose; signed, not encrypted), holding the tool, the arguments
   digest, the pause's `roundId` and expiry (`ttlSeconds` after it was forwarded), the approval id
@@ -520,43 +529,111 @@ const proxyDelete: McpServerTool = {
   without `approval` has no key; its pause gets a random `roundId`.
 - With `approval`, the tool is offered like an approval tool and runs its approval round first;
   every forward round carries its `approvalId`. Without it, the tool is listed everywhere, and
-  2025-era requests and the header-less JSON path run only `Initial` with
-  `clientElicitation: false`.
+  2025-era requests run only `Initial` with `clientElicitation: false`.
 - A pause that cannot be forwarded answers an error result: `forwardUnsupportedMessage`,
   `forwardEmptyPauseMessage` (no form), `forwardOversizedMessage`, or `forwardMalformedMessage`.
-- `McpServerCallOutcome` (a `ToolResult` or an `InputRequiredResult`) is what one round of an asking
-  or forwarding tool answers.
+- `McpServerCallOutcome` (a `ToolResult` or Effect's `McpSchema.InputRequired`) is what one round of
+  an asking or forwarding tool answers.
+
+## Coming from the official SDK
+
+Until `0.1.0-canary.199` this package was built on `@modelcontextprotocol/*` and re-exported it. Now
+it is built on `effect/ai`. An app that wants the official SDK installs it itself.
+
+### Client
+
+| Before                                                                                                                 | Now                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `listRemoteMcpServerTools(config, options)`                                                                            | `client.listTools()`, then `resolveMcpTools([{ serverName, tools }])`, inside `layerMcpHttp`     |
+| `listMcpTools(configs)`                                                                                                | `resolveMcpTools` with one entry per server                                                      |
+| `callRemoteMcpServerTool({ config, mcpToolName, params, … })`                                                          | `callMcpTool(client, { server, tool, arguments, toolCallId, … })`, whose outcome may be a pause  |
+| `callRemoteMcpServerToolResumable(…)`                                                                                  | the same `callMcpTool`                                                                           |
+| `resumeRemoteMcpServerToolCall({ mcpToolName, params, … })`                                                            | `resumeMcpTool(client, { toolName, arguments, … })`                                              |
+| `McpRemoteServerConfig` (`url`, `headers`; `enabled`)                                                                  | options of `layerMcpHttp`; `enabled` is your own filter                                          |
+| `options.clientInfo`, default `yolk`                                                                                   | `name` and `version` of `layerMcpHttp`, required                                                 |
+| `options.timeoutMs`, default 30 s for each request                                                                     | `timeout` of `layerMcpHttp` for connecting and listing (60 s), `timeout` of a call, **required** |
+| `options.securityPolicy.allowDevHttpLocalhost`                                                                         | `allowHttpLocalhost`                                                                             |
+| `options.elicitation`                                                                                                  | `capabilities: { elicitation: { form: {} } }` on the connection, `elicitation` on the call       |
+| `options.exposure`                                                                                                     | `exposure` in `resolveMcpTools` or `mcpToolToToolDef`                                            |
+| `options.sdk`, `options.configureClient`                                                                               | gone; use Effect's `McpClient` directly                                                          |
+| `resolved.mcpToolName`, `.title`, `.outputSchema`                                                                      | `resolved.tool.name`, `.title`, `.outputSchema`                                                  |
+| `resolved.annotations?.readOnlyHint`                                                                                   | `mcpToolHints(resolved.tool).readOnlyHint`; `tool.annotations` has defaults filled in            |
+| `mcpToolToToolDef({ tool: McpTool })`                                                                                  | takes Effect's `McpSchema.Tool`                                                                  |
+| `McpError` `cause: 'protocol'`                                                                                         | `McpClientError` `ProtocolError`; `HttpError` with a `code` when it came with another status     |
+| `McpError` `'transport'`                                                                                               | `HttpError` (it has the `status` now) or `TransportError`                                        |
+| `McpError` `'timeout'`                                                                                                 | `TimeoutError`                                                                                   |
+| `McpError` `'validation'`, or a result that breaks its schema                                                          | `ValidationError`                                                                                |
+| `McpError` `'too_large'`                                                                                               | `LimitError`                                                                                     |
+| `McpError` `'security'`, duplicate names                                                                               | `ConfigurationError`                                                                             |
+| `McpInputRequiredError` `malformed`, for an answer that is no pause                                                    | `ValidationError`                                                                                |
+| `error.server`                                                                                                         | not on `McpClientError`; you know which client you called                                        |
+| local servers: `listLocalMcpServerTools`, `./client/node`, …                                                           | Effect's `McpClient.layerStdio`                                                                  |
+| `JsonRpc*`, `Initialize*`, `ToolsCallParams`, `ToolsListResult`, `McpTool`, `make*`, `decode*`, `encodeJsonRpcMessage` | gone; `McpSchema` in `effect/ai`                                                                 |
+| `./core`, and the SDK exported from `./client`                                                                         | gone; `McpSchema` in `effect/ai`, or your own dependency on the SDK                              |
+
+What behaves differently:
+
+- A call names its `timeout`. It was 30 s when nothing was said.
+- One message is bounded (16 MiB, `maxMessageBytes`). There was no bound.
+- A call takes the listed `tool` and lists nothing itself. Before, each call listed first.
+- An `outputSchema` that cannot be read used to fail the call before it was sent. Now the call is
+  made, the answer accepted, and a warning logged.
+- A batch, or an answer whose id is `"1"` for `1`, is refused.
+- After `HeaderMismatch` (`-32020`) nothing is listed and called again on its own.
+- The client opens no standing `GET` to an older server.
+- A refusal of our version (`-32022`) is asked about once more only if it names the version it
+  refuses (`requested`), as the protocol has it.
+- Clocks, tracers and loggers of the caller reach the whole exchange. A test under `TestClock` that
+  relied on real timeouts needs `it.live`.
+
+### Server
+
+| Before                                                   | Now                                                                           |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `makeMcpToolServer({ name, version, tools, approvals })` | `mcpServerTools({ tools, approvals })` as `registrations`                     |
+| `server.handleHttpRequest(request)`                      | `handleMcpHttpRequest({ name, version, registrations }, request)`             |
+| `approvals: { key, principal, ttlSeconds }`              | also `serverName`                                                             |
+| `runStdioMcpServer`, `./server/node`                     | Effect's `McpServer.runStdio` or `McpServer.layerStdio` with `mcpServerTools` |
+| `handleLine`, `handleJson`, `declaresFormElicitation`    | gone                                                                          |
+| `McpServerCallOutcome` with the SDK's pause              | with Effect's `McpSchema.InputRequired`                                       |
+| `McpServerError` `cause: 'parse'`, `'protocol'`          | gone                                                                          |
+| `McpServer`, `createMcpHandler` from `./server`          | `McpServer` from `effect/ai`, or your own dependency on the SDK               |
+
+What stays different for older clients:
+
+- A request that names `MCP-Protocol-Version: 2024-10-07` is answered `400`. Effect's server begins
+  at `2024-11-05`.
+- On `2025-03-26` and `2024-11-05` the root of a listed `inputSchema` keeps `type`, `properties`,
+  `required` and `$defs`. Other keywords there (`additionalProperties`, `oneOf`, `description`, …)
+  are not listed. The arguments are checked against the whole schema all the same.
 
 ## Conformance cases (experimental)
 
 `@yolk-sdk/mcp/conformance` holds nine `read` conformance cases for `@yolk-sdk/conformance/runner`,
 plus two opt-in cases. `mcpServerPingCase` (fixtures: `mcpConformanceServerPingFixtures`) checks
 legacy server pings. `mcpElicitationDeclarationCase` (fixtures: `mcpConformanceElicitationFixtures`)
-is for hosts that set `McpClientOptions.elicitation`; it only lists, so it never triggers a
-confirmation. They check the wire claims the remote client relies on: era negotiation, the modern
-stateless headers, the legacy session, response encoding, the tool listing, a read call, a tool
-error, an unknown tool, and a rejected credential. Every case runs the real
-`listRemoteMcpServerTools` and `callRemoteMcpServerTool` through an observing `HttpClient`. The
-observer never sends a request of its own (it may refuse to forward one, see below). It never keeps
-`authorization` or any other credential-named header, never keeps the URL query, and never keeps a
-raw `mcp-session-id` value (only evidence: an equality class such as `session#1`). It keeps request
-and response bodies exactly as received; they may reflect anything a server echoes, credentials and
-session ids included, so they are sensitive: in memory only, never logged or persisted. Persisted or
-printed output is the live runner's job.
+is for hosts that declare form elicitation; it only lists, so it never triggers a confirmation. They
+check the wire claims the remote client relies on: era negotiation, the modern stateless headers,
+the legacy session, response encoding, the tool listing, a read call, a tool error, an unknown tool,
+and a rejected credential. Every case runs the real client (`layerMcpHttp`, `callMcpTool`) through
+an observing `HttpClient`. The observer never sends a request of its own (it may refuse to forward
+one, see below). It never keeps `authorization` or any other credential-named header, never keeps
+the URL query, and never keeps a raw `mcp-session-id` value (only evidence: an equality class such
+as `session#1`). It keeps request and response bodies exactly as received; they may reflect anything
+a server echoes, credentials and session ids included, so they are sensitive: in memory only, never
+logged or persisted. Persisted or printed output is the live runner's job.
 
 A case that calls a tool (`mcp.modern.stateless`, `mcp.errors.unknown-tool`, `mcp.tools.call-read`,
 `mcp.tools.call-tool-error`) is protected by the observer's fail-closed call gate. The `tools/call`
 is forwarded only when every exchange of the call operation is fully understood, that operation's
 own listing (made right before the call) is complete, and that listing proves the call safe: the
 absent tool is not listed, or the read tool is marked `readOnlyHint: true`. Anything else, including
-any uncertainty (a 202 answer to a request, a message delivered on a GET, an unparseable body, an
-unterminated stream, two responses for one id, an unknown shape), refuses to forward. A refusal
-before any forwarded call fails the precondition with zero forwarded calls; a refused client retry
-after a forwarded call is reported as a retry. Earlier preflight listings stay as friendly early
-failures. Answers are read as the SDK reads them: JSON with `JSON.parse` semantics, and event
-streams with the SDK's own parser (the same `eventsource-parser` the client resolves, verified
-in-repo by a parity test; a consumer install whose package manager does not dedupe could still
-resolve two copies), fed the decoder chunks the client's `TextDecoderStream` emits.
+any uncertainty (a 202 answer to a request, a message delivered on a GET, an unparseable body, two
+responses for one id, an unknown shape), refuses to forward. A refusal before any forwarded call
+fails the precondition with zero forwarded calls; a refused client retry after a forwarded call is
+reported as a retry. Earlier preflight listings stay as friendly early failures. Answers are read as
+the client reads them: JSON with `JSON.parse` semantics, and event streams with Effect's own parser,
+as far as they arrived by the time the client had its response.
 
 Mismatch messages carry only structural facts (methods, statuses, counts, positions, codes), never
 body text or the target URL. A client failure a case re-raises is reported as the client words it
@@ -609,16 +686,29 @@ No case is observed live yet. Only code under `src/conformance/` may import `@yo
 - Own persisted server config, credentials, authorization policy, and enabled capabilities.
 - Partition private MCP caches by authorization context.
 - Validate HTTP `Origin` and `Host` at deployment boundaries.
-- Keep Node stdio usage behind trusted Node hosts and explicitly control child commands and
-  environments.
+- Run local servers from trusted Node hosts only, and control child commands and environments
+  explicitly.
 - Treat tool annotations, server identity, icons, and request state as untrusted input.
+- Decide about redirects in the `HttpClient` you provide. This package neither follows nor refuses
+  them; `fetch` follows them on its own. A `307` or `308` to another origin then carries the
+  arguments of the call along, and custom credential headers such as `x-api-key` with them, to an
+  address the server chose (Node leaves out `authorization` and `cookie`). To refuse redirects,
+  provide `FetchHttpClient.RequestInit` with `redirect: 'manual'`; one is then an `HttpError` with
+  its status:
+
+  ```ts
+  import { Layer } from 'effect'
+  import { FetchHttpClient } from 'effect/http'
+
+  const httpWithoutRedirects = FetchHttpClient.layer.pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: 'manual' }))
+  )
+  ```
 
 Remote MCP requires HTTPS by default; localhost HTTP is an explicit development policy.
 
 ## Boundaries
 
 - MCP is external protocol infrastructure, not agent-loop or provider policy.
-- `core`, `client`, and `server` expose protocol mechanics; Yolk adapters bridge generic tool and
-  content contracts only.
+- What Effect's MCP client or server does is used from `effect/ai`, never wrapped or re-exported.
 - App auth, credential storage, persisted server config, and product catalogs remain host-owned.
-- Node process and stdio conveniences stay behind `client/node` and `server/node`.

@@ -97,7 +97,7 @@ Mention host-owned providers, persistence, tools, context compaction, token stor
 
 ### MCP
 
-Document remote client, local stdio client, `client/node` Node-only boundary, server primitives, and HTTPS policy.
+Document the remote client, calls that pause and resume, the server layer and host, and HTTPS policy.
 
 ### Knowledge
 
