@@ -19,6 +19,8 @@ export type ScanAction = Data.TaggedEnum<{
   Open: { readonly token: string; readonly encoding: ScanEncoding }
   Data: { readonly bytes: Uint8Array }
   Close: { readonly end: 'valid' | 'invalid' | 'cut' }
+  /** An SSE event is whole: a stream that takes over from this one does not repeat it. */
+  Whole: Record<never, never>
 }>
 
 export const ScanAction = Data.taggedEnum<ScanAction>()
@@ -690,6 +692,7 @@ export const makeSseScanner = (options: ScanOptions): SseScanner => {
   const endEvent = (actions: Array<ScanAction>) => {
     if (json.open()) actions.push(ScanAction.Close({ end: 'cut' }))
 
+    actions.push(ScanAction.Whole())
     json = makeJsonScanner(options)
     dataLines = 0
   }

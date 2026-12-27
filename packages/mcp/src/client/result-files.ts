@@ -258,6 +258,8 @@ export const makeMcpResultFiles = (
     let counter = 0
     // Of the whole call: an answer may come in several streams, one after another.
     let inline = 0
+    // What of it came in whole events. A server sends an event that was cut again, in full.
+    let settled = 0
     let failed: McpResultScanFailure | undefined
 
     const token = () => {
@@ -338,6 +340,10 @@ export const makeMcpResultFiles = (
               Effect.gen(function* () {
                 state.file = yield* open(token, encoding)
               }),
+            Whole: () =>
+              Effect.sync(() => {
+                settled = inline
+              }),
             Data: ({ bytes }) => {
               const file = state.file
 
@@ -392,6 +398,8 @@ export const makeMcpResultFiles = (
     ) =>
       Stream.suspend(() => {
         const state: ScanState = { file: undefined }
+
+        inline = settled
 
         // A body that ends, fails or stops inside a file's string cuts that file: nothing stored.
         const cut = Effect.suspend(() =>

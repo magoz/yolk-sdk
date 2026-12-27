@@ -58,6 +58,7 @@ const scanInChunks = (
         Out: ({ bytes }) => {
           out.push(bytes.slice())
         },
+        Whole: () => {},
         Open: ({ token }) => {
           files.push({ token, bytes: [] })
         },
@@ -1127,6 +1128,76 @@ describe('remote calls with streamed result files', () => {
     ['one stream over the bound is not asked for again', [100, 8192], 2],
     ['the bound is of the call, not of each stream', [2048, 2048, 2048, 2048], 2]
   ]
+
+  // An older server whose connection breaks inside the answer, which it then sends again in full.
+  const redelivered = (
+    { content, cutAt }: { readonly content: ReadonlyArray<object>; readonly cutAt: number },
+    metered: ReturnType<typeof meteredSink>
+  ) => {
+    const answer = (id: unknown) =>
+      `id: 2\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result: { content } })}\n\n`
+
+    return completeOnce({
+      config,
+      mcpToolName: 'render',
+      toolCallId: 'call_1',
+      params: {},
+      options,
+      files: metered.sink,
+      fileCapture: makeToolFileCapture({ store: metered.store })
+    }).pipe(
+      Effect.provide(
+        resumingLayer(id => [`id: 1\ndata: \n\n${answer(id).slice(0, cutAt)}`, answer(id)], [])
+      )
+    )
+  }
+
+  it.live('resumed: an event that was cut counts once against the bound', () =>
+    Effect.gen(function* () {
+      const text = 'x'.repeat(40 * 1024)
+      const metered = meteredSink({ maxInlineBytes: 64 * 1024, minStreamedChars: 64 * 1024 })
+
+      const result = yield* redelivered(
+        // Just before the event is whole.
+        { content: [{ type: 'text', text }], cutAt: -4 },
+        metered
+      )
+
+      expect(JSON.stringify(result.content)).toContain(text)
+      expect(metered.events).toEqual([])
+    })
+  )
+
+  const imageData = base64(new Uint8Array(96 * 1024).fill(9))
+
+  it.live.each([
+    ['inside the file', 100 * 1024, ['body cut']],
+    ['after the file', imageData.length + 200, [`staged file_1 ${96 * 1024}`]]
+  ] as const)(
+    'resumed: a file cut %s is stored once, and the first try let go',
+    ([, cutAt, first]) =>
+      Effect.gen(function* () {
+        const metered = meteredSink()
+        const note = { type: 'text', text: 'n'.repeat(4096) }
+
+        const result = yield* redelivered(
+          { content: [{ type: 'image', data: imageData, mimeType: 'image/png' }, note], cutAt },
+          metered
+        )
+
+        expect([...metered.committed.keys()]).toEqual(['file_2'])
+        expect(result.structuredContent).toMatchObject({ files: [{ fileId: 'file_2' }] })
+        expect(metered.events.toSorted()).toEqual(
+          [
+            ...first,
+            `staged file_2 ${96 * 1024}`,
+            'commit file_2 image image/png',
+            'release file_1',
+            'release file_2'
+          ].toSorted()
+        )
+      })
+  )
 
   it.live.each(resumed)('resumed: %s', ([, sizes, streams]) =>
     Effect.gen(function* () {
