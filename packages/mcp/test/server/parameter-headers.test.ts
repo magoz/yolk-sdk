@@ -29,8 +29,11 @@ const request = (args: object, headers: Readonly<Record<string, string>>) => {
   return sent
 }
 
-const ours = (runs: Array<string>, asks = false) => {
-  const def = ToolDef.make({ name: 'route', description: 'Route', parameters })
+const ours = (
+  runs: Array<string>,
+  { asks = false, schema = parameters }: { asks?: boolean; schema?: ToolDef['parameters'] } = {}
+) => {
+  const def = ToolDef.make({ name: 'route', description: 'Route', parameters: schema })
 
   const execute = () =>
     Effect.sync(() => {
@@ -62,11 +65,11 @@ const ours = (runs: Array<string>, asks = false) => {
   })
 }
 
-const theirs = (runs: Array<string>) =>
+const theirs = (runs: Array<string>, schema: Parameters<typeof fromJsonSchema>[0] = parameters) =>
   createMcpHandler(() => {
     const server = new McpServer({ name: 'routing', version: '0' })
 
-    server.registerTool('route', { inputSchema: fromJsonSchema(parameters) }, () => {
+    server.registerTool('route', { inputSchema: fromJsonSchema(schema) }, () => {
       runs.push('theirs')
 
       return { content: [{ type: 'text', text: 'ran' }] }
@@ -127,10 +130,31 @@ describe('the parameter headers of a call', () => {
     })
   )
 
+  const declarations: ReadonlyArray<readonly [string, object, unknown, 200 | 400]> = [
+    ['no name', { type: 'string', 'x-mcp-header': '' }, 'eu', 200],
+    ['a name no header has', { type: 'string', 'x-mcp-header': 'Two Words' }, 'eu', 200],
+    ['no type', { 'x-mcp-header': 'Region' }, 'eu', 200],
+    ['two types', { type: ['string', 'null'], 'x-mcp-header': 'Region' }, 'eu', 200],
+    ['a type no header holds', { type: 'object', 'x-mcp-header': 'Region' }, {}, 200],
+    ['a number, not allowed but checked', { type: 'number', 'x-mcp-header': 'Region' }, 1.5, 400]
+  ]
+
+  it.effect.each(declarations)('declared with %s', ([, region, argument, status]) =>
+    Effect.gen(function* () {
+      const schema = { type: 'object' as const, properties: { region: { ...region } } }
+      const sent = () => request({ region: argument }, {})
+      const answered = yield* ours([], { schema })(sent())
+      const official = yield* Effect.promise(() => theirs([], schema).fetch(sent()))
+
+      expect(answered.status).toBe(status)
+      expect(official.status).toBe(status)
+    })
+  )
+
   it.effect('are compared before anyone is asked, and answered with the id of the call', () =>
     Effect.gen(function* () {
       const runs: Array<string> = []
-      const response = yield* ours(runs, true)(request({ region: 'eu' }, {}))
+      const response = yield* ours(runs, { asks: true })(request({ region: 'eu' }, {}))
 
       expect(yield* Effect.promise(() => response.json())).toMatchObject({
         id: 1,
