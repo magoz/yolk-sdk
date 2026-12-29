@@ -751,6 +751,14 @@ export const fastmailCancelScheduledSendAction = defineAction({
       const connection = connected.value
       const { accountId } = connection
 
+      if (!fastmailAccountCanSend(connection.session, accountId))
+        return ActionResult.failure(
+          mailFailure(
+            'account_unavailable',
+            'Nothing was cancelled: the email may still be sent. This account needs writable mail and submission access.'
+          )
+        )
+
       const response = yield* postMethods(connection, [
         [
           'EmailSubmission/get',

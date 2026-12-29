@@ -435,9 +435,9 @@ const mediaLimits = [
   /number of (?:images|audio files|videos) exceeds/,
   /maximum of \d+ (?:images|audio files|videos|pdf pages)/,
   /\b(?:images?|audio|videos?|pdf)\b.{0,60}(?:too large|too long|exceed)/,
-  // "Image size must be less than 5 MB". Needs a measure of the media itself and a number, so a
-  // rule about an image's URL or another field does not match.
-  /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b.{0,40}must be (?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b\D{0,20}\d/
+  // "Image size must be less than 5 MB", or "<= 5 MB". Needs a measure of the media itself and a
+  // number, so a rule about an image's URL or another field does not match.
+  /\b(?:image|audio|video|pdf) (?:file )?(?:size|dimensions?|width|height|length|duration)\b.{0,40}must be (?:(?:less|smaller|shorter|at most|under|below|no (?:more|larger|longer))\b|<=?|≤)\D{0,20}\d/
 ]
 
 /**
