@@ -1122,6 +1122,25 @@ describe('Fastmail scheduled sends', () => {
     })
   )
 
+  it.effect('asks nothing of an account that may not send', () =>
+    Effect.gen(function* () {
+      for (const user of [
+        { ...account, isReadOnly: true },
+        { ...account, accountCapabilities: { [submission]: {} } }
+      ]) {
+        const h = host([discovery({ user })])
+
+        expect(yield* h.invoke('cancel_scheduled_send', { submissionId: 's' })).toMatchObject({
+          error: {
+            code: 'fastmail_account_unavailable',
+            message: expect.stringContaining('may still be sent')
+          }
+        })
+        expect(sentMethods(h)).toEqual([])
+      }
+    })
+  )
+
   it.effect('never claims a cancellation it cannot confirm', () =>
     Effect.gen(function* () {
       const unread = host([
