@@ -177,6 +177,7 @@ export {
   MessageInstruction,
   NoteFrom,
   NoteFromAgent,
+  NoteFromApp,
   NoteFromParent,
   NoteFromSchedule,
   NoteFromSubagent,

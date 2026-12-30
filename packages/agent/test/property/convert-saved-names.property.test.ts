@@ -165,6 +165,22 @@ const withForeignJson = (value: Schema.Json, choice: number): Schema.Json => {
   return Object.fromEntries('_tag' in value ? [...entries, ['x_host', foreign]] : entries)
 }
 
+/**
+ * No old release saved a note from an app (`NoteFromApp` came after them): where one is generated,
+ * the same words come from another agent.
+ */
+const withOldSenders = (value: Schema.Json): Schema.Json => {
+  if (Array.isArray(value)) return value.map(withOldSenders)
+
+  if (!isJsonObject(value)) return value
+
+  const { _tag, id, name } = value
+
+  return _tag === 'App' && Predicate.isString(id) && Predicate.isString(name)
+    ? { _tag: 'Agent', sessionId: id, name }
+    : Object.fromEntries(Object.entries(value).map(([key, each]) => [key, withOldSenders(each)]))
+}
+
 const seenOldNames = new Set<string>()
 
 const recordNames = (value: Schema.Json): void => {
@@ -311,7 +327,7 @@ const property = (name: string, convert: Conversion, codec: AnyCodec) => {
     [Arbitrary.schema(source), Arbitrary.schema(Schema.Natural)],
     ([value, choice]) =>
       Effect.gen(function* () {
-        const encoded = yield* encode(value)
+        const encoded = withOldSenders(yield* encode(value))
         const saved = withForeignJson(encoded, choice % 1_000)
         const old = toOldNames(saved)
 

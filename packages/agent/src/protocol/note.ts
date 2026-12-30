@@ -60,6 +60,7 @@ export const noteTagName = (note: NoteMessage) =>
     Match.tag('Agent', () => 'agent_message'),
     Match.tag('Parent', () => 'parent_message'),
     Match.tag('Schedule', () => 'wake'),
+    Match.tag('App', () => 'app_message'),
     Match.exhaustive
   )
 
@@ -92,6 +93,11 @@ const kindAttributes = (note: NoteMessage): ReadonlyArray<NoteAttribute> =>
       ['schedule_id', from.id],
       ['created_by', from.createdBy],
       ['outcome', from.outcome],
+      ...replyAttributes(note.inReplyTo)
+    ]),
+    Match.tag('App', from => [
+      ['from', from.name],
+      ['app_id', from.id],
       ...replyAttributes(note.inReplyTo)
     ]),
     Match.exhaustive
@@ -220,6 +226,7 @@ export const noteSourceLabel = (note: { readonly from: NoteFrom }) =>
       from =>
         `Schedule ${quoted(from.label)} woke the agent${from.outcome === undefined ? '' : ` (${from.outcome})`}`
     ),
+    Match.tag('App', from => `App ${quoted(from.name)} wrote`),
     Match.exhaustive
   )
 

@@ -883,11 +883,12 @@ NoteMessage.make({
 })
 ```
 
-Senders are `NoteFromSubagent`, `NoteFromAgent` (`sessionId`, `name`), `NoteFromParent` and
-`NoteFromSchedule` (`id`, `label`, `createdBy?`, `outcome?`); `inReplyTo` names the call a note
-answers, `hop` is the host's hop count, and `createdAtMs` adds a `sent_at` attribute. Every provider
-lowers a note as a user-role turn holding one tag per kind (`noteText`; `noteContentBlocks` when its
-content has parts), after the tool results of a step it arrived in (`providerTranscriptMessages`):
+Senders are `NoteFromSubagent`, `NoteFromAgent` (`sessionId`, `name`), `NoteFromParent`,
+`NoteFromSchedule` (`id`, `label`, `createdBy?`, `outcome?`) and `NoteFromApp` (`id`, `name`);
+`inReplyTo` names the call a note answers, `hop` is the host's hop count, and `createdAtMs` adds a
+`sent_at` attribute. Every provider lowers a note as a user-role turn holding one tag per kind
+(`noteText`; `noteContentBlocks` when its content has parts), after the tool results of a step it
+arrived in (`providerTranscriptMessages`):
 
 ```xml
 <subagent_result from="Write like me" status="completed" in_reply_to="toolu_1" in_reply_to_turn="turn_1">
