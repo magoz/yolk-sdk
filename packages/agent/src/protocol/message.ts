@@ -259,8 +259,8 @@ export type NoteFromSchedule = typeof NoteFromSchedule.Type
 
 /**
  * An app of the host's writing to the agent, such as one whose button the person pressed: `id` and
- * `name` are the app's. The words are its code's, never the person's. What its person did, and
- * whether they are there, the host says beside the note.
+ * `name` are the app's. The words are its code's, never the person's. If the model must know what
+ * the person did, the host says so in its own prompt.
  */
 export const NoteFromApp = Schema.TaggedStruct('App', {
   id: Schema.NonEmptyString,

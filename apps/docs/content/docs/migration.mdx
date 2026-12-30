@@ -30,6 +30,12 @@ Do not mix versions unless a release note explicitly says it is safe.
 
 ## Recent canary migrations
 
+### Next canary: a note from an app
+
+`NoteFrom` has a fifth sender, `NoteFromApp`. Update exhaustive matches on a note's `from`. Upgrade
+readers of stored messages before writers: older schemas reject the new sender. A system prompt that
+names the note tags adds `<app_message>`.
+
 ### Next canary: MCP on Effect's client and server
 
 `@yolk-sdk/mcp` is built on `effect/ai` and no longer depends on the official MCP SDK or re-exports

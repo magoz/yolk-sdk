@@ -868,8 +868,8 @@ hidden policy in annotations, author, or timestamps; providers may send them to 
 ## Notes
 
 Content from someone other than the owner or the agent (a subagent's result, another agent's
-message, a schedule waking the agent) is a `NoteMessage`, never a `UserMessage` (owner input) or an
-annotated `AssistantAgentMessage`:
+message, a schedule waking the agent, an app's message) is a `NoteMessage`, never a `UserMessage`
+(owner input) or an annotated `AssistantAgentMessage`:
 
 ```ts
 NoteMessage.make({
