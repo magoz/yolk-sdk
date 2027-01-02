@@ -7,6 +7,7 @@ What Effect's MCP client (`effect/ai` `McpClient`) does not have.
   store, ask a person about and go on with, possibly in another process. Results are checked against
   the tool's output schema, and large files can stream into the host's storage (`files`).
 - `resolveMcpTools`, `mcpToolToToolDef`: listed tools as Yolk tool definitions.
+- `McpEventClient`, `verifyMcpWebhook`: a server's events by webhook, and the check of a delivery.
 - `mcpToolHints`: a tool's annotations as the server sent them, not as Effect completes them.
 
 Resources, prompts, skills and stdio come from `effect/ai`. Server config, credentials, permissions

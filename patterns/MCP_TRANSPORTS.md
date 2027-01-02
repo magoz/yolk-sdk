@@ -5,8 +5,8 @@ Patterns for MCP client/server transport boundaries.
 ## Scope
 
 - `@yolk-sdk/mcp/client`: what Effect's own MCP client (`effect/ai` `McpClient`) lacks: the version
-  a server speaks, calls that pause and resume, checked and streamed results. App owns config,
-  credentials, and policy.
+  a server speaks, calls that pause and resume, checked and streamed results, a server's events by
+  webhook. App owns config, credentials, and policy.
 - `@yolk-sdk/mcp/server`: Yolk tools on Effect's own MCP server (`effect/ai` `McpServer`), and a
   per-request HTTP host. Skills, resources, prompts and stdio are Effect's, used directly
   (`docs/adr/0029-effect-mcp.md`).
@@ -40,6 +40,8 @@ Rules:
   request.
 - Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` /
   `Mcp-Param-*` headers.
+- An event request (`events/subscribe`, `events/unsubscribe`) carries them too; the webhook it asks
+  for is no MCP request, and `verifyMcpWebhook` checks it over the raw body.
 - A dual-era HTTP server that keeps no session uses `handleMcpHttpRequest`; one that serves only
   `2026-07-28` may use Effect's `McpServer.layerHttpRequestScoped`.
 - An Effect HTTP entrypoint that runs tools with its caller's context lets no tool outlive it: a

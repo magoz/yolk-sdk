@@ -61,6 +61,19 @@ export type { McpConnectOptions } from './connect.ts'
 
 export { callMcpTool, resumeMcpTool } from './call.ts'
 
+export { McpEventClient, McpEventDescriptor, McpEventSubscription } from './events.ts'
+
+export type { McpEventSubscribeInput, McpEventTarget } from './events.ts'
+
+export {
+  makeMcpWebhookSecret,
+  McpEventOccurrence,
+  McpWebhookDelivery,
+  McpWebhookError,
+  McpWebhookErrorReason,
+  verifyMcpWebhook
+} from './webhook.ts'
+
 export { mcpToolHints } from './tool-hints.ts'
 
 export type { McpToolHints } from './tool-hints.ts'

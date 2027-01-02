@@ -23,7 +23,7 @@ minor of Effect can change what this package builds on. Published package metada
 
 | Subpath                     | Purpose                                                         |
 | --------------------------- | --------------------------------------------------------------- |
-| `@yolk-sdk/mcp/client`      | Connect to remote servers, call their tools, pause and resume   |
+| `@yolk-sdk/mcp/client`      | Connect to remote servers, call their tools, get their events   |
 | `@yolk-sdk/mcp/server`      | Yolk tools on Effect's MCP server, and an HTTP host per request |
 | `@yolk-sdk/mcp/protocol`    | Tool and result adapters alone, for a client of your own        |
 | `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and fixtures |
@@ -117,6 +117,7 @@ A failure is Effect's `McpClientError`; its `reason` says which:
 | `LimitError`         | Over `maxMessageBytes`, or over the bound of streamed files                       |
 | `ClosedError`        | The connection is closed, or the session has expired                              |
 | `ConfigurationError` | An address that is refused, or two tools with one name                            |
+| `UnsupportedError`   | An event asked for of a server that has none                                      |
 
 A pause Yolk cannot use is an `McpInputRequiredError`. A capability the server asks for (`-32021`)
 is an `McpClientCapabilityRequiredError`.
@@ -247,6 +248,111 @@ const step = Effect.gen(function* () {
   (`@yolk-sdk/agent/tools`), whose host checks each answer with `toMcpInputResponses` and resumes
   the pause once with `resumeMcpTool`. See
   [Finish calls that ask for input](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/integrations/mcp-tools.mdx#finish-calls-that-ask-for-input).
+
+## Wait for a server's events
+
+A server with MCP Events
+([SEP-3415](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx),
+beta) can tell a host what happens, instead of being asked again and again. Yolk has the webhook
+part, which needs no open connection: the host subscribes with an address and a secret, and the
+server POSTs to it. `events/stream` and `events/poll` are not here. What is here is
+[proposed to Effect](https://github.com/Effect-TS/effect/issues/12784), and goes when Effect has it.
+
+```ts
+import { Effect } from 'effect'
+import { makeMcpWebhookSecret, McpEventClient } from '@yolk-sdk/mcp/client'
+
+const subscribe = Effect.gen(function* () {
+  const client = yield* McpEventClient
+  const events = yield* client.listEvents()
+  const event = events.find(({ name }) => name === 'feedback.waiting')
+
+  if (event === undefined || !event.delivery.includes('webhook')) return
+
+  const secret = yield* makeMcpWebhookSecret
+  const url = `https://app.example.com/hooks/${subscriptionKey}`
+
+  // First: the server asks this address whether it wants deliveries before it answers.
+  yield* storeSecret(subscriptionKey, secret)
+
+  const granted = yield* client.subscribeEvent({
+    event,
+    arguments: { board: 'studio-sign' },
+    url,
+    secret,
+    ttl: '1 day'
+  })
+
+  // Its `id`, `refreshBefore` and `cursor`.
+  yield* storeSubscription(subscriptionKey, granted)
+}).pipe(Effect.provide(docs))
+```
+
+The route of that address checks each request with `verifyMcpWebhook`, without a connection:
+
+```ts
+import { Data, Effect, Stream } from 'effect'
+import { verifyMcpWebhook } from '@yolk-sdk/mcp/client'
+
+class BodyError extends Data.TaggedError('BodyError')<{ readonly status: 400 | 413 }> {}
+
+// Anyone can send to this address, so a body is bounded before it is checked. 256 KiB is the
+// protocol's advice to servers.
+const boundedBody = (request: Request) =>
+  Stream.fromReadableStream({
+    evaluate: () => request.body ?? new Blob().stream(),
+    onError: () => new BodyError({ status: 400 })
+  }).pipe(
+    Stream.limitBytes(256 * 1024, () => Stream.fail(new BodyError({ status: 413 }))),
+    Stream.mkUint8Array
+  )
+
+const receive = (request: Request) =>
+  Effect.gen(function* () {
+    const delivery = yield* verifyMcpWebhook({
+      headers: Object.fromEntries(request.headers),
+      body: yield* boundedBody(request),
+      secrets: [secret] // of the subscription this address is for
+    })
+
+    if (delivery._tag === 'Verification') return Response.json({ challenge: delivery.challenge })
+
+    // Not known yet, as the subscription is being made: the server tries again.
+    if (delivery.subscriptionId !== subscription?.id) return new Response(null, { status: 503 })
+
+    // Once per `delivery.messageId`, and before the answer.
+    yield* storeDelivery(delivery)
+
+    return new Response(null, { status: 204 })
+  }).pipe(
+    Effect.catchTag('McpWebhookError', ({ reason }) =>
+      Effect.succeed(new Response(null, { status: reason === 'invalid_body' ? 410 : 401 }))
+    ),
+    Effect.catchTag('BodyError', ({ status }) => Effect.succeed(new Response(null, { status })))
+    // What fails in your storage is left to be a 5xx: the server sends the delivery again.
+  )
+```
+
+- `layerMcpHttp` provides `McpEventClient` beside `McpClient`; the client of `connectMcp` is both. A
+  server without events lists none and is never asked for them.
+- A subscription ends at `refreshBefore` unless `subscribeEvent` is called again with the same
+  event, arguments and address. Send the last `cursor` you have with it: every grant and every
+  delivery may carry one, and while nothing happens only a grant's moves on. Without it the server
+  begins from now, and what happened in between is lost unseen. `refreshBefore: null` has no end,
+  which only `ttl: Infinity` asks for.
+- `truncated: true` in a grant is a `Gap`: events were lost.
+- Subscribing is bounded by the connection's `timeout` unless the call names one. After a timeout
+  the server may have subscribed all the same: subscribe again, which makes no second one.
+- A server whose schema changed refuses the old headers (`code` `-32020`). Nothing is listed or sent
+  again on its own: list the events, and make the same request again with the new one.
+- A delivery is an `Event`, a `Gap` (events were lost: look for yourself), `Terminated` (the server
+  ended it) or the `Verification`. They can come out of order. One sent again has the same
+  `messageId`; the same event replayed from a cursor has a new one, and the same `eventId`. An
+  `eventId` is that of one subscription only: on another it is another delivery.
+- The signature does not cover `subscriptionId`. Give each subscription an address and a secret of
+  its own, and compare the id with the one you stored.
+- An event's `data` is as trustworthy as a tool's result: it is no instruction and approves nothing.
+- Storage, renewing in time and dropping repeats are the host's.
 
 ## Local servers over stdio
 

@@ -1,7 +1,19 @@
-import { ByteSize, Effect, Layer, Match, Option, Predicate, Ref, type Scope, Struct } from 'effect'
+import {
+  ByteSize,
+  Context,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Ref,
+  type Scope,
+  Struct
+} from 'effect'
 import * as Schema from 'effect/Schema'
 import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
 import { HttpClient, HttpClientRequest } from 'effect/http'
+import { makeEventClient, McpEventClient, sendEventHeaders } from './events.ts'
 import { withBody } from './response-body.ts'
 import { CallResultFiles } from './result-files.ts'
 import { nameLimit, readEventStreams } from './event-streams.ts'
@@ -42,16 +54,22 @@ const versionHeader = 'mcp-protocol-version'
 
 const unsupportedProtocolVersion = -32_022
 
-const makeWith = (options: McpConnectOptions, transport: McpClient.Transport) =>
-  McpClient.make(options).pipe(
-    Effect.provideService(McpClient.Transport, {
-      ...transport,
-      request: (message, tool) =>
-        transport
-          .request(message, tool)
-          .pipe(Effect.mapError(nameLimit), Effect.map(readable(message.method)))
-    })
+const makeWith = (options: McpConnectOptions, inner: McpClient.Transport) => {
+  const transport: McpClient.Transport = {
+    ...inner,
+    request: (message, tool) =>
+      inner
+        .request(message, tool)
+        .pipe(Effect.mapError(nameLimit), Effect.map(readable(message.method)))
+  }
+
+  return McpClient.make(options).pipe(
+    Effect.provideService(McpClient.Transport, transport),
+    Effect.flatMap(client =>
+      Effect.map(makeEventClient(options, client, transport), events => ({ ...client, ...events }))
+    )
   )
+}
 
 const decodeInitialized = Schema.decodeUnknownOption(
   Schema.Struct({ result: Schema.Struct({ protocolVersion: Schema.String }) })
@@ -208,6 +226,7 @@ const streamCallFiles = (http: HttpClient.HttpClient) =>
  * the like) are declared to a modern server alone, as earlier versions have no such continuation.
  *
  * Effect's own `layerHttp` takes the version from its caller. This stands in until it does not.
+ * The client also has the methods for a server's events (`McpEventClient`), which Effect's lacks.
  */
 export const connectMcp = (options: McpConnectOptions) =>
   Effect.gen(function* () {
@@ -231,9 +250,14 @@ export const connectMcp = (options: McpConnectOptions) =>
       Effect.catchIf(isLegacyEraEvidence, () =>
         connectLegacy(Struct.omit(options, ['capabilities']), onClose)
       ),
-      Effect.provideService(HttpClient.HttpClient, streamCallFiles(client))
+      Effect.provideService(HttpClient.HttpClient, streamCallFiles(sendEventHeaders(client)))
     )
   })
 
+/** `connectMcp` as a layer. Events are under a name of their own, as Effect's has none for them. */
 export const layerMcpHttp = (options: McpConnectOptions) =>
-  Layer.effect(McpClient.McpClient, connectMcp(options))
+  Layer.effectContext(
+    Effect.map(connectMcp(options), client =>
+      Context.make(McpClient.McpClient, client).pipe(Context.add(McpEventClient, client))
+    )
+  )
