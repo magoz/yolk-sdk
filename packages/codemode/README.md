@@ -291,10 +291,11 @@ Runs in one isolate, also at the same time, stay apart: each has its own `tools`
 output, other globals and `globalThis` (also `self`), and the built-ins and the isolate's other
 global objects are frozen before the first run. A script that imports a module is not kept, since
 what the runtime's modules export is shared: each run of it is a Worker of its own, billed as one.
-Still use one key per owner of a script, not one for all: an isolate shares its memory limit and its
-failures. An isolate that failed (its CPU limit included) is left for a new one, for as long as the
-calling isolate lives; `timeoutMs` is not part of the identity, since it does not load anything. The
-Node executor ignores the key: its sandbox costs nothing to make.
+So is one whose text only looks like an import, such as `import(` in a string or a comment right
+after the word. Still use one key per owner of a script, not one for all: an isolate shares its
+memory limit and its failures. An isolate that failed (its CPU limit included) is left for a new
+one, for as long as the calling isolate lives; `timeoutMs` is not part of the identity, since it
+does not load anything. The Node executor ignores the key: its sandbox costs nothing to make.
 
 A script differs from one in an isolate of its own in three small ways: what it sets on `globalThis`
 is read back as `globalThis.name`, not as a bare `name`; it cannot add event listeners to the

@@ -629,7 +629,8 @@ runCodeModeScript({ executor, code, nested, parentCallId, store, reuseKey: `chec
 Use one key per owner of a script. The Worker is kept under the key and a digest of the script, its
 tools and the CPU limit, so a changed script gets another. Runs stay apart, also at the same time:
 each has its own tools, store, output and globals, and the built-ins are frozen. They share the
-isolate's memory limit. A script that imports a module is not kept: each run is billed. A script that sets `globalThis.name` reads it back so, not as a bare `name`, cannot add
+isolate's memory limit. A script that imports a module, or whose text looks so (`import(` in a string),
+is not kept: each run is billed. A script that sets `globalThis.name` reads it back so, not as a bare `name`, cannot add
 event listeners to the global and has no `RegExp.$1`. The Node executor ignores the key.
 
 ### Allow only reads

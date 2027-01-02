@@ -38,12 +38,14 @@ const bindable = (name: string) =>
   /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u.test(name) && !reservedWords.has(name)
 
 /**
- * Whether a script may import a module (text that only looks so counts). What the runtime's own
- * modules export is shared by every run and is not frozen, so such a script gets an isolate of its
- * own each time.
+ * Whether a script may import a module. What the runtime's own modules export is shared by every
+ * run and is not frozen, so such a script gets an isolate of its own each time. Text that only
+ * looks like an import counts, a string or a comment too, and so does any comment right after the
+ * word: what may follow one is not read. It runs on the host over a model's text, so it must stay
+ * linear: no repetition of a group.
  */
 export const importsModule = (script: string) =>
-  /\bimport(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*\n)*(?:\(|\.\s*(?:defer|source)\b)/.test(script)
+  /\bimport\s*(?:[(/]|\.\s*(?:defer\b|source\b|\/))/.test(script)
 
 /** The bare names a script reaches its globals by: a namespace's is what comes before the dot. */
 const scopeNames = (globals: ReadonlyArray<CodeModeExecutorGlobal>, sendName: string) => [
@@ -148,9 +150,9 @@ const scopeOf = () => {
   for (const holder of holders) {
     for (const key of Reflect.ownKeys(holder)) {
       if (key === "constructor" || Object.hasOwn(scope, key)) continue;
-      const { value, get } = Object.getOwnPropertyDescriptor(holder, key);
+      const { value, get, set } = Object.getOwnPropertyDescriptor(holder, key);
       if (get !== undefined) {
-        Object.defineProperty(scope, key, { get: () => Reflect.get(real, key), set(next) { Object.defineProperty(scope, key, { value: next, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+        Object.defineProperty(scope, key, { get: () => Reflect.get(real, key), set: set && ((next) => { Object.defineProperty(scope, key, { value: next, writable: true, enumerable: true, configurable: true }); }), enumerable: true, configurable: set !== undefined });
       } else {
         const method = typeof value === "function" && !Object.hasOwn(value, "prototype");
         Object.defineProperty(scope, key, { value: method ? value.bind(real) : value, writable: false, enumerable: false, configurable: true });
@@ -161,6 +163,12 @@ const scopeOf = () => {
     Object.defineProperty(scope, key, { value: scope, writable: false, enumerable: false, configurable: true });
   }
   return scope;
+};
+// Once the prelude put its own there: fixed, as pi's lockdown fixes the real global's.
+const fixScope = (scope) => {
+  for (const key of Reflect.ownKeys(scope)) {
+    if ("value" in Object.getOwnPropertyDescriptor(scope, key)) Object.defineProperty(scope, key, { configurable: false });
+  }
 };`
 
 /**
@@ -184,6 +192,7 @@ import scriptOf from "./${bodyModule}";`,
       if (first) guardShared();
       const scope = scopeOf();
       api = createPrelude(scope)(bridge, toolsJson, globalsJson, storeJson);
+      fixScope(scope);
       if (first) {
         freezeShared();
         ready = true;

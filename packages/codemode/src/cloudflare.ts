@@ -714,13 +714,14 @@ const disposeQuietly = (resource: unknown) => {
 /**
  * A `CodeModeExecutor` on Cloudflare Dynamic Workers (a Worker Loader binding): each execution
  * loads a fresh isolate with no network access (`globalOutbound: null`) running pi's prelude
- * (`tools`, `ALL_TOOLS`, `text`, `image`, `exit`, `console`, `store`/`load`) around the script,
- * and its tool and global calls come back to this Worker over RPC. The same script contract as
+ * (`tools`, `ALL_TOOLS`, `text`, `image`, `exit`, `console`, `store`/`load`) around the script, and
+ * its tool and global calls come back to this Worker over RPC. The same script contract as
  * `makePiCodeModeExecutor` (TypeScript stripped first, the same tools guard and rejection codes),
  * which a Worker cannot run (it needs a worker thread). Every execution is one `load()`, one billed
- * Dynamic Worker, unless it has a `reuseKey`: then it is a `get()` under that key and a digest of
- * everything loaded, so a script run again and again is billed once a day. An isolate that failed
- * (its CPU limit included) is not used again while the calling isolate lives.
+ * Dynamic Worker, unless it has a `reuseKey`, the loader has `get` and the script holds nothing
+ * that looks like an import: then it is a `get()` under that key and a digest of all it loads, so a
+ * script run again and again is billed once a day. An isolate that failed (its CPU limit included)
+ * is not used again while the calling isolate lives.
  *
  * Limits: the isolate gets `limits.cpuMs` (`cpuMs`, default 500), the real ceiling of a script.
  * The timeout and abort signal only answer the caller early: the isolate may keep running until
@@ -821,7 +822,11 @@ export const makeDynamicWorkerCodeModeExecutor = (
         const loader = options.loader()
 
         const reuseKey =
-          loader.get === undefined || importsModule(stripped.code) ? undefined : execution.reuseKey
+          execution.reuseKey === undefined ||
+          loader.get === undefined ||
+          importsModule(stripped.code)
+            ? undefined
+            : execution.reuseKey
 
         const { parts, modules } =
           reuseKey === undefined

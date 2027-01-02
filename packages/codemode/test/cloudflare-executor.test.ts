@@ -15,6 +15,7 @@ import {
   type WorkerLoader,
   type WorkerLoaderCode
 } from '../src/cloudflare.ts'
+import { importsModule } from '../src/cloudflare-reusable.ts'
 import { rejectionPrefix } from '../src/guard.ts'
 import {
   makeCodeModeTool,
@@ -1611,7 +1612,12 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
       '  match: String(RegExp.$1),',
       '  marks: [navigator, navigator.agent, EventTarget, Object.getPrototypeOf(globalThis)].map(',
       '    shared => refused(() => { shared.left = 1 })),',
-      '  builtin: refused(() => { globalThis.JSON = null }),',
+      '  builtin: [',
+      '    refused(() => { globalThis.JSON = null }),',
+      '    refused(() => { delete globalThis.JSON }),',
+      '    refused(() => { delete globalThis.text }),',
+      '    refused(() => { Object.defineProperty(globalThis, "store", { value: null }) })',
+      '  ],',
       '  same: self === globalThis && globalThis.globalThis === self && self.text === text',
       '}',
       ';/(secret)/.exec("secret")',
@@ -1625,7 +1631,7 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
         ownTarget: 'added',
         match: 'undefined',
         marks: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
-        builtin: 'TypeError',
+        builtin: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
         same: true
       }
     }
@@ -1638,8 +1644,11 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
   it('runs nothing in an isolate whose first start failed half way', async () => {
     const isolates: Array<unknown> = []
 
+    const causes: Array<string> = []
+
     // Both runs are in the isolate before the first one's failure is known.
     const executor = makeDynamicWorkerCodeModeExecutor({
+      onInternalError: ({ cause }) => causes.push(String(cause)),
       loader: () => ({
         load: () => ({ getEntrypoint: () => undefined }),
         get: (_id, code) => {
@@ -1652,14 +1661,17 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
 
     // Two globals of one name: the prelude defines the second over the first, and throws.
     const twice = { name: 'twice', execute: async () => null }
-    const overrides = { reuseKey: 'wake:half', globals: [twice, twice] }
+    const key = { reuseKey: 'wake:half' }
 
+    // The second run has nothing wrong of its own.
     const runs = await Promise.all([
-      executor.execute('return 1', reused(overrides)),
-      executor.execute('return 1', reused(overrides))
+      executor.execute('return 1', reused({ ...key, globals: [twice, twice] })),
+      executor.execute('return 1', reused({ ...key, globals: [twice] }))
     ])
 
     expect(runs).toMatchObject([{ error: { kind: 'sandbox' } }, { error: { kind: 'sandbox' } }])
+    expect(causes).toHaveLength(2)
+    expect(causes[1]).toContain('did not finish its first start')
   })
 
   it('gives a script that imports a module an isolate of its own each time', async () => {
@@ -1684,13 +1696,27 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
       'return await import("cloudflare:ai")',
       'return await import /* a */ ( "cloudflare:ai" )',
       'return await import.source("cloudflare:ai")',
-      'return "the import has finished"',
+      'return await import./**/source("cloudflare:ai")',
+      'return await import//\r("cloudflare:ai")',
+      'return await import//\u2028("cloudflare:ai")',
+      'return await import\u00a0("cloudflare:ai")',
+      'return "the import has finished."',
       'return important(1)'
     ]
 
     for (const script of scripts) await executor.execute(script, reused())
 
-    expect(used).toEqual(['load', 'load', 'load', 'get', 'get'])
+    expect(used).toEqual([...scripts.slice(0, -2).map(() => 'load'), 'get', 'get'])
+  })
+
+  it('reads a script for imports in a time that grows with its length', async () => {
+    const { executor } = keepingLoader()
+    const script = `/* ${'import '.repeat(20_000)} */ return "import${'/**/'.repeat(50_000)}"`
+
+    expect(await vmExecutor.execute(script, options())).toMatchObject({ ok: true })
+    expect(importsModule(script)).toBe(true)
+    expect(importsModule(`import${' '.repeat(200_000)}`)).toBe(false)
+    expect(await executor.execute('return 1', reused())).toMatchObject({ value: 1 })
   })
 
   it('keeps its own functions and classes out of the script’s reach', async () => {
