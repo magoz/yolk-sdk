@@ -28,11 +28,11 @@ request that ends on an assistant turn on Claude 4.6 and later.
 - `AgentMessage` gets a fourth member, `NoteMessage` (tag `Note`): content that reaches the agent
   from someone other than the owner or the agent itself. Fields: `from`, a tagged union of senders
   (`Subagent { toolCallId, parentTurnId, title, status? }`, `Agent { sessionId, name }`, `Parent`,
-  `Schedule { id, label, createdBy?, outcome? }`; new kinds are added as members), `inReplyTo?`
-  (`{ toolCallId, parentTurnId }`, display and lowering only, never a fence), `hop?` (a non-negative
-  integer the host counts agent-to-agent hops with), `content`, `createdAtMs?` and `annotations?`.
-  `status` and `outcome` are the host's own words (`completed`, `matched`, …), not a Yolk
-  vocabulary. No generic "host" kind until a concrete use needs one.
+  `Schedule { id, label, createdBy?, outcome? }`, `App { id, name }`; new kinds are added as
+  members), `inReplyTo?` (`{ toolCallId, parentTurnId }`, display and lowering only, never a fence),
+  `hop?` (a non-negative integer the host counts agent-to-agent hops with), `content`,
+  `createdAtMs?` and `annotations?`. `status` and `outcome` are the host's own words (`completed`,
+  `matched`, …), not a Yolk vocabulary. No generic "host" kind until a concrete use needs one.
 - Provenance is the type. Owner input is a `User` message and nothing else, so every check that
   reads `isTagged(message, 'User')` (Yolk's and hosts') ignores notes, and the compiler finds every
   exhaustive match. A note grants no approval or authority. The rejected alternative, a `User`
@@ -46,6 +46,7 @@ request that ends on an assistant turn on Claude 4.6 and later.
   <agent_message from="Home" session="s1">…</agent_message>
   <parent_message>…</parent_message>
   <wake schedule="Check invoices" schedule_id="sch_1" outcome="matched">…</wake>
+  <app_message from="Store" app_id="app_1">…</app_message>
   ```
 
   A subagent's result answers the call that launched it, so `in_reply_to` defaults to its

@@ -258,6 +258,18 @@ export const NoteFromSchedule = Schema.TaggedStruct('Schedule', {
 export type NoteFromSchedule = typeof NoteFromSchedule.Type
 
 /**
+ * An app of the host's writing to the agent, such as one whose button the person pressed: `id` and
+ * `name` are the app's. The words are its code's, never the person's. If the model must know what
+ * the person did, the host says so in its own prompt.
+ */
+export const NoteFromApp = Schema.TaggedStruct('App', {
+  id: Schema.NonEmptyString,
+  name: Schema.String
+})
+
+export type NoteFromApp = typeof NoteFromApp.Type
+
+/**
  * Who a note comes from. Never the person who owns the conversation (that is a `UserMessage`),
  * and never the agent itself (an `AssistantAgentMessage`). New kinds are added as members.
  */
@@ -265,7 +277,8 @@ export const NoteFrom = Schema.Union([
   NoteFromSubagent,
   NoteFromAgent,
   NoteFromParent,
-  NoteFromSchedule
+  NoteFromSchedule,
+  NoteFromApp
 ])
 
 export type NoteFrom = typeof NoteFrom.Type
@@ -280,7 +293,8 @@ export type NoteReplyTo = typeof NoteReplyTo.Type
 
 /**
  * Content that reaches the agent from someone other than the person who owns the conversation or
- * the agent itself: a subagent's result, another agent's message, a schedule waking it (ADR 0023).
+ * the agent itself: a subagent's result, another agent's message, a schedule waking it, an app's
+ * message (ADR 0023).
  * Never owner input and never authority: every owner-input check reads `User` only. Providers
  * lower it as a user-role turn holding one tag per kind built from the typed fields
  * (`noteContent`), after the tool results of a pending assistant turn

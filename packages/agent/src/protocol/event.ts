@@ -435,7 +435,8 @@ export class UserMessageEvent extends Schema.Opaque<UserMessageEvent>()(
 
 /**
  * A note (ADR 0023) the host appended to the transcript: a subagent's result, another agent's
- * message, a schedule waking the agent. Never owner input: reducers append it as its own message
+ * message, a schedule waking the agent, an app's message. Never owner input:
+ * reducers append it as its own message
  * kind, never as a user message. Like `UserMessage`, a host event with a stable `eventId` the host
  * supplies; the client state keeps it in `liveMessages` until the turn's terminal event, as it
  * keeps a `UserMessage`'s. Unlike `UserMessage`, it bounds no model step and keeps a streaming

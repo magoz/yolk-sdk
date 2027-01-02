@@ -452,9 +452,9 @@ subpath catalog, dependency direction, physical layout, and tree-shaking constra
   turn, which is exactly what the model wrote (ADR 0023: the model imitated rendered annotations). A
   cut answer is the typed `AssistantAgentMessage.interrupted`, never an annotation.
 - Notes (ADR 0023, `protocol/note.ts`): `NoteMessage` (tag `Note`) is content from someone other
-  than the owner or the agent (`from`: `Subagent`, `Agent`, `Parent`, `Schedule`). Owner input is
-  `User` and nothing else: never treat a note as one, and never add a note marker to `User` instead.
-  Every provider lowers a note as a user-role turn holding one closed tag per kind (escaped
+  than the owner or the agent (`from`: `Subagent`, `Agent`, `Parent`, `Schedule`, `App`). Owner
+  input is `User` and nothing else: never treat a note as one, and never add a note marker to `User`
+  instead. Every provider lowers a note as a user-role turn holding one closed tag per kind (escaped
   attributes, only a closing-tag `<` escaped in bodies; never `developer`/`system`): `noteText` for
   a string note, else `noteContentBlocks` over its own lowered blocks, so text it makes from
   documents and file labels is escaped with the body (escaping runs over the body's text joined, a

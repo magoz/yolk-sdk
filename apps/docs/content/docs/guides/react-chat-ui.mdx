@@ -80,7 +80,7 @@ poll when a provider reuses a call id across steps, render the projected message
 `buildAgentChatMessages` alike. Other items of the same message (reasoning, tool runs) share its
 `messageId`. An `AssistantMessage` item carries `interrupted` when the answer was cut.
 
-Content from a subagent, another agent or a schedule is a `NoteMessage` ([Protocol](../agent/protocol)),
+Content from a subagent, another agent, a schedule or an app is a `NoteMessage` ([Protocol](../agent/protocol)),
 never an assistant message the host writes: it gets its own `NoteMessage` item, so render it as its
 sender's card rather than a user bubble:
 
