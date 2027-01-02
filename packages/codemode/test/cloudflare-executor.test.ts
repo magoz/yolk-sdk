@@ -31,10 +31,20 @@ import { moduleOf, QueryParams, runCode, text, type TestContext } from './fixtur
 const workerEntrypointShim = 'class WorkerEntrypoint {}'
 
 // A reused isolate's main module imports its script's, which cannot name the main one's bindings.
-const reusedImports = `import * as workers from "cloudflare:workers";
+const reusedImports = `import { WorkerEntrypoint } from "cloudflare:workers";
 import scriptOf from "./body.js";`
 
-const reusedShim = 'const workers = { WorkerEntrypoint: class WorkerEntrypoint {} };'
+// What an isolate's global has beside the language's: it is an event target, and some of it is
+// behind getters.
+const workerGlobals = `
+  globalThis.EventTarget = class EventTarget {
+    addEventListener() { return 'added' }
+    removeEventListener() {}
+    dispatchEvent() {}
+  };
+  globalThis.addEventListener = EventTarget.prototype.addEventListener;
+  const navigator = { userAgent: 'test', agent: {} };
+  Object.defineProperty(globalThis, 'navigator', { get: () => navigator, configurable: true });`
 
 const bodyKey = '__yolkTestBody'
 
@@ -67,7 +77,7 @@ const instantiate = (code: WorkerLoaderCode) => {
 
   // The module's default export becomes the script's completion value.
   const script = `${webGlobalsShim}\n${source
-    .replace(imports, body === undefined ? workerEntrypointShim : reusedShim)
+    .replace(imports, workerEntrypointShim)
     .replace(
       exportLine,
       'const CodeModeScript = class extends WorkerEntrypoint {'
@@ -90,6 +100,7 @@ const instantiate = (code: WorkerLoaderCode) => {
       .replace('Object.freeze(import.meta);', '')
       .replace('export default', `globalThis.${bodyKey} =`)
 
+    runInContext(`(() => {${workerGlobals}})()`, context)
     runInContext(`(() => { "use strict"; ${evaluated} })()`, context)
 
     const main = script.replace(/\nCodeModeScript$/, '\nreturn CodeModeScript')
@@ -1580,7 +1591,106 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
     await executor.execute('return 1', reused({ reuseKey: 'wake:2' }))
     await executor.execute('return 2', reused())
     await executor.execute('return 1', reused({ tools: [tool] }))
-    expect(new Set(ids).size).toBe(4)
+    await executor.execute('return 1', reused({ tools: [{ ...tool, callLabel: 'docs.read' }] }))
+    expect(new Set(ids).size).toBe(5)
+  })
+
+  it('leaves no way to reach another run through the isolate’s own objects', async () => {
+    const { executor, isolates } = keepingLoader()
+
+    const script = [
+      'const refused = run => { try { run(); return false } catch (error) { return error.name } }',
+      'const answer = {',
+      '  listen: [',
+      '    refused(() => addEventListener("x", () => {})),',
+      '    refused(() => self.addEventListener("x", () => {})),',
+      '    refused(() => EventTarget.prototype.addEventListener.call(undefined, "x", () => {})),',
+      '    refused(() => Object.getPrototypeOf(globalThis).addEventListener("x", () => {}))',
+      '  ],',
+      '  ownTarget: new EventTarget().addEventListener("x", () => {}),',
+      '  match: String(RegExp.$1),',
+      '  marks: [navigator, navigator.agent, EventTarget, Object.getPrototypeOf(globalThis)].map(',
+      '    shared => refused(() => { shared.left = 1 })),',
+      '  builtin: refused(() => { globalThis.JSON = null }),',
+      '  same: self === globalThis && globalThis.globalThis === self && self.text === text',
+      '}',
+      ';/(secret)/.exec("secret")',
+      'return answer'
+    ].join('\n')
+
+    const closed = {
+      ok: true,
+      value: {
+        listen: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
+        ownTarget: 'added',
+        match: 'undefined',
+        marks: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
+        builtin: 'TypeError',
+        same: true
+      }
+    }
+
+    expect(await executor.execute(script, reused())).toMatchObject(closed)
+    expect(await executor.execute(script, reused())).toMatchObject(closed)
+    expect(isolates.size).toBe(1)
+  })
+
+  it('runs nothing in an isolate whose first start failed half way', async () => {
+    const isolates: Array<unknown> = []
+
+    // Both runs are in the isolate before the first one's failure is known.
+    const executor = makeDynamicWorkerCodeModeExecutor({
+      loader: () => ({
+        load: () => ({ getEntrypoint: () => undefined }),
+        get: (_id, code) => {
+          if (isolates.length === 0) isolates.push(instantiate(code()))
+
+          return { getEntrypoint: () => isolates[0] }
+        }
+      })
+    })
+
+    // Two globals of one name: the prelude defines the second over the first, and throws.
+    const twice = { name: 'twice', execute: async () => null }
+    const overrides = { reuseKey: 'wake:half', globals: [twice, twice] }
+
+    const runs = await Promise.all([
+      executor.execute('return 1', reused(overrides)),
+      executor.execute('return 1', reused(overrides))
+    ])
+
+    expect(runs).toMatchObject([{ error: { kind: 'sandbox' } }, { error: { kind: 'sandbox' } }])
+  })
+
+  it('gives a script that imports a module an isolate of its own each time', async () => {
+    const used: Array<string> = []
+
+    const executor = makeDynamicWorkerCodeModeExecutor({
+      loader: () => ({
+        load: () => {
+          used.push('load')
+
+          return { getEntrypoint: () => undefined }
+        },
+        get: () => {
+          used.push('get')
+
+          return { getEntrypoint: () => undefined }
+        }
+      })
+    })
+
+    const scripts = [
+      'return await import("cloudflare:ai")',
+      'return await import /* a */ ( "cloudflare:ai" )',
+      'return await import.source("cloudflare:ai")',
+      'return "the import has finished"',
+      'return important(1)'
+    ]
+
+    for (const script of scripts) await executor.execute(script, reused())
+
+    expect(used).toEqual(['load', 'load', 'load', 'get', 'get'])
   })
 
   it('keeps its own functions and classes out of the script’s reach', async () => {
@@ -1613,16 +1723,25 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
 
     const script = [
       'return [await api.get(), await scope.get(), await globalThis.delete.it(),',
-      '  await globalThis.arguments.it()]'
+      '  await globalThis.arguments.it(), await π.it(),',
+      '  await globalThis.__yolkSendStreamed.it()]'
     ].join('\n')
 
     const overrides = {
-      globals: ['api.get', 'scope.get', 'delete.it', 'arguments.it', 'eval.it'].map(named)
+      globals: [
+        'api.get',
+        'scope.get',
+        'delete.it',
+        'arguments.it',
+        'eval.it',
+        'π.it',
+        '__yolkSendStreamed.it'
+      ].map(named)
     }
 
     expect(await executor.execute(script, reused(overrides))).toMatchObject({
       ok: true,
-      value: ['api.get', 'scope.get', 'delete.it', 'arguments.it']
+      value: ['api.get', 'scope.get', 'delete.it', 'arguments.it', 'π.it', '__yolkSendStreamed.it']
     })
   })
 
@@ -1714,6 +1833,8 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
     const other = makeDynamicWorkerCodeModeExecutor({ loader: () => loader })
     const key = { reuseKey: 'wake:lost' }
     const first = one.execute('return 1', reused(key))
+
+    await expect.poll(() => fail.length).toBe(1)
     const second = other.execute('return 1', reused(key))
 
     await expect.poll(() => fail.length).toBe(2)

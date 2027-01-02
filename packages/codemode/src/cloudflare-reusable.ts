@@ -5,7 +5,8 @@ import { PRELUDE_SOURCE } from './pi-prelude.ts'
 // the same time, share one isolate and must share nothing they can change, so:
 //
 // - The script is a module of its own (`body.js`): it reaches its parameters and the isolate's
-//   globals, never the bindings of the main module.
+//   globals, never the bindings of the main module. One that imports modules is not kept
+//   (`importsModule`).
 // - Each run's globals are on a scope of its own, which is the script's `globalThis` and `self`.
 // - What all runs reach is frozen before the first one: the built-ins (pi's lockdown), then what
 //   the lockdown does not reach (`freezeShared`).
@@ -17,8 +18,6 @@ export type ScriptModuleParts = {
   readonly setup: string
   /** Statements that evaluate the prelude into `api` and run the script. */
   readonly start: string
-  /** Statements after the entrypoint class. */
-  readonly end: string
 }
 
 /** pi's own globals, beside `tools` and `console`, which a script gets as parameters. */
@@ -35,15 +34,26 @@ const reservedWords = new Set(
   ).split(' ')
 )
 
-const bindable = (name: string) => /^[A-Za-z_$][\w$]*$/.test(name) && !reservedWords.has(name)
+const bindable = (name: string) =>
+  /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u.test(name) && !reservedWords.has(name)
+
+/**
+ * Whether a script may import a module (text that only looks so counts). What the runtime's own
+ * modules export is shared by every run and is not frozen, so such a script gets an isolate of its
+ * own each time.
+ */
+export const importsModule = (script: string) =>
+  /\bimport(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*\n)*(?:\(|\.\s*(?:defer|source)\b)/.test(script)
 
 /** The bare names a script reaches its globals by: a namespace's is what comes before the dot. */
-const scopeNames = (globals: ReadonlyArray<CodeModeExecutorGlobal>) => [
+const scopeNames = (globals: ReadonlyArray<CodeModeExecutorGlobal>, sendName: string) => [
   ...new Set([
     'globalThis',
     'self',
     ...preludeGlobals,
-    ...globals.flatMap(({ name }) => name.split('.').slice(0, 1).filter(bindable))
+    ...globals
+      .flatMap(({ name }) => name.split('.').slice(0, 1).filter(bindable))
+      .filter(name => name !== sendName)
   ])
 ]
 
@@ -62,6 +72,8 @@ const reusablePrelude = PRELUDE_SOURCE.replace(
 const bodyModule = 'body.js'
 
 const setup = `const real = globalThis;
+let started = false;
+let ready = false;
 let __yolkLocked = false;
 const createPrelude = (__yolkScope) => ${reusablePrelude};
 const holders = [];
@@ -91,11 +103,11 @@ const guardShared = () => {
     if (typeof key === "string" && Object.getOwnPropertyDescriptor(RegExp, key).get !== undefined) delete RegExp[key];
   }
 };
-// After it: freezes what it does not reach, since it walks neither this module's classes, what
-// \`cloudflare:workers\` exports, nor what the global's getters answer (\`navigator\`, \`crypto\`).
+// After it: freezes what it does not reach, since it does not walk what the global's getters answer
+// (\`navigator\`, \`crypto\`) nor a stack's accessors.
 const freezeShared = () => {
   const seen = new Set([real]);
-  const queue = [CodeModeScript, new Error("a stack's accessors"), ...Object.values(workers)];
+  const queue = [new Error("a stack's accessors")];
   const answers = (value, holder) => {
     for (const key of Reflect.ownKeys(holder)) {
       if (Object.getOwnPropertyDescriptor(holder, key).get === undefined) continue;
@@ -125,11 +137,7 @@ const freezeShared = () => {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       queue.push(descriptor.value, descriptor.get, descriptor.set);
     }
-    try {
-      Object.freeze(value);
-    } catch {
-      // A proxy of the runtime's (\`env\`) refuses, but takes no new properties from then on.
-    }
+    Object.freeze(value);
   }
   Object.preventExtensions(real);
 };
@@ -145,12 +153,12 @@ const scopeOf = () => {
         Object.defineProperty(scope, key, { get: () => Reflect.get(real, key), set(next) { Object.defineProperty(scope, key, { value: next, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
       } else {
         const method = typeof value === "function" && !Object.hasOwn(value, "prototype");
-        Object.defineProperty(scope, key, { value: method ? value.bind(real) : value, writable: true, enumerable: false, configurable: true });
+        Object.defineProperty(scope, key, { value: method ? value.bind(real) : value, writable: false, enumerable: false, configurable: true });
       }
     }
   }
   for (const key of ["globalThis", "self"]) {
-    Object.defineProperty(scope, key, { value: scope, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(scope, key, { value: scope, writable: false, enumerable: false, configurable: true });
   }
   return scope;
 };`
@@ -164,20 +172,23 @@ export const reusableModules = (
   globals: ReadonlyArray<CodeModeExecutorGlobal>,
   sendName: string
 ) => {
-  const names = scopeNames(globals)
+  const names = scopeNames(globals, sendName)
 
   const parts: ScriptModuleParts = {
-    imports: `import * as workers from "cloudflare:workers";
-import scriptOf from "./${bodyModule}";
-const { WorkerEntrypoint } = workers;`,
+    imports: `import { WorkerEntrypoint } from "cloudflare:workers";
+import scriptOf from "./${bodyModule}";`,
     setup,
-    start: `const first = !__yolkLocked;
+    start: `if (started && !ready) throw new Error("This isolate did not finish its first start.");
+      const first = !started;
+      started = true;
       if (first) guardShared();
       const scope = scopeOf();
       api = createPrelude(scope)(bridge, toolsJson, globalsJson, storeJson);
-      if (first) freezeShared();
-      api.run(scriptOf(${[sendName, ...names.map(name => `scope.${name}`)].join(', ')}));`,
-    end: ''
+      if (first) {
+        freezeShared();
+        ready = true;
+      }
+      api.run(scriptOf(${[sendName, ...names.map(name => `scope.${name}`)].join(', ')}));`
   }
 
   const body = `Object.freeze(import.meta);

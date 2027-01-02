@@ -181,11 +181,13 @@ of one that is used again), `pi-prelude.ts` (pi's in-VM prelude, vendored: pi do
   isolate. Its modules are `cloudflare-reusable.ts`: the script is a module of its own, which cannot
   name a binding of the main one; each run's globals are on its own scope, the script's `globalThis`
   and `self`; and `freezeShared` freezes what pi's lockdown does not reach by walking it, never from
-  a list. Anything new the main module keeps between runs must stay out of the script's reach. The
-  prelude is edited by pattern, which a test pins. To check isolation, walk all a script reaches on
-  a real workerd, mark it and look for the marks in the next run (#579 found 43 places so): the VM
-  tests have no Web globals. A failed isolate's id is replaced for the host isolate's life, once per
-  failed isolate: the runtime may keep the failed one under it.
+  a list. What the runtime's modules export cannot be walked so, so a script that imports one is not
+  kept (`importsModule`). An isolate whose first start failed half way runs nothing. Anything new
+  the main module keeps between runs must stay out of the script's reach. The prelude is edited by
+  pattern, which a test pins. To check isolation, walk all a script reaches on a real workerd, mark
+  it and look for the marks in the next run (#579 found over a hundred places so): the VM tests have
+  no Web globals. A failed isolate's id is replaced for the host isolate's life, once per failed
+  isolate: the runtime may keep the failed one under it.
 - Error text: both executors pass through what the script controls (its thrown error's name, message
   and stack, TypeScript parse errors, tool rejections, global rejections as pi gives them). Their
   own failures use fixed messages and never forward loader, isolate, pi, or RPC error text (Dynamic

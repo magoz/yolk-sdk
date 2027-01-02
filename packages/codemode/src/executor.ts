@@ -109,7 +109,8 @@ export type CodeModeError = {
  * Where an executor's own failure happened, when it answered with a fixed message instead of the
  * runtime's error text:
  * - `load`: the sandbox could not be created or loaded (Dynamic Workers: loading Sucrase, the
- *   `loader()` binding, `load()`, `get()` or `getEntrypoint()`; pi: `new CodemodeSandbox`).
+ *   `loader()` binding, `load()`, `get()`, the digest that names a kept Worker or
+ *   `getEntrypoint()`; pi: `new CodemodeSandbox`).
  * - `isolate`: the sandbox failed while running the script (Dynamic Workers: the isolate's `run`;
  *   pi: a `sandbox` failure of its worker or QuickJS VM).
  * - `cpu-limit`: the Dynamic Worker isolate failed for its CPU limit (the result is a `timeout`).
@@ -189,8 +190,8 @@ export type CodeModeExecuteOptions = {
   /**
    * Set for a script the host runs again and again (a condition it polls): runs of the same script
    * over the same tools under one key may share a sandbox, which an executor that pays per sandbox
-   * (Dynamic Workers) then keeps. Nothing a run defines or changes reaches another, but give
-   * scripts that should stay apart different keys. Absent: a sandbox of its own for every run.
+   * (Dynamic Workers) then keeps. Each run has its own globals, but they share memory and failures:
+   * give scripts of different owners different keys. Absent: a sandbox of its own for every run.
    */
   readonly reuseKey?: string
 }

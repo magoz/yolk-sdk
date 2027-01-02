@@ -58,8 +58,8 @@ catalog as an instruction instead (see [Deliver the catalog as instructions](#de
 
 ### Cloudflare Workers
 
-A Worker cannot start the pi executor's worker thread. Run scripts in Dynamic Workers instead: each
-execution loads a fresh isolate with no network access through a Worker Loader binding, evaluates
+A Worker cannot start the pi executor's worker thread. Run scripts in Dynamic Workers instead: by
+default each execution loads a fresh isolate with no network access through a Worker Loader binding, evaluates
 the same prelude, tools guard, and rejection codes as the Node executor, and calls your tools back
 over RPC.
 
@@ -619,7 +619,7 @@ const runCheck = (checkId: string, code: string, state: unknown) =>
 
 ### Run the same script again and again
 
-On Cloudflare every run is a new Dynamic Worker, billed as one. A condition you poll is the same
+On Cloudflare every run is by default a new Dynamic Worker, billed as one. A condition you poll is the same
 script each time: give it a `reuseKey` and its runs share one Worker, billed once a day.
 
 ```ts
@@ -628,8 +628,8 @@ runCodeModeScript({ executor, code, nested, parentCallId, store, reuseKey: `chec
 
 Use one key per owner of a script. The Worker is kept under the key and a digest of the script, its
 tools and the CPU limit, so a changed script gets another. Runs stay apart, also at the same time:
-each has its own tools, store, output and globals, and the rest is frozen. They share the isolate's
-memory limit. A script that sets `globalThis.name` reads it back so, not as a bare `name`, cannot add
+each has its own tools, store, output and globals, and the built-ins are frozen. They share the
+isolate's memory limit. A script that imports a module is not kept: each run is billed. A script that sets `globalThis.name` reads it back so, not as a bare `name`, cannot add
 event listeners to the global and has no `RegExp.$1`. The Node executor ignores the key.
 
 ### Allow only reads

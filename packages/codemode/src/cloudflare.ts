@@ -16,7 +16,7 @@ import {
   type CodeModeOutputItem,
   type CodeModeStoreWrites
 } from './executor.ts'
-import { reusableModules, type ScriptModuleParts } from './cloudflare-reusable.ts'
+import { importsModule, reusableModules, type ScriptModuleParts } from './cloudflare-reusable.ts'
 import { encodedRejection, guardPrefix, guardSuffix } from './guard.ts'
 import { MAX_OUTPUT_CHARS, MAX_OUTPUT_ITEMS, PRELUDE_SOURCE } from './pi-prelude.ts'
 
@@ -65,7 +65,8 @@ export type DynamicWorkerCodeModeExecutorOptions = {
   readonly cpuMs?: number
   /**
    * Observes the executor's own failures, which the result and the script only see as fixed
-   * messages: `load` (the binding, `load()` or `getEntrypoint()` threw), `isolate` (the isolate's
+   * messages: `load` (the binding, `load()`, `get()`, the digest that names a kept
+   * Worker or `getEntrypoint()` threw), `isolate` (the isolate's
    * `run` failed), `cpu-limit` (it failed for its CPU limit), and `host-call` (a call's RPC to the
    * host failed; at most `maxDynamicWorkerHostCallFailureReports` per execution, and since the
    * script's isolate reports it, a script can fake one). Called once per failure with the original
@@ -357,8 +358,7 @@ const singleUse = (script: string): ScriptModuleParts => ({
   setup: `const createPrelude = ${prelude};`,
   start: `api = createPrelude(bridge, toolsJson, globalsJson, storeJson);
       api.run(async (tools, console) => {${script}
-});`,
-  end: ''
+});`
 })
 
 const wrapperPrefix = 'async function __yolkCodeMode() {\n'
@@ -468,7 +468,7 @@ export default class CodeModeScript extends WorkerEntrypoint {
     });
   }
 }
-${parts.end}`
+`
 
 /** The in-VM name of the tools guard's \`send\` (see \`scriptModule\`). */
 const streamedSendName = '__yolkSendStreamed'
@@ -720,7 +720,7 @@ const disposeQuietly = (resource: unknown) => {
  * which a Worker cannot run (it needs a worker thread). Every execution is one `load()`, one billed
  * Dynamic Worker, unless it has a `reuseKey`: then it is a `get()` under that key and a digest of
  * everything loaded, so a script run again and again is billed once a day. An isolate that failed
- * (its CPU limit included) is not used again.
+ * (its CPU limit included) is not used again while the calling isolate lives.
  *
  * Limits: the isolate gets `limits.cpuMs` (`cpuMs`, default 500), the real ceiling of a script.
  * The timeout and abort signal only answer the caller early: the isolate may keep running until
@@ -819,7 +819,9 @@ export const makeDynamicWorkerCodeModeExecutor = (
     try {
       try {
         const loader = options.loader()
-        const reuseKey = loader.get === undefined ? undefined : execution.reuseKey
+
+        const reuseKey =
+          loader.get === undefined || importsModule(stripped.code) ? undefined : execution.reuseKey
 
         const { parts, modules } =
           reuseKey === undefined
