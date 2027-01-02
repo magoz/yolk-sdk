@@ -1,7 +1,7 @@
 import { inspect } from 'node:util'
-import { Context, Effect, Exit, Fiber, Layer, Predicate, Redacted, Scope } from 'effect'
+import { Context, Effect, Exit, Fiber, Layer, Option, Predicate, Redacted, Scope } from 'effect'
 import { McpClient } from 'effect/ai'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
 import { layerMcpHttp, McpEventClient, type McpConnectOptions } from '../../src/client/index.ts'
 
@@ -325,6 +325,13 @@ describe('the events of a remote server', () => {
     }).pipe(Effect.provide(layer))
   })
 
+  /** The secret as servers might write it: whole, without padding, in an address. */
+  const quoted = [
+    Redacted.value(secret),
+    Redacted.value(secret).replace('=', ''),
+    encodeURIComponent(Redacted.value(secret))
+  ].join(' ')
+
   const quoting = (text: string) => ({
     code: -32_602,
     message: `Bad secret ${text}`,
@@ -332,19 +339,16 @@ describe('the events of a remote server', () => {
   })
 
   it.effect.each([
-    ['ProtocolError', () => ({ error: quoting(Redacted.value(secret)) })],
+    ['ProtocolError', () => ({ error: quoting(quoted) })],
     [
       'HttpError',
       (_: Params, id: string | number) =>
         Response.json(
-          { jsonrpc: '2.0', id, error: quoting(Redacted.value(secret)) },
-          { status: 400 }
+          { jsonrpc: '2.0', id, error: quoting(quoted) },
+          { status: 400, headers: { 'www-authenticate': quoted, 'retry-after': quoted } }
         )
     ],
-    [
-      'ValidationError',
-      () => ({ result: { resultType: 'complete', id: 1, secret: Redacted.value(secret) } })
-    ]
+    ['ValidationError', () => ({ result: { resultType: 'complete', id: 1, secret: quoted } })]
   ] as const)('never give the secret back in a %s', ([tag, answer]) => {
     const { layer } = server({ 'events/subscribe': answer })
 
@@ -361,7 +365,7 @@ describe('the events of a remote server', () => {
         expect(error.reason).toMatchObject({ code: -32_602, data: { field: 'secret' } })
 
       for (const shown of [String(error), JSON.stringify(error), inspect(error, { depth: 20 })])
-        expect(shown).not.toContain(Redacted.value(secret).slice(6))
+        expect(shown).not.toContain(Redacted.value(secret).slice(6, -1))
     }).pipe(Effect.provide(layer))
   })
 
@@ -381,19 +385,72 @@ describe('the events of a remote server', () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.live('are waited for no longer than the call or the connection says', () => {
+  it.live('are waited for no longer than the connection says, or else the call', () => {
     const { layer } = server({}, undefined, { timeout: '50 millis' }, 'events/subscribe')
     const input = { event: descriptor, url: hook, secret }
 
     return Effect.gen(function* () {
       const client = yield* McpEventClient
 
-      for (const timed of [undefined, { timeout: '10 millis' }] as const) {
-        const { reason } = yield* Effect.flip(client.subscribeEvent(input, timed))
+      const asked = (timed?: { readonly timeout: '5 millis' | '1 minute' }) =>
+        client.subscribeEvent(input, timed).pipe(
+          Effect.flip,
+          Effect.map(({ reason }) => reason._tag),
+          Effect.timeoutOption('500 millis')
+        )
 
-        expect(reason._tag).toBe('TimeoutError')
-      }
+      expect(yield* asked()).toEqual(Option.some('TimeoutError'))
+      expect(yield* asked({ timeout: '5 millis' })).toEqual(Option.some('TimeoutError'))
+      expect(yield* asked({ timeout: '1 minute' })).toEqual(Option.none())
     }).pipe(Effect.provide(layer))
+  })
+
+  it.effect('never give the secret back in the request of a connection that failed', () => {
+    const broken = HttpClient.make(request => {
+      const body = Predicate.isTagged(request.body, 'Uint8Array')
+        ? new TextDecoder().decode(request.body.body)
+        : ''
+
+      return body.includes('events/subscribe')
+        ? Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({ request, description: 'Lost' })
+            })
+          )
+        : Effect.sync(() =>
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                jsonrpc: '2.0',
+                id: JSON.parse(body).id,
+                result: {
+                  resultType: 'complete',
+                  supportedVersions: ['2026-07-28'],
+                  capabilities: { extensions: { 'io.modelcontextprotocol/events': {} } },
+                  ttlMs: 0,
+                  cacheScope: 'private'
+                }
+              })
+            )
+          )
+    })
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      const { reason } = yield* Effect.flip(
+        client.subscribeEvent({ event: descriptor, url: hook, secret })
+      )
+
+      expect(reason._tag).toBe('TransportError')
+      expect(reason).not.toHaveProperty('cause.request')
+    }).pipe(
+      Effect.provide(
+        layerMcpHttp({ name: 'yolk', version: '1', url }).pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, broken))
+        )
+      )
+    )
   })
 
   it.live('are let go of when the connection closes', () => {

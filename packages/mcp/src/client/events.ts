@@ -158,8 +158,15 @@ const decodeDescriptor = Schema.decodeUnknownEffect(McpEventDescriptor)
 
 /** What a server said of a failed subscription, without the secret if it sent that back. */
 const withoutSecret = (secret: Redacted.Redacted<string>) => {
-  const key = Redacted.value(secret).replace(/^whsec_/, '')
-  const hidden = (text: string) => (key === '' ? text : text.replaceAll(key, '<redacted>'))
+  // Without its padding, which a server may leave out, and as an address would carry it.
+  const key = Redacted.value(secret)
+    .replace(/^whsec_/, '')
+    .replace(/=+$/, '')
+
+  const hidden = (text: string) =>
+    key === ''
+      ? text
+      : text.replaceAll(key, '<redacted>').replaceAll(encodeURIComponent(key), '<redacted>')
 
   const hiddenIn = (data: unknown) =>
     Option.getOrUndefined(Option.flatMap(encodeJson(data), text => decodeJson(hidden(text))))
@@ -185,13 +192,17 @@ const withoutSecret = (secret: Redacted.Redacted<string>) => {
             new McpClientError.HttpError({
               status: rest.status,
               code: rest.code,
-              wwwAuthenticate: rest.wwwAuthenticate,
-              retryAfter: rest.retryAfter,
+              wwwAuthenticate: said(rest.wwwAuthenticate),
+              retryAfter: said(rest.retryAfter),
               data: hiddenIn(data),
               description: said(description)
             })
         ),
-        // Its cause quotes the answer.
+        // Their causes hold the answer, or the request.
+        Match.tag(
+          'TransportError',
+          ({ description }) => new McpClientError.TransportError({ description: said(description) })
+        ),
         Match.tag(
           'ValidationError',
           ({ description }) => new McpClientError.ValidationError({ description })

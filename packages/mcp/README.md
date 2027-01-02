@@ -291,17 +291,19 @@ const subscribe = Effect.gen(function* () {
 The route of that address checks each request with `verifyMcpWebhook`, without a connection:
 
 ```ts
-import { Effect, Stream } from 'effect'
+import { Data, Effect, Stream } from 'effect'
 import { verifyMcpWebhook } from '@yolk-sdk/mcp/client'
+
+class BodyError extends Data.TaggedError('BodyError')<{ readonly status: 400 | 413 }> {}
 
 // Anyone can send to this address, so a body is bounded before it is checked. 256 KiB is the
 // protocol's advice to servers.
 const boundedBody = (request: Request) =>
   Stream.fromReadableStream({
     evaluate: () => request.body ?? new Blob().stream(),
-    onError: () => 'unreadable' as const
+    onError: () => new BodyError({ status: 400 })
   }).pipe(
-    Stream.limitBytes(256 * 1024, () => Stream.fail('too_large' as const)),
+    Stream.limitBytes(256 * 1024, () => Stream.fail(new BodyError({ status: 413 }))),
     Stream.mkUint8Array
   )
 
@@ -326,9 +328,8 @@ const receive = (request: Request) =>
     Effect.catchTag('McpWebhookError', ({ reason }) =>
       Effect.succeed(new Response(null, { status: reason === 'invalid_body' ? 410 : 401 }))
     ),
-    Effect.catch(reason =>
-      Effect.succeed(new Response(null, { status: reason === 'too_large' ? 413 : 400 }))
-    )
+    Effect.catchTag('BodyError', ({ status }) => Effect.succeed(new Response(null, { status })))
+    // What fails in your storage is left to be a 5xx: the server sends the delivery again.
   )
 ```
 
@@ -343,10 +344,11 @@ const receive = (request: Request) =>
 - Subscribing is bounded by the connection's `timeout` unless the call names one. After a timeout
   the server may have subscribed all the same: subscribe again, which makes no second one.
 - A server whose schema changed refuses the old headers (`code` `-32020`). Nothing is listed or sent
-  again on its own: list the events and subscribe with the new one.
+  again on its own: list the events, and make the same request again with the new one.
 - A delivery is an `Event`, a `Gap` (events were lost: look for yourself), `Terminated` (the server
   ended it) or the `Verification`. They can come out of order. One sent again has the same
-  `messageId`; the same event replayed from a cursor has a new one, and the same `eventId`.
+  `messageId`; the same event replayed from a cursor has a new one, and the same `eventId`. An
+  `eventId` is that of one subscription only: on another it is another delivery.
 - The signature does not cover `subscriptionId`. Give each subscription an address and a secret of
   its own, and compare the id with the one you stored.
 - An event's `data` is as trustworthy as a tool's result: it is no instruction and approves nothing.
