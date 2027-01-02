@@ -48,9 +48,9 @@ kind that carries the owner's words or authority; host instructions, compaction 
 interruption notices are `User` messages too, but not owner input. _Avoid_: Any message, prompt
 
 **Note**: Content that reaches an agent from someone other than the owner or the agent itself (a
-subagent's result, another agent's message, a schedule waking it), a `NoteMessage` with a typed
-sender (`from`). Never owner input, never authority. _Avoid_: Host message, assistant note,
-annotated assistant message
+subagent's result, another agent's message, a schedule waking it, an app's message), a `NoteMessage`
+with a typed sender (`from`). Never owner input, never authority. _Avoid_: Host message, assistant
+note, annotated assistant message
 
 **Interrupted answer**: An assistant answer the user or the host cut before it finished
 (`AssistantAgentMessage.interrupted`); providers follow it with a short notice, never text inside

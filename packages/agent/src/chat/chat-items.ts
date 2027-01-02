@@ -134,7 +134,8 @@ export type AgentChatItem =
       readonly interrupted?: AssistantInterruption
     } & AgentChatItemEnvelope)
   /**
-   * A note (ADR 0023): a subagent's result, another agent's message, a schedule waking the agent.
+   * A note (ADR 0023): a subagent's result, another agent's message, a schedule waking the agent,
+   * an app's message.
    * Never the user's: render it as its sender's card (`note.from`), not a user bubble.
    */
   | ({

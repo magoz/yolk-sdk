@@ -8,7 +8,7 @@ description: Core transcript and event terms used across Yolk packages.
 | `UserMessage`           | user-authored transcript message                                                                             |
 | `AssistantAgentMessage` | assistant/model-authored message with text, reasoning, and tool calls                                        |
 | `ToolResultMessage`     | host-authored result for a tool call                                                                         |
-| `NoteMessage`           | content from a subagent, another agent or a schedule; never owner input, lowered as a user-role tag          |
+| `NoteMessage`           | content from a subagent, another agent, a schedule or an app; never owner input, lowered as a user-role tag  |
 | `AgentMessage`          | union of user, assistant, tool-result, and note messages                                                     |
 | `AgentEvent`            | stream event emitted by loop/runtime/client surfaces                                                         |
 | `AgentResponseIssue`    | optional [response failure reason](../agent/protocol#response-issues) on `AgentError`                        |

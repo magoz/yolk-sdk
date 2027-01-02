@@ -160,7 +160,8 @@ const chatMessageFields = {
 
 /**
  * A chat message: a user, assistant or system (tool result, error) message, or a note (ADR 0023)
- * from a subagent, another agent or a schedule, never the user, which always carries its sender
+ * from a subagent, another agent, a schedule or an app, never the user,
+ * which always carries its sender
  * (`note`). Notes never start a round (`roundId`); edit acts on user messages only.
  */
 export const AgentChatMessageSchema = Schema.Union([

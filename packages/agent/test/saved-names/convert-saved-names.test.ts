@@ -292,6 +292,12 @@ describe('what the conversion refuses', () => {
       'AlreadyNew $.messages[1].from.parentTurnId'
     ],
     [
+      'a sender no old release had',
+      convertSavedAgentMessage,
+      { _tag: 'Note', from: { _tag: 'App', id: 'app_1', name: 'Store' }, content: '' },
+      'NotRecognized $.from._tag'
+    ],
+    [
       'a new abort reason',
       convertSavedAgentEvent,
       {
