@@ -152,7 +152,7 @@ const scopeOf = () => {
       if (key === "constructor" || Object.hasOwn(scope, key)) continue;
       const { value, get, set } = Object.getOwnPropertyDescriptor(holder, key);
       if (get !== undefined) {
-        Object.defineProperty(scope, key, { get: () => Reflect.get(real, key), set: set && ((next) => { Object.defineProperty(scope, key, { value: next, writable: true, enumerable: true, configurable: true }); }), enumerable: true, configurable: set !== undefined });
+        Object.defineProperty(scope, key, { get: () => Reflect.get(real, key), set: set && ((next) => { Object.defineProperty(scope, key, { value: next, writable: true, enumerable: true, configurable: true }); }), enumerable: true, configurable: true });
       } else {
         const method = typeof value === "function" && !Object.hasOwn(value, "prototype");
         Object.defineProperty(scope, key, { value: method ? value.bind(real) : value, writable: false, enumerable: false, configurable: true });
@@ -164,10 +164,11 @@ const scopeOf = () => {
   }
   return scope;
 };
-// Once the prelude put its own there: fixed, as pi's lockdown fixes the real global's.
+// Once the prelude put the host's globals there, which may take the name of one of the runtime's:
+// fixed, as pi's lockdown fixes the real global's. What has a setter stays to be set.
 const fixScope = (scope) => {
   for (const key of Reflect.ownKeys(scope)) {
-    if ("value" in Object.getOwnPropertyDescriptor(scope, key)) Object.defineProperty(scope, key, { configurable: false });
+    if (Object.getOwnPropertyDescriptor(scope, key).set === undefined) Object.defineProperty(scope, key, { configurable: false });
   }
 };`
 
