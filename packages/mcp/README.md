@@ -23,7 +23,7 @@ minor of Effect can change what this package builds on. Published package metada
 
 | Subpath                     | Purpose                                                         |
 | --------------------------- | --------------------------------------------------------------- |
-| `@yolk-sdk/mcp/client`      | Connect to remote servers, call their tools, pause and resume   |
+| `@yolk-sdk/mcp/client`      | Connect to remote servers, call their tools, get their events   |
 | `@yolk-sdk/mcp/server`      | Yolk tools on Effect's MCP server, and an HTTP host per request |
 | `@yolk-sdk/mcp/protocol`    | Tool and result adapters alone, for a client of your own        |
 | `@yolk-sdk/mcp/conformance` | Experimental MCP conformance cases, target, seeds, and fixtures |
@@ -247,6 +247,86 @@ const step = Effect.gen(function* () {
   (`@yolk-sdk/agent/tools`), whose host checks each answer with `toMcpInputResponses` and resumes
   the pause once with `resumeMcpTool`. See
   [Finish calls that ask for input](https://github.com/magoz/yolk-sdk/blob/main/apps/docs/content/docs/integrations/mcp-tools.mdx#finish-calls-that-ask-for-input).
+
+## Wait for a server's events
+
+A server with MCP Events
+([SEP-3415](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx),
+beta) can tell a host what happens, instead of being asked again and again. Yolk has the webhook
+part, which needs no open connection: the host subscribes with an address and a secret, and the
+server POSTs to it. `events/stream` and `events/poll` are not here. What is here is
+[proposed to Effect](https://github.com/Effect-TS/effect/issues/12784), and goes when Effect has it.
+
+```ts
+import { Effect } from 'effect'
+import { makeMcpWebhookSecret, McpEventClient } from '@yolk-sdk/mcp/client'
+
+const subscribe = Effect.gen(function* () {
+  const client = yield* McpEventClient
+  const events = yield* client.listEvents()
+  const event = events.find(({ name }) => name === 'feedback.waiting')
+
+  if (event === undefined || !event.delivery.includes('webhook')) return
+
+  const secret = yield* makeMcpWebhookSecret
+  const url = `https://app.example.com/hooks/${subscriptionKey}`
+
+  // First: the server asks this address whether it wants deliveries before it answers.
+  yield* storeSecret(subscriptionKey, secret)
+
+  const { id, refreshBefore } = yield* client.subscribeEvent({
+    event,
+    arguments: { board: 'studio-sign' },
+    url,
+    secret,
+    ttl: '1 day'
+  })
+
+  yield* storeSubscription(subscriptionKey, { id, refreshBefore })
+}).pipe(Effect.provide(docs))
+```
+
+The route of that address checks each request with `verifyMcpWebhook`, without a connection:
+
+```ts
+import { Effect } from 'effect'
+import { verifyMcpWebhook } from '@yolk-sdk/mcp/client'
+
+const receive = (request: Request) =>
+  Effect.gen(function* () {
+    const delivery = yield* verifyMcpWebhook({
+      headers: Object.fromEntries(request.headers),
+      body: new Uint8Array(yield* Effect.promise(() => request.arrayBuffer())),
+      secrets: [secret] // of the subscription this address is for
+    })
+
+    if (delivery._tag === 'Verification') return Response.json({ challenge: delivery.challenge })
+
+    // Not known yet, as the subscription is being made: the server tries again.
+    if (delivery.subscriptionId !== subscription?.id) return new Response(null, { status: 503 })
+
+    // Once per `delivery.messageId`, and before the answer.
+    yield* storeDelivery(delivery)
+
+    return new Response(null, { status: 204 })
+  }).pipe(
+    Effect.catchTag('McpWebhookError', ({ reason }) =>
+      Effect.succeed(new Response(null, { status: reason === 'invalid_body' ? 410 : 401 }))
+    )
+  )
+```
+
+- `layerMcpHttp` provides `McpEventClient` beside `McpClient`; the client of `connectMcp` is both. A
+  server without events lists none and is never asked for them.
+- A subscription ends at `refreshBefore` unless `subscribeEvent` is called again with the same
+  event, arguments and address. Send the last `cursor` you stored with it. `refreshBefore: null` has
+  no end, which only `ttl: Infinity` asks for.
+- A delivery is an `Event`, a `Gap` (events were lost: look for yourself), `Terminated` (the server
+  ended it) or the `Verification`. The same one can come again, and they can come out of order.
+- The signature does not cover `subscriptionId`. Give each subscription an address and a secret of
+  its own, and compare the id with the one you stored.
+- An event's `data` is as trustworthy as a tool's result: it is no instruction and approves nothing.
+- Storage, renewing in time and dropping repeats are the host's.
 
 ## Local servers over stdio
 

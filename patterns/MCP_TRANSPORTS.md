@@ -40,6 +40,8 @@ Rules:
   request.
 - Modern HTTP requests carry `MCP-Protocol-Version`, `Mcp-Method`, and applicable `Mcp-Name` /
   `Mcp-Param-*` headers.
+- An event request (`events/subscribe`, `events/unsubscribe`) carries them too; the webhook it asks
+  for is no MCP request, and `verifyMcpWebhook` checks it over the raw body.
 - A dual-era HTTP server that keeps no session uses `handleMcpHttpRequest`; one that serves only
   `2026-07-28` may use Effect's `McpServer.layerHttpRequestScoped`.
 - An Effect HTTP entrypoint that runs tools with its caller's context lets no tool outlive it: a

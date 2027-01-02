@@ -94,6 +94,7 @@ the call, its bounds, the check of the person's decisions), tool names, exposure
 | A server's request answered at best effort                                                                                       | Fails the call with the status the answer got   | Ignoring a failed answer                                           |
 | Cancellation and `DELETE` within 2 s; on interruption 250 ms for the first alone                                                 | Waits 5 s for each, always                      | Sending the first without waiting, a look at the exit of the scope |
 | Results without `content`, unpadded base64, `resource_link` from older servers, malformed `properties` or `required` of one tool | Refuses the answer, or the whole listing        | Lenient decoding                                                   |
+| Webhooks of a server's events (2027-01-02): list, subscribe, unsubscribe, the check of a delivery                                | Has no events in its client                     | Methods of `McpClient` and a module (Effect-TS/effect#12784)       |
 
 When Effect gains one, ours goes.
 

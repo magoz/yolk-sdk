@@ -120,6 +120,15 @@ Failures are Effect's `McpClientError`, and its `reason` says which:
 | `ClosedError`        | The connection is closed, or the session has expired                              |
 | `ConfigurationError` | An address that is refused, or two tools with one name                            |
 
+## Wait for events
+
+A server with MCP Events (beta) can POST what happens to your app, so nothing has to ask it again
+and again. `layerMcpHttp` provides `McpEventClient` beside `McpClient`: `listEvents`,
+`subscribeEvent` and `unsubscribeEvent`. `verifyMcpWebhook` checks each request your route gets and
+answers what it delivers. Storage, renewing before `refreshBefore` and dropping repeats are yours.
+See [the package README](https://github.com/magoz/yolk-sdk/blob/main/packages/mcp/README.md#wait-for-a-servers-events)
+for both halves.
+
 ## Confirm tool calls with form elicitation
 
 Some servers confirm destructive tools with MCP form elicitation over multi round-trip requests
