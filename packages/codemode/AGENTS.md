@@ -20,10 +20,10 @@ Files: `executor.ts` (engine-neutral `CodeModeExecutor` types, `reportInternalEr
 `read-only.ts` (`readOnlyNestedCallGate`), `tool.ts` (`makeCodeModeTool` over `runCodeModeScript`,
 its result text and the abandoned-script result), `classifier-tool.ts` (`makeClassifierTool`),
 `node.ts` (pi executor), `guard.ts` (the in-VM tools guard and tool-rejection encoding both
-executors share), `cloudflare.ts` (Dynamic Worker executor), `pi-prelude.ts` (pi's in-VM prelude,
-vendored: pi does not export it; `test/pi-prelude.test.ts` fails when the installed pi's copy
-differs, so a pi upgrade re-copies it), `cloudflare-workers.d.ts` (type-check-only
-`cloudflare:workers` stand-in).
+executors share), `cloudflare.ts` (Dynamic Worker executor), `cloudflare-reusable.ts` (the modules
+of one that is used again), `pi-prelude.ts` (pi's in-VM prelude, vendored: pi does not export it;
+`test/pi-prelude.test.ts` fails when the installed pi's copy differs, so a pi upgrade re-copies it),
+`cloudflare-workers.d.ts` (type-check-only `cloudflare:workers` stand-in).
 
 ## Boundaries
 
@@ -176,14 +176,16 @@ differs, so a pi upgrade re-copies it), `cloudflare-workers.d.ts` (type-check-on
   output after the last call is lost. A CPU-limit failure settles after one timer turn: a Worker's
   clock moves only at I/O and timers, and without it the runner's wall time stops where the script
   started spinning.
-- An execution with a `reuseKey` runs in a Worker the loader keeps (`get()`; `reusable` in
-  `cloudflare.ts`), its id the key and a SHA-256 of all it is loaded from, so other code, tool
-  labels or limits never meet an old isolate. pi's prelude defines a run's globals for good on
-  `globalThis`, so a second run would throw: `reusablePrelude` puts them on the run's own
-  `__yolkScope` (which inherits the real global and is the script's `globalThis`) and freezes the
-  built-ins once. It edits the vendored text by pattern; the `reuseKey` tests fail when a pi upgrade
-  moves those lines. A failed isolate's id is replaced for the rest of the process: the runtime may
-  keep the failed one under it.
+- An execution with a `reuseKey` runs in a Worker the loader keeps (`get()`), its id the key and a
+  SHA-256 of all it is loaded from, so other code, tool labels or CPU limits never meet an old
+  isolate. Its modules are `cloudflare-reusable.ts`: the script is a module of its own, which cannot
+  name a binding of the main one; each run's globals are on its own scope, the script's `globalThis`
+  and `self`; and `freezeShared` freezes what pi's lockdown does not reach by walking it, never from
+  a list. Anything new the main module keeps between runs must stay out of the script's reach. The
+  prelude is edited by pattern, which a test pins. To check isolation, walk all a script reaches on
+  a real workerd, mark it and look for the marks in the next run (#579 found 43 places so): the VM
+  tests have no Web globals. A failed isolate's id is replaced for the host isolate's life, once per
+  failed isolate: the runtime may keep the failed one under it.
 - Error text: both executors pass through what the script controls (its thrown error's name, message
   and stack, TypeScript parse errors, tool rejections, global rejections as pi gives them). Their
   own failures use fixed messages and never forward loader, isolate, pi, or RPC error text (Dynamic
@@ -314,7 +316,8 @@ differs, so a pi upgrade re-copies it), `cloudflare-workers.d.ts` (type-check-on
   answered on return, timeout and abort, late calls never run, disposal, fixed failure messages
   (loader, isolate, CPU limit, failed host RPC), `onInternalError` (every stage with its original
   error, the `host-call` cap, a throwing observer, never for script errors, rejections, timeouts,
-  aborts, or late isolate failures), and code mode end to end.
+  aborts, or late isolate failures), `reuseKey` (runs apart in sequence and at the same time,
+  identity, failed isolates, abort while named), and code mode end to end.
 - `test/pi-prelude.test.ts`: the vendored prelude equals the installed pi's.
 - `test/catalog.test.ts`: listing, fairness, stability, description hook, search, call labels.
 - `test/script.test.ts`: `runCodeModeScript` over `nestedExecutor` (structured result, store,

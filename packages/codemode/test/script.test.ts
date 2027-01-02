@@ -170,6 +170,16 @@ describe('runCodeModeScript', () => {
         store: { state: { seen: 1 } }
       })
 
+      yield* runCodeModeScript({
+        executor,
+        code: 'ignored',
+        nested: toolSet.nestedExecutor({ parentCallId: 'check_2' }),
+        parentCallId: 'check_2',
+        reuseKey: 'check'
+      })
+
+      expect(seen[0]).not.toHaveProperty('reuseKey')
+      expect(seen[1]?.reuseKey).toBe('check')
       expect(seen[0]?.timeoutMs).toBe(15_000)
       expect(seen[0]?.memoryLimitBytes).toBe(1024)
       expect(seen[0]?.store).toEqual({ state: { seen: 1 } })

@@ -89,7 +89,8 @@ not apply.
   in flight (Cloudflare allows 4 per request, 10 per Durable Object).
 - Loader and isolate failures reach the caller as fixed messages, never the runtime's error text
   (see [Log executor failures](#log-executor-failures)).
-- Every execution loads one Dynamic Worker, and each is billed.
+- Every execution loads one Dynamic Worker, and each is billed, unless it has a `reuseKey` (see
+  [Run the same script again and again](#run-the-same-script-again-and-again)).
 - A tool's `streamedArgument` (for example `file_save`'s `content`) of 64 Ki characters or more
   reaches your Worker as a byte stream beside the call, never as one JSON string; the tool reads it
   with `toolStreamedArgument`. Counting and encoding it is the script's CPU.
@@ -615,6 +616,21 @@ const runCheck = (checkId: string, code: string, state: unknown) =>
   `structuredContent.codemode` stays `{ ok, storeWrites?, plan?, inputRequired? }`, because it is
   persisted with the transcript and an unbounded value would grow it. Hosts that need the value run
   the script with `runCodeModeScript`.
+
+### Run the same script again and again
+
+On Cloudflare every run is a new Dynamic Worker, billed as one. A condition you poll is the same
+script each time: give it a `reuseKey` and its runs share one Worker, billed once a day.
+
+```ts
+runCodeModeScript({ executor, code, nested, parentCallId, store, reuseKey: `check:${checkId}` })
+```
+
+Use one key per owner of a script. The Worker is kept under the key and a digest of the script, its
+tools and the CPU limit, so a changed script gets another. Runs stay apart, also at the same time:
+each has its own tools, store, output and globals, and the rest is frozen. They share the isolate's
+memory limit. A script that sets `globalThis.name` reads it back so, not as a bare `name`, cannot add
+event listeners to the global and has no `RegExp.$1`. The Node executor ignores the key.
 
 ### Allow only reads
 
