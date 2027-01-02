@@ -157,6 +157,18 @@ describe('a webhook request of MCP Events', () => {
     })
   )
 
+  it.effect('is refused, and not mended, when it was signed with broken text', () =>
+    Effect.gen(function* () {
+      const text = JSON.stringify({ ...occurrence, data: { board: '?' } })
+      const body = Buffer.from(text).map(byte => (byte === 63 ? 255 : byte))
+      const tag = createHmac('sha256', bytes).update('msg_1.0.').update(body).digest('base64')
+
+      const headers = { ...signed(text).headers, 'Webhook-Signature': `v1,${tag}` }
+
+      expect(yield* refusal({ headers, body, secrets: [secret] })).toBe('invalid_body')
+    })
+  )
+
   it.effect.each(['', 'whsec_', 'whsec_AAAA', bytes.toString('base64')])(
     'is never held against a secret that is none: %j',
     text =>

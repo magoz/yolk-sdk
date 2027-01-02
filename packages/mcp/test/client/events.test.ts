@@ -1,8 +1,9 @@
-import { Effect, Layer, Predicate, Redacted } from 'effect'
+import { inspect } from 'node:util'
+import { Context, Effect, Exit, Fiber, Layer, Predicate, Redacted, Scope } from 'effect'
 import { McpClient } from 'effect/ai'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { describe, expect, it } from '@effect/vitest'
-import { layerMcpHttp, McpEventClient } from '../../src/client/index.ts'
+import { layerMcpHttp, McpEventClient, type McpConnectOptions } from '../../src/client/index.ts'
 
 const url = 'https://mcp.example.test/mcp'
 
@@ -31,20 +32,27 @@ const descriptor = {
 type Params = { readonly cursor?: string }
 
 type Sent = {
+  readonly id: string | number | undefined
   readonly method: string
   readonly params: Params
   readonly meta: unknown
   readonly headers: Readonly<Record<string, string>>
 }
 
-type Answers = Readonly<Record<string, (params: Params) => object>>
+/** What a server answers: the body of a JSON-RPC answer, or a response of its own making. */
+type Answer = (params: Params, id: string | number) => object
+
+type Answers = Readonly<Record<string, Answer>>
 
 const granted = { id: 'sub_1', refreshBefore: '2027-01-03T00:00:00Z', truncated: false }
 
 /** A server of `2026-07-28` with events. */
 const server = (
   answers: Answers = {},
-  capabilities: object = { extensions: { 'io.modelcontextprotocol/events': {} } }
+  capabilities: object = { extensions: { 'io.modelcontextprotocol/events': {} } },
+  options: Partial<McpConnectOptions> = {},
+  /** The method it never answers. */
+  silent?: string
 ) => {
   const sent: Array<Sent> = []
 
@@ -64,29 +72,35 @@ const server = (
     ...answers
   } satisfies Answers
 
-  const answerTo = (method: string, params: Params) =>
-    Object.entries<(params: Params) => object>(all).find(([name]) => name === method)?.[1](params)
+  const answerTo = (method: string, params: Params, id: string | number) =>
+    Object.entries<Answer>(all).find(([name]) => name === method)?.[1](params, id)
 
   const http = HttpClient.make(request =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       const text = Predicate.isTagged(request.body, 'Uint8Array')
         ? new TextDecoder().decode(request.body.body)
         : '{}'
 
-      const { id, method, params } = JSON.parse(text)
+      const { id, method = 'reply', params = {} } = JSON.parse(text)
       const { _meta: meta, ...rest } = params
-      sent.push({ method, params: rest, meta, headers: request.headers })
+      sent.push({ id, method, params: rest, meta, headers: request.headers })
 
-      return HttpClientResponse.fromWeb(
-        request,
-        Response.json({ jsonrpc: '2.0', id, ...answerTo(method, rest) })
+      if (method === silent) return Effect.never
+
+      const answer = answerTo(method, rest, id)
+
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          answer instanceof Response ? answer : Response.json({ jsonrpc: '2.0', id, ...answer })
+        )
       )
     })
   )
 
   return {
     sent,
-    layer: layerMcpHttp({ name: 'yolk', version: '1', url }).pipe(
+    layer: layerMcpHttp({ name: 'yolk', version: '1', url, ...options }).pipe(
       Layer.provide(Layer.succeed(HttpClient.HttpClient, http))
     )
   }
@@ -116,6 +130,29 @@ describe('the events of a remote server', () => {
 
       expect(events).toEqual([descriptor, { ...descriptor, name: 'board.created' }])
       expect(sent.slice(1).map(({ params }) => params)).toEqual([{}, { cursor: '2' }])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect.each([
+    [{ maxPages: 2 }, 'MCP events discovery exceeded its page limit'],
+    [{ maxItems: 2 }, 'MCP events discovery exceeded its item limit']
+  ] as const)('are listed within %j', ([discoveryLimits, message]) => {
+    const { layer } = server(
+      {
+        'events/list': ({ cursor = '0' }) => ({
+          result: {
+            resultType: 'complete',
+            events: [descriptor],
+            ...(cursor !== '2' && { nextCursor: String(Number(cursor) + 1) })
+          }
+        })
+      },
+      undefined,
+      { discoveryLimits }
+    )
+
+    return Effect.gen(function* () {
+      expect((yield* Effect.flip((yield* McpEventClient).listEvents())).message).toBe(message)
     }).pipe(Effect.provide(layer))
   })
 
@@ -227,6 +264,178 @@ describe('the events of a remote server', () => {
         code: -32_023,
         data: { kind: 'subscription' }
       })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect('keep the headers of each request apart when several run at once', () => {
+    const { layer, sent } = server()
+    const boards = ['one', 'two', 'three']
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      yield* Effect.forEach(
+        boards,
+        board =>
+          client.subscribeEvent({ event: descriptor, arguments: { board }, url: hook, secret }),
+        { concurrency: 'unbounded' }
+      )
+
+      const calls = sent.slice(1)
+
+      expect(calls.map(({ headers }) => headers['mcp-param-board'])).toEqual(boards)
+      expect(calls.map(({ params }) => params)).toMatchObject(
+        boards.map(board => ({ arguments: { board } }))
+      )
+      expect(new Set(calls.map(({ id }) => id)).size).toBe(boards.length)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect('leave no routing header on the answer to a question of the server', () => {
+    const { layer, sent } = server({
+      'events/subscribe': (_, id) =>
+        new Response(
+          [
+            { jsonrpc: '2.0', id: 'q', method: 'ping' },
+            { jsonrpc: '2.0', id, result: { resultType: 'complete', ...granted } }
+          ]
+            .map(message => `data: ${JSON.stringify(message)}\n\n`)
+            .join(''),
+          { headers: { 'content-type': 'text/event-stream' } }
+        )
+    })
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      expect(
+        yield* client.subscribeEvent({
+          event: descriptor,
+          arguments: { board: 'b' },
+          url: hook,
+          secret
+        })
+      ).toEqual(granted)
+
+      const reply = sent.find(({ method }) => method === 'reply')
+
+      expect(reply?.id).toBe('q')
+      expect(reply?.headers).not.toHaveProperty('mcp-name')
+      expect(reply?.headers).not.toHaveProperty('mcp-param-board')
+    }).pipe(Effect.provide(layer))
+  })
+
+  const quoting = (text: string) => ({
+    code: -32_602,
+    message: `Bad secret ${text}`,
+    data: { delivery: { secret: text }, field: 'secret' }
+  })
+
+  it.effect.each([
+    ['ProtocolError', () => ({ error: quoting(Redacted.value(secret)) })],
+    [
+      'HttpError',
+      (_: Params, id: string | number) =>
+        Response.json(
+          { jsonrpc: '2.0', id, error: quoting(Redacted.value(secret)) },
+          { status: 400 }
+        )
+    ],
+    [
+      'ValidationError',
+      () => ({ result: { resultType: 'complete', id: 1, secret: Redacted.value(secret) } })
+    ]
+  ] as const)('never give the secret back in a %s', ([tag, answer]) => {
+    const { layer } = server({ 'events/subscribe': answer })
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      const error = yield* Effect.flip(
+        client.subscribeEvent({ event: descriptor, url: hook, secret })
+      )
+
+      expect(error.reason._tag).toBe(tag)
+
+      if (tag !== 'ValidationError')
+        expect(error.reason).toMatchObject({ code: -32_602, data: { field: 'secret' } })
+
+      for (const shown of [String(error), JSON.stringify(error), inspect(error, { depth: 20 })])
+        expect(shown).not.toContain(Redacted.value(secret).slice(6))
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect('are not given up by an answer that is not complete', () => {
+    const { layer } = server({
+      'events/unsubscribe': () => ({ result: { resultType: 'input_required' } })
+    })
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      const { reason } = yield* Effect.flip(
+        client.unsubscribeEvent({ event: descriptor, url: hook })
+      )
+
+      expect(reason._tag).toBe('ValidationError')
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.live('are waited for no longer than the call or the connection says', () => {
+    const { layer } = server({}, undefined, { timeout: '50 millis' }, 'events/subscribe')
+    const input = { event: descriptor, url: hook, secret }
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+
+      for (const timed of [undefined, { timeout: '10 millis' }] as const) {
+        const { reason } = yield* Effect.flip(client.subscribeEvent(input, timed))
+
+        expect(reason._tag).toBe('TimeoutError')
+      }
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.live('are let go of when the connection closes', () => {
+    const { layer, sent } = server({}, undefined, {}, 'events/subscribe')
+
+    return Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const client = Context.get(yield* Layer.buildWithScope(layer, scope), McpEventClient)
+
+      const asking = yield* Effect.forkChild(
+        Effect.flip(client.subscribeEvent({ event: descriptor, url: hook, secret })),
+        { startImmediately: true }
+      )
+
+      yield* Effect.sleep('10 millis')
+      expect(sent.at(-1)?.method).toBe('events/subscribe')
+      yield* Scope.close(scope, Exit.void)
+
+      expect((yield* Fiber.join(asking)).reason._tag).toBe('ClosedError')
+    })
+  })
+
+  it.effect('are never asked for of a server of the `initialize` era', () => {
+    const { layer, sent } = server({
+      'server/discover': () => ({ error: { code: -32_601, message: 'Method not found' } }),
+      initialize: () => ({
+        result: {
+          protocolVersion: '2025-11-25',
+          capabilities: { extensions: { 'io.modelcontextprotocol/events': {} } },
+          serverInfo: { name: 'older', version: '1' }
+        }
+      }),
+      'notifications/initialized': () => new Response(null, { status: 202 })
+    })
+
+    return Effect.gen(function* () {
+      const client = yield* McpEventClient
+      const asked = client.subscribeEvent({ event: descriptor, url: hook, secret })
+
+      expect(yield* client.listEvents()).toEqual([])
+      expect((yield* Effect.flip(asked)).reason._tag).toBe('UnsupportedError')
+      expect(sent.filter(({ method }) => method.startsWith('events/'))).toEqual([])
     }).pipe(Effect.provide(layer))
   })
 

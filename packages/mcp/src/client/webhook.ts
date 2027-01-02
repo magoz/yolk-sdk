@@ -80,7 +80,10 @@ const timestampPattern = /^\d{1,12}$/
 
 const encoder = new TextEncoder()
 
-const decoder = new TextDecoder()
+/** Broken text is refused: mended, it would say something else than what was signed. */
+const decodeText = Option.liftThrowable((bytes: Uint8Array) =>
+  new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+)
 
 const MacLive = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 
@@ -111,7 +114,9 @@ const Body = Schema.Union([
   Schema.Struct({ ...McpEventOccurrence.fields, type: Schema.optional(Schema.Never) })
 ])
 
-const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(Body))
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+const decodeBody = Schema.decodeUnknownEffect(Body)
 
 const DeliveryHeaders = Schema.Struct({
   'webhook-id': Schema.String.check(Schema.isPattern(messageIdPattern)),
@@ -154,7 +159,8 @@ const signedText = (id: string, timestamp: string, body: Uint8Array) => {
  * the body is read before the signature is checked.
  *
  * `body` is the raw one, never JSON parsed and written again. `secrets` are those of the
- * subscription the address is for: both, while one replaces the other.
+ * subscription the address is for: both, while one replaces the other. One that is not `whsec_` and
+ * the base64 of 24 to 64 bytes is a defect, whatever the others are.
  *
  * The same delivery can come again, so drop a `messageId` you have, and store a delivery before you
  * answer with a 2xx: after that the server forgets it.
@@ -206,7 +212,9 @@ export const verifyMcpWebhook = (request: {
     // The bytes that were checked: the caller may have reused its own meanwhile.
     const checked = signed.subarray(signed.length - body.length)
 
-    const delivered = yield* decodeBody(decoder.decode(checked)).pipe(
+    const delivered = yield* Effect.fromOption(decodeText(checked)).pipe(
+      Effect.flatMap(decodeJson),
+      Effect.flatMap(decodeBody),
       Effect.mapError(refuse('invalid_body'))
     )
 

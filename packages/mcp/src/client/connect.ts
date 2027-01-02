@@ -65,7 +65,9 @@ const makeWith = (options: McpConnectOptions, inner: McpClient.Transport) => {
 
   return McpClient.make(options).pipe(
     Effect.provideService(McpClient.Transport, transport),
-    Effect.map(client => ({ ...client, ...makeEventClient(options, client, transport) }))
+    Effect.flatMap(client =>
+      Effect.map(makeEventClient(options, client, transport), events => ({ ...client, ...events }))
+    )
   )
 }
 

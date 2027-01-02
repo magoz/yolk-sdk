@@ -119,6 +119,7 @@ Failures are Effect's `McpClientError`, and its `reason` says which:
 | `LimitError`         | Over `maxMessageBytes`, or over the bound of streamed files                       |
 | `ClosedError`        | The connection is closed, or the session has expired                              |
 | `ConfigurationError` | An address that is refused, or two tools with one name                            |
+| `UnsupportedError`   | An event asked for of a server that has none                                      |
 
 ## Wait for events
 

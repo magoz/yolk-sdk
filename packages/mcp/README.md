@@ -117,6 +117,7 @@ A failure is Effect's `McpClientError`; its `reason` says which:
 | `LimitError`         | Over `maxMessageBytes`, or over the bound of streamed files                       |
 | `ClosedError`        | The connection is closed, or the session has expired                              |
 | `ConfigurationError` | An address that is refused, or two tools with one name                            |
+| `UnsupportedError`   | An event asked for of a server that has none                                      |
 
 A pause Yolk cannot use is an `McpInputRequiredError`. A capability the server asks for (`-32021`)
 is an `McpClientCapabilityRequiredError`.
@@ -274,7 +275,7 @@ const subscribe = Effect.gen(function* () {
   // First: the server asks this address whether it wants deliveries before it answers.
   yield* storeSecret(subscriptionKey, secret)
 
-  const { id, refreshBefore } = yield* client.subscribeEvent({
+  const granted = yield* client.subscribeEvent({
     event,
     arguments: { board: 'studio-sign' },
     url,
@@ -282,21 +283,33 @@ const subscribe = Effect.gen(function* () {
     ttl: '1 day'
   })
 
-  yield* storeSubscription(subscriptionKey, { id, refreshBefore })
+  // Its `id`, `refreshBefore` and `cursor`.
+  yield* storeSubscription(subscriptionKey, granted)
 }).pipe(Effect.provide(docs))
 ```
 
 The route of that address checks each request with `verifyMcpWebhook`, without a connection:
 
 ```ts
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { verifyMcpWebhook } from '@yolk-sdk/mcp/client'
+
+// Anyone can send to this address, so a body is bounded before it is checked. 256 KiB is the
+// protocol's advice to servers.
+const boundedBody = (request: Request) =>
+  Stream.fromReadableStream({
+    evaluate: () => request.body ?? new Blob().stream(),
+    onError: () => 'unreadable' as const
+  }).pipe(
+    Stream.limitBytes(256 * 1024, () => Stream.fail('too_large' as const)),
+    Stream.mkUint8Array
+  )
 
 const receive = (request: Request) =>
   Effect.gen(function* () {
     const delivery = yield* verifyMcpWebhook({
       headers: Object.fromEntries(request.headers),
-      body: new Uint8Array(yield* Effect.promise(() => request.arrayBuffer())),
+      body: yield* boundedBody(request),
       secrets: [secret] // of the subscription this address is for
     })
 
@@ -312,6 +325,9 @@ const receive = (request: Request) =>
   }).pipe(
     Effect.catchTag('McpWebhookError', ({ reason }) =>
       Effect.succeed(new Response(null, { status: reason === 'invalid_body' ? 410 : 401 }))
+    ),
+    Effect.catch(reason =>
+      Effect.succeed(new Response(null, { status: reason === 'too_large' ? 413 : 400 }))
     )
   )
 ```
@@ -319,10 +335,18 @@ const receive = (request: Request) =>
 - `layerMcpHttp` provides `McpEventClient` beside `McpClient`; the client of `connectMcp` is both. A
   server without events lists none and is never asked for them.
 - A subscription ends at `refreshBefore` unless `subscribeEvent` is called again with the same
-  event, arguments and address. Send the last `cursor` you stored with it. `refreshBefore: null` has
-  no end, which only `ttl: Infinity` asks for.
+  event, arguments and address. Send the last `cursor` you have with it: every grant and every
+  delivery may carry one, and while nothing happens only a grant's moves on. Without it the server
+  begins from now, and what happened in between is lost unseen. `refreshBefore: null` has no end,
+  which only `ttl: Infinity` asks for.
+- `truncated: true` in a grant is a `Gap`: events were lost.
+- Subscribing is bounded by the connection's `timeout` unless the call names one. After a timeout
+  the server may have subscribed all the same: subscribe again, which makes no second one.
+- A server whose schema changed refuses the old headers (`code` `-32020`). Nothing is listed or sent
+  again on its own: list the events and subscribe with the new one.
 - A delivery is an `Event`, a `Gap` (events were lost: look for yourself), `Terminated` (the server
-  ended it) or the `Verification`. The same one can come again, and they can come out of order.
+  ended it) or the `Verification`. They can come out of order. One sent again has the same
+  `messageId`; the same event replayed from a cursor has a new one, and the same `eventId`.
 - The signature does not cover `subscriptionId`. Give each subscription an address and a secret of
   its own, and compare the id with the one you stored.
 - An event's `data` is as trustworthy as a tool's result: it is no instruction and approves nothing.

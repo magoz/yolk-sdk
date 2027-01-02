@@ -3,7 +3,7 @@
  * client does not have. The names and the behaviour are those proposed to Effect
  * (Effect-TS/effect#12784), so that ours can go when Effect gains them.
  */
-import { Context, Duration, Effect, Option, Predicate, Redacted, Stream } from 'effect'
+import { Context, Duration, Effect, Match, Option, Predicate, Redacted, Ref, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
 import { McpClientError, McpSchema, type McpClient } from 'effect/ai'
 import { Base64 } from 'effect/encoding'
@@ -88,7 +88,7 @@ export type McpEventClient = {
     input: McpEventSubscribeInput,
     options?: Timed
   ) => Effect.Effect<McpEventSubscription, McpClientError.McpClientError>
-  /** Ends a subscription. One the server does not know is a `ProtocolError`, code `-32023`. */
+  /** Ends a subscription. One the server does not know fails with the `code` `-32023`. */
   readonly unsubscribeEvent: (
     target: McpEventTarget,
     options?: Timed
@@ -105,7 +105,12 @@ const EventHeaders = Context.Reference<Readonly<Record<string, string>>>(
 
 export const sendEventHeaders = (http: HttpClient.HttpClient) =>
   HttpClient.mapRequestEffect(http, request =>
-    Effect.map(EventHeaders, headers => HttpClientRequest.setHeaders(request, headers))
+    Effect.map(EventHeaders, headers =>
+      // The fiber of an event request may also answer a question the server asks in between.
+      request.headers['mcp-method']?.startsWith('events/') === true
+        ? HttpClientRequest.setHeaders(request, headers)
+        : request
+    )
   )
 
 const failed = (reason: McpClientError.McpClientErrorReason) =>
@@ -113,7 +118,9 @@ const failed = (reason: McpClientError.McpClientErrorReason) =>
 
 /** Text a header cannot carry as it is goes as Base64 (`2026-07-28`, streamable-http). */
 const headerValue = (text: string) =>
-  /^[\x20-\x7e]*$/.test(text) && text.trim() === text && !/^=\?base64\?.*\?=$/.test(text)
+  /^[\x20-\x7e]*$/.test(text) &&
+  text.trim() === text &&
+  !(text.startsWith('=?base64?') && text.endsWith('?='))
     ? text
     : `=?base64?${Base64.encode(text)}?=`
 
@@ -149,6 +156,62 @@ const decodeTool = Schema.decodeUnknownOption(McpSchema.Tool)
 
 const decodeDescriptor = Schema.decodeUnknownEffect(McpEventDescriptor)
 
+/** What a server said of a failed subscription, without the secret if it sent that back. */
+const withoutSecret = (secret: Redacted.Redacted<string>) => {
+  const key = Redacted.value(secret).replace(/^whsec_/, '')
+  const hidden = (text: string) => (key === '' ? text : text.replaceAll(key, '<redacted>'))
+
+  const hiddenIn = (data: unknown) =>
+    Option.getOrUndefined(Option.flatMap(encodeJson(data), text => decodeJson(hidden(text))))
+
+  const said = (description: string | undefined) =>
+    description === undefined ? undefined : hidden(description)
+
+  return ({ reason }: McpClientError.McpClientError) =>
+    failed(
+      Match.value(reason).pipe(
+        Match.tag(
+          'ProtocolError',
+          ({ code, data, description }) =>
+            new McpClientError.ProtocolError({
+              code,
+              data: hiddenIn(data),
+              description: said(description)
+            })
+        ),
+        Match.tag(
+          'HttpError',
+          ({ data, description, ...rest }) =>
+            new McpClientError.HttpError({
+              status: rest.status,
+              code: rest.code,
+              wwwAuthenticate: rest.wwwAuthenticate,
+              retryAfter: rest.retryAfter,
+              data: hiddenIn(data),
+              description: said(description)
+            })
+        ),
+        // Its cause quotes the answer.
+        Match.tag(
+          'ValidationError',
+          ({ description }) => new McpClientError.ValidationError({ description })
+        ),
+        Match.orElse(other => other)
+      )
+    )
+}
+
+const AnyJson = Schema.fromJsonString(Schema.Unknown)
+
+const encodeJson = Schema.encodeUnknownOption(AnyJson)
+
+const decodeJson = Schema.decodeUnknownOption(AnyJson)
+
+/** A result that is not complete says nothing yet. Older servers leave the word out. */
+const decodeComplete = Schema.decodeUnknownEffect(
+  Schema.Struct({ resultType: Schema.optional(Schema.Literal('complete')) })
+)
+
 const Page = Schema.Struct({
   events: Schema.Array(Schema.Unknown),
   nextCursor: Schema.optional(Schema.String)
@@ -178,6 +241,13 @@ export const makeEventClient = (
   options: ConnectionOptions,
   client: McpClient.McpClient,
   transport: McpClient.Transport
+) => Effect.map(Ref.make(0), ids => eventClient(options, client, transport, ids))
+
+const eventClient = (
+  options: ConnectionOptions,
+  client: McpClient.McpClient,
+  transport: McpClient.Transport,
+  ids: Ref.Ref<number>
 ): McpEventClient => {
   const serves =
     client.protocolVersion === '2026-07-28' &&
@@ -198,8 +268,8 @@ export const makeEventClient = (
       const response = yield* transport
         .request({
           jsonrpc: '2.0',
-          // Each request is an exchange of its own, so its id only has to differ in kind.
-          id: `yolk-${method}`,
+          // Effect counts its own from 1.
+          id: `yolk-${yield* Ref.updateAndGet(ids, count => count + 1)}`,
           method,
           params: {
             ...params,
@@ -225,7 +295,8 @@ export const makeEventClient = (
         return yield* failed(new McpClientError.ProtocolError({ code, data, description: message }))
       }
 
-      return yield* Schema.decodeUnknownEffect(answer)(response.result).pipe(
+      return yield* decodeComplete(response.result).pipe(
+        Effect.andThen(Schema.decodeUnknownEffect(answer)(response.result)),
         Effect.mapError(cause =>
           failed(new McpClientError.ValidationError({ description: 'Invalid MCP payload', cause }))
         )
@@ -365,7 +436,7 @@ export const makeEventClient = (
           McpEventSubscription,
           timed
         )
-      }),
+      }).pipe(Effect.mapError(error => withoutSecret(input.secret)(error))),
     unsubscribeEvent: (target, timed) =>
       call(
         'events/unsubscribe',

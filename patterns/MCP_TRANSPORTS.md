@@ -5,8 +5,8 @@ Patterns for MCP client/server transport boundaries.
 ## Scope
 
 - `@yolk-sdk/mcp/client`: what Effect's own MCP client (`effect/ai` `McpClient`) lacks: the version
-  a server speaks, calls that pause and resume, checked and streamed results. App owns config,
-  credentials, and policy.
+  a server speaks, calls that pause and resume, checked and streamed results, a server's events by
+  webhook. App owns config, credentials, and policy.
 - `@yolk-sdk/mcp/server`: Yolk tools on Effect's own MCP server (`effect/ai` `McpServer`), and a
   per-request HTTP host. Skills, resources, prompts and stdio are Effect's, used directly
   (`docs/adr/0029-effect-mcp.md`).

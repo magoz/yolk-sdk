@@ -68,11 +68,12 @@
   keep its names and behaviour (`listEvents`, `subscribeEvent`, `unsubscribeEvent`), so a host
   changes only imports when ours goes: change one with the other. The requests go over the
   connection's own transport, which sets no `Mcp-Name` or `Mcp-Param-*` for methods it does not
-  know: those reach the HTTP client through the fiber (`EventHeaders`), as `CallResultFiles` does.
-  Only a server that declares the extension on `2026-07-28` is asked. One entry that is no event
-  hides itself, never the rest. `verifyMcpWebhook` reads nothing of a body before its signature is
-  checked, and its error carries nothing of the request. Tests sign with Node's HMAC, never with the
-  code they check.
+  know: those reach the HTTP client through the fiber (`EventHeaders`), and only on event requests,
+  as the same fiber may answer the server in between. A failed subscription never repeats the
+  secret, which a server may send back (`withoutSecret`). Only a server that declares the extension
+  on `2026-07-28` is asked. One entry that is no event hides itself, never the rest.
+  `verifyMcpWebhook` reads nothing of a body before its signature is checked, and its error carries
+  nothing of the request. Tests sign with Node's HMAC, never with the code they check.
 - `mcpToolHints` reads what `keepSentHints` put in the listed tool's `_meta`, where a server's own
   word under that name is dropped. Effect refuses a whole listing for one malformed hint, so such a
   hint is taken out first.
