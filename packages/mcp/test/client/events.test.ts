@@ -9,7 +9,8 @@ const url = 'https://mcp.example.test/mcp'
 
 const hook = 'https://app.example.test/hooks/1'
 
-const secret = Redacted.make(`whsec_${Buffer.alloc(32, 7).toString('base64')}`)
+/** Its base64 has `+` and `/`, which an address carries as something else. */
+const secret = Redacted.make(`whsec_${Buffer.alloc(32, 0xfb).toString('base64')}`)
 
 const descriptor = {
   name: 'feedback.waiting',
@@ -364,8 +365,10 @@ describe('the events of a remote server', () => {
       if (tag !== 'ValidationError')
         expect(error.reason).toMatchObject({ code: -32_602, data: { field: 'secret' } })
 
+      const key = Redacted.value(secret).slice(6, -1)
+
       for (const shown of [String(error), JSON.stringify(error), inspect(error, { depth: 20 })])
-        expect(shown).not.toContain(Redacted.value(secret).slice(6, -1))
+        for (const written of [key, encodeURIComponent(key)]) expect(shown).not.toContain(written)
     }).pipe(Effect.provide(layer))
   })
 
@@ -385,25 +388,33 @@ describe('the events of a remote server', () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.live('are waited for no longer than the connection says, or else the call', () => {
-    const { layer } = server({}, undefined, { timeout: '50 millis' }, 'events/subscribe')
-    const input = { event: descriptor, url: hook, secret }
+  it.live.each([
+    ['100 millis', undefined, true],
+    ['1 minute', '5 millis', true],
+    ['100 millis', '1 minute', false]
+  ] as const)(
+    'are waited for as the connection says (%s), or else the call (%s)',
+    ([connection, call, ends]) => {
+      const { layer } = server({}, undefined, { timeout: connection }, 'events/subscribe')
 
-    return Effect.gen(function* () {
-      const client = yield* McpEventClient
+      return Effect.gen(function* () {
+        const client = yield* McpEventClient
 
-      const asked = (timed?: { readonly timeout: '5 millis' | '1 minute' }) =>
-        client.subscribeEvent(input, timed).pipe(
-          Effect.flip,
-          Effect.map(({ reason }) => reason._tag),
-          Effect.timeoutOption('500 millis')
-        )
+        const asked = yield* client
+          .subscribeEvent(
+            { event: descriptor, url: hook, secret },
+            call === undefined ? undefined : { timeout: call }
+          )
+          .pipe(
+            Effect.flip,
+            Effect.map(({ reason }) => reason._tag),
+            Effect.timeoutOption('300 millis')
+          )
 
-      expect(yield* asked()).toEqual(Option.some('TimeoutError'))
-      expect(yield* asked({ timeout: '5 millis' })).toEqual(Option.some('TimeoutError'))
-      expect(yield* asked({ timeout: '1 minute' })).toEqual(Option.none())
-    }).pipe(Effect.provide(layer))
-  })
+        expect(asked).toEqual(ends ? Option.some('TimeoutError') : Option.none())
+      }).pipe(Effect.provide(layer))
+    }
+  )
 
   it.effect('never give the secret back in the request of a connection that failed', () => {
     const broken = HttpClient.make(request => {
