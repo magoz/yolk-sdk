@@ -36,7 +36,10 @@ export type WorkerLoaderCode = {
  * (`Symbol.dispose`) when an execution ends, when they have it.
  */
 export interface WorkerLoader {
+  /** A new Worker, billed as one each time. */
   load(code: WorkerLoaderCode): { getEntrypoint(): unknown }
+  /** The Worker named `id`, calling `code` only when it is not loaded; an id is always one code. */
+  get(id: string, code: () => WorkerLoaderCode): { getEntrypoint(): unknown }
 }
 
 export type DynamicWorkerCodeModeExecutorOptions = {
@@ -344,6 +347,67 @@ const preludeConsole =
 
 const prelude = PRELUDE_SOURCE.replace(preludeConsole, '')
 
+/**
+ * The prelude for an isolate that runs its script more than once. It defines a run's globals for
+ * good, so a second run would throw: here they go on the run's own `__yolkScope`. The built-ins
+ * are frozen once, by the first run.
+ */
+const reusablePrelude = PRELUDE_SOURCE.replace(
+  /Object\.defineProperty\(globalThis, (?="|name,|namespace,)/g,
+  'Object.defineProperty(__yolkScope, '
+).replace(
+  '(function lockdown() {',
+  '(function lockdown() { if (__yolkLocked) return; __yolkLocked = true;'
+)
+
+/** The prelude's own globals, beside `tools` and `console`, which the script gets as parameters. */
+const preludeGlobals = ['ALL_TOOLS', 'text', 'image', 'exit', 'store', 'load']
+
+const isIdentifier = (name: string) => /^[A-Za-z_$][\w$]*$/.test(name)
+
+/** The names a script reaches its globals by: a namespace's is what comes before the dot. */
+const globalNames = (globals: ReadonlyArray<CodeModeExecutorGlobal>) => [
+  ...new Set([
+    ...preludeGlobals,
+    ...globals.flatMap(({ name }) => name.split('.').slice(0, 1).filter(isIdentifier))
+  ])
+]
+
+type ModuleParts = {
+  /** Module source that defines `createPrelude`. */
+  readonly prelude: string
+  /** Statements that evaluate the prelude into `api` and run the script. */
+  readonly start: string
+}
+
+const startArguments = '(bridge, toolsJson, globalsJson, storeJson)'
+
+const runScript = (script: string) => `api.run(async (tools, console) => {${script}
+});`
+
+const singleUse = (script: string): ModuleParts => ({
+  prelude: `const createPrelude = ${prelude};`,
+  start: `api = createPrelude${startArguments};
+      ${runScript(script)}`
+})
+
+/**
+ * Each run's globals are bound around its script, \`globalThis\` included: an object of its own
+ * that inherits the real one, so what a script sets there ends with the run. The real one takes no
+ * new properties, and the built-ins are frozen: runs, also at the same time, share nothing they
+ * can change.
+ */
+const reusable = (script: string, names: ReadonlyArray<string>): ModuleParts => ({
+  prelude: `let __yolkLocked = false;
+const createPrelude = (__yolkScope) => ${reusablePrelude};`,
+  start: `const scope = Object.create(globalThis);
+      api = createPrelude(scope)${startArguments};
+      Object.preventExtensions(globalThis);
+      ((globalThis, ${names.join(', ')}) => {
+      ${runScript(script)}
+      })(scope, ${names.map(name => `scope.${name}`).join(', ')});`
+})
+
 const wrapperPrefix = 'async function __yolkCodeMode() {\n'
 
 const wrapperSuffix = '\n}'
@@ -389,8 +453,8 @@ const hostCallFailedMessage = 'The call could not reach the host.'
  * The isolate's main module: a `WorkerEntrypoint` whose `run` evaluates pi's prelude around the
  * guarded script and resolves with `{ ok, payload, writes, output }` once the script is done.
  */
-const scriptModule = (script: string) => `import { WorkerEntrypoint } from "cloudflare:workers";
-const createPrelude = ${prelude};
+const scriptModule = (parts: ModuleParts) => `import { WorkerEntrypoint } from "cloudflare:workers";
+${parts.prelude}
 ${streamedArgumentSource}
 export default class CodeModeScript extends WorkerEntrypoint {
   async run(host, toolsJson, globalsJson, storeJson) {
@@ -447,9 +511,7 @@ export default class CodeModeScript extends WorkerEntrypoint {
           }
         );
       });
-      api = createPrelude(bridge, toolsJson, globalsJson, storeJson);
-      api.run(async (tools, console) => {${script}
-});
+      ${parts.start}
     });
   }
 }
@@ -663,6 +725,15 @@ const fromRunFailure = (error: unknown, cpuMs: number): Settled =>
       }
     : { result: sandboxFailed, internalError: { stage: 'isolate', cause: error } }
 
+/** SHA-256 (hex) of all a Worker is loaded from: other code never runs under its id. */
+const digestOf = async (source: WorkerLoaderCode) => {
+  const bytes = new TextEncoder().encode(JSON.stringify(source))
+
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte =>
+    byte.toString(16).padStart(2, '0')
+  ).join('')
+}
+
 /**
  * Disposes a loaded Worker or entrypoint stub when it has `Symbol.dispose`, so its native handle is
  * released now instead of at garbage collection. Never throws.
@@ -688,7 +759,9 @@ const disposeQuietly = (resource: unknown) => {
  * and its tool and global calls come back to this Worker over RPC. The same script contract as
  * `makePiCodeModeExecutor` (TypeScript stripped first, the same tools guard and rejection codes),
  * which a Worker cannot run (it needs a worker thread). Every execution is one `load()`, one billed
- * Dynamic Worker.
+ * Dynamic Worker, unless it has a `reuseKey`: then it is a `get()` under that key and a digest of
+ * everything loaded, so a script run again and again is billed once a day. An isolate that failed
+ * (its CPU limit included) is not used again.
  *
  * Limits: the isolate gets `limits.cpuMs` (`cpuMs`, default 500), the real ceiling of a script.
  * The timeout and abort signal only answer the caller early: the isolate may keep running until
@@ -709,6 +782,10 @@ export const makeDynamicWorkerCodeModeExecutor = (
   options: DynamicWorkerCodeModeExecutorOptions
 ): CodeModeExecutor => {
   const cpuMs = Math.max(1, Math.floor(options.cpuMs ?? defaultDynamicWorkerCpuMs))
+
+  // The id each reused Worker goes by once an isolate of it failed: the runtime may keep that one
+  // under its id.
+  const replaced = new Map<string, string>()
 
   const execute = async (code: string, execution: CodeModeExecuteOptions) => {
     if (execution.signal.aborted) return executionAborted
@@ -768,22 +845,46 @@ export const makeDynamicWorkerCodeModeExecutor = (
     )
 
     let timer: ReturnType<typeof setTimeout> | undefined
+    let reusedId: string | undefined
+
+    const replace = () => {
+      if (reusedId !== undefined) replaced.set(reusedId, `${reusedId}~${crypto.randomUUID()}`)
+    }
+
     let worker: unknown
     let entrypoint: unknown
 
     try {
       try {
-        const loaded = options.loader().load({
+        const { reuseKey } = execution
+
+        const parts =
+          reuseKey === undefined
+            ? singleUse(script)
+            : reusable(script, globalNames(execution.globals))
+
+        const source: WorkerLoaderCode = {
           compatibilityDate: options.compatibilityDate ?? defaultDynamicWorkerCompatibilityDate,
           mainModule: 'script.js',
-          modules: { 'script.js': scriptModule(script) },
+          modules: { 'script.js': scriptModule(parts) },
           globalOutbound: null,
           limits: { cpuMs }
-        })
+        }
+
+        if (reuseKey !== undefined) reusedId = `${reuseKey}:${await digestOf(source)}`
+
+        // The caller may have aborted during the digest.
+        if (controller.signal.aborted) return executionAborted
+
+        const loaded =
+          reusedId === undefined
+            ? options.loader().load(source)
+            : options.loader().get(replaced.get(reusedId) ?? reusedId, () => source)
 
         worker = loaded
         entrypoint = loaded.getEntrypoint()
       } catch (error) {
+        replace()
         reportInternalError(options.onInternalError, { stage: 'load', cause: error })
 
         return loadFailed
@@ -795,7 +896,11 @@ export const makeDynamicWorkerCodeModeExecutor = (
 
       const run = entrypoint.run(host, toolsJson, globalsJson, storeJson).then(
         (reply): Settled => ({ result: fromIsolate(reply), replied: true }),
-        (error: unknown) => fromRunFailure(error, cpuMs)
+        (error: unknown) => {
+          replace()
+
+          return fromRunFailure(error, cpuMs)
+        }
       )
 
       const deadline = new Promise<Settled>(resolve => {

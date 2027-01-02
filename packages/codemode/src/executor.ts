@@ -186,6 +186,13 @@ export type CodeModeExecuteOptions = {
    * engine's own behavior.
    */
   readonly unbound?: ReadonlyArray<{ readonly key: string; readonly message: string }>
+  /**
+   * Set for a script the host runs again and again (a condition it polls): runs of the same script
+   * over the same tools under one key may share a sandbox, which an executor that pays per sandbox
+   * (Dynamic Workers) then keeps. Nothing a run defines or changes reaches another, but give
+   * scripts that should stay apart different keys. Absent: a sandbox of its own for every run.
+   */
+  readonly reuseKey?: string
 }
 
 /**

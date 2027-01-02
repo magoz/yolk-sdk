@@ -263,7 +263,24 @@ Limits and lifetime:
   counts as in flight while it waits on the host (Cloudflare allows 4 per request, 10 per Durable
   Object), so an unawaited call never keeps one open. The loaded Worker and its entrypoint are
   disposed (`Symbol.dispose`) right after.
-- Every execution is one `load()`, which Cloudflare bills as one Dynamic Worker.
+- Every execution is one `load()`, which Cloudflare bills as one Dynamic Worker, unless it has a
+  `reuseKey`.
+
+### Scripts the host runs again and again
+
+A condition polled every few minutes is the same script each time, and a fresh Dynamic Worker per
+check is billed each time. Give `runCodeModeScript` a `reuseKey` and the script keeps one Worker
+(`get()` under the key and a digest of its code, tools and limits), billed once a day:
+
+```ts
+runCodeModeScript({ executor, code, nested, parentCallId, store, reuseKey: `wake:${scheduleId}` })
+```
+
+Runs in one isolate, also at the same time, stay apart: each has its own `tools`, `store`/`load`,
+output, other globals and `globalThis`, the built-ins are frozen, and the isolate's global object
+takes no new properties. Still use one key per owner of a script, not one for all: an isolate shares
+its memory limit and its failures. An isolate that failed (its CPU limit included) is not used
+again. The Node executor ignores the key: its sandbox costs nothing to make.
 
 Errors: what the script controls reaches the caller as on Node (its thrown error's name, message and
 stack, parse errors, tool and global rejections). Failures of the loader or the isolate itself

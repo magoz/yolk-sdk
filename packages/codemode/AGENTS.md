@@ -176,6 +176,14 @@ differs, so a pi upgrade re-copies it), `cloudflare-workers.d.ts` (type-check-on
   output after the last call is lost. A CPU-limit failure settles after one timer turn: a Worker's
   clock moves only at I/O and timers, and without it the runner's wall time stops where the script
   started spinning.
+- An execution with a `reuseKey` runs in a Worker the loader keeps (`get()`; `reusable` in
+  `cloudflare.ts`), its id the key and a SHA-256 of all it is loaded from, so other code, tool
+  labels or limits never meet an old isolate. pi's prelude defines a run's globals for good on
+  `globalThis`, so a second run would throw: `reusablePrelude` puts them on the run's own
+  `__yolkScope` (which inherits the real global and is the script's `globalThis`) and freezes the
+  built-ins once. It edits the vendored text by pattern; the `reuseKey` tests fail when a pi upgrade
+  moves those lines. A failed isolate's id is replaced for the rest of the process: the runtime may
+  keep the failed one under it.
 - Error text: both executors pass through what the script controls (its thrown error's name, message
   and stack, TypeScript parse errors, tool rejections, global rejections as pi gives them). Their
   own failures use fixed messages and never forward loader, isolate, pi, or RPC error text (Dynamic
