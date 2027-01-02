@@ -1,6 +1,6 @@
 {
   "name": "@yolk-sdk/mcp",
-  "version": "0.1.0-canary.201",
+  "version": "0.1.0-canary.202",
   "description": "MCP tools for Yolk agents over Effect's MCP client and server: calls that pause and resume, streamed result files, approvals and forms, and experimental conformance cases.",
   "license": "MIT",
   "type": "module",
