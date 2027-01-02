@@ -255,6 +255,8 @@ export type RunCodeModeScriptOptions = {
    * `stage(name, args)`. `false` turns it off; `maxCalls` may only lower the resolution's cap.
    */
   readonly staging?: CodeModeStagingOptions | false | undefined
+  /** See `CodeModeExecuteOptions.reuseKey`: for a script the host runs again and again. */
+  readonly reuseKey?: string | undefined
 }
 
 type CodeModeExecutorToolFields = {
@@ -885,7 +887,8 @@ export const runCodeModeScript = (
                 timeoutMs,
                 memoryLimitBytes: limits.memoryLimitBytes,
                 store,
-                signal
+                signal,
+                ...(options.reuseKey !== undefined && { reuseKey: options.reuseKey })
               }),
             catch: error => new CodeModeExecutorRejected({ message: errorMessage(error) })
           }).pipe(

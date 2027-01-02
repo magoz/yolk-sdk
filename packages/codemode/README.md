@@ -220,7 +220,7 @@ cached request prefix. Hosts with their own compaction keep `latestInstructionMe
 ## Cloudflare Workers
 
 A Worker cannot start worker threads, so `makePiCodeModeExecutor` does not run there.
-`makeDynamicWorkerCodeModeExecutor` runs each script in a fresh
+`makeDynamicWorkerCodeModeExecutor` by default runs each script in a fresh
 [Dynamic Worker](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/)
 isolate instead, with `globalOutbound: null` (no network access). The isolate evaluates pi's prelude
 (vendored from `@earendil-works/pi-codemode` 1.6.0, MIT) around the script, so scripts see the same
@@ -263,7 +263,8 @@ Limits and lifetime:
   counts as in flight while it waits on the host (Cloudflare allows 4 per request, 10 per Durable
   Object), so an unawaited call never keeps one open. The loaded Worker and its entrypoint are
   disposed (`Symbol.dispose`) right after.
-- Every execution is one `load()`, which Cloudflare bills as one Dynamic Worker.
+- Every execution is one `load()`, which Cloudflare bills as one Dynamic Worker, unless it has a
+  `reuseKey`.
 
 Errors: what the script controls reaches the caller as on Node (its thrown error's name, message and
 stack, parse errors, tool and global rejections). Failures of the loader or the isolate itself
@@ -275,6 +276,30 @@ or the script. `onInternalError` receives the original error for host logs
 
 Other differences from the Node executor: `memoryLimitBytes` does not apply (Workers bound isolate
 memory themselves); there is no per-executor concurrency cap; stack frames are not filtered.
+
+### Scripts the host runs again and again
+
+A condition polled every few minutes is the same script each time, and a fresh Dynamic Worker per
+check is billed each time. Give `runCodeModeScript` a `reuseKey` and the script keeps one Worker
+(`get()` under the key and a digest of its code, tools and CPU limit), billed once a day:
+
+```ts
+runCodeModeScript({ executor, code, nested, parentCallId, store, reuseKey: `wake:${scheduleId}` })
+```
+
+Runs in one isolate, also at the same time, stay apart: each has its own `tools`, `store`/`load`,
+output, other globals and `globalThis` (also `self`), and the built-ins and the isolate's other
+global objects are frozen before the first run. A script that imports a module is not kept, since
+what the runtime's modules export is shared: each run of it is a Worker of its own, billed as one.
+So is one whose text only looks like an import, such as `import(` in a string or a comment right
+after the word. Still use one key per owner of a script, not one for all: an isolate shares its
+memory limit and its failures. An isolate that failed (its CPU limit included) is left for a new
+one, for as long as the calling isolate lives; `timeoutMs` is not part of the identity, since it
+does not load anything. The Node executor ignores the key: its sandbox costs nothing to make.
+
+A script differs from one in an isolate of its own in three small ways: what it sets on `globalThis`
+is read back as `globalThis.name`, not as a bare `name`; it cannot add event listeners to the
+global; and `RegExp.$1` and its siblings are gone.
 
 ## Internal errors
 
@@ -290,14 +315,14 @@ const executor = makeDynamicWorkerCodeModeExecutor({
 })
 ```
 
-| `stage`     | Executor        | Fixed message the caller or script sees                     | `cause`                                                               |
-| ----------- | --------------- | ----------------------------------------------------------- | --------------------------------------------------------------------- |
-| `load`      | Dynamic Workers | `sandbox`: `Could not load the script sandbox.`             | What loading Sucrase, `loader()`, `load()` or `getEntrypoint()` threw |
-| `load`      | pi (Node)       | `sandbox`: `Could not create the sandbox.`                  | What `new CodemodeSandbox` threw                                      |
-| `isolate`   | Dynamic Workers | `sandbox`: `The script sandbox failed.`                     | The isolate's `run` error                                             |
-| `isolate`   | pi (Node)       | `sandbox`: `The script sandbox failed.`                     | pi's `sandbox` error record                                           |
-| `cpu-limit` | Dynamic Workers | `timeout`: `Execution exceeded its CPU limit of <cpuMs> ms` | The isolate's `run` error                                             |
-| `host-call` | Dynamic Workers | The call rejects with `The call could not reach the host.`  | The RPC error the isolate saw                                         |
+| `stage`     | Executor        | Fixed message the caller or script sees                     | `cause`                                                                                                             |
+| ----------- | --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `load`      | Dynamic Workers | `sandbox`: `Could not load the script sandbox.`             | What loading Sucrase, `loader()`, `load()`, `get()`, the digest that names a kept Worker or `getEntrypoint()` threw |
+| `load`      | pi (Node)       | `sandbox`: `Could not create the sandbox.`                  | What `new CodemodeSandbox` threw                                                                                    |
+| `isolate`   | Dynamic Workers | `sandbox`: `The script sandbox failed.`                     | The isolate's `run` error                                                                                           |
+| `isolate`   | pi (Node)       | `sandbox`: `The script sandbox failed.`                     | pi's `sandbox` error record                                                                                         |
+| `cpu-limit` | Dynamic Workers | `timeout`: `Execution exceeded its CPU limit of <cpuMs> ms` | The isolate's `run` error                                                                                           |
+| `host-call` | Dynamic Workers | The call rejects with `The call could not reach the host.`  | The RPC error the isolate saw                                                                                       |
 
 It is called once per such failure and never for what the script controls (its errors, parse errors,
 tool and global rejections), timeouts, or aborts; an isolate that fails after the execution already

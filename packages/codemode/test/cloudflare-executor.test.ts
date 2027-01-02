@@ -1,7 +1,7 @@
 import { constants, createContext, runInContext } from 'node:vm'
 import { Effect, Option, Predicate, Stream } from 'effect'
 import * as Schema from 'effect/Schema'
-import { describe, expect, it } from '@effect/vitest'
+import { describe, expect, it, vi } from '@effect/vitest'
 import {
   modelVisibleToolError,
   makeTool,
@@ -15,6 +15,7 @@ import {
   type WorkerLoader,
   type WorkerLoaderCode
 } from '../src/cloudflare.ts'
+import { importsModule } from '../src/cloudflare-reusable.ts'
 import { rejectionPrefix } from '../src/guard.ts'
 import {
   makeCodeModeTool,
@@ -29,6 +30,24 @@ import { moduleOf, QueryParams, runCode, text, type TestContext } from './fixtur
 // script: its own globals), and `controlledLoader` hands `run` to the test.
 
 const workerEntrypointShim = 'class WorkerEntrypoint {}'
+
+// A reused isolate's main module imports its script's, which cannot name the main one's bindings.
+const reusedImports = `import { WorkerEntrypoint } from "cloudflare:workers";
+import scriptOf from "./body.js";`
+
+// What an isolate's global has beside the language's: it is an event target, and some of it is
+// behind getters.
+const workerGlobals = `
+  globalThis.EventTarget = class EventTarget {
+    addEventListener() { return 'added' }
+    removeEventListener() {}
+    dispatchEvent() {}
+  };
+  globalThis.addEventListener = EventTarget.prototype.addEventListener;
+  const navigator = { userAgent: 'test', agent: {} };
+  Object.defineProperty(globalThis, 'navigator', { get: () => navigator, configurable: true });`
+
+const bodyKey = '__yolkTestBody'
 
 // An isolate has Web streams and `TextEncoder`; a VM context has neither, so the host's are lent
 // as lexical bindings, which the prelude's lockdown (it freezes what the global object reaches)
@@ -50,13 +69,16 @@ const instantiate = (code: WorkerLoaderCode) => {
   const importLine = 'import { WorkerEntrypoint } from "cloudflare:workers";'
   const exportLine = 'export default class CodeModeScript extends WorkerEntrypoint {'
 
-  if (!source.startsWith(importLine) || !source.includes(exportLine)) {
+  const body = code.modules['body.js']
+  const imports = body === undefined ? importLine : reusedImports
+
+  if (!source.startsWith(imports) || !source.includes(exportLine)) {
     throw new Error('Unexpected module shape')
   }
 
   // The module's default export becomes the script's completion value.
   const script = `${webGlobalsShim}\n${source
-    .replace(importLine, workerEntrypointShim)
+    .replace(imports, workerEntrypointShim)
     .replace(
       exportLine,
       'const CodeModeScript = class extends WorkerEntrypoint {'
@@ -71,7 +93,26 @@ const instantiate = (code: WorkerLoaderCode) => {
     configurable: true
   })
 
-  const Script: unknown = runInContext(script, context)
+  const evaluate = () => {
+    if (body === undefined) return runInContext(script, context)
+
+    // Each module in a function of its own: neither sees the other's bindings.
+    const evaluated = body
+      .replace('Object.freeze(import.meta);', '')
+      .replace('export default', `globalThis.${bodyKey} =`)
+
+    runInContext(`(() => {${workerGlobals}})()`, context)
+    runInContext(`(() => { "use strict"; ${evaluated} })()`, context)
+
+    const main = script.replace(/\nCodeModeScript$/, '\nreturn CodeModeScript')
+
+    return runInContext(
+      `((scriptOf) => { "use strict"; delete globalThis.${bodyKey}; ${main} })(globalThis.${bodyKey})`,
+      context
+    )
+  }
+
+  const Script: unknown = evaluate()
 
   if (!isConstructor(Script)) throw new Error('The module exports no entrypoint class')
 
@@ -80,12 +121,18 @@ const instantiate = (code: WorkerLoaderCode) => {
 
 const loaded: Array<WorkerLoaderCode> = []
 
+/** For loaders of executions without a `reuseKey`. */
+const neverReused = () => {
+  throw new Error('get() is only for a reuseKey')
+}
+
 const vmLoader: WorkerLoader = {
   load: code => {
     loaded.push(code)
 
     return { getEntrypoint: () => instantiate(code) }
-  }
+  },
+  get: neverReused
 }
 
 const vmExecutor = makeDynamicWorkerCodeModeExecutor({ loader: () => vmLoader })
@@ -94,7 +141,10 @@ const controlledLoader = (
   run: (...args: ReadonlyArray<unknown>) => Promise<unknown>,
   onInternalError?: CodeModeInternalErrorObserver
 ) => {
-  const loader: WorkerLoader = { load: () => ({ getEntrypoint: () => ({ run }) }) }
+  const loader: WorkerLoader = {
+    load: () => ({ getEntrypoint: () => ({ run }) }),
+    get: neverReused
+  }
 
   return onInternalError === undefined
     ? makeDynamicWorkerCodeModeExecutor({ loader: () => loader })
@@ -374,7 +424,8 @@ const wrappingExecutor = (
           }
         }
       }
-    })
+    }),
+    get: neverReused
   }
 
   return onInternalError === undefined
@@ -436,7 +487,8 @@ describe('Dynamic Worker limits and lifetime', () => {
         codes.push(code)
 
         return { getEntrypoint: () => instantiate(code) }
-      }
+      },
+      get: neverReused
     }
 
     const custom = makeDynamicWorkerCodeModeExecutor({ loader: () => loader, cpuMs: 25.7 })
@@ -551,7 +603,8 @@ describe('Dynamic Worker limits and lifetime', () => {
         load: () => ({
           getEntrypoint: () => ({ run, [Symbol.dispose]: dispose('entrypoint') }),
           [Symbol.dispose]: dispose('worker')
-        })
+        }),
+        get: neverReused
       }
 
       return makeDynamicWorkerCodeModeExecutor({ loader: () => loader })
@@ -596,7 +649,8 @@ describe('Dynamic Worker failures', () => {
           getEntrypoint: () => {
             throw new Error(secret)
           }
-        })
+        }),
+        get: neverReused
       })
     })
 
@@ -626,7 +680,10 @@ describe('Dynamic Worker failures', () => {
       throw new Error('Worker exceeded CPU time limit.')
     }
 
-    const loader: WorkerLoader = { load: () => ({ getEntrypoint: () => ({ run: cpuError }) }) }
+    const loader: WorkerLoader = {
+      load: () => ({ getEntrypoint: () => ({ run: cpuError }) }),
+      get: neverReused
+    }
 
     expect(await controlledLoader(cpuError).execute('return 1', options())).toEqual({
       ok: false,
@@ -660,7 +717,8 @@ describe('Dynamic Worker failures', () => {
             }
           }
         }
-      })
+      }),
+      get: neverReused
     }
 
     const tools = [{ name: 'lookup', execute: async () => 'found' }]
@@ -838,7 +896,8 @@ describe('Dynamic Worker internal errors (onInternalError)', () => {
           getEntrypoint: () => {
             throw entrypointError
           }
-        })
+        }),
+        get: neverReused
       }),
       onInternalError: observe
     })
@@ -1369,4 +1428,521 @@ describe('makeDynamicWorkerCodeModeExecutor streamed arguments', () => {
       })
     })
   )
+})
+
+describe('a reused Dynamic Worker (reuseKey)', () => {
+  /** Keeps each id's isolate, as the runtime does while it is loaded. */
+  const keepingLoader = (run?: () => Promise<unknown>) => {
+    const isolates = new Map<string, unknown>()
+    const ids: Array<string> = []
+
+    const loader: WorkerLoader = {
+      load: () => {
+        throw new Error('load() is for an execution without a reuseKey')
+      },
+      get: (id, code) => {
+        ids.push(id)
+
+        if (!isolates.has(id)) isolates.set(id, run === undefined ? instantiate(code()) : { run })
+
+        return { getEntrypoint: () => isolates.get(id) }
+      }
+    }
+
+    return { ids, isolates, executor: makeDynamicWorkerCodeModeExecutor({ loader: () => loader }) }
+  }
+
+  const reused = (overrides: Partial<CodeModeExecuteOptions> = {}) =>
+    options({ reuseKey: 'wake:1', ...overrides })
+
+  it('runs a script again in one isolate, each run with its own store, output and tools', async () => {
+    const { executor, isolates } = keepingLoader()
+
+    const script = [
+      'const seen = load("seen") ?? 0',
+      'store("seen", seen + 1)',
+      'text(`run ${seen}`)',
+      'return await tools.echo({ seen })'
+    ].join('\n')
+
+    const run = (seen: number) =>
+      executor.execute(
+        script,
+        reused({
+          store: { seen },
+          tools: [{ name: 'echo', execute: async args => ({ host: seen, args }) }]
+        })
+      )
+
+    for (const seen of [0, 1, 2]) {
+      expect(await run(seen)).toEqual({
+        ok: true,
+        value: { host: seen, args: { seen } },
+        output: [{ type: 'text', text: `run ${seen}` }],
+        storeWrites: { set: { seen: seen + 1 }, delete: [] }
+      })
+    }
+
+    expect(isolates.size).toBe(1)
+  })
+
+  it('keeps runs at the same time apart', async () => {
+    const { executor, isolates } = keepingLoader()
+    const waiting: Array<() => void> = []
+
+    const run = (name: string) =>
+      executor.execute(
+        [
+          'const before = load("name")',
+          'text(before)',
+          'await tools.wait({})',
+          'text(load("name"))',
+          'store("done", before)',
+          'return [before, load("name"), await who()]'
+        ].join('\n'),
+        reused({
+          store: { name },
+          tools: [
+            { name: 'wait', execute: () => new Promise<void>(resolve => waiting.push(resolve)) }
+          ],
+          globals: [{ name: 'who', execute: async () => name }]
+        })
+      )
+
+    const both = Promise.all([run('a'), run('b')])
+
+    await expect.poll(() => waiting.length).toBe(2)
+    waiting.reverse().forEach(resume => resume())
+
+    const expected = (name: string) => ({
+      ok: true,
+      value: [name, name, name],
+      output: [
+        { type: 'text', text: name },
+        { type: 'text', text: name }
+      ],
+      storeWrites: { set: { done: name }, delete: [] }
+    })
+
+    expect(await both).toEqual([expected('a'), expected('b')])
+    expect(isolates.size).toBe(1)
+  })
+
+  it('carries nothing a script sets or changes into the next run', async () => {
+    const { executor, isolates } = keepingLoader()
+
+    const script = [
+      'const found = [globalThis.left, typeof left, Object.prototype.left, [].left]',
+      'globalThis.left = 1',
+      'const refused = []',
+      'for (const change of [',
+      '  () => { Object.prototype.left = 1 },',
+      '  () => { Array.prototype.left = 1 },',
+      '  () => { JSON.stringify = () => "changed" },',
+      '  () => { Object.getPrototypeOf(globalThis).left = 1 }',
+      ']) {',
+      '  try { change(); refused.push(false) } catch { refused.push(true) }',
+      '}',
+      'return { found: found.map(String), refused, own: globalThis.left }'
+    ].join('\n')
+
+    const clean = {
+      ok: true,
+      value: {
+        found: ['undefined', 'undefined', 'undefined', 'undefined'],
+        refused: [true, true, true, true],
+        own: 1
+      }
+    }
+
+    expect(await executor.execute(script, reused())).toMatchObject(clean)
+    expect(await executor.execute(script, reused())).toMatchObject(clean)
+    expect(isolates.size).toBe(1)
+  })
+
+  it('gives a script the globals it has in an isolate of its own', async () => {
+    const { executor } = keepingLoader()
+
+    const script = [
+      'const text = "a name of its own"',
+      'return [text, typeof store, typeof globalThis.text, typeof image, ALL_TOOLS.length,',
+      '  typeof globalThis.tools.read, typeof helpers.ping, typeof globalThis.JSON.parse]'
+    ].join('\n')
+
+    const overrides: Partial<CodeModeExecuteOptions> = {
+      tools: [{ name: 'read', execute: async () => null }],
+      globals: [{ name: 'helpers.ping', execute: async () => null }]
+    }
+
+    const alone = await vmExecutor.execute(script, options(overrides))
+
+    expect(alone.ok).toBe(true)
+    expect(await executor.execute(script, reused(overrides))).toEqual(alone)
+    expect(await executor.execute(script, reused(overrides))).toEqual(alone)
+  })
+
+  it('loads another Worker for another key, script or set of tools', async () => {
+    const { executor, ids } = keepingLoader()
+    const tool = { name: 'read', execute: async () => null }
+
+    await executor.execute('return 1', reused())
+    await executor.execute('return 1', reused({ store: { a: 1 } }))
+    expect(new Set(ids).size).toBe(1)
+
+    await executor.execute('return 1', reused({ reuseKey: 'wake:2' }))
+    await executor.execute('return 2', reused())
+    await executor.execute('return 1', reused({ tools: [tool] }))
+    await executor.execute('return 1', reused({ tools: [{ ...tool, callLabel: 'docs.read' }] }))
+    expect(new Set(ids).size).toBe(5)
+  })
+
+  it('leaves no way to reach another run through the isolate’s own objects', async () => {
+    const { executor, isolates } = keepingLoader()
+
+    const script = [
+      'const refused = run => { try { run(); return false } catch (error) { return error.name } }',
+      'const answer = {',
+      '  listen: [',
+      '    refused(() => addEventListener("x", () => {})),',
+      '    refused(() => self.addEventListener("x", () => {})),',
+      '    refused(() => EventTarget.prototype.addEventListener.call(undefined, "x", () => {})),',
+      '    refused(() => Object.getPrototypeOf(globalThis).addEventListener("x", () => {}))',
+      '  ],',
+      '  ownTarget: new EventTarget().addEventListener("x", () => {}),',
+      '  match: String(RegExp.$1),',
+      '  marks: [navigator, navigator.agent, EventTarget, Object.getPrototypeOf(globalThis)].map(',
+      '    shared => refused(() => { shared.left = 1 })),',
+      '  builtin: [',
+      '    refused(() => { globalThis.JSON = null }),',
+      '    refused(() => { delete globalThis.JSON }),',
+      '    refused(() => { delete globalThis.text }),',
+      '    refused(() => { Object.defineProperty(globalThis, "store", { value: null }) })',
+      '  ],',
+      '  same: self === globalThis && globalThis.globalThis === self && self.text === text',
+      '}',
+      ';/(secret)/.exec("secret")',
+      'return answer'
+    ].join('\n')
+
+    const closed = {
+      ok: true,
+      value: {
+        listen: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
+        ownTarget: 'added',
+        match: 'undefined',
+        marks: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
+        builtin: ['TypeError', 'TypeError', 'TypeError', 'TypeError'],
+        same: true
+      }
+    }
+
+    expect(await executor.execute(script, reused())).toMatchObject(closed)
+    expect(await executor.execute(script, reused())).toMatchObject(closed)
+    expect(isolates.size).toBe(1)
+  })
+
+  it('runs nothing in an isolate whose first start failed half way', async () => {
+    const isolates: Array<unknown> = []
+
+    const causes: Array<string> = []
+
+    // The loader hands out one isolate whatever its id, as to a run already on its way there.
+    const executor = makeDynamicWorkerCodeModeExecutor({
+      onInternalError: ({ cause }) => causes.push(String(cause)),
+      loader: () => ({
+        load: () => ({ getEntrypoint: () => undefined }),
+        get: (_id, code) => {
+          if (isolates.length === 0) isolates.push(instantiate(code()))
+
+          return { getEntrypoint: () => isolates[0] }
+        }
+      })
+    })
+
+    // Two globals of one name: the prelude defines the second over the first, and throws.
+    const twice = { name: 'twice', execute: async () => null }
+    const key = { reuseKey: 'wake:half' }
+
+    // The second run has nothing wrong of its own.
+    const runs = [
+      await executor.execute('return 1', reused({ ...key, globals: [twice, twice] })),
+      await executor.execute('return 1', reused({ ...key, globals: [twice] }))
+    ]
+
+    expect(runs).toMatchObject([{ error: { kind: 'sandbox' } }, { error: { kind: 'sandbox' } }])
+    expect(causes).toHaveLength(2)
+    expect(causes[1]).toContain('did not finish its first start')
+  })
+
+  it('gives a script that imports a module an isolate of its own each time', async () => {
+    const used: Array<string> = []
+
+    const executor = makeDynamicWorkerCodeModeExecutor({
+      loader: () => ({
+        load: () => {
+          used.push('load')
+
+          return { getEntrypoint: () => undefined }
+        },
+        get: () => {
+          used.push('get')
+
+          return { getEntrypoint: () => undefined }
+        }
+      })
+    })
+
+    const scripts = [
+      'return await import("cloudflare:ai")',
+      'return await import /* a */ ( "cloudflare:ai" )',
+      'return await import.source("cloudflare:ai")',
+      'return await import./**/source("cloudflare:ai")',
+      'return await import//\r("cloudflare:ai")',
+      'return await import//\u2028("cloudflare:ai")',
+      'return await import\u00a0("cloudflare:ai")',
+      'return "the import has finished."',
+      'return important(1)'
+    ]
+
+    for (const script of scripts) await executor.execute(script, reused())
+
+    expect(used).toEqual([...scripts.slice(0, -2).map(() => 'load'), 'get', 'get'])
+  })
+
+  it('reads a script for imports in a time that grows with its length', async () => {
+    const { executor } = keepingLoader()
+    const script = `/* ${'import '.repeat(20_000)} */ return "import${'/**/'.repeat(50_000)}"`
+
+    expect(await vmExecutor.execute(script, options())).toMatchObject({ ok: true })
+    expect(importsModule(script)).toBe(true)
+    expect(importsModule(`import${' '.repeat(200_000)}`)).toBe(false)
+    expect(await executor.execute('return 1', reused())).toMatchObject({ value: 1 })
+  })
+
+  it('keeps its own functions and classes out of the script’s reach', async () => {
+    const { executor } = keepingLoader()
+
+    const names = [
+      'CodeModeScript',
+      'createPrelude',
+      'streamEncoder',
+      'utf8Size',
+      'utf8Stream',
+      'scopeOf',
+      'real',
+      'api',
+      'bridge',
+      '__yolkLocked'
+    ]
+
+    const script = `return [${names.map(name => `typeof ${name}`).join(', ')}]`
+
+    expect(await executor.execute(script, reused())).toMatchObject({
+      value: names.map(() => 'undefined')
+    })
+  })
+
+  it('takes a global of any name, as an isolate of its own does', async () => {
+    const { executor } = keepingLoader()
+
+    const named = (name: string) => ({ name, execute: async () => name })
+
+    const script = [
+      'return [await api.get(), await scope.get(), await globalThis.delete.it(),',
+      '  await globalThis.arguments.it(), await π.it(),',
+      '  await globalThis.__yolkSendStreamed.it(), await navigator.it()]'
+    ].join('\n')
+
+    const overrides = {
+      globals: [
+        'api.get',
+        'scope.get',
+        'delete.it',
+        'arguments.it',
+        'eval.it',
+        'π.it',
+        '__yolkSendStreamed.it',
+        'navigator.it'
+      ].map(named)
+    }
+
+    expect(await executor.execute(script, reused(overrides))).toMatchObject({
+      ok: true,
+      value: [
+        'api.get',
+        'scope.get',
+        'delete.it',
+        'arguments.it',
+        'π.it',
+        '__yolkSendStreamed.it',
+        'navigator.it'
+      ]
+    })
+  })
+
+  it('loads another Worker for another CPU limit', async () => {
+    const ids: Array<string> = []
+
+    const loader: WorkerLoader = {
+      load: () => ({ getEntrypoint: () => undefined }),
+      get: id => {
+        ids.push(id)
+
+        return { getEntrypoint: () => undefined }
+      }
+    }
+
+    for (const cpuMs of [500, 1000, 500]) {
+      await makeDynamicWorkerCodeModeExecutor({ loader: () => loader, cpuMs }).execute(
+        'return 1',
+        reused()
+      )
+    }
+
+    expect(ids[1]).not.toBe(ids[0])
+    expect(ids[2]).toBe(ids[0])
+  })
+
+  it('loads a Worker of its own for each run when the loader cannot keep one', async () => {
+    let loads = 0
+
+    const executor = makeDynamicWorkerCodeModeExecutor({
+      loader: () => ({
+        load: code => {
+          loads += 1
+
+          return { getEntrypoint: () => instantiate(code) }
+        }
+      })
+    })
+
+    expect(await executor.execute('return 1', reused())).toMatchObject({ value: 1 })
+    expect(await executor.execute('return 1', reused())).toMatchObject({ value: 1 })
+    expect(loads).toBe(2)
+  })
+
+  it('loads nothing once the caller aborted while it was named', async () => {
+    const { executor, ids } = keepingLoader()
+    const controller = new AbortController()
+
+    // Loads Sucrase, so the next run's first wait is the digest.
+    await executor.execute('return 1', reused())
+    const before = ids.length
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      controller.abort()
+
+      return digest(...args)
+    })
+
+    expect(await executor.execute('return 1', reused({ signal: controller.signal }))).toMatchObject(
+      { error: { kind: 'aborted' } }
+    )
+    spy.mockRestore()
+    expect(ids).toHaveLength(before)
+  })
+
+  it('leaves a failed isolate for every executor, once however many runs it failed', async () => {
+    const ids: Array<string> = []
+    const fail: Array<() => void> = []
+    let healthy = false
+
+    const loader: WorkerLoader = {
+      load: () => ({ getEntrypoint: () => undefined }),
+      get: id => {
+        ids.push(id)
+
+        return {
+          getEntrypoint: () => ({
+            run: () =>
+              healthy
+                ? Promise.resolve({ ok: true, payload: '1', writes: null, output: [] })
+                : new Promise((_resolve, reject) => fail.push(() => reject(new Error('lost'))))
+          })
+        }
+      }
+    }
+
+    const one = makeDynamicWorkerCodeModeExecutor({ loader: () => loader })
+    const other = makeDynamicWorkerCodeModeExecutor({ loader: () => loader })
+    const key = { reuseKey: 'wake:lost' }
+    const first = one.execute('return 1', reused(key))
+
+    await expect.poll(() => fail.length).toBe(1)
+    const second = other.execute('return 1', reused(key))
+
+    await expect.poll(() => fail.length).toBe(2)
+    fail[0]?.()
+    await first
+    healthy = true
+    await other.execute('return 1', reused(key))
+    fail[1]?.()
+    await second
+    await one.execute('return 1', reused(key))
+
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).not.toBe(ids[0])
+    expect(ids[3]).toBe(ids[2])
+  })
+
+  it('leaves an isolate whose run throws instead of rejecting', async () => {
+    const { executor, ids } = keepingLoader(() => {
+      throw new Error('gone')
+    })
+
+    const key = { reuseKey: 'wake:thrown' }
+
+    await executor.execute('return 1', reused(key))
+    await executor.execute('return 1', reused(key))
+    expect(ids[1]).not.toBe(ids[0])
+  })
+
+  it('edits pi’s prelude where it means to', async () => {
+    const sources: Array<string> = []
+
+    const loader: WorkerLoader = {
+      load: () => ({ getEntrypoint: () => undefined }),
+      get: (_id, code) => {
+        sources.push(Object.values(code().modules).join('\n'))
+
+        return { getEntrypoint: () => undefined }
+      }
+    }
+
+    await makeDynamicWorkerCodeModeExecutor({ loader: () => loader }).execute('return 1', reused())
+
+    expect(sources[0]).toContain('(function lockdown() { if (__yolkLocked) return;')
+    expect(sources[0]).not.toMatch(/defineProperty\(globalThis, (?!key,)/)
+  })
+
+  it('leaves an isolate that failed, and stays with the one after it', async () => {
+    let fails = true
+
+    const { executor, ids } = keepingLoader(async () => {
+      if (fails) throw new Error('Worker exceeded CPU time limit.')
+
+      return { ok: true, payload: '1', writes: null, output: [] }
+    })
+
+    expect(await executor.execute('return 1', reused())).toMatchObject({
+      error: { kind: 'timeout' }
+    })
+    fails = false
+    expect(await executor.execute('return 1', reused())).toMatchObject({ ok: true, value: 1 })
+    expect(await executor.execute('return 1', reused())).toMatchObject({ ok: true, value: 1 })
+
+    expect(ids[1]).not.toBe(ids[0])
+    expect(ids[2]).toBe(ids[1])
+  })
+
+  it('keeps an isolate whose script only threw', async () => {
+    const { executor, ids } = keepingLoader()
+
+    expect(await executor.execute('throw new Error("no")', reused())).toMatchObject({
+      error: { kind: 'script', message: 'Error: no' }
+    })
+    await executor.execute('throw new Error("no")', reused())
+    expect(new Set(ids).size).toBe(1)
+  })
 })
