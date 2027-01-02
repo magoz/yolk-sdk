@@ -1646,7 +1646,7 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
 
     const causes: Array<string> = []
 
-    // Both runs are in the isolate before the first one's failure is known.
+    // The loader hands out one isolate whatever its id, as to a run already on its way there.
     const executor = makeDynamicWorkerCodeModeExecutor({
       onInternalError: ({ cause }) => causes.push(String(cause)),
       loader: () => ({
@@ -1664,10 +1664,10 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
     const key = { reuseKey: 'wake:half' }
 
     // The second run has nothing wrong of its own.
-    const runs = await Promise.all([
-      executor.execute('return 1', reused({ ...key, globals: [twice, twice] })),
-      executor.execute('return 1', reused({ ...key, globals: [twice] }))
-    ])
+    const runs = [
+      await executor.execute('return 1', reused({ ...key, globals: [twice, twice] })),
+      await executor.execute('return 1', reused({ ...key, globals: [twice] }))
+    ]
 
     expect(runs).toMatchObject([{ error: { kind: 'sandbox' } }, { error: { kind: 'sandbox' } }])
     expect(causes).toHaveLength(2)
@@ -1750,7 +1750,7 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
     const script = [
       'return [await api.get(), await scope.get(), await globalThis.delete.it(),',
       '  await globalThis.arguments.it(), await π.it(),',
-      '  await globalThis.__yolkSendStreamed.it()]'
+      '  await globalThis.__yolkSendStreamed.it(), await navigator.it()]'
     ].join('\n')
 
     const overrides = {
@@ -1761,13 +1761,22 @@ describe('a reused Dynamic Worker (reuseKey)', () => {
         'arguments.it',
         'eval.it',
         'π.it',
-        '__yolkSendStreamed.it'
+        '__yolkSendStreamed.it',
+        'navigator.it'
       ].map(named)
     }
 
     expect(await executor.execute(script, reused(overrides))).toMatchObject({
       ok: true,
-      value: ['api.get', 'scope.get', 'delete.it', 'arguments.it', 'π.it', '__yolkSendStreamed.it']
+      value: [
+        'api.get',
+        'scope.get',
+        'delete.it',
+        'arguments.it',
+        'π.it',
+        '__yolkSendStreamed.it',
+        'navigator.it'
+      ]
     })
   })
 
