@@ -1,5 +1,16 @@
 # @yolk-sdk/connectors
 
+## 0.1.0-canary.201
+
+### Patch Changes
+
+- 4fa27ef: Cancelling a scheduled Fastmail email first checks that the live account has writable mail and submission access, and asks the server nothing when it does not.
+- Updated dependencies
+- Updated dependencies [4fa27ef]
+- Updated dependencies [db68faf]
+  - @yolk-sdk/conformance@0.1.0-canary.201
+  - @yolk-sdk/agent@0.1.0-canary.201
+
 ## 0.1.0-canary.200
 
 ### Patch Changes

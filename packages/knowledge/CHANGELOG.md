@@ -1,5 +1,14 @@
 # @yolk-sdk/knowledge
 
+## 0.1.0-canary.201
+
+### Patch Changes
+
+- Advance in lockstep with `@yolk-sdk/agent`, `@yolk-sdk/codemode` and `@yolk-sdk/connectors`. No code changes in this package.
+- Updated dependencies [4fa27ef]
+- Updated dependencies [db68faf]
+  - @yolk-sdk/agent@0.1.0-canary.201
+
 ## 0.1.0-canary.200
 
 ### Patch Changes
