@@ -1,5 +1,13 @@
 # @yolk-sdk/sandbox
 
+## 0.1.0-canary.202
+
+### Patch Changes
+
+- Advance in lockstep with `@yolk-sdk/mcp`. No code changes in this package.
+- Updated dependencies
+  - @yolk-sdk/agent@0.1.0-canary.202
+
 ## 0.1.0-canary.201
 
 ### Patch Changes
